@@ -21967,18 +21967,18 @@ static int ReadLockToggles() {
 // within milliseconds, even though the thread gets no keyboard focus.
 static int lastLockToggles = -1;     // input thread only: last state posted
 static bool capsKeyDown = false;     // input thread only: held, so auto-repeat isn't a press
-static ULONGLONG capsPressAt = 0;    // a press waiting to be shown, 0 = none
-static ULONGLONG capsWatchUntil = 0; // look often until then
+static bool capsPressed = false;     // input thread only: a press waiting to be shown
+static ULONGLONG capsSettleAt = 0;   // when to look after a press or release, 0 = nothing to wait for
 static void PublishLockToggles(bool force) {
 	const int state = ReadLockToggles();
 	const int previous = std::exchange(lastLockToggles, state);
 	if (previous < 0 || (!force && previous == state)) return;
+	capsPressed = false;   // this shows it: not again once it settles
 	if (HWND hwnd = g_hwnd) PostMessageW(hwnd, WM_APP_CAPSLOCK, VK_CAPITAL, state);
 }
-static void NoteCapsPress() {
-	capsPressAt = GetTickCount64();
-	capsWatchUntil = capsPressAt + 800;
-}
+// Raw Input can tell of a press before Windows flips the state, so look once it has had a moment. The release
+// looks again: the last one of many fast presses leaves the pill right.
+static void LookOnceCapsSettles() { capsSettleAt = GetTickCount64() + 30; }
 // Not during a game: those have uses of their own for the key.
 static bool CapsLockWanted() { return CurrentSettings()->capsLock && !BehindFullScreen(); }
 
@@ -21991,8 +21991,9 @@ void RawKey(USHORT key, bool released) {
 	if (!released && !media && g_store.keys.armed && !std::ranges::contains(kIslands, key)) PostMessageW(g_hwnd, WM_APP_OTHER_KEY, 0, 0);
 
 	if (key == VK_CAPITAL) {
-		if (released) capsKeyDown = false;
-		else if (!std::exchange(capsKeyDown, true)) NoteCapsPress();   // held keys repeat: one press
+		const bool wasDown = std::exchange(capsKeyDown, !released);
+		if (!released && !wasDown) capsPressed = true;   // held keys repeat: one press
+		if (released || !wasDown) LookOnceCapsSettles();
 	} else if (!released && (key == VK_MEDIA_NEXT_TRACK || key == VK_MEDIA_PREV_TRACK)) {
 		PostEvent(Media::KeySkipped{key == VK_MEDIA_NEXT_TRACK});
 	}
@@ -22095,21 +22096,22 @@ DWORD WINAPI InputThreadProc(void*) {
 		if (quit) {
 			break;
 		}
+		if (woken) continue;   // the message may have been about what is wanted: look again before sleeping
 
 		// A press is shown once Windows has had a moment to flip the state, even if it
-		// didn't flip. Any other change (including one from another program) is shown
-		// when it is seen. Fast checks only just after a press.
+		// didn't flip. Any other change is shown when a key next wakes this thread.
+		// Nothing here repeats: without a press or release to look after, it sleeps.
 		DWORD waitMs = INFINITE;
 		if (capsWanted) {
 			const ULONGLONG nowMs = GetTickCount64();
-			const bool pressDue = capsPressAt != 0 && nowMs - capsPressAt >= 30;
-			if (pressDue) capsPressAt = 0;
-			PublishLockToggles(pressDue);
-			waitMs = (capsPressAt != 0 || nowMs < capsWatchUntil) ? 15 : 500;
+			const bool settled = capsSettleAt != 0 && nowMs >= capsSettleAt;
+			if (settled) capsSettleAt = 0;
+			PublishLockToggles(settled && capsPressed);
+			if (capsSettleAt != 0) waitMs = static_cast<DWORD>(capsSettleAt - nowMs);
 		} else {
 			lastLockToggles = -1;
-			capsPressAt = 0;
-			if (woken) continue;   // the message may have been about what is wanted
+			capsPressed = false;
+			capsSettleAt = 0;
 		}
 		MsgWaitForMultipleObjects(1, &g_stopEvent, FALSE, waitMs, QS_ALLINPUT);
 	}
