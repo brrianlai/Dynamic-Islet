@@ -1,0 +1,177 @@
+// Tests for sound, the quick toggles and brightness (see build/build.py --test).
+int g_failures = 0;
+#define CHECK(cond) \
+    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
+
+Outcome Send(AppState& app, StateEvent e, double now) {
+    return std::visit([&](auto& ev) { return Reducer::Apply(app, std::move(ev), now); }, e);
+}
+template <typename T>
+const T* Asked(const Outcome& out) {
+    for (const Effect& e : out.effects) if (const T* found = std::get_if<T>(&e)) return found;
+    return nullptr;
+}
+
+void ADragLeads() {
+    AppState app;
+    Send(app, VolumeReported{0.20f, false}, 0.0);
+    const Outcome out = Send(app, VolumeDragged{0.50f, false}, 1.0);
+    CHECK(Asked<SetVolume>(out) && Asked<SetVolume>(out)->level == 0.50f && !Asked<SetMute>(out));
+    Send(app, VolumeReported{0.50f, false}, 1.05);
+    Send(app, VolumeReported{0.30f, false}, 1.1);          // Windows is still working through earlier steps
+    CHECK(app.audio->level.Shown() == 0.50f && app.audio->dragging);
+    Send(app, VolumeDragged{0.60f, true}, 1.2);
+    Send(app, VolumeReported{0.55f, false}, 1.25);
+    CHECK(app.audio->level.Shown() == 0.60f && !app.audio->dragging);
+    Send(app, VolumeReported{0.60f, false}, 1.3);
+    CHECK(!app.audio->level.wanted);
+}
+void TheKeyboardRightAfterADragStillCounts() {
+    AppState app;
+    Send(app, VolumeDragged{0.60f, true}, 1.0);
+    Send(app, VolumeReported{0.70f, false}, 1.5);
+    CHECK(app.audio->level.Shown() == 0.60f);
+    CHECK(!Reducer::Expire(app, 1.9));
+    CHECK(Reducer::Expire(app, 2.1) && app.audio->level.Shown() == 0.70f);
+    CHECK(!Reducer::Expire(app, 2.2));
+}
+void AHeldSliderNeverGivesUp() {
+    AppState app;
+    Send(app, VolumeDragged{0.60f, false}, 1.0);
+    CHECK(!Reducer::Expire(app, 60.0) && app.audio->level.Shown() == 0.60f);
+}
+void RaisingTheLevelUnmutes() {
+    AppState app;
+    Send(app, VolumeReported{0.2f, true}, 2.0);
+    CHECK(!Asked<SetMute>(Send(app, VolumeDragged{0.0f, false}, 2.05)));
+    const Outcome out = Send(app, VolumeDragged{0.4f, true}, 2.1);
+    CHECK(Asked<SetMute>(out) && !Asked<SetMute>(out)->muted && !app.audio->muted.Shown());
+}
+void MuteAnswersAtOnce() {
+    AppState app;
+    const Outcome out = Send(app, MuteToggled{}, 1.0);
+    CHECK(out.changed && Asked<SetMute>(out)->muted && app.audio->muted.Shown());
+    Send(app, VolumeReported{1.0f, true}, 1.1);
+    CHECK(!app.audio->muted.wanted && app.audio->muted.Shown());
+}
+void ARefusedToggleGoesBack() {
+    AppState app;
+    Send(app, Devices::DevicesRead{.wifi = 1}, 3.0);
+    const Outcome out = Send(app, Devices::ToggleClicked{0}, 3.1);
+    CHECK(Asked<Devices::SetRadio>(out) && !Asked<Devices::SetRadio>(out)->bluetooth && !Asked<Devices::SetRadio>(out)->on);
+    CHECK(app.devices->wifi.Shown() == 0);
+    Send(app, Devices::DevicesRead{.wifi = 1}, 3.2);                 // read before the click took effect
+    CHECK(app.devices->wifi.Shown() == 0);
+    Send(app, Devices::DevicesRead{.wifi = 1}, 6.2);
+    CHECK(app.devices->wifi.Shown() == 1);
+}
+void ARefusalGoesBackAtOnce() {
+    AppState app;
+    Send(app, Devices::DevicesRead{.wifi = 1, .bluetooth = 1, .micMuted = 0}, 3.0);
+    for (int i = 0; i < 3; ++i) Send(app, Devices::ToggleClicked{i}, 3.1);
+    CHECK(Send(app, Devices::ToggleRefused{0}, 3.2).changed);
+    CHECK(app.devices->wifi.Shown() == 1 && app.devices->bluetooth.Shown() == 0 && app.audio->micMuted.Shown() == 1);
+    Send(app, Devices::ToggleRefused{1}, 3.2);
+    Send(app, Devices::ToggleRefused{2}, 3.2);
+    CHECK(app.devices->bluetooth.Shown() == 1 && app.audio->micMuted.Shown() == 0);
+}
+// Without an answer the page has to look again when the patience ends, or the tile would stay wrong.
+void AnUnansweredClickIsLookedAtAgain() {
+    AppState app;
+    Send(app, Devices::DevicesRead{.wifi = 1, .micMuted = 0}, 3.0);
+    CHECK(Devices::LookAgainAt(app) == 0.0);
+    Send(app, Devices::ToggleClicked{0}, 4.0);
+    Send(app, Devices::ToggleClicked{2}, 5.0);
+    const double first = Devices::LookAgainAt(app);
+    CHECK(first > 7.0 && first < 7.5);
+    Send(app, Devices::DevicesRead{.wifi = 1, .micMuted = 0}, first);
+    CHECK(app.devices->wifi.Shown() == 1 && app.audio->micMuted.Shown() == 1);
+    Send(app, Devices::DevicesRead{.wifi = 1, .micMuted = 0}, Devices::LookAgainAt(app));
+    CHECK(app.audio->micMuted.Shown() == 0 && Devices::LookAgainAt(app) == 0.0);
+}
+void WhatIsMissingCantBeClicked() {
+    AppState app;
+    CHECK(Send(app, Devices::ToggleClicked{0}, 7.1).effects.empty());
+    CHECK(Send(app, Devices::ToggleClicked{2}, 7.1).effects.empty());
+    Send(app, Devices::DevicesRead{.bluetooth = 1, .micMuted = 0}, 8.0);
+    CHECK(Asked<SetMicMute>(Send(app, Devices::ToggleClicked{2}, 8.1))->muted);
+    Send(app, Devices::ToggleClicked{1}, 8.1);
+    Send(app, Devices::DevicesRead{}, 8.2);                          // the adapter was pulled out: nothing to wait for
+    CHECK(app.devices->bluetooth.Shown() == -1);
+}
+void NamesFollowWhatIsConnected() {
+    AppState app;
+    CHECK(Send(app, Devices::DevicesRead{.wifi = 1, .bluetooth = 1, .wifiSignal = 60, .wifiName = L"Home", .bluetoothName = L"Headset", .outputs = {{L"a", L"Speakers", true}}}, 1.0).changed);
+    CHECK(app.audio->outputs.Name() == L"Speakers" && app.devices->wifiName == L"Home");
+    const Devices::DevicesRead again{.wifi = 1, .bluetooth = 1, .wifiSignal = 60, .wifiName = L"Home", .outputs = {{L"a", L"Speakers", true}}};
+    CHECK(!Send(app, again, 3.0).changed);
+    CHECK(app.devices->bluetoothName == L"Headset");        // its name is read less often: kept until then
+    Send(app, Devices::DevicesRead{.wifi = 1}, 5.0);
+    CHECK(app.devices->bluetoothName.empty());
+}
+void APickedDeviceShowsAtOnce() {
+    AppState app;
+    const Devices::DevicesRead read{.outputs = {{L"a", L"Speakers (Desk)", true}, {L"b", L"Headphones (Headset)"}}, .inputs = {{L"m", L"Mic", true}}};
+    Send(app, Devices::DevicesRead(read), 1.0);
+    CHECK(app.audio->outputs.Name() == L"Desk" && app.audio->inputs.Name() == L"Mic");
+    const Outcome out = Send(app, Devices::SoundDevicePicked{false, L"b"}, 2.0);
+    CHECK(Asked<Devices::SetSoundDevice>(out) && Asked<Devices::SetSoundDevice>(out)->id == L"b" && app.audio->outputs.Name() == L"Headset");
+    Send(app, Devices::DevicesRead(read), 2.1);                      // read before the change
+    CHECK(app.audio->outputs.Name() == L"Headset" && Devices::LookAgainAt(app) > 5.0);
+    CHECK(Send(app, Devices::ToggleRefused{3}, 2.2).changed && app.audio->outputs.Name() == L"Desk");
+    CHECK(Send(app, Devices::SoundDevicePicked{false, L"a"}, 3.0).effects.empty());      // already in use
+    CHECK(Send(app, Devices::SoundDevicePicked{true, L"gone"}, 3.0).effects.empty());
+}
+// Windows says which outputs there are whenever that changes. The microphones aren't part of it.
+void TheOutputsAreAlwaysKnown() {
+    AppState app;
+    Send(app, Devices::DevicesRead{.inputs = {{L"m", L"Mic", true}}}, 1.0);
+    const std::vector<AudioOutput> both = {{L"a", L"Speakers (Desk)", true}, {L"b", L"Headphones (Headset)"}};
+    CHECK(Send(app, OutputsListed{both}, 2.0).changed && app.audio->outputs.Name() == L"Desk" && app.audio->inputs.Name() == L"Mic");
+    CHECK(!Send(app, OutputsListed{both}, 2.1).changed);
+    Send(app, Devices::SoundDevicePicked{false, L"b"}, 3.0);
+    Send(app, OutputsListed{both}, 3.1);                             // read before the change
+    CHECK(app.audio->outputs.Name() == L"Headset");
+    Send(app, OutputsListed{{{L"a", L"Speakers (Desk)"}, {L"b", L"Headphones (Headset)", true}}}, 3.2);
+    CHECK(app.audio->outputs.Name() == L"Headset" && !app.audio->outputs.inUse.wanted);
+    Send(app, OutputsListed{}, 9.0);                                 // the last one was unplugged
+    CHECK(app.audio->outputs.list.empty() && app.audio->outputs.Name().empty());
+}
+void TwoDevicesOfOneNameKeepTheirRole() {
+    const auto names = AudioDeviceNames({{L"a", L"Speakers (Sound Card)"}, {L"b", L"Headphones (Sound Card)"}, {L"c", L"Headset (Wireless)"}});
+    CHECK((names == std::vector<std::wstring>{L"Speakers (Sound Card)", L"Headphones (Sound Card)", L"Wireless"}));
+    const AudioDevices same{.list = {{L"a", L"Speakers (Card)"}, {L"b", L"Headphones (Card)"}}, .inUse = {.reported = L"b"}};
+    CHECK(same.Name() == L"Headphones (Card)");   // wherever its name shows, as in the menu
+}
+void BrightnessFollowsTheDrag() {
+    AppState app;
+    CHECK(Asked<Devices::SetBrightness>(Send(app, Devices::BrightnessDragged{70, false}, 1.0))->level == 70);
+    CHECK(Send(app, Devices::BrightnessDragged{70, false}, 1.1).effects.empty());   // no change, nothing to send
+    Send(app, Devices::BrightnessReported{50}, 1.2);
+    CHECK(app.devices->brightness.Shown() == 70);
+    Send(app, Devices::BrightnessDragged{70, true}, 1.3);
+    CHECK(!app.devices->brightnessDrag);
+    Reducer::Expire(app, 60.0);
+    CHECK(app.devices->brightness.Shown() == 70);           // nothing to control: the slider stays where it was put
+    Send(app, Devices::BrightnessReported{40}, 61.0);
+    CHECK(app.devices->brightness.Shown() == 40);
+}
+
+int main() {
+    ADragLeads();
+    TheKeyboardRightAfterADragStillCounts();
+    AHeldSliderNeverGivesUp();
+    RaisingTheLevelUnmutes();
+    MuteAnswersAtOnce();
+    ARefusedToggleGoesBack();
+    ARefusalGoesBackAtOnce();
+    AnUnansweredClickIsLookedAtAgain();
+    WhatIsMissingCantBeClicked();
+    NamesFollowWhatIsConnected();
+    APickedDeviceShowsAtOnce();
+    TheOutputsAreAlwaysKnown();
+    TwoDevicesOfOneNameKeepTheirRole();
+    BrightnessFollowsTheDrag();
+    std::printf(g_failures ? "%d check(s) failed\n" : "all device tests passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

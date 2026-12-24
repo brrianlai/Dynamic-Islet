@@ -1,0 +1,363 @@
+- Island:
+  - Position: top-center            #> Position position
+    $name: Position
+    $options:
+      - top-center: Top centre
+      - top-left: Top left
+      - top-right: Top right
+      - bottom-center: Bottom centre
+      - bottom-left: Bottom left
+      - bottom-right: Bottom right
+  - Monitor: primary                #> targetMonitor primary=0 follow=-1
+    $name: Monitor
+    $description: Falls back to the primary monitor if the chosen display isn't connected.
+    $options:
+      - primary: Primary monitor
+      - follow: Follow the mouse
+      - '1': Display 1
+      - '2': Display 2
+      - '3': Display 3
+      - '4': Display 4
+  - OffsetX: 0                      #> offsetX
+    $name: Horizontal offset (px)
+    $description: Positive moves the island right, and negative moves it left.
+  - OffsetY: 0                      #> offsetY
+    $name: Vertical offset (px)
+    $description: Positive moves the island down, and negative moves it up.
+  - Size: '1.0'                     #> baseSizeScale 0.75..2.0
+    $name: Size
+    $description: Scales the whole island. It already follows your display's scaling.
+    $options:
+      - '0.75': 75%
+      - '1.0': 100%
+      - '1.25': 125%
+      - '1.5': 150%
+      - '1.75': 175%
+      - '2.0': 200%
+  - Font: ""                        #> fontFamily
+    $name: Font
+    $description: Leave empty for Segoe UI Variable, which picks its Small, Text or Display cut to suit each size. A font named here is used at every size.
+  - TabOrder: clock, media, calendar, weather, toggles, control, system  #> by hand
+    $name: Tab order
+    $description: The expanded island's tabs, first to last. Any you leave out keep their usual place at the end.
+  - FrameRate: monitor              #> frameRateCap monitor=0
+    $name: Frame rate
+    $description: How often the island redraws while it animates. Lower rates use less GPU.
+    $options:
+      - monitor: Match the monitor
+      - '120': 120 fps
+      - '90': 90 fps
+      - '60': 60 fps
+  - AnimationSpeed: '1.0'           #> motionSpeed 0.7..1.2
+    $name: Animation speed
+    $options:
+      - '0.7': Slower
+      - '1.0': Default
+      - '1.2': Faster
+  $name: Island
+- Behavior:
+  - Expand: hover                   #> expandOnHover = hover
+    $name: Expand
+    $options:
+      - hover: Hover to expand
+      - click: Click to expand
+  - RememberTab: '2'                #> rememberTabMin 0..1440 always=-1
+    $name: Remember the open tab
+    $description: How long the island keeps the tab you left it on. After that, it opens on the player while there is music, or else the clock.
+    $options:
+      - '0': Don't remember
+      - '1': For 1 minute
+      - '2': For 2 minutes
+      - '5': For 5 minutes
+      - '15': For 15 minutes
+      - '60': For 1 hour
+      - always: Always, even after a restart
+  - HideInFullscreen: true          #> autoHideFullscreen
+    $name: Hide in full screen
+  - HiddenApps: [""]                #> by hand
+    $name: Hide while these apps are focused
+    $description: The app's exe name, like chrome.exe.
+  - Hotkey: false                   #> hideShowHotkeyEnabled
+    $name: Hide/show shortcut
+    $description: A key combination that hides or shows the island. Pick the keys below.
+  - HotkeyModifiers: ctrl_alt       #> hideShowModifiers ctrl_alt=MOD_CONTROL|MOD_ALT ctrl_shift=MOD_CONTROL|MOD_SHIFT alt_shift=MOD_ALT|MOD_SHIFT win_alt=MOD_WIN|MOD_ALT ctrl_alt_shift=MOD_CONTROL|MOD_ALT|MOD_SHIFT
+    $name: Shortcut modifiers
+    $options:
+      - ctrl_alt: Ctrl + Alt
+      - ctrl_shift: Ctrl + Shift
+      - alt_shift: Alt + Shift
+      - win_alt: Win + Alt
+      - ctrl_alt_shift: Ctrl + Alt + Shift
+  - HotkeyKey: D                    #> by hand
+    $name: Shortcut key
+    $description: A-Z, 0-9, Space, or F1-F12.
+  $name: Behaviour
+- Clock:
+  - Format: system                  #> clockFollowSystem = system, use24HourClock = 24h
+    $name: 12 or 24-hour clock
+    $description: For every time on the island, including the weather, reminders, and timer.
+    $options:
+      - system: Follow Windows
+      - 12h: 12-hour
+      - 24h: 24-hour
+  - AmPm: collapsed                 #> amPmCollapsed = collapsed both, amPmExpanded = expanded both
+    $name: Show AM/PM
+    $description: With a 12-hour clock.
+    $options:
+      - "off": "Off"
+      - collapsed: Collapsed island
+      - expanded: Clock tab
+      - both: Both
+  - ShowSeconds: "off"              #> secondsCollapsed = collapsed both, secondsExpanded = expanded both
+    $name: Show seconds
+    $options:
+      - "off": "Off"
+      - collapsed: Collapsed island
+      - expanded: Clock tab
+      - both: Both
+  - PillClock: false                #> mediaPillClock
+    $name: Show clock on collapsed island while media plays
+  - PillBattery: "off"              #> PillBattery batteryInPill
+    $name: Show battery on collapsed island
+    $description: Its charge beside the clock, green while plugged in, yellow in low power mode, and red when it's low.
+    $options:
+      - "off": "Off"
+      - "on": "On"
+      - charging: Only when charging
+  - DateFormat: ""                  #> dateFormat
+    $name: Date format
+    $description: Empty follows Windows. Supports yyyy, MM, M, dd, d, MMM, MMMM, ddd, and dddd.
+  - DateFirst: false                #> dateFirst
+    $name: Show date above the time in the Clock tab
+  - SecondZone: ""                  #> by hand
+    $name: Other time zones
+    $description: Up to three cities or time zones, with commas between them, like Tokyo, London, New York. Leave empty for none.
+  - FirstDayOfWeek: auto            #> firstDayOfWeek auto=-1 monday=1 sunday=0
+    $name: Calendar starts on
+    $options:
+      - auto: Follow Windows
+      - monday: Monday
+      - sunday: Sunday
+  $name: Clock & calendar tabs
+- Media:
+  - Enabled: true                   #> media
+    $name: Show media player
+    $description: Album art, playback controls, and the waveform while something plays.
+  - AutoExpand: false                 #> mediaAutoExpand
+    $name: Expand on track change
+    $description: Opens the player for a few seconds when the song changes.
+  - KeepTitle: false                  #> keepPillTitle
+    $name: Keep the title on the collapsed island
+    $description: A new song or video shows its title for a few seconds. When on, the title stays, except while there are lyrics to show.
+  - IdleClock: '2'                  #> mediaIdleClockMin 0..240
+    $name: Return to clock when paused
+    $description: After music has been paused this long, the collapsed island shows the clock again. Hovering opens on the clock tab, with the player one swipe away.
+    $options:
+      - '1': After 1 minute
+      - '2': After 2 minutes
+      - '5': After 5 minutes
+      - '10': After 10 minutes
+      - '30': After 30 minutes
+      - '0': Never
+  - TimeDisplay: remaining          #> showTotalTime = total
+    $name: Show beside the scrubber
+    $options:
+      - remaining: Time remaining (-2:41)
+      - total: Song length (3:58)
+  - IgnoredApps: ""                 #> by hand
+    $name: Ignore these apps
+    $description: Comma-separated app or site names that never take over the island, like Firefox, YouTube, or TikTok. Executable names like firefox.exe work too.
+  $name: Media player
+- Lyrics:
+  - InPill: true                    #> collapsedLyrics
+    $name: Show on collapsed island
+    $description: A new song starts with its title, then the current line.
+  - Button: true                    #> lyricsButton
+    $name: Show lyrics button in the player
+    $description: Opens the lyrics beside the player.
+  - SingAlong: true                 #> karaokeLyrics
+    $name: Show sing-along highlight
+    $description: The current line fills in word by word as it's sung, when the lyrics have word timing.
+  - OffsetMs: 0                     #> lyricsOffsetMs -3000..3000
+    $name: Timing offset (ms)
+    $description: Positive shows lyrics earlier, from -3000 to 3000. To adjust them by ear, separately for speakers and Bluetooth, right-click the island > Lyrics > Sync.
+  - CacheMB: '25'                   #> lyricsCacheMaxMB 0..1024
+    $name: Lyrics cache
+    $description: Keeps fetched lyrics on disk for instant loading. To clear it, right-click the island > Lyrics > Clear cache.
+    $options:
+      - '0': "Off"
+      - '10': 10 MB
+      - '25': 25 MB
+      - '100': 100 MB
+  $name: Lyrics
+- Weather:
+  - Enabled: true                   #> weather
+    $name: Show weather
+    $description: From wttr.in. Sends your city, or an IP-based location, to wttr.in.
+  - InPill: true                    #> weatherInPill
+    $name: Show on collapsed island
+    $description: The temperature beside the clock.
+  - RainNote: true                  #> weatherRainNote
+    $name: Show when rain or snow is coming
+    $description: On the collapsed island, takes turns with the temperature when rain or snow is likely in the next 4 hours.
+  - City: ""                        #> weatherCity
+    $name: City
+    $description: Leave empty to locate by IP address.
+  - Units: metric                   #> weatherFahrenheit = imperial
+    $name: Units
+    $options:
+      - metric: Metric (°C, km/h)
+      - imperial: Imperial (°F, mph)
+  - Temperature: actual             #> weatherFeelsLike = feels
+    $name: Temperature shown
+    $description: Now and for the coming hours. The day's high and low are always the actual ones.
+    $options:
+      - actual: Actual
+      - feels: Feels like
+  - Tabs: conditions, precipitation, wind, uv, humidity, visibility, pressure  #> by hand
+    $name: Weather tabs
+    $description: What you can switch between on the weather tab, first to last. Any you leave out don't show.
+  $name: Weather
+- Toggles:
+  - Enabled: true                   #> quickToggles
+    $name: Show quick toggles tab
+    $description: Wi-Fi, Bluetooth, the microphone, and the sound, with sliders for brightness and volume.
+  $name: Quick toggles tab
+- Control:
+  - Enabled: true                   #> controlCentre
+    $name: Show control centre tab
+    $description: A timer, a stopwatch, and reminders, plus screenshots and Calculator.
+  - SnoozeMin: '5'                  #> snoozeMin 1..120
+    $name: Reminder snooze
+    $options:
+      - '1': 1 minute
+      - '5': 5 minutes
+      - '10': 10 minutes
+      - '15': 15 minutes
+      - '30': 30 minutes
+      - '60': 1 hour
+  - Sound: true                     #> toolSound
+    $name: Play a sound for reminders and timers
+    $description: Silent during Do Not Disturb when "Quiet during Do Not Disturb" is on.
+  - TimerSound: windows             #> timerSound text
+    $name: Timer sound
+    $description: The Windows one is the alarm picked in Windows' own sound settings, where you can also choose a file of yours.
+    $options:
+      - windows: Windows alarm sound
+      - Alarm01: Chimes
+      - Alarm02: Xylophone
+      - Alarm03: Chords
+      - Alarm04: Tap
+      - Alarm05: Jingle
+      - Alarm06: Transition
+      - Alarm07: Descending
+      - Alarm08: Bounce
+      - Alarm09: Echo
+      - Alarm10: Ascending
+      - Ring01: Leap
+      - Ring02: Mellow
+      - Ring03: Flurry
+      - Ring04: Pulse
+      - Ring05: Techno
+      - Ring06: Flourish
+      - Ring07: Trill
+      - Ring08: Melody
+      - Ring09: Drift
+      - Ring10: Hop
+  - ReminderSound: windows          #> reminderSound text
+    $name: Reminder sound
+    $description: The Windows one is the reminder sound picked in Windows' own sound settings.
+    $options:
+      - windows: Windows reminder sound
+      - Windows Notify Calendar: Calendar
+      - Windows Notify Email: Mail
+      - Windows Notify Messaging: Message
+      - Windows Notify System Generic: Notification
+      - chimes: Chimes
+      - chord: Chord
+      - Windows Ding: Ding
+      - Alarm01: Chimes (alarm)
+      - Alarm02: Xylophone (alarm)
+      - Alarm03: Chords (alarm)
+      - Alarm04: Tap (alarm)
+      - Alarm05: Jingle (alarm)
+      - Alarm06: Transition (alarm)
+      - Alarm07: Descending (alarm)
+      - Alarm08: Bounce (alarm)
+      - Alarm09: Echo (alarm)
+      - Alarm10: Ascending (alarm)
+      - Ring01: Leap (ringtone)
+      - Ring02: Mellow (ringtone)
+      - Ring03: Flurry (ringtone)
+      - Ring04: Pulse (ringtone)
+      - Ring05: Techno (ringtone)
+      - Ring06: Flourish (ringtone)
+      - Ring07: Trill (ringtone)
+      - Ring08: Melody (ringtone)
+      - Ring09: Drift (ringtone)
+      - Ring10: Hop (ringtone)
+  - SoundVolume: 50                 #> toolVolume 0..100
+    $name: Timer and reminder volume (%)
+    $description: 0 to 100, on top of your PC's volume.
+  $name: Control centre tab
+- System:
+  - Enabled: true                   #> systemTab
+    $name: Show system tab
+    $description: CPU, GPU, memory, disk, and network use. Only measured while the tab is open.
+  - Gpu: ""                         #> systemGpu
+    $name: GPU
+    $description: Leave empty for the primary GPU, or type part of its name, like NVIDIA, AMD, or Intel.
+  - VideoMemory: amount             #> vramPercent = percent
+    $name: GPU memory
+    $options:
+      - amount: Used / total GB
+      - percent: Percentage
+  - Memory: amount                  #> memPercent = percent
+    $name: Memory
+    $options:
+      - amount: Used / total GB
+      - percent: Percentage
+  $name: System tab
+- Alerts:
+  - QuickTime: '3.5'                #> quickAlertSec 1..30
+    $name: Quick alerts stay for
+    $description: Caps Lock, audio output, Bluetooth, USB, charging, and charged.
+    $options:
+      - '2.0': 2 seconds
+      - '2.5': 2.5 seconds
+      - '3.0': 3 seconds
+      - '3.5': 3.5 seconds
+      - '4.0': 4 seconds
+      - '5.0': 5 seconds
+      - '8.0': 8 seconds
+  - ReadingTime: '6.0'              #> readingAlertSec 1..30
+    $name: Alerts to read stay for
+    $description: Notifications, low battery, and low power mode. Timers and reminders wait for you.
+    $options:
+      - '4.0': 4 seconds
+      - '5.0': 5 seconds
+      - '6.0': 6 seconds
+      - '8.0': 8 seconds
+      - '10.0': 10 seconds
+      - '15.0': 15 seconds
+      - '20.0': 20 seconds
+  - Notifications: true             #> notificationBanners
+    $name: Show Windows notifications
+    $description: Needs Settings > Privacy & security > Notifications > "Let apps access your notifications".
+  - RespectDnD: true                #> notificationRespectDnD
+    $name: Quiet during Do Not Disturb
+  - CapsLock: true                  #> capsLock
+    $name: Show Caps Lock
+  - OutputChange: true              #> outputPill
+    $name: Show audio output changes
+    $description: A brief pill with the new device's name when the default output switches.
+  - Battery: true                   #> batteryAlerts
+    $name: Show battery alerts
+    $description: Low battery, charging, charged, and low power mode (Windows calls it energy saver) turning on.
+  - Bluetooth: true                 #> bluetoothAlerts
+    $name: Show Bluetooth connections
+    $description: A brief pill with the device's name when a Bluetooth device connects.
+  - Usb: true                       #> usbAlerts
+    $name: Show USB connections
+    $description: A brief pill with the device's name when something is plugged in.
+  $name: Alerts

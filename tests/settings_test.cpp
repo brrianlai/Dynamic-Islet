@@ -1,0 +1,86 @@
+// Tests for reading the settings (made from mod/settings.yaml by build/settings.py; see build/build.py --test).
+int g_failures = 0;
+#define CHECK(cond) \
+    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
+
+struct Typed {
+    std::unordered_map<std::wstring, std::wstring> values;
+    std::wstring Text(PCWSTR name) const {
+        const auto it = values.find(name);
+        return it == values.end() ? std::wstring() : it->second;
+    }
+    int Number(PCWSTR name) const { return _wtoi(Text(name).c_str()); }
+};
+SettingValues Read(std::unordered_map<std::wstring, std::wstring> values) {
+    SettingValues s;
+    ReadSettingValues(Typed{std::move(values)}, s);
+    return s;
+}
+
+void OptionsBecomeValues() {
+    const SettingValues s = Read({{L"Island.Position", L"bottom-right"}, {L"Island.Monitor", L"follow"}, {L"Island.Size", L"1.25"}, {L"Island.AnimationSpeed", L"0.7"},
+                                  {L"Behavior.RememberTab", L"always"}, {L"Behavior.HotkeyModifiers", L"win_alt"}, {L"Behavior.Expand", L"click"},
+                                  {L"Clock.Format", L"24h"}, {L"Clock.ShowSeconds", L"both"}, {L"Clock.AmPm", L"off"},
+                                  {L"Clock.FirstDayOfWeek", L"sunday"}, {L"Media.TimeDisplay", L"total"}, {L"Weather.Units", L"imperial"},
+                                  {L"Media.AutoExpand", L"1"}, {L"Lyrics.OffsetMs", L"-9000"}, {L"Control.SoundVolume", L"300"}});
+    CHECK(s.position == Position::BottomRight && s.targetMonitor == -1 && s.baseSizeScale == 1.25f && s.motionSpeed == 0.7f);
+    CHECK(s.rememberTabMin == -1 && s.hideShowModifiers == (MOD_WIN | MOD_ALT) && !s.expandOnHover);
+    CHECK(!s.clockFollowSystem && s.use24HourClock && s.secondsCollapsed && s.secondsExpanded && !s.amPmCollapsed && !s.amPmExpanded);
+    CHECK(s.firstDayOfWeek == 0 && s.showTotalTime && s.weatherFahrenheit && s.mediaAutoExpand);
+    CHECK(s.lyricsOffsetMs == -3000 && s.toolVolume == 100);
+}
+// A list with nothing chosen, or with something that is no longer an option, falls back to the default.
+void NothingChosenIsTheDefault() {
+    const SettingValues plain;
+    for (const wchar_t* typed : {L"", L"gone"}) {
+        SettingValues s = Read({{L"Island.Position", typed}, {L"Island.Monitor", typed}, {L"Island.Size", typed}, {L"Island.FrameRate", typed}, {L"Island.AnimationSpeed", typed},
+                                {L"Behavior.RememberTab", typed}, {L"Behavior.HotkeyModifiers", typed}, {L"Clock.FirstDayOfWeek", typed},
+                                {L"Media.IdleClock", typed}, {L"Lyrics.CacheMB", typed}, {L"Control.SnoozeMin", typed}});
+        CHECK(s.position == plain.position && s.targetMonitor == plain.targetMonitor && s.baseSizeScale == plain.baseSizeScale);
+        CHECK(s.frameRateCap == plain.frameRateCap && s.rememberTabMin == plain.rememberTabMin);
+        CHECK(s.hideShowModifiers == plain.hideShowModifiers && s.firstDayOfWeek == plain.firstDayOfWeek);
+        CHECK(s.mediaIdleClockMin == plain.mediaIdleClockMin && s.lyricsCacheMaxMB == plain.lyricsCacheMaxMB);
+        CHECK(s.snoozeMin == plain.snoozeMin && s.motionSpeed == 1.0f);
+    }
+    CHECK(Read({{L"Alerts.QuickTime", L"2.5"}}).quickAlertSec == 2.5f && Read({{L"Alerts.ReadingTime", L"10"}}).readingAlertSec == 10.0f);
+    CHECK(Read({}).quickAlertSec == 3.5f && Read({{L"Alerts.ReadingTime", L"gone"}}).readingAlertSec == 6.0f);
+    const SettingValues s = Read({});
+    CHECK(s.expandOnHover && s.clockFollowSystem && s.amPmCollapsed && !s.amPmExpanded && !s.secondsCollapsed);
+}
+
+void PlacesHaveTheirZone() {
+    const auto is = [](const wchar_t* typed, const wchar_t* zone, const wchar_t* city) {
+        const ZoneChoice choice = FindZone(typed);
+        return choice.id == zone && choice.city == city;
+    };
+    CHECK(is(L" tokyo ", L"Tokyo Standard Time", L"Tokyo") && is(L"New York", L"Eastern Standard Time", L"New York"));
+    CHECK(is(L"sao paulo", L"E. South America Standard Time", L"S\u00E3o Paulo") && is(L"BOGOTA", L"SA Pacific Standard Time", L"Bogot\u00E1"));
+    CHECK(is(L"GMT Standard Time", L"GMT Standard Time", L"London"));              // from the old list
+    CHECK(is(L"osaka", L"Tokyo Standard Time", L"osaka"));                         // Windows knows it
+    CHECK(is(L"", L"", L"") && is(L"none", L"", L"") && is(L"Atlantis", L"", L""));
+}
+void SeveralZonesAreAList() {
+    const auto cities = [](const wchar_t* typed) {
+        std::wstring all;
+        for (const ZoneChoice& zone : FindZones(typed)) all += zone.city + L"|";
+        return all;
+    };
+    CHECK(cities(L"tokyo, London,new york") == L"Tokyo|London|New York|" && cities(L"Tokyo") == L"Tokyo|" && cities(L"").empty());
+    CHECK(cities(L"Atlantis, , Paris") == L"Paris|" && cities(L"Tokyo, osaka") == L"Tokyo|");   // the same time again
+    CHECK(cities(L"Tokyo, London, New York, Sydney") == L"Tokyo|London|New York|");               // there is no room for more
+}
+void TheShortcutsKey() {
+    CHECK(HotkeyKey(L"d", 'X') == 'D' && HotkeyKey(L" 7 ", 'X') == '7' && HotkeyKey(L"Space", 'X') == VK_SPACE);
+    CHECK(HotkeyKey(L"f1", 'X') == VK_F1 && HotkeyKey(L"F12", 'X') == VK_F12);
+    CHECK(HotkeyKey(L"F13", 'X') == 'X' && HotkeyKey(L"", 'X') == 'X' && HotkeyKey(L"\u00E9", 'X') == 'X' && HotkeyKey(L"F1x", 'X') == 'X');
+}
+
+int main() {
+    OptionsBecomeValues();
+    NothingChosenIsTheDefault();
+    PlacesHaveTheirZone();
+    SeveralZonesAreAList();
+    TheShortcutsKey();
+    std::printf(g_failures ? "%d check(s) failed\n" : "all settings tests passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

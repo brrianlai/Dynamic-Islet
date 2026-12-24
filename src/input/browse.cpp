@@ -1,0 +1,147 @@
+// Going through the island's buttons with the keyboard, after a click on it: Tab and the arrows move, Enter or Space clicks,
+// Page Up and Page Down turn the tabs, and Esc leaves the page and then hands the keyboard back.
+
+// What Tab stops at, row by row as it is read. All of it is what the last frame drew, so it can never be something out of
+// sight. Left out: what only opens under the pointer, and the lines of the lyrics.
+std::vector<HitRegion> KeyStops() {
+    const auto stops = [](const HitRegion& r) {
+        switch (r.kind) {
+            case HitKind::None: case HitKind::SourceBadge: case HitKind::SourceSlot: case HitKind::LyricLine: case HitKind::LyricsList: return false;
+            case HitKind::Volume: return r.index == 0;
+            case HitKind::Tool: return !Tools::ToolHit::IsPlainArea(r.index);
+            default: return true;
+        }
+    };
+    std::vector<HitRegion> left, order;
+    for (const HitRegion& r : g_store.hits.regions) {
+        if (stops(r) && RegionOf(g_store.hits.regions, {r.kind, r.index}) == &r) left.push_back(r);
+    }
+    // What lies on something else comes right after it, wherever it is on it.
+    std::vector<HitRegion> parts;
+    std::ranges::copy_if(left, std::back_inserter(parts), [](const HitRegion& r) { return r.partOf >= 0; });
+    std::erase_if(left, [](const HitRegion& r) { return r.partOf >= 0; });
+    while (!left.empty()) {
+        const HitRegion top = *std::ranges::min_element(left, {}, &HitRegion::t);
+        const auto here = [&](const HitRegion& r) { return std::min(r.b, top.b) - std::max(r.t, top.t) >= 0.5f * std::min(r.b - r.t, top.b - top.t); };
+        std::vector<HitRegion> row;
+        std::ranges::copy_if(left, std::back_inserter(row), here);
+        std::erase_if(left, here);
+        std::ranges::stable_sort(row, {}, &HitRegion::l);
+        for (const HitRegion& r : row) {
+            order.push_back(r);
+            std::ranges::copy_if(parts, std::back_inserter(order), [&](const HitRegion& part) { return part.kind == r.kind && part.partOf == r.index; });
+        }
+    }
+    return order;
+}
+auto KeyStopNow(const std::vector<HitRegion>& stops) {
+    const Spot on = g_store.keys.on;
+    return std::ranges::find_if(stops, [&](const HitRegion& r) { return r.kind == on.kind && r.index == on.index; });
+}
+void PutKeysOn(const HitRegion& to) {
+    g_store.keys.on = Spot{to.kind, to.index};
+    if (to.kind == HitKind::Tool) Tools::BringIntoSight(to.index);
+}
+// Round and round. With nowhere to come from it begins at the first, or going back at the last.
+void StepKeyFocus(int by) {
+    const std::vector<HitRegion> stops = KeyStops();
+    if (stops.empty() || !KeysMoveNow()) return;
+    const int count = static_cast<int>(stops.size());
+    const auto now = KeyStopNow(stops);
+    const int at = now == stops.end() ? (by > 0 ? -1 : count) : static_cast<int>(now - stops.begin());
+    PutKeysOn(stops[static_cast<size_t>((at + by + count) % count)]);
+}
+// To the nearest one above or below.
+void StepKeyRow(int way) {
+    const std::vector<HitRegion> stops = KeyStops();
+    const auto now = KeyStopNow(stops);
+    if (now == stops.end()) return StepKeyFocus(way);
+    if (!KeysMoveNow()) return;
+    const HitRegion* best = nullptr;
+    float least = 1e9f;
+    for (const HitRegion& r : stops) {
+        const float down = static_cast<float>(way) * ((r.t + r.b) - (now->t + now->b)) * 0.5f, across = std::fabs((r.l + r.r) - (now->l + now->r)) * 0.5f;
+        if (down < 0.5f * std::min(r.b - r.t, now->b - now->t)) continue;
+        if (const float away = 2.0f * down + across; away < least) least = away, best = &r;
+    }
+    if (best) PutKeysOn(*best);
+}
+// The arrows on a slider, the timeline and the ruler; on the speaker, up and down. False: there is nothing to move.
+bool NudgeWithKeys(const Spot& on, int by, bool upright) {
+    const auto state = CurrentState();
+    const bool speaker = upright && on.kind == HitKind::Transport && on.index == kSpeaker;
+    if (speaker) g_store.pointer.volumeHoldUntil = NowSeconds() + 1.6;   // its slider shows meanwhile
+    if (speaker || on.kind == HitKind::Volume || (on.kind == HitKind::Toggle && on.index == Devices::ToggleHit::kVolume)) {
+        Send(VolumeDragged{Clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true});
+    } else if (on.kind == HitKind::Toggle && on.index == Devices::ToggleHit::kBrightness) {
+        Send(Devices::BrightnessDragged{std::clamp(state->devices->brightness.Shown() + 5 * by, 0, 100), true});
+    } else if (on.kind == HitKind::Scrubber && state->media->CanSeek()) {
+        Media::SeekTicks(std::clamp<int64_t>(static_cast<int64_t>((ShownPositionSec(*state->media) + 5.0 * by) * 1e7), 0, state->media->endTicks));
+    } else if (on.kind == HitKind::Tool && on.index == Tools::ToolHit::kDial) {
+        Tools::NudgeTimer(by);
+    } else {
+        return false;
+    }
+    return true;
+}
+// Space, where it has nothing to click: on the player, like in one.
+bool CanPlayPause(const AppState& state, const Settings& settings) { return state.media->available && CurrentTab(settings) == Tab::Media; }
+bool PlayPauseWithKeys(const Settings& settings) {
+    if (!CanPlayPause(*CurrentState(), settings)) return false;
+    Media::Press(Media::Button::PlayPause);
+    return true;
+}
+void TurnTabWithKeys(int by) {
+    g_store.keys.on = Spot{};
+    StepIdleTab(by);
+}
+
+// The mouse's back button and Esc: out of a page inside a tab, like the arrow at its top. False if it is on none.
+bool LeavePage(const Settings& settings) {
+    if (!g_store.view.open || g_onIsland.Covered()) return false;
+    const Tab tab = CurrentTab(settings);
+    if (tab == Tab::Control && Tools::g_ui.page != Tools::ToolPage::kGrid) Tools::GoBack();
+    else if (tab == Tab::System && System::shown != 0) System::shown = 0;
+    else return false;
+    RequestFrame();
+    return true;
+}
+
+void ClickWithKeys(const Settings& settings) {
+    const std::vector<HitRegion> stops = KeyStops();
+    const auto now = KeyStopNow(stops);
+    if (now == stops.end()) return;
+    const MenuGoesUnder place(*now);
+    PointerInput::Click(*now, settings);
+}
+void BrowseKey(WPARAM key, bool ctrl, bool shift, bool again, const Settings& settings) {
+    const Spot on = g_store.keys.on;
+    switch (key) {
+        case VK_TAB: return ctrl ? TurnTabWithKeys(shift ? -1 : 1) : StepKeyFocus(shift ? -1 : 1);
+        case VK_PRIOR: return TurnTabWithKeys(-1);
+        case VK_NEXT: return TurnTabWithKeys(1);
+        case VK_LEFT:
+        case VK_RIGHT:
+            if (!NudgeWithKeys(on, key == VK_RIGHT ? 1 : -1, false)) StepKeyFocus(key == VK_RIGHT ? 1 : -1);
+            return;
+        case VK_UP:
+        case VK_DOWN:
+            if (on.kind == HitKind::Scrubber || !NudgeWithKeys(on, key == VK_UP ? 1 : -1, true)) StepKeyRow(key == VK_DOWN ? 1 : -1);
+            return;
+        case VK_RETURN:
+        case VK_SPACE:
+            if (again || (key == VK_SPACE && (on.kind == HitKind::None || on.kind == HitKind::Scrubber || on.kind == HitKind::Volume) && PlayPauseWithKeys(settings))) return;
+            ClickWithKeys(settings);
+            return;
+        case VK_ESCAPE:
+            if (!LeavePage(settings)) IslandKeys::Release();
+            return;
+    }
+}
+// Tab was pressed, and the app in front still had the keyboard.
+void StartBrowsing(int by) {
+    g_store.keys.held = false;
+    IslandKeys::Take();
+    g_store.keys.browsing = IslandKeys::active.Value();
+    if (g_store.keys.browsing) StepKeyFocus(by);
+}

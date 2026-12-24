@@ -1,0 +1,198 @@
+// Tests for the activities: which ones the island shows, and in what order (see build/build.py --test).
+int g_failures = 0;
+void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // the window it opens isn't in this test
+#define CHECK(cond) \
+    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
+// The timer, stopwatch and reminders are in the state the clicks change.
+Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
+
+using Kinds = std::vector<IslandKind>;
+constexpr double kNow = 100.0;
+
+// Everything at once.
+AppState Busy() {
+    AppState s;
+    s.alerts.Edit().capsLock.active = s.alerts.Edit().output.active = s.alerts.Edit().status.active = s.alerts.Edit().notification.active = true;
+    s.alerts.Edit().capsLock.expiresAt = s.alerts.Edit().output.expiresAt = s.alerts.Edit().status.expiresAt = s.alerts.Edit().notification.expiresAt = kNow + 1.0;
+    s.media.Edit().available = true;
+    s.media.Edit().title = L"Song";
+    return s;
+}
+Settings AllOn() {
+    Settings s;
+    s.capsLock = s.outputPill = s.batteryAlerts = s.bluetoothAlerts = s.notificationBanners = s.media = true;
+    return s;
+}
+
+void EveryKindIsRegisteredOnce() {
+    std::set<IslandKind> seen;
+    for (const ActivityProvider* a : ActivityProviders()) {
+        CHECK(seen.insert(a->kind).second);
+        CHECK(&ProviderFor(a->kind) == a);
+    }
+    CHECK(seen.size() == static_cast<size_t>(IslandKind::ToolLive) + 1);
+    std::set<std::wstring> names;
+    for (const TabProvider* tab : TabProviders()) CHECK(tab && names.insert(tab->name).second);
+}
+AppState WithTools(AppState s = {}) {
+    s.tools = StateStore::app.tools;
+    return s;
+}
+void TheMostPressingComesFirst() {
+    ToolsNow().alerts.push_back({.timer = true});
+    Tools::StartTimer(std::chrono::minutes(5), L"");
+    CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow) ==
+           Kinds{IslandKind::ToolAlert, IslandKind::CapsLock, IslandKind::ToolLive, IslandKind::Media}));
+    ToolsNow().alerts.clear();
+    // An alert only takes the place of the music. The timer stays where it was, and is there when the music comes back.
+    CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow) == Kinds{IslandKind::CapsLock, IslandKind::ToolLive, IslandKind::Media}));
+    CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow + 2.0) == Kinds{IslandKind::Media, IslandKind::ToolLive}));
+    CHECK((ChooseActivities(WithTools(), AllOn(), kNow) == Kinds{IslandKind::Idle, IslandKind::ToolLive}));
+    Tools::ResetTimer();
+    CHECK((ChooseActivities(WithTools(), AllOn(), kNow) == Kinds{IslandKind::Idle}));
+}
+void AlertsWaitWhileTyping() {
+    IslandKeys::active = true;
+    CHECK((ChooseActivities(Busy(), AllOn(), kNow) == Kinds{IslandKind::Media}));
+    IslandKeys::active = false;
+}
+void SettingsAndTimeTakeThemOff() {
+    CHECK((ChooseActivities(Busy(), AllOn(), kNow + 2.0) == Kinds{IslandKind::Media}));
+    Settings off = AllOn();
+    off.capsLock = off.outputPill = off.batteryAlerts = off.notificationBanners = off.media = false;
+    CHECK((ChooseActivities(Busy(), off, kNow) == Kinds{IslandKind::Idle}));
+    AppState headset = Busy();
+    headset.alerts.Edit().status.kind = Alerts::StatusKind::Bluetooth;
+    CHECK((ChooseActivities(headset, off, kNow) == Kinds{IslandKind::Status}));
+}
+// A media key changes the song like any other way: it stays in the music pill.
+void ASkippedSongStaysInThePill() {
+    AppState s;
+    s.media.Edit().available = true;
+    s.media.Edit().title = L"Song";
+    Send(Media::KeySkipped{true});
+    s.media.Edit().skips = CurrentState()->media->skips;
+    const double skipped = s.media->skips.at;
+    s.media.Edit().titleChangedAt = s.media.Edit().songStartedAt = skipped + 1.0;
+    CHECK((ChooseActivities(s, AllOn(), skipped + 2.0) == Kinds{IslandKind::Media}));
+    CHECK(Media::PillTextNow(s, AllOn(), 0.0f, skipped + 2.0) == Media::PillText::Title);
+    Media::g_ui.idleCollapsed = true;
+    CHECK((ChooseActivities(s, AllOn(), skipped + 2.0) == Kinds{IslandKind::Idle}));
+    Media::g_ui.idleCollapsed = false;
+}
+AppState SongPlaying() {
+    AppState s;
+    s.media.Edit() = {.available = true, .playing = {true}, .title = L"Song", .artist = L"Someone", .titleChangedAt = kNow, .songStartedAt = kNow};
+    return s;
+}
+void ANewSongShowsItsTitle() {
+    AppState s = SongPlaying();
+    Settings set = AllOn();
+    set.collapsedLyrics = false;
+    const auto text = [&](double after, float overflow = 0.0f) { return Media::PillTextNow(s, set, overflow, kNow + after); };
+    CHECK(text(3.9) == Media::PillText::Title && text(4.1) == Media::PillText::None);
+    CHECK(text(5.9, 56.0f) == Media::PillText::Title && text(6.1, 56.0f) == Media::PillText::None);   // time to scroll
+    CHECK(text(8.1, 5000.0f) == Media::PillText::None);                                        // but not for ever
+    s.media.Edit().songStartedAt = -1.0;                                                // not heard yet
+    CHECK(text(1.0) == Media::PillText::None);
+}
+void ThenTheLyricsOrNothing() {
+    AppState s = SongPlaying();
+    Settings set = AllOn();
+    set.collapsedLyrics = true;
+    const auto text = [&](double after) { return Media::PillTextNow(s, set, 0.0f, kNow + after); };
+    CHECK(text(1.0) == Media::PillText::Title && text(5.0) == Media::PillText::None);       // none found: it leaves as well
+    s.lyrics.Edit() = {.fetching = true, .matchedTitle = L"Song", .matchedArtist = L"Someone"};
+    CHECK(text(5.0) == Media::PillText::Title && text(8.1) == Media::PillText::None);       // still looking: a little longer
+    s.lyrics.Edit() = {.hasData = true, .synced = true, .matchedTitle = L"Song", .matchedArtist = L"Someone",
+                       .lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{.timeMs = 0, .text = L"La"}})};
+    CHECK(text(1.0) == Media::PillText::Title && text(5.0) == Media::PillText::Lyrics);
+    set.keepPillTitle = true;
+    CHECK(text(5.0) == Media::PillText::Lyrics);
+    // Paused on the way the line stays; at the very end, as by the sleep timer, it goes.
+    s.media.Edit().playing.reported = false;
+    s.media.Edit().endTicks = 200 * 10000000LL;
+    s.media.Edit().positionTicks = 120 * 10000000LL;
+    CHECK(text(5.0) == Media::PillText::Lyrics);
+    s.media.Edit().positionTicks = 199 * 10000000LL;
+    CHECK(text(5.0) == Media::PillText::Title);
+    set.keepPillTitle = false;
+    CHECK(text(5.0) == Media::PillText::None);
+    set.keepPillTitle = true;
+    s.media.Edit().title = L"Another";                                        // those were for the song before
+    CHECK(text(100.0) == Media::PillText::Title);
+}
+void TheTitleCanBeKept() {
+    AppState s = SongPlaying();
+    Settings set = AllOn();
+    set.keepPillTitle = true;
+    for (bool lyrics : {false, true}) {
+        set.collapsedLyrics = lyrics;
+        CHECK(Media::PillTextNow(s, set, 0.0f, kNow + 500.0) == Media::PillText::Title);
+    }
+    s.media.Edit().title.clear();
+    CHECK(Media::PillTextNow(s, set, 0.0f, kNow + 500.0) == Media::PillText::None);
+}
+void TabsKeepTheOrderAskedFor() {
+    CHECK((ParseTabOrder(L"weather, Clock nonsense weather") == std::array<int, kTabCount>{3, 0, 1, 2, 4, 5, 6}));
+    Settings s;
+    s.weather = s.quickToggles = s.systemTab = s.controlCentre = false;
+    g_store.tabs.mediaViewActive = false;
+    CHECK((TabList(s) == std::vector<Tab>{Tab::Clock, Tab::Calendar}));
+}
+
+// The ones left out don't show. Nothing it knows: all of them.
+void WeatherTabsAreTheOnesAskedFor() {
+    CHECK((Weather::ParseTabs(L"Wind, uv index; nonsense conditions wind") == std::vector<int>{2, 3, 0}));
+    CHECK((Weather::ParseTabs(L"") == std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+    Settings s;
+    s.weatherTabs = {2, 0};
+    Weather::mode = 0;
+    CHECK(Weather::ShownMode(s) == 0);
+    Weather::mode = 5;                       // taken off the list while it was open
+    CHECK(Weather::ShownMode(s) == 2);
+    const MenuItems menu = ProviderFor(Tab::Weather)->Menu(s);
+    CHECK(menu.size() == 4 && menu[0].label == L"Wind" && menu[0].checked && menu[1].label == L"Conditions");
+    s.weatherTabs = {1};
+    CHECK(ProviderFor(Tab::Weather)->Menu(s).size() == 1);   // nothing to choose from
+    Weather::mode = 0;
+}
+
+void AClickIsForThePillItLandsOn() {
+    OnIsland on;
+    CHECK(!on.IsBeside(500.0f) && on.At(500.0f).kind == IslandKind::Idle);
+    on.kinds = {IslandKind::Media, IslandKind::ToolLive};
+    CHECK(!on.IsBeside(500.0f));   // the second one isn't out yet
+    on.split = 300.0f;
+    CHECK(!on.IsBeside(299.0f) && on.At(299.0f).kind == IslandKind::Media);
+    CHECK(on.IsBeside(301.0f) && on.At(301.0f).kind == IslandKind::ToolLive);
+}
+
+// Caps Lock and another output only confirm what was just done. They don't take an open island away for that.
+void SmallNewsLeavesAnOpenIslandAlone() {
+    AppState s = Busy();
+    s.alerts.Edit().status.active = s.alerts.Edit().notification.active = false;
+    CHECK(ChooseActivities(s, AllOn(), kNow).front() == IslandKind::CapsLock);
+    g_store.view.open = true;
+    CHECK((ChooseActivities(s, AllOn(), kNow) == Kinds{IslandKind::Media}));
+    s.alerts.Edit().notification.active = true;
+    CHECK(ChooseActivities(s, AllOn(), kNow).front() == IslandKind::Notification);   // that one is news
+    g_store.view.open = false;
+}
+
+int main() {
+    SmallNewsLeavesAnOpenIslandAlone();
+    AClickIsForThePillItLandsOn();
+    WeatherTabsAreTheOnesAskedFor();
+    EveryKindIsRegisteredOnce();
+    TheMostPressingComesFirst();
+    AlertsWaitWhileTyping();
+    SettingsAndTimeTakeThemOff();
+    ASkippedSongStaysInThePill();
+    ANewSongShowsItsTitle();
+    ThenTheLyricsOrNothing();
+    TheTitleCanBeKept();
+    TabsKeepTheOrderAskedFor();
+    std::printf(g_failures ? "%d check(s) failed\n" : "all activity tests passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

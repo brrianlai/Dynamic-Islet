@@ -1,0 +1,140 @@
+// Tests for how long the background tasks sleep when nobody wakes them (see build/build.py --test).
+int g_failures = 0;
+#define CHECK(cond) \
+    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
+
+bool Rings(Signal& signal, int ms = 50) {
+    static std::atomic<int> answer;
+    answer = -1;
+    Tasks::Run([](Signal& s, int ms) -> Task<> { answer = co_await s.Wait(ms) ? 1 : 0; }(signal, ms));
+    for (int i = 0; i < 2000 && answer < 0; ++i) Sleep(1);
+    return answer == 1;
+}
+
+void PlayersSayWhenSomethingChanges() {
+    CHECK(Media::MediaWaitMs({.reachable = true}) == 30000);
+    CHECK(Media::MediaWaitMs({.reachable = false}) == 1500);                          // asks for the players again
+    CHECK(Media::MediaWaitMs({.reachable = true, .awaitingCover = true}) == 150);
+    CHECK(Media::MediaWaitMs({.reachable = true, .titleFromWindow = true}) == 1500);  // nothing tells when a caption changes
+    CHECK(Media::MediaWaitMs({.reachable = true, .coverCheckSec = 0.8}) == 800);      // a late cover, just after a new song
+    CHECK(Media::MediaWaitMs({.reachable = true, .coverCheckSec = -3.0}) == 1);
+    CHECK(Media::MediaWaitMs({.reachable = true, .coverCheckSec = 55.0}) == 30000);
+    // Behind a full-screen app only the players' own word counts, but for the cover of a song that just began.
+    CHECK(Media::MediaWaitMs({.reachable = true, .behind = true}) == Signal::kForGood);
+    CHECK(Media::MediaWaitMs({.reachable = true, .titleFromWindow = true, .behind = true}) == Signal::kForGood);
+    CHECK(Media::MediaWaitMs({.reachable = true, .awaitingCover = true, .behind = true}) == 150);
+}
+void BehindMeansNobodySeesIt() {
+    CHECK(!BehindFullScreen());
+    g_store.view.isFullscreen = true;
+    CHECK(BehindFullScreen());
+    g_store.view.fullscreenOverrideVisible = true;   // brought up with the hotkey
+    CHECK(!BehindFullScreen());
+    g_store.view.fullscreenOverrideVisible = false;
+    g_store.view.pinnedExpanded = true;
+    CHECK(!BehindFullScreen());
+    g_store.view.pinnedExpanded = false;
+    g_store.view.isFullscreen = false;
+}
+void NotificationsAreReadWhenOneArrives() {
+    CHECK(Alerts::NotificationsWaitMs(false, true) == 30000);
+    CHECK(Alerts::NotificationsWaitMs(true, true) == 200);     // the event may come before the notification
+    CHECK(Alerts::NotificationsWaitMs(false, false) == 1500);  // no event, or one that has let us down
+}
+void ANotificationHasTwoLines() {
+    using namespace Alerts;
+    const auto lines = [](const wchar_t* app, const wchar_t* title, std::wstring body = L"") {
+        NotificationSnapshot n{.app = app, .title = title, .body = std::move(body)};
+        return FinishText(n) == Toast::Show ? n.title + L"|" + n.body : L"(later)";
+    };
+    CHECK(lines(L"Mail", L"Hello", L"A message") == L"Hello|A message" && lines(L"Mail", L"Hello") == L"Hello|");
+    CHECK(lines(L"Mail", L"") == L"Mail|" && lines(L"Mail", L"", L"A message") == L"Mail|A message" && lines(L"", L"") == L"New notification|");
+    CHECK(lines(kNoName, L"") == L"(later)" && lines(kNoName, L"Hello") == L"Hello|");   // its words may still come
+    CHECK(lines(kNoName, L"", L"A message") == std::wstring(kNoName) + L"|A message");
+    CHECK(lines(L"Mail", L"Hello", std::wstring(200, L'x')) == L"Hello|" + std::wstring(120, L'x') + L"...");
+    CHECK(FromAConsole(L"Windows PowerShell") && FromAConsole(L"C:\\Windows\\cmd.exe") && !FromAConsole(L"Mail"));
+}
+void LyricsAreLookedUpWhenTheyShow() {
+    AppState song;
+    song.media.Edit().title = L"A Song";
+    Rings(Lyrics::g_lyricsWake, 1);
+    Lyrics::LyricsOnScreen(song, 100.0);
+    CHECK(Rings(Lyrics::g_lyricsWake) && Lyrics::LyricsShowing(102.0) && !Lyrics::LyricsShowing(104.0));
+    for (int i = 1; i < 5; ++i) Lyrics::LyricsOnScreen(song, 100.0 + i * 0.1);
+    CHECK(!Rings(Lyrics::g_lyricsWake));
+    song.media.Edit().title = L"Another";
+    Lyrics::LyricsOnScreen(song, 100.6);
+    CHECK(Rings(Lyrics::g_lyricsWake));
+    Lyrics::LyricsOnScreen(song, 160.0);   // away for a while: a failed one may be tried again
+    CHECK(Rings(Lyrics::g_lyricsWake));
+}
+
+// Kept lyrics without times are shown at once, and asked for again when they are some days old.
+Lyrics::Answer g_answer;
+int g_asked = 0;
+void OldWordsStayUntilThereAreBetterOnes() {
+    using namespace Lyrics;
+    wchar_t temp[MAX_PATH] = {};
+    GetTempPathW(ARRAYSIZE(temp), temp);
+    const std::wstring path = std::format(L"{}island-waits-{}\\lyrics", std::wstring(temp), GetCurrentProcessId());
+    Media::State& song = StateStore::app.media.Edit();
+    song.available = true, song.title = L"Night Bus", song.artist = L"The Band", song.endTicks = 2000000000;
+    PublishState();
+    const SongKey key = SongKey::Of(L"Night Bus", L"The Band", L"", 200);
+    const auto play = [&](int daysOld, Answer answer) {
+        CacheFolder(path).Keep({.key = key, .savedAt = UnixNowSeconds() - daysOld * 24 * 3600, .lines = LyricsLines({{.text = L"old"}})}, L"", L"");
+        g_answer = std::move(answer), g_asked = 0;
+        TakePosted();
+        static std::atomic<bool> done;
+        done = false;
+        Tasks::Run([](std::wstring path) -> Task<> {
+            LyricsWatch watch(path, [](Wanted) -> Task<Answer> { ++g_asked; co_return g_answer; });
+            for (int wait = 1; wait != Signal::kForGood; ) {
+                g_lyricsShownAt = NowSeconds();
+                wait = co_await watch.Look();
+                if (wait > 1) co_await Pause(wait);
+            }
+            done = true;
+        }(path));
+        for (int i = 0; i < 8000 && !done; ++i) Sleep(1);
+        CHECK(done);
+        std::wstring shown;
+        for (const StateEvent& event : TakePosted()) {
+            const auto* lyrics = std::get_if<LyricsChanged>(&event);
+            if (lyrics) shown += (lyrics->lyrics.fetching ? L"..." : lyrics->lyrics.lines.empty() ? L"none" : lyrics->lyrics.lines[0].text) + L"|";
+        }
+        return shown;
+    };
+    const auto found = [](const wchar_t* text, bool synced) { return Found{.score = 1, .synced = synced, .lines = {{.timeMs = synced ? 1000 : -1, .text = text}}}; };
+    CHECK(play(1, {found(L"new", true)}) == L"old|" && g_asked == 0);
+    CHECK(play(5, {found(L"new", false)}) == L"old|" && g_asked == 1);
+    CHECK(play(5, {}) == L"old|" && g_asked == 1);
+    CHECK(play(5, {.heard = false}) == L"old|" && g_asked == 1);
+    CHECK(play(5, {found(L"new", true)}) == L"old|new|" && g_asked == 1);
+    // A search that was cut short isn't kept, so the next time it asks again.
+    CHECK(play(5, {found(L"new", false), false}) == L"old|" && g_asked == 1);
+    const auto kept = CacheFolder(path).Exact(key, UnixNowSeconds());
+    CHECK(kept && kept->WorthAskingAgain(UnixNowSeconds()) && kept->lines[0].text == L"old");
+    CacheFolder(path).Clear();
+    ForEachFile(path + L"\\*", [&](const WIN32_FIND_DATAW& file) { CHECK(!file.cFileName[0]); });
+    RemoveDirectoryW(path.c_str());
+    RemoveDirectoryW(path.substr(0, path.find_last_of(L'\\')).c_str());
+}
+void WeatherComesBackSoonAfterSleep() {
+    CHECK(Weather::RetryMs(0, true) == 5000 && Weather::RetryMs(1, true) == 10000 && Weather::RetryMs(3, true) == 60000);
+    CHECK(Weather::RetryMs(0, false) == 60000 && Weather::RetryMs(3, false) == 900000 && Weather::RetryMs(50, true) == 900000);
+}
+
+int main() {
+    Tasks::Start();
+    OldWordsStayUntilThereAreBetterOnes();
+    WeatherComesBackSoonAfterSleep();
+    PlayersSayWhenSomethingChanges();
+    BehindMeansNobodySeesIt();
+    NotificationsAreReadWhenOneArrives();
+    ANotificationHasTwoLines();
+    LyricsAreLookedUpWhenTheyShow();
+    Tasks::Stop(3000);
+    if (!g_failures) std::printf("all wait tests passed\n");
+    return g_failures ? 1 : 0;
+}

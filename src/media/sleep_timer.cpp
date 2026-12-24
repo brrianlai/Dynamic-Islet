@@ -1,0 +1,136 @@
+// Sleep timer
+//
+// Pauses the music after a set time, or when the current song ends. Set from the
+// right-click menu; checked by the loop (same thread as the menu), also while the island is hidden.
+namespace Media {
+
+double g_sleepAt = 0.0;             // NowSeconds() to pause at; 0 = off
+
+// Pauses a moment before the song that is playing ends, so nothing of the next one is heard. If it was skipped it is about the
+// one that plays then. Should the next song begin all the same (the player fades one into the other, or doesn't say how far it
+// is) it pauses that. Without music for a while it is off, so that it never meets a song that is started later. Plain logic
+// (tests/tools_test.cpp).
+class SongEnd {
+   public:
+    void Set(const State& media, int64_t tick) {
+        *this = {};
+        on_ = !media.title.empty();
+        Look(media, tick);
+        skips_ = media.skips.at;
+        heardAt_ = tick;
+    }
+    void Clear() { *this = {}; }
+    bool On() const { return on_; }
+
+    // `tick` as in GetTickCount64. True once: now is the time.
+    bool Step(const State& media, int64_t tick) {
+        if (!on_) return false;
+        if (playing_) heardAt_ = tick;   // until now: nobody may have asked for a while
+        const bool here = media.available && !media.title.empty(), playing = here && media.playing.reported;
+        if (playing && media.title == title_ && media.endTicks > 0 && std::fabs(LeftOf(media, tick)) <= kEarly) return Clear(), true;
+        if (std::exchange(skips_, media.skips.at) != media.skips.at) skippedAt_ = tick;
+        const double left = Left(tick);
+        const bool another = here && media.title != title_;
+        const bool back = here && !another && media.seeks == seeks_ && left <= kAtEnd && LeftOf(media, tick) > left + 5.0;
+        // One song fades into the next some seconds early.
+        if (another ? left <= kFading && tick - skippedAt_ > 5000 : playing_ && end_ > 0 && left <= kAtEnd && (!playing || back)) endedAt_ = tick;
+        // Between two songs there may be nothing for a moment.
+        if (endedAt_ > 0) {
+            if (tick - endedAt_ > 5000) return Clear(), false;
+            if (playing && (another || back || !playing_)) return Clear(), true;
+        } else if (tick - heardAt_ > (here_ ? 5 * 60 * 1000 : 5000)) {
+            return Clear(), false;
+        }
+        if (playing) heardAt_ = tick;
+        here_ = here;
+        if (here) Look(media, tick);
+        playing_ = playing;
+        return false;
+    }
+
+    // How many seconds until it has to be asked again, if nothing about the player changes.
+    double NextLook(const State& media, int64_t tick) const {
+        if (!on_ || !media.playing.reported || media.endTicks <= 0) return kForever;
+        const double left = LeftOf(media, tick);
+        return left > 0.0 ? std::max(0.0, left - 0.5 * kEarly) : kForever;
+    }
+
+   private:
+    static constexpr double kEarly = 0.8;   // seconds, like the others
+    static constexpr double kAtEnd = 3.0, kFading = 15.0;
+    static double LeftOf(const State& media, int64_t tick) {
+        if (media.endTicks <= 0) return 0.0;   // it doesn't say: any end will do
+        return static_cast<double>(media.endTicks - media.positionTicks) / 1e7 - (media.playing.reported ? static_cast<double>(tick - media.lastUpdatedTicks) / 1000.0 : 0.0);
+    }
+    // Of the song as it was last seen.
+    double Left(int64_t tick) const { return left_ - (playing_ ? static_cast<double>(tick - lookedAt_) / 1000.0 : 0.0); }
+    void Look(const State& media, int64_t tick) {
+        title_ = media.title;
+        end_ = media.endTicks;
+        seeks_ = media.seeks;
+        left_ = LeftOf(media, tick);
+        lookedAt_ = tick;
+        playing_ = media.playing.reported;
+    }
+
+    bool on_ = false, playing_ = false, here_ = true;
+    std::wstring title_;
+    int64_t end_ = 0, lookedAt_ = 0, heardAt_ = 0, endedAt_ = 0, skippedAt_ = -10000;
+    int seeks_ = 0;
+    double left_ = 0.0, skips_ = 0.0;
+};
+SongEnd g_songEnd;
+
+// Asks the player to pause, and again if it plays on: between two songs one may not listen. Not if the user has pressed play.
+class PauseForSleep {
+   public:
+    void Start(double now) {
+        tries_ = 0;
+        Ask(now);
+    }
+    // True: ask now.
+    bool Step(const State& media, double now) {
+        if (tries_ == 0) return false;
+        if (!media.playing.reported) heard_ = true;
+        if (heard_ || media.playing.wantedAt > startedAt_) return tries_ = 0, false;
+        if (now < askedAt_ + kWait) return false;
+        if (tries_ >= kTries) return tries_ = 0, false;
+        Ask(now);
+        return true;
+    }
+    double NextLook(double now) const { return tries_ ? std::max(0.0, askedAt_ + kWait - now) : kForever; }
+
+   private:
+    static constexpr double kWait = 1.5;   // seconds
+    static constexpr int kTries = 4;
+    void Ask(double now) {
+        if (tries_++ == 0) startedAt_ = now, heard_ = false;
+        askedAt_ = now;
+    }
+    int tries_ = 0;
+    double startedAt_ = 0.0, askedAt_ = 0.0;
+    bool heard_ = false;
+};
+PauseForSleep g_sleepPause;
+
+void PauseForSleepTimer() {
+    Wh_Log(L"Sleep timer: pausing");
+    g_sleepPause.Start(NowSeconds());
+    PausePlayer();
+}
+double SecondsToSleep(const State& media, double now) {
+    return std::min({g_sleepAt > 0.0 ? std::max(0.0, g_sleepAt - now) : kForever, g_songEnd.NextLook(media, static_cast<int64_t>(GetTickCount64())),
+                     g_sleepPause.NextLook(now)});
+}
+
+// Fires the timer when it's due.
+void CheckSleepTimer(const State& media, double now) {
+    if (g_sleepPause.Step(media, now)) PausePlayer();
+    if (g_sleepAt > 0.0 && now >= g_sleepAt) {
+        g_sleepAt = 0.0;
+        if (media.playing.reported) PauseForSleepTimer();
+    }
+    if (g_songEnd.Step(media, static_cast<int64_t>(GetTickCount64()))) PauseForSleepTimer();
+}
+
+}  // namespace Media

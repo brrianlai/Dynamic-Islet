@@ -1,0 +1,189 @@
+// Figures and graphs
+//
+// What the pages with a large figure share: numbers that count to the next one, graphs that bend into each other, and the
+// switch at the top right.
+namespace FigureUI {
+using namespace IslandUI;
+
+// A graph, so that one can bend into the next: how high the line and the area are at even steps from
+// left to right, in design pixels above the bottom of the band, and the line's colours from the bottom up.
+struct GraphShape {
+    static constexpr int kSteps = 336, kColors = 21;
+    float shift = 0.0f;   // its points sit this much of a step to the left, to stay on the same spots of a line that moves
+    std::array<float, kSteps + 1> line{}, area{};
+    std::array<D2D1_COLOR_F, kColors> colors{};
+    float alpha = 0.0f, areaAlpha = 0.34f;   // alpha: 0 when there is none
+};
+// `t` of the way from one to the other, and `colored` for the colours. A graph with nothing before it rises from the bottom, and sinks when nothing
+// comes after it. `still`: it only fades.
+GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool still) {
+    const auto borrow = [still](GraphShape& none, const GraphShape& other) {
+        if (none.alpha > 0.0f) return;
+        none.colors = other.colors, none.areaAlpha = other.areaAlpha;
+        if (still) none.line = other.line, none.area = other.area;
+    };
+    borrow(from, to), borrow(to, from);
+    if (still && from.alpha > 0.0f && to.alpha > 0.0f) from = to, from.alpha = 0.0f;
+    const auto mix = [t](float a, float b) { return a + (b - a) * t; };
+    for (size_t i = 0; i < to.line.size(); ++i) to.line[i] = mix(from.line[i], to.line[i]), to.area[i] = mix(from.area[i], to.area[i]);
+    for (size_t i = 0; i < to.colors.size(); ++i) to.colors[i] = IslandUI::Mix(from.colors[i], to.colors[i], colored);
+    to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha);
+    return to;
+}
+
+// Where the number at the start of a text ends, and its sign (%, a degree) begins. 0: it doesn't start with one.
+size_t NumberEnd(const std::wstring& s) {
+    const auto digit = [&](size_t i) { return i < s.size() && s[i] >= L'0' && s[i] <= L'9'; };
+    size_t i = !s.empty() && s[0] == L'-' ? 1 : 0;
+    if (!digit(i)) return 0;
+    while (digit(i) || (i < s.size() && (s[i] == L',' || s[i] == L'.') && digit(i + 1))) ++i;
+    return i;
+}
+// `t` of the way from one number to another, with as many decimals as that one and without a sign. Empty if either isn't
+// a number.
+std::wstring Counted(const std::wstring& from, const std::wstring& to, float t) {
+    const size_t fromEnd = NumberEnd(from), toEnd = NumberEnd(to);
+    if (!fromEnd || !toEnd) return {};
+    const auto read = [](std::wstring s) { return std::erase(s, L','), std::wcstod(s.c_str(), nullptr); };
+    const double a = read(from.substr(0, fromEnd)), b = read(to.substr(0, toEnd)), value = a + (b - a) * t;
+    const size_t point = to.substr(0, toEnd).find(L'.');
+    const int decimals = point == std::wstring::npos ? 0 : static_cast<int>(toEnd - point - 1);
+    std::wstring out = std::format(L"{:.{}f}", std::fabs(value) < 0.5 * std::pow(10.0, -decimals) ? 0.0 : value, decimals);
+    const size_t whole = std::min(out.find(L'.'), out.size());
+    if (whole > (out[0] == L'-' ? 4u : 3u)) out.insert(whole - 3, L",");
+    return out;
+}
+
+// The unit after a number that counts to another. The digits come and go in jumps, so a unit that went along with them would
+// look jumpy however smoothly it moved. It doesn't move: the new one comes up where it belongs once the digits are clear of
+// that, and the one before goes where it was. Only a number that gets longer pushes that one along. Places are from the
+// number's start.
+struct UnitPlace {
+    // `same`: the next unit is the same one. If its place is as well, it just stays.
+    void Changes(bool same = false) { fresh_ = true, same_ = same; }
+    // Without a number that counts: there at once.
+    void Put(float place) {
+        at_ = place;
+        fresh_ = false;
+        since_ = -10.0;
+    }
+    // `end`: where it belongs. `lengthIn(sec)`: how long the number will be that much later.
+    template <class LengthIn>
+    void Step(float end, const LengthIn& lengthIn) {
+        if (std::exchange(fresh_, false) && !(same_ && std::fabs(end - at_) < 0.1f)) {
+            goneFrom_ = Comes();
+            before_ = at_;
+            at_ = end;
+            since_ = g_frame.now;
+            // A longer number can be a little longer still on its way there, and is drawn narrower then.
+            clearAt_ = 0.0f;
+            // One that gets longer has to be about there first: "5" on its way to "1,030" would be far from its "hPa".
+            for (float sec = 0.0f; sec < kLooks; sec += 0.01f) {
+                const float length = lengthIn(sec);
+                if (end < before_ ? length > end + 1.5f : length < 0.85f * end) clearAt_ = sec + 0.01f;
+            }
+        }
+        at_ = end;
+        if (before_ < end) before_.To(end, 0.26f, 1.0f, 0.05f);
+        if (Comes() < 1.0f) KeepAnimating();
+    }
+    float At() const { return at_; }
+    float Before() const { return before_; }
+    // How much there is to see of the new one, and of the one before.
+    float Comes() const { return SmoothStep01((MotionSince(since_, g_frame.now) - std::max(clearAt_, 0.07f)) / 0.18f); }
+    float Goes() const { return goneFrom_ * (1.0f - SmoothStep01(MotionSince(since_, g_frame.now) / 0.10f)); }
+
+   private:
+    static constexpr float kLooks = 0.5f;   // a number counts for a little less
+    float at_ = 0.0f, clearAt_ = 0.0f, goneFrom_ = 1.0f;   // seconds after since_
+    Animated before_;
+    double since_ = -10.0;
+    bool fresh_ = false, same_ = false;
+};
+
+// Where a point of a graph is, 0..1. The first and the last stay at its ends.
+float PlaceOf(size_t step, float shift) {
+    return step >= GraphShape::kSteps ? 1.0f : std::max(0.0f, static_cast<float>(step) - shift) / GraphShape::kSteps;
+}
+
+// A smooth curve through the points (Catmull-Rom), held flat to both ends and never under `least`. x runs from 0 to 1.
+std::array<float, GraphShape::kSteps + 1> CurveThrough(std::vector<D2D1_POINT_2F> p, float least, float shift = 0.0f) {
+    std::array<float, GraphShape::kSteps + 1> out;
+    if (p.front().x > 0.0f) p.insert(p.begin(), D2D1::Point2F(0.0f, p.front().y));
+    if (p.back().x < 1.0f) p.push_back(D2D1::Point2F(1.0f, p.back().y));
+    size_t i = 0;
+    for (size_t step = 0; step < out.size(); ++step) {
+        const float at = PlaceOf(step, shift);
+        while (i + 2 < p.size() && at > p[i + 1].x) ++i;
+        const D2D1_POINT_2F p0 = p[i ? i - 1 : i], p1 = p[i], p2 = p[i + 1], p3 = p[i + 2 < p.size() ? i + 2 : i + 1];
+        const auto bezier = [](float a, float b, float c, float d, float t) {
+            const float u = 1.0f - t;
+            return u * u * u * a + 3.0f * u * u * t * b + 3.0f * u * t * t * c + t * t * t * d;
+        };
+        float low = 0.0f, high = 1.0f;   // the curve only runs to the right, so halving finds the spot
+        for (int k = 0; k < 14; ++k) {
+            const float t = (low + high) * 0.5f;
+            (bezier(p1.x, p1.x + (p2.x - p0.x) / 6, p2.x - (p3.x - p1.x) / 6, p2.x, t) < at ? low : high) = t;
+        }
+        out[step] = bezier(p1.y, std::max(least, p1.y + (p2.y - p0.y) / 6), std::max(least, p2.y - (p3.y - p1.y) / 6), p2.y, low);
+    }
+    return out;
+}
+
+void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
+    if (g.alpha <= 0.003f || !ui.factory) return;
+    std::array<D2D1_GRADIENT_STOP, GraphShape::kColors> stops;
+    for (size_t i = 0; i < stops.size(); ++i) stops[i] = {static_cast<float>(i) / (GraphShape::kColors - 1), SystemColor::A(g.colors[i], g.alpha)};
+    Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush;
+    if (FAILED(ui.rt->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors)) ||
+        FAILED(ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(band.left, band.bottom), D2D1::Point2F(band.left, band.top)),
+                                                colors.Get(), &brush))) return;
+    for (const bool area : {true, false}) {
+        std::array<D2D1_POINT_2F, GraphShape::kSteps + 1> points;
+        for (size_t i = 0; i < points.size(); ++i) {
+            points[i] = {band.left + (band.right - band.left) * PlaceOf(i, g.shift), band.bottom - ui.S((area ? g.area : g.line)[i])};
+        }
+        Microsoft::WRL::ComPtr<ID2D1PathGeometry> shape;
+        Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+        if (FAILED(ui.factory->CreatePathGeometry(&shape)) || FAILED(shape->Open(&sink))) continue;
+        sink->BeginFigure(area ? D2D1::Point2F(band.left, band.bottom) : points[0], area ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddLines(points.data(), UINT32(points.size()));
+        if (area) sink->AddLine(D2D1::Point2F(band.right, band.bottom));
+        sink->EndFigure(area ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+        if (FAILED(sink->Close())) continue;
+        brush->SetOpacity(area ? g.areaAlpha : 1.0f);
+        if (area) ui.rt->FillGeometry(shape.Get(), brush.Get());
+        else ui.rt->DrawGeometry(shape.Get(), brush.Get(), ui.S(2));
+    }
+}
+
+// The switch at the top right of a page: a capsule of segments, the selected one lit. `selected` is a place between two of
+// them while it moves. `hover` and `press` give 0..1 for a segment, and `icon` draws it. Returns where it is.
+constexpr float kSwitchHeight = 28.0f;
+float SwitchSegment(int segments) { return std::clamp(182.0f / static_cast<float>(std::max(segments, 1)), 26.0f, 28.0f); }
+template <class Hover, class Icon>
+D2D1_RECT_F DrawSwitch(Ui& ui, float right, float middle, int segments, float selected, const Hover& hover, const Icon& icon) {
+    const auto S = [&](float x) { return ui.S(x); };
+    constexpr float kInset = 2.0f;
+    const float segW = SwitchSegment(segments), insetY = (kSwitchHeight - segW) * 0.5f + kInset;   // the lit part is round
+    const float l = right - S(static_cast<float>(segments) * segW), top = middle - S(kSwitchHeight) * 0.5f;
+    const auto fill = [&](const D2D1_RECT_F& r, float radius, float alpha) {
+        if (ID2D1SolidColorBrush* b = ui.Color(White(alpha))) ui.rt->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+    };
+    const auto light = [&](float place, float alpha) {
+        const float x = l + S(segW) * place;
+        fill(D2D1::RectF(x + S(kInset), top + S(insetY), x + S(segW - kInset), top + S(kSwitchHeight - insetY)), S(segW - 2.0f * kInset) * 0.5f, alpha);
+    };
+    const D2D1_RECT_F all = D2D1::RectF(l, top, right, top + S(kSwitchHeight));
+    fill(all, S(kSwitchHeight) * 0.5f, Fill::kCard);
+    for (int i = 0; i < segments; ++i) {
+        const float pointed = hover(i) * std::min(1.0f, std::fabs(selected - static_cast<float>(i)));
+        if (pointed > 0.003f) light(static_cast<float>(i), Fill::kHover * pointed);
+    }
+    light(selected, 0.22f);
+    for (int i = 0; i < segments; ++i) icon(i, D2D1::Point2F(l + S(segW * (static_cast<float>(i) + 0.5f)), middle));
+    return all;
+}
+
+}  // namespace FigureUI

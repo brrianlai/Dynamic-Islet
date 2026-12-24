@@ -1,0 +1,266 @@
+// Tests for what the render loop decides: hover, hiding, sizes and when to draw (see build/build.py --test).
+int g_failures = 0;
+void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // the window it opens isn't in this test
+#define CHECK(cond) \
+    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
+
+bool Near(double a, double b, double by = 1e-6) { return std::fabs(a - b) < by; }
+
+void OnlyARestingPointerOpensIt() {
+    HoverIntent h;
+    CHECK(!h.Step(false, false, 0.0) && !h.Settling());
+    CHECK(!h.Step(true, false, 1.00) && h.Settling());
+    CHECK(!h.Step(false, false, 1.10));                      // swept across
+    CHECK(!h.Step(false, false, 1.50) && !h.Settling());
+    CHECK(!h.Step(true, false, 2.00));
+    CHECK(h.Step(true, false, 2.19) && !h.Settling());
+    CHECK(h.Step(false, false, 3.00) && h.Step(true, false, 3.10) && h.Step(true, false, 3.50));   // away for a moment
+    CHECK(h.Step(false, true, 4.0) && h.Step(false, true, 9.0));   // a menu is open: stays as it was
+    CHECK(h.Step(false, false, 9.1) && !h.Step(false, false, 9.3));
+}
+void PausedMusicGivesWayToTheClock() {
+    IdleMusic m;
+    CHECK(!m.Step(true, true, 2, 0.0) && m.DueAt(2) > 1e8);
+    CHECK(!m.Step(true, false, 2, 10.0) && Near(m.DueAt(2), 130.0));
+    CHECK(!m.Step(true, false, 2, 129.9) && m.Step(true, false, 2, 130.0));
+    CHECK(!m.Step(true, true, 2, 131.0));
+    CHECK(!m.Step(true, false, 0, 200.0) && !m.Step(true, false, 0, 9999.0) && m.DueAt(0) > 1e8);   // never
+    CHECK(!m.Step(false, false, 2, 99999.0));
+}
+void TheClockTakesOverOnceTheMusicHasFaded() {
+    CHECK(ClockTakesOver(true, false, 36.0f, 1.0f, false, false));
+    CHECK(!ClockTakesOver(true, false, 36.0f, 0.6f, false, false));   // the cover is still there
+    CHECK(!ClockTakesOver(true, false, 44.0f, 1.0f, false, false));   // not at its size yet
+    CHECK(!ClockTakesOver(true, true, 36.0f, 1.0f, false, false) && !ClockTakesOver(false, false, 36.0f, 1.0f, false, false));
+    CHECK(ClockTakesOver(true, false, 80.0f, 1.0f, true, true));      // an alert is up: the player doesn't come back for that
+    CHECK(!ClockTakesOver(true, true, 80.0f, 1.0f, true, false) && !ClockTakesOver(false, false, 36.0f, 1.0f, true, false));
+}
+// The pointer was on an alert that has gone. It isn't there to open the island, unless that was open before.
+void AnAlertThatGoesLeavesItClosed() {
+    StayClosed s;
+    CHECK(!s.Step(false, false, true, false));    // open, with the pointer on it
+    CHECK(!s.Step(false, true, true, false));     // an alert comes
+    CHECK(!s.Step(false, false, true, false));    // and goes: open again
+    CHECK(!s.Step(false, false, false, false));
+    CHECK(!s.Step(false, true, false, false) && !s.Step(false, true, true, true));   // another; now the pointer comes to it
+    CHECK(s.Step(false, false, true, false));     // it stays closed
+    CHECK(s.Step(true, false, true, false));      // for as long as the pointer means it, also if the pill is smaller by now
+    CHECK(!s.Step(true, false, false, false));
+}
+void WhatShowsOverAFullScreenApp() {
+    CHECK(DecideShowing({}) == Showing::Yes);
+    CHECK(DecideShowing({.fullscreen = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.fullscreen = true, .alert = true}) == Showing::Yes);
+    CHECK(DecideShowing({.fullscreen = true, .newTrack = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.fullscreen = true, .appHidden = true, .alert = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.fullscreen = true, .appHidden = true, .revealed = true}) == Showing::Yes);
+    CHECK(DecideShowing({.fullscreen = true, .pinned = true}) == Showing::Yes);
+}
+// A large alert has no room for a second pill. One that is there goes in as the alert opens, and one that isn't never shows:
+// the island doesn't swing to the side and back.
+void ALargeAlertOpensInPlace() {
+    for (const bool before : {false, true}) {
+        IslandSprings s;
+        const Activity side{.kind = IslandKind::ToolLive, .width = 104.0f, .height = 44.0f};
+        const auto middle = [&] { return -0.5f * PairWidth(s.Size().width, s.Beside() ? s.Beside()->width : 0.0f, s.Side(), 12.0f) + 0.5f * s.Size().width; };   // of the main pill
+        for (int i = 0; i < 200; ++i) s.Aim({150.0f, 44.0f}, before ? std::optional(side) : std::nullopt, 1.0f), s.Step(0.01f);
+        float last = middle();
+        CHECK(Near(last, before ? -58.0f : 0.0f));
+        for (int i = 0; i < 200; ++i) {
+            s.Aim({330.0f, 80.0f}, side, 1.0f), s.Step(0.01f);
+            CHECK(middle() >= last - 0.01f && middle() <= 0.01f);
+            last = middle();
+        }
+        CHECK(Near(last, 0.0f));
+    }
+}
+void ItGrowsWithABounceAndShrinksWithout() {
+    IslandSprings s;
+    const auto run = [&](D2D1_SIZE_F size, float& least, float& most) {
+        for (int i = 0; i < 600; ++i) {
+            s.Aim(size, std::nullopt, 1.0f);
+            s.Step(1.0f / 165.0f);
+            least = std::min(least, s.Size().height), most = std::max(most, s.Size().height);
+        }
+    };
+    float least = 1e9f, most = 0.0f;
+    run({380.0f, 184.0f}, least, most);
+    CHECK(most > 184.5f && most < 200.0f && s.Size().height == 184.0f && !s.Moving());
+    least = 1e9f;
+    run({150.0f, 44.0f}, least, most);
+    CHECK(least > 43.5f && s.Size().height == 44.0f);
+    s.Aim({380.0f, 184.0f}, std::nullopt, 1.0f);
+    s.Step(10.0f);                                           // a long gap counts as 50 ms
+    CHECK(s.Size().height < 100.0f && s.Moving());
+    s.Bloom();
+    CHECK(s.Size().width == 0.0f && s.Size().height == 0.0f);
+}
+// Something arrives: a soft push away from the edge of the screen and back, never from one place to another.
+void AnArrivalNudgesTheIsland() {
+    IslandSprings s;
+    float furthest = 0.0f, step = 0.0f, before = 0.0f;
+    const auto run = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            s.Step(1.0f / 144.0f);
+            step = std::max(step, std::fabs(s.Drop() - before));
+            before = s.Drop();
+            furthest = std::max(furthest, before);
+        }
+    };
+    s.Bounce(1.0f);
+    CHECK(s.Drop() == 0.0f && s.Moving());
+    run(10);
+    s.Bounce(1.0f);   // and another one right after
+    run(200);
+    CHECK(furthest > 3.0f && furthest < 7.0f && step < 1.2f);
+    CHECK(s.Drop() == 0.0f && !s.Moving());
+    s.Bounce(-1.0f);  // at the bottom of the screen it goes up
+    run(10);
+    CHECK(s.Drop() < -2.0f);
+}
+void TheSmallPillWaitsForTheIslandToClose() {
+    IslandSprings s;
+    const Activity timer{.kind = IslandKind::ToolLive, .width = 104.0f, .height = 36.0f};
+    for (int i = 0; i < 600; ++i) s.Aim({380.0f, 184.0f}, std::nullopt, 1.0f), s.Step(0.006f);
+    s.Aim({150.0f, 44.0f}, timer, 1.0f);
+    s.Step(0.006f);
+    CHECK(!s.Beside() && s.Side() == 0.0f);                  // still 184 high
+    float at = 0.0f;
+    for (int i = 0; i < 600 && !s.Beside(); ++i) at = s.Size().height, s.Aim({150.0f, 44.0f}, timer, 1.0f), s.Step(0.006f);
+    CHECK(at < 76.0f && at > 60.0f);
+    for (int i = 0; i < 600; ++i) s.Aim({150.0f, 44.0f}, timer, 1.0f), s.Step(0.006f);
+    CHECK(s.Side() == 1.0f && s.Beside() && Near(s.Beside()->height, 44.0, 0.01));   // as tall as the main pill
+    for (int i = 0; i < 600; ++i) s.Aim({150.0f, 44.0f}, std::nullopt, 1.0f), s.Step(0.006f);
+    CHECK(!s.Beside() && s.Side() == 0.0f && !s.Moving());
+}
+
+// Windows' "Animation effects" off: things are simply where they belong, while fades keep their time.
+void WithAnimationsOffNothingTravels() {
+    g_reduceMotion = true;
+    IslandSprings s;
+    s.Aim({380.0f, 184.0f}, std::nullopt, 1.0f);
+    CHECK(!s.Step(0.006f) && s.Size().width == 380.0f && s.Size().height == 184.0f);
+    const Activity timer{.kind = IslandKind::ToolLive, .width = 104.0f, .height = 36.0f};
+    s.Aim({150.0f, 44.0f}, timer, 1.0f), s.Step(0.006f);
+    s.Aim({150.0f, 44.0f}, timer, 1.0f), s.Step(0.006f);
+    CHECK(s.Size().height == 44.0f && s.Side() == 1.0f && s.Beside());
+    s.Aim({150.0f, 44.0f}, std::nullopt, 1.0f), s.Step(0.006f);
+    CHECK(!s.Beside() && !s.Moving());
+
+    Animated place, fade;
+    BeginFrame(500.0);
+    BeginFrame(500.01);
+    place = 0.0f, fade = 0.0f;                               // on screen the frame before
+    CHECK(place.To(10.0f, 0.40f, 0.88f) == 10.0f && !place.Moving());
+    CHECK(fade.To(1.0f, 0.30f) < 0.5f && fade.Moving());
+    CHECK(SpringCurve(0.01f, 0.40f, 0.56f) == 1.0f && Shift(14.0f) == 0.0f);
+    g_reduceMotion = false;
+    CHECK(SpringCurve(0.01f, 0.40f, 0.56f) < 0.5f && Shift(14.0f) == 14.0f);
+}
+
+// At another animation speed everything goes through the same places, only sooner or later.
+void ASpeedMovesEverythingAlike() {
+    const auto run = [](float speed) {
+        g_motionSpeed = speed;
+        IslandSprings s;
+        Animated place;
+        double now = 900.0;
+        BeginFrame(now);
+        place = 0.0f;
+        std::vector<float> seen;
+        for (int i = 0; i < 40; ++i) {
+            BeginFrame(now += 0.008 / speed);
+            s.Aim({380.0f, 184.0f}, std::nullopt, 1.0f);
+            s.Step(0.008f / speed);
+            seen.push_back(s.Size().height);
+            seen.push_back(place.To(100.0f, Springs::kSlide));
+            seen.push_back(MotionSince(900.0, now) * 100.0f);
+        }
+        g_motionSpeed = 1.0f;
+        return seen;
+    };
+    const std::vector<float> usual = run(1.0f);
+    CHECK(usual[1] > 0.0f && usual[1] < 50.0f);
+    for (const float speed : {0.7f, 1.4f}) {
+        const std::vector<float> other = run(speed);
+        float apart = 0.0f;
+        for (size_t i = 0; i < usual.size(); ++i) apart = std::max(apart, std::fabs(usual[i] - other[i]));
+        CHECK(apart < 0.6f);
+        if (apart >= 0.6f) std::printf("  at %.1f times the speed it is up to %.2f away\n", speed, apart);
+    }
+}
+
+void ItDrawsOnlyWhenSomethingIsDue() {
+    // At rest nothing is drawn, and the wait lasts until something is due.
+    Pace p = DecidePace(false, Motion::None, 60.0, 165, 0, 10.0);
+    CHECK(!p.draw && !p.boost && p.waitSec == 50.0);
+    CHECK(DecidePace(false, Motion::None, 10.0, 165, 0, 10.0).draw && DecidePace(false, Motion::None, 9.0, 165, 0, 10.0).draw);
+    // Full motion follows the monitor: showing the frame does the waiting. A lower cap has to wait here.
+    p = DecidePace(false, Motion::Full, 60.0, 165, 0, 10.0);
+    CHECK(p.draw && p.boost && p.waitSec == 0.0);
+    p = DecidePace(true, Motion::None, 60.0, 165, 60, 10.0);
+    CHECK(p.draw && p.boost && Near(p.waitSec, 1 / 60.0));
+    // Gentle motion: every 2nd refresh at 165 Hz, every 4th at 240, every one at 60. 119.88 Hz reads as 119.
+    p = DecidePace(false, Motion::Gentle, 60.0, 165, 0, 10.0);
+    CHECK(p.draw && !p.boost && Near(p.waitSec, 2 / 165.0));
+    CHECK(Near(DecidePace(false, Motion::Gentle, 60.0, 240, 0, 10.0).waitSec, 4 / 240.0));
+    CHECK(Near(DecidePace(false, Motion::Gentle, 60.0, 119, 0, 10.0).waitSec, 2 / 119.0));
+    CHECK(DecidePace(false, Motion::Gentle, 60.0, 60, 0, 10.0).waitSec == 0.0);
+}
+void DeadlinesComeDueOnce() {
+    Deadlines<3> d;
+    CHECK(d.Next() == kForever && !d.Due(1, 1e6));
+    d.At(1, 100.0);
+    d.At(2, 40.0);
+    CHECK(d.Next() == 40.0 && !d.Due(1, 99.0));
+    d.Clear(2);
+    CHECK(d.Next() == 100.0);
+    CHECK(d.Due(1, 5000.0));   // it passed while the PC slept
+    CHECK(!d.Due(1, 5000.0) && d.Next() == kForever);
+}
+void TheClockKnowsWhenItNextTicks() {
+    SYSTEMTIME t = {};
+    t.wSecond = 59, t.wMilliseconds = 750;
+    CHECK(Near(ToNextTick(t, false), 0.25, 0.01) && Near(ToNextTick(t, true), 0.25, 0.01));
+    t.wSecond = 10, t.wMilliseconds = 0;
+    CHECK(Near(ToNextTick(t, false), 50.0, 0.01) && Near(ToNextTick(t, true), 1.0, 0.01));
+}
+void WhatIsDrawnSaysWhenItChanges() {
+    g_drawAgainAt = kForever;
+    DrawAgainAt(20.0);
+    DrawAgainAt(30.0);
+    CHECK(g_drawAgainAt == 20.0);
+    g_drawAgainAt = kForever;
+}
+// The player's position after it stood still for a while, with nothing drawn: playing on starts from where it was.
+void ThePositionDoesNotJumpAfterARest() {
+    Media::State m;
+    m.title = L"A Song", m.endTicks = 2000000000, m.positionTicks = 500000000;
+    CHECK(Near(ShownPositionSec(m), 50.0));
+    g_playbackClock.lastNow -= 5.0;
+    m.playing.reported = true;
+    m.lastUpdatedTicks = GetTickCount64();
+    CHECK(Near(ShownPositionSec(m), 50.0, 0.05));
+}
+
+
+int main() {
+    ItDrawsOnlyWhenSomethingIsDue();
+    DeadlinesComeDueOnce();
+    TheClockKnowsWhenItNextTicks();
+    WhatIsDrawnSaysWhenItChanges();
+    ThePositionDoesNotJumpAfterARest();
+    OnlyARestingPointerOpensIt();
+    PausedMusicGivesWayToTheClock();
+    TheClockTakesOverOnceTheMusicHasFaded();
+    AnAlertThatGoesLeavesItClosed();
+    WhatShowsOverAFullScreenApp();
+    ALargeAlertOpensInPlace();
+    ItGrowsWithABounceAndShrinksWithout();
+    AnArrivalNudgesTheIsland();
+    TheSmallPillWaitsForTheIslandToClose();
+    WithAnimationsOffNothingTravels();
+    ASpeedMovesEverythingAlike();
+    std::printf(g_failures ? "%d check(s) failed\n" : "all island tests passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

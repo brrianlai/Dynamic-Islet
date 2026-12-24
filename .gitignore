@@ -1,0 +1,28 @@
+# Compiler output
+*.o
+*.obj
+*.dll
+*.exe
+*.pdb
+*.ilk
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors and Windows
+.vs/
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+desktop.ini
+
+# Only the built mod itself belongs in dist
+/dist/*
+!/dist/dynamic-islet.wh.cpp
+
+# Notes and logs
+/.superpowers/
+*.log
+*.tmp

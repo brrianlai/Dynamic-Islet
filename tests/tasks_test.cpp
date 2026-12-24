@@ -1,0 +1,88 @@
+// Tests for background work: tasks, signals and queues (see build/build.py --test).
+int g_failures = 0;
+#define CHECK(cond) \
+    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
+
+bool Within(int ms, auto done) {
+    for (int i = 0; i < ms && !done(); ++i) Sleep(1);
+    return done();
+}
+Task<int> Add(int a, int b) {
+    if (a % 20 == 0) co_await Pause(1);   // some finish later, most at once
+    co_return a + b;
+}
+Task<int> Throws() {
+    co_await Pause(1);
+    throw std::runtime_error("no");
+}
+Signal g_ring;
+std::atomic<int> g_sum{0}, g_caught{0}, g_rings{0}, g_quiet{0}, g_left{0};
+
+Task<> Sums() {
+    for (int i = 0; i < 1000; ++i) g_sum += co_await Add(i, 1);
+    try {
+        co_await Throws();
+    } catch (const std::runtime_error&) {
+        ++g_caught;
+    }
+}
+Task<> Listens() {
+    if (!co_await g_ring.Wait(10)) ++g_quiet;   // nobody rang
+    while (co_await g_ring.Wait() && !Tasks::Stopping()) ++g_rings;
+    ++g_left;
+}
+Task<> Sleeps() {
+    if (co_await Pause(60000)) ++g_left;
+}
+
+void ResultsAndErrorsComeBack() {
+    Tasks::Run(Sums());
+    CHECK(Within(30000, [] { return g_caught == 1; }));
+    CHECK(g_sum == 1000 * 999 / 2 + 1000);
+}
+void ASignalWakesOneWaiter() {
+    Tasks::Run(Listens());
+    CHECK(Within(5000, [] { return g_quiet == 1; }));
+    g_ring.Set();
+    CHECK(Within(5000, [] { return g_rings == 1; }));
+}
+// Rung before anyone listens, it is kept: a task never sleeps through news from just before.
+void ASignalIsKept() {
+    static Signal early;
+    static std::atomic<int> heard{0};
+    early.Set();
+    Tasks::Run([]() -> Task<> { if (co_await early.Wait()) ++heard; }());
+    CHECK(Within(1000, [] { return heard == 1; }));
+}
+void AQueueKeepsItsOrder() {
+    static WorkQueue queue;
+    static std::vector<int> done;   // no lock: the queue does one thing at a time
+    static std::atomic<int> count{0};
+    for (int i = 0; i < 200; ++i) {
+        if (i % 3 == 0) queue.Post([i]() -> Task<> { co_await Pause(1); done.push_back(i); ++count; });
+        else if (i % 3 == 1) queue.Post([i] { done.push_back(i); ++count; });
+        else queue.Post([i]() -> Task<> { done.push_back(i); ++count; co_await Throws(); });   // the next one runs anyway
+    }
+    CHECK(Within(30000, [] { return count == 200; }));
+    CHECK(std::is_sorted(done.begin(), done.end()) && done.size() == 200);
+}
+void StoppingEndsEverything() {
+    Tasks::Run(Sleeps());
+    const ULONGLONG at = GetTickCount64();
+    CHECK(Tasks::Stop(3000));
+    CHECK(GetTickCount64() - at < 100);   // also the one that waits for good
+    CHECK(g_left == 2);
+    Tasks::Run(Sums());   // too late: never starts
+    Sleep(20);
+    CHECK(g_caught == 1);
+}
+int main() {
+    Tasks::Start();
+    ResultsAndErrorsComeBack();
+    ASignalWakesOneWaiter();
+    ASignalIsKept();
+    AQueueKeepsItsOrder();
+    StoppingEndsEverything();
+    if (!g_failures) std::printf("all task tests passed\n");
+    return g_failures ? 1 : 0;
+}

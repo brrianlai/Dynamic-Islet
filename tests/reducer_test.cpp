@@ -1,0 +1,541 @@
+// Tests for src/app/reducer.cpp. build/build.py --test stitches the manifest up to the reducer,
+// adds this file and runs the result, so what is tested is the code that ships.
+int g_failures = 0;
+#define CHECK(cond) \
+    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
+
+constexpr int64_t kSec = 10000000;   // media ticks
+Outcome Send(AppState& app, StateEvent e, double now) {
+    return std::visit([&](auto& ev) { return Reducer::Apply(app, std::move(ev), now); }, e);
+}
+
+template <typename T>
+const T* Asked(const Outcome& out) {
+    for (const Effect& e : out.effects) if (const T* found = std::get_if<T>(&e)) return found;
+    return nullptr;
+}
+
+// What the media thread posts `at` ms in, for a song at `pos` seconds.
+Media::Polled Poll(const wchar_t* title, bool playing, double pos, int64_t at, int64_t stamp) {
+    Media::Polled p;
+    p.media.available = true;
+    p.media.playing.reported = playing;
+    p.media.title = title;
+    p.media.artist = L"Artist";
+    p.media.sourceAppUserModelId = L"Player";
+    p.media.positionTicks = static_cast<int64_t>(pos * kSec);
+    p.media.endTicks = 200 * kSec;
+    p.hasTimeline = true;
+    p.rawPosition = p.media.positionTicks;
+    p.stamp = stamp;
+    p.tick = at;
+    return p;
+}
+double ShownAt(const AppState& app, int64_t at) {
+    const Media::State& m = *app.media;
+    return double(m.positionTicks) / kSec + (m.playing.reported ? double(at - m.lastUpdatedTicks) / 1000.0 : 0.0);
+}
+
+void AnIdenticalPollChangesNothing() {
+    for (bool playing : {false, true}) {
+        AppState app;
+        CHECK(Send(app, Poll(L"A", playing, 10, 1000, 7), 1).changed);
+        const Outcome again = Send(app, Poll(L"A", playing, 10, 2500, 7), 2.5);
+        CHECK(!again.changed);
+        CHECK(!again.newTrack);
+    }
+}
+void NewTrackOnlyWhenOneStarts() {
+    AppState app;
+    CHECK(!Send(app, Poll(L"A", false, 0, 1000, 1), 1).newTrack);
+    CHECK(Send(app, Poll(L"A", true, 0, 2000, 2), 2).newTrack);
+    CHECK(app.media->titleChangedAt == 2);
+    CHECK(!Send(app, Poll(L"A", true, 1, 3000, 3), 3).newTrack);
+    CHECK(Send(app, Poll(L"B", true, 0, 4000, 4), 4).newTrack);
+    CHECK(app.media->titleChangedAt == 4);
+}
+void ASongStartsOnce() {
+    AppState app;
+    Send(app, Poll(L"A", false, 0, 1000, 1), 1);
+    CHECK(app.media->songStartedAt < 0);                 // not heard yet
+    Send(app, Poll(L"A", true, 0, 2000, 2), 2);
+    CHECK(app.media->songStartedAt == 2);
+    Send(app, Poll(L"A", false, 1, 3000, 3), 3);
+    Send(app, Poll(L"A", true, 1, 9000, 4), 9);
+    CHECK(app.media->songStartedAt == 2);                // playing on is not a new start
+    Send(app, Poll(L"B", true, 0, 10000, 5), 10);
+    CHECK(app.media->songStartedAt == 10);
+}
+void PickingASourceIsNotANewTrack() {
+    AppState app;
+    Send(app, Poll(L"A", true, 0, 1000, 1), 1);
+    Media::Polled other = Poll(L"B", true, 0, 2000, 1);
+    other.media.sourceAppUserModelId = L"Other";
+    other.userSwitch = true;
+    const Outcome out = Send(app, other, 2);
+    CHECK(out.changed);
+    CHECK(!out.newTrack);
+    CHECK(app.media->titleChangedAt == 1);
+    // The same player moving to its next song right after a pick is still a new track.
+    Media::Polled next = Poll(L"C", true, 0, 3000, 2);
+    next.media.sourceAppUserModelId = L"Other";
+    next.userSwitch = true;
+    CHECK(Send(app, next, 3).newTrack);
+}
+void ABackwardsJumpWaitsForASecondPoll() {
+    AppState app;
+    Send(app, Poll(L"A", true, 50, 0, 1), 0);
+    Send(app, Poll(L"A", true, 20, 1500, 2), 1.5);          // jitter or a seek? hold
+    CHECK(std::fabs(ShownAt(app, 1500) - 51.5) < 0.01);
+    Send(app, Poll(L"A", true, 21.5, 3000, 3), 3);          // moved on from there: a seek
+    CHECK(std::fabs(ShownAt(app, 3000) - 21.5) < 0.01);
+}
+void JitterThatGoesAwayIsNeverShown() {
+    AppState app;
+    Send(app, Poll(L"A", true, 50, 0, 1), 0);
+    Send(app, Poll(L"A", true, 20, 1500, 2), 1.5);
+    Send(app, Poll(L"A", true, 53, 3000, 3), 3);
+    CHECK(std::fabs(ShownAt(app, 3000) - 53) < 0.01);
+    CHECK(app.report.pendingSeek == -1);
+}
+void AForwardSeekShowsAtOnce() {
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    Send(app, Poll(L"A", true, 90, 1500, 2), 1.5);
+    CHECK(std::fabs(ShownAt(app, 1500) - 90) < 0.01);
+}
+void ALocalSeekHoldsUntilThePlayerReports() {
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    const Outcome out = Send(app, Media::Seeked{100 * kSec, 1000}, 1);
+    CHECK(out.changed && Asked<Media::SeekTo>(out) && Asked<Media::SeekTo>(out)->position == 100 * kSec);
+    CHECK(app.media->seeks == 1);
+    Send(app, Poll(L"A", true, 10, 1500, 1), 1.5);          // the player hasn't said anything new
+    CHECK(std::fabs(ShownAt(app, 1500) - 100.5) < 0.01);
+    CHECK(app.media->seeks == 1);
+}
+void ASeekWhilePausedStays() {
+    AppState app;
+    Send(app, Poll(L"A", false, 10, 0, 1), 0);
+    Send(app, Media::Seeked{100 * kSec, 1000}, 1);
+    Send(app, Poll(L"A", false, 10, 1500, 1), 1.5);         // it still says what it said before
+    CHECK(app.media->positionTicks == 100 * kSec);
+    Send(app, Poll(L"A", false, 100, 3000, 2), 3);
+    CHECK(app.media->positionTicks == 100 * kSec);
+    Send(app, Poll(L"A", false, 40, 4500, 3), 4.5);         // moved in the player itself
+    CHECK(app.media->positionTicks == 40 * kSec);
+}
+void AClickStaysWithItsPlayer() {
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    Send(app, Media::Pressed{Media::Button::PlayPause}, 1);
+    Media::Polled other = Poll(L"B", true, 5, 1200, 1);
+    other.media.sourceAppUserModelId = L"other.player";
+    Send(app, std::move(other), 1.2);
+    CHECK(!app.media->playing.wanted && app.media->playing.Shown());
+}
+void TwoQuickClicksDontFlicker() {
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    Send(app, Media::Pressed{Media::Button::PlayPause}, 1);
+    Send(app, Media::Pressed{Media::Button::PlayPause}, 1.1);   // playing again
+    Send(app, Poll(L"A", true, 11, 1200, 1), 1.2);              // from before either
+    Send(app, Poll(L"A", false, 11, 1300, 2), 1.3);             // the first arrives
+    CHECK(app.media->playing.Shown());
+    Send(app, Poll(L"A", true, 11, 1500, 3), 1.5);
+    Send(app, Poll(L"A", true, 13, 3200, 3), 3.2);
+    CHECK(!app.media->playing.wanted && app.media->playing.Shown());
+}
+void PlayAnswersTheClickAtOnce() {
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    const Outcome out = Send(app, Media::Pressed{Media::Button::PlayPause}, 1);
+    const auto* asked = Asked<Media::Transport>(out);
+    CHECK(out.changed && out.effects.size() == 1 && asked && asked->button == Media::Button::PlayPause);
+    CHECK(!app.media->playing.Shown() && app.media->playing.reported);
+    Send(app, Poll(L"A", true, 11, 1500, 2), 1.5);          // the player hasn't got to it yet
+    CHECK(!app.media->playing.Shown());
+    CHECK(!Reducer::Expire(app, 2.9) && Reducer::Expire(app, 3.1));
+    CHECK(app.media->playing.Shown());                      // it never did: back to what it says
+    Send(app, Media::Pressed{Media::Button::PlayPause}, 4);
+    Send(app, Poll(L"A", false, 13, 4500, 3), 4.5);
+    CHECK(!app.media->playing.wanted && !app.media->playing.Shown());
+}
+void ShuffleAndRepeatAnswerToo() {
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    const Outcome shuffle = Send(app, Media::Pressed{Media::Button::Shuffle}, 1);
+    CHECK(app.media->shuffle.Shown() && Asked<Media::SetShuffle>(shuffle) && Asked<Media::SetShuffle>(shuffle)->on);
+    for (int mode : {2, 1, 0}) {                            // off, the list, this song
+        const Outcome repeat = Send(app, Media::Pressed{Media::Button::Repeat}, 1);
+        CHECK(app.media->repeat.Shown() == mode && Asked<Media::SetRepeat>(repeat) && Asked<Media::SetRepeat>(repeat)->mode == mode);
+    }
+    Send(app, Media::Pressed{Media::Button::Repeat}, 1);
+    CHECK(!Reducer::Expire(app, 3.9) && Reducer::Expire(app, 4.1));
+    CHECK(!app.media->shuffle.Shown() && app.media->repeat.Shown() == 0);
+}
+void ASkipSaysWhichWayTheSongsGo() {
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    const Outcome out = Send(app, Media::Pressed{Media::Button::Previous}, 1);
+    CHECK(Asked<Media::Transport>(out) && Asked<Media::Transport>(out)->button == Media::Button::Previous);
+    Send(app, Poll(L"B", true, 0, 1500, 2), 1.5);
+    CHECK(app.media->skips.direction == -1 && app.media->skips.at == 1);    // still known when the song comes
+    const Outcome key = Send(app, Media::KeySkipped{true}, 5);              // Windows passes a media key on by itself
+    CHECK(key.effects.empty() && app.media->skips.direction == 1 && app.media->skips.at == 5);
+}
+void MediaGoneClears() {
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    CHECK(Send(app, Media::Polled{}, 1).changed);
+    CHECK(!app.media->available);
+    CHECK(!Send(app, Media::Polled{}, 2).changed);
+}
+void SourcesKeptWhenUnreadable() {
+    AppState app;
+    Media::Polled p = Poll(L"A", true, 0, 0, 1);
+    p.sources = std::vector<Media::SourceInfo>{{.aumid = L"Player", .name = L"Player"}};
+    Send(app, p, 0);
+    Send(app, Poll(L"A", true, 0, 1500, 1), 1.5);
+    CHECK(app.mediaSources->size() == 1);
+}
+
+Alerts::NotificationSnapshot Toast(const wchar_t* app, const wchar_t* body) {
+    Alerts::NotificationSnapshot n;
+    n.active = true;
+    n.app = app;
+    n.body = body;
+    return n;
+}
+void NotificationsFoldAndQueue() {
+    AppState app;
+    CHECK(Send(app, Alerts::NotificationsArrived{{Toast(L"Mail", L"1")}}, 0).wake == Wake::Pop);
+    Send(app, Alerts::NotificationsArrived{{Toast(L"Mail", L"2")}}, 1);
+    CHECK(app.alerts->notification.count == 2);
+    CHECK(app.alerts->notification.body == L"2");
+    Send(app, Alerts::NotificationsArrived{{Toast(L"Chat", L"3")}}, 2);
+    CHECK(app.alerts->notification.app == L"Mail");
+    CHECK(app.alerts->notification.expiresAt == 2 + kQueuedNotificationSeconds);
+    CHECK(!Reducer::Expire(app, 4.4));
+    CHECK(Reducer::Expire(app, 4.5));
+    CHECK(app.alerts->notification.app == L"Chat");
+    CHECK(app.alerts->notification.expiresAt == 4.5 + Alerts::Times{}.toRead);
+    CHECK(Send(app, Alerts::NotificationDismissed{}, 5).changed);
+    CHECK(!app.alerts->notification.active);
+}
+// While the island is open they wait, however long that is, and then come one after another.
+void NotificationsWaitForAnOpenIsland() {
+    AppState app;
+    using namespace Alerts;
+    Send(app, AlertsHeld{true}, 0);
+    CHECK(Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 1).wake == Wake::None);
+    Send(app, NotificationsArrived{{Toast(L"Chat", L"2")}}, 100);
+    Send(app, NotificationsArrived{{Toast(L"Mail", L"3")}}, 200);   // one for each app, the latest last
+    CHECK(!app.alerts->notification.active && app.alerts->toasts.size() == 2);
+    CHECK(!Reducer::Expire(app, 500) && Reducer::NextExpiry(app) == kForever);
+    CHECK(Send(app, AlertsHeld{false}, 500).wake == Wake::Pop);
+    CHECK(app.alerts->notification.app == L"Chat" && app.alerts->notification.expiresAt == 500 + kQueuedNotificationSeconds);
+    CHECK(app.alerts->notification.arrivedAt == 100);
+    CHECK(Reducer::Expire(app, 503));
+    CHECK(app.alerts->notification.body == L"3" && app.alerts->notification.count == 2 && app.alerts->notification.expiresAt == 503 + Alerts::Times{}.toRead);
+    // One that is up when the island opens isn't lost either. With none waiting nothing happens.
+    Send(app, AlertsHeld{true}, 504);
+    CHECK(!app.alerts->notification.active && app.alerts->toasts.size() == 1);
+    Send(app, AlertsHeld{false}, 600);
+    CHECK(app.alerts->notification.body == L"3");
+    Send(app, NotificationDismissed{}, 601);
+    Send(app, AlertsHeld{true}, 602);
+    CHECK(Send(app, AlertsHeld{false}, 603).wake == Wake::None && !app.alerts->notification.active);
+    // Cleared while they wait, they are gone.
+    Send(app, AlertsHeld{true}, 604);
+    Send(app, NotificationsArrived{{Toast(L"Mail", L"4")}}, 605);
+    Send(app, NotificationsCleared{}, 606);
+    Send(app, AlertsHeld{false}, 607);
+    CHECK(!app.alerts->notification.active);
+    CHECK(NotificationAge(5) == L"now" && NotificationAge(59) == L"now" && NotificationAge(125) == L"2m" && NotificationAge(7300) == L"2h");
+}
+// Pointed at, an alert that is to be read has time left for a click. Those that waited for the island make way for it again.
+void AnAlertIsThereForThePointer() {
+    using namespace Alerts;
+    AppState app;
+    Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 0);
+    Send(app, AlertPointed{true}, 5.5);
+    CHECK(app.alerts->notification.expiresAt == 5.5 + kReturnSeconds);
+    CHECK(Reducer::Expire(app, 7.5) && !app.alerts->notification.active);
+    app = {};
+    Send(app, AlertsHeld{true}, 0);
+    Send(app, StatusRaised{StatusKind::BatteryLow, BatteryTitle(20), L"", 20}, 1);
+    for (const wchar_t* from : {L"Mail", L"Chat"}) Send(app, NotificationsArrived{{Toast(from, L"1")}}, 2);
+    Send(app, AlertsHeld{false}, 10);
+    Send(app, AlertPointed{true, true}, 11);
+    CHECK(Reducer::Expire(app, 16));   // the battery has had its time, and the two others wait again
+    CHECK(app.alerts->held && !app.alerts->status.active && !app.alerts->notification.active && app.alerts->toasts.size() == 2 && app.alerts->toasts[0].app == L"Mail");
+    Send(app, AlertPointed{false}, 17);
+    Send(app, AlertsHeld{false}, 20);
+    CHECK(app.alerts->notification.app == L"Mail");
+    CHECK(Reducer::Expire(app, 23) && app.alerts->notification.app == L"Chat" && !app.alerts->held);   // not pointed at: the next
+}
+// So does a low battery, unless it is out of date by then. What else there is about the battery only passes.
+void ALowBatteryWaitsForAnOpenIsland() {
+    using namespace Alerts;
+    const StatusRaised low{StatusKind::BatteryLow, BatteryTitle(20), L"Click", 20};
+    AppState app;
+    Send(app, BatteryRead{{20, false, false}}, 0);
+    Send(app, AlertsHeld{true}, 0);
+    CHECK(Send(app, low, 1).wake == Wake::None && !app.alerts->status.active);
+    Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 2);
+    Send(app, StatusRaised{StatusKind::Bluetooth, L"Connected", L"Headphones"}, 3);
+    Reducer::Expire(app, 100);
+    Send(app, BatteryRead{{17, false, false}}, 300);
+    CHECK(!Reducer::Expire(app, 400));
+    CHECK(Send(app, AlertsHeld{false}, 500).wake == Wake::Pop);
+    CHECK(app.alerts->status.active && app.alerts->status.percent == 17 && app.alerts->status.title == BatteryTitle(17));
+    CHECK(app.alerts->status.expiresAt == 500 + Alerts::Times{}.toRead);
+    CHECK(app.alerts->notification.active && app.alerts->notification.expiresAt == app.alerts->status.expiresAt + Alerts::Times{}.toRead);
+    // Plugged in meanwhile
+    app = {};
+    Send(app, AlertsHeld{true}, 0);
+    Send(app, low, 1);
+    Send(app, BatteryRead{{20, true, false}}, 2);
+    CHECK(Send(app, AlertsHeld{false}, 3).wake == Wake::None && !app.alerts->status.active);
+    // The energy saver, on and off again
+    Send(app, BatteryRead{{50, false, true}}, 4);
+    Send(app, AlertsHeld{true}, 4);
+    Send(app, StatusRaised{StatusKind::LowPower, BatteryTitle(50), L"On", 50}, 5);
+    Send(app, BatteryRead{{50, false, false}}, 6);
+    Send(app, AlertsHeld{false}, 7);
+    CHECK(!app.alerts->status.active);
+    Send(app, AlertsHeld{true}, 8);
+    Send(app, StatusRaised{StatusKind::Charging, L"Charging", L"50%", 50}, 9);
+    CHECK(app.alerts->status.active);
+}
+// A music player tells Windows of every song. The island shows the song already.
+void ThePlayersOwnNotificationsAreLeftOut() {
+    AppState app;
+    app.media.Edit().sourceAppUserModelId = L"Music.App";
+    app.media.Edit().shuffleSupported = true;
+    Alerts::NotificationSnapshot song = Toast(L"Music", L"A Song"), mail = Toast(L"Mail", L"1");
+    song.aumid = L"Music.App";
+    mail.aumid = L"Mail.App";
+    CHECK(!Send(app, Alerts::NotificationsArrived{{song}}, 0).changed);
+    CHECK(!app.alerts->notification.active);
+    CHECK(Send(app, Alerts::NotificationsArrived{{song, mail}}, 1).changed);
+    CHECK(app.alerts->notification.app == L"Mail" && app.alerts->toasts.empty());
+    // Apple Music offers neither shuffle nor repeat.
+    AppState apple;
+    apple.media.Edit().sourceAppUserModelId = song.aumid = L"AppleInc.AppleMusicWin_nzyj5cx40ttqa!App";
+    CHECK(!Send(apple, Alerts::NotificationsArrived{{song}}, 0).changed);
+    song.aumid = L"Music.App";
+    // A browser that plays something also has the mail and the chats.
+    AppState browsing;
+    browsing.media.Edit().sourceAppUserModelId = L"Music.App";
+    CHECK(Send(browsing, Alerts::NotificationsArrived{{song}}, 0).changed);
+}
+void TheQueueIsBounded() {
+    AppState app;
+    for (int i = 0; i < 20; ++i) Send(app, Alerts::NotificationsArrived{{Toast(std::to_wstring(i).c_str(), L"")}}, 0);
+    CHECK(app.alerts->toasts.size() == kMaxQueuedToasts);
+    CHECK(app.alerts->toasts.back().app == L"19");
+    Send(app, Alerts::NotificationsCleared{}, 1);
+    CHECK(app.alerts->toasts.empty() && !app.alerts->notification.active);
+}
+void CapsLockPopsOnceAndFollowsPresses() {
+    AppState app;
+    CHECK(Send(app, Alerts::CapsLockPressed{true}, 0).wake == Wake::Pop);
+    const Outcome second = Send(app, Alerts::CapsLockPressed{false}, 1);
+    CHECK(second.changed);                 // the pill must redraw on every press
+    CHECK(second.wake == Wake::None);
+    CHECK(!app.alerts->capsLock.capsOn && app.alerts->capsLock.shownAt == 0);
+    CHECK(!Reducer::Expire(app, 4));      // the press at 1 extended it
+    CHECK(Reducer::Expire(app, 4.5));
+    CHECK(Send(app, Alerts::CapsLockPressed{false}, 5).wake == Wake::Quiet);
+}
+void LyricsForAnotherSongAreDropped() {
+    AppState app;
+    Send(app, Poll(L"A", true, 0, 0, 1), 0);
+    CHECK(!Send(app, Lyrics::LyricsChanged{{.hasData = true, .matchedTitle = L"B", .matchedArtist = L"Artist"}}, 1).changed);
+    CHECK(Send(app, Lyrics::LyricsChanged{{.hasData = true, .matchedTitle = L"A", .matchedArtist = L"Artist"}}, 1).changed);
+    CHECK(app.lyrics->hasData);
+}
+void OneAlertAtATime() {
+    AppState app;
+    Alerts::NotificationsArrived mail;
+    mail.items.push_back({.active = true, .app = L"Mail", .title = L"Hello"});
+    Send(app, std::move(mail), 0);
+    Send(app, Alerts::CapsLockPressed{true}, 3);
+    CHECK(app.alerts->notification.expiresAt >= app.alerts->capsLock.expiresAt + kReturnSeconds);   // it comes back for a moment
+    Send(app, Alerts::OutputChanged{L"Headset"}, 5);
+    CHECK(app.alerts->output.active && !app.alerts->capsLock.active);   // the latest of these two
+    CHECK(app.alerts->notification.expiresAt >= app.alerts->output.expiresAt + kReturnSeconds);
+    Send(app, Alerts::CapsLockPressed{false}, 6);
+    CHECK(!app.alerts->output.active && app.alerts->capsLock.active);
+}
+// Two settings say how long they stay: one for what is seen at a glance, one for what has to be read.
+void EveryAlertStaysAsLongAsTheSettingsSay() {
+    using namespace Alerts;
+    CHECK(Times{}.quick == 3.5 && Times{}.toRead == 6.0);
+    for (const Times times : {Times{2.0, 12.0}, Times{8.0, 3.0}}) {
+        AppState app;
+        Send(app, AlertTimesSet{times}, 0);
+        Send(app, CapsLockPressed{true}, 100);
+        CHECK(app.alerts->capsLock.expiresAt == 100 + times.quick);
+        Send(app, OutputChanged{L"Headset"}, 200);
+        CHECK(app.alerts->output.expiresAt == 200 + times.quick);
+        for (const StatusKind kind : {StatusKind::Charging, StatusKind::Charged, StatusKind::Bluetooth, StatusKind::Usb}) {
+            Send(app, StatusRaised{kind, L"", L"", 20}, 300);
+            CHECK(app.alerts->status.expiresAt == 300 + times.quick);
+        }
+        for (const StatusKind kind : {StatusKind::BatteryLow, StatusKind::LowPower}) {
+            Send(app, StatusRaised{kind, L"", L"", 20}, 300);
+            CHECK(app.alerts->status.expiresAt == 300 + times.toRead);
+        }
+        Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 400);
+        CHECK(app.alerts->notification.expiresAt == 400 + times.toRead);
+        Send(app, NotificationsArrived{{Toast(L"Chat", L"2")}}, 400);   // with one behind it, no longer than it takes to read
+        CHECK(app.alerts->notification.expiresAt == 400 + kQueuedNotificationSeconds);
+    }
+}
+void DismissingTakesEveryAlertDown() {
+    AppState app;
+    Alerts::NotificationsArrived mail;
+    mail.items.push_back({.active = true, .app = L"Mail", .title = L"Hello"});
+    Send(app, std::move(mail), 0);
+    Send(app, Alerts::OutputChanged{L"Headset"}, 1);
+    Send(app, Alerts::StatusRaised{Alerts::StatusKind::Charging, L"Charging", L"64%", 64}, 1);
+    Send(app, Alerts::AlertsDismissed{}, 2);
+    CHECK(!app.alerts->notification.active && !app.alerts->capsLock.active && !app.alerts->output.active && !app.alerts->status.active);
+}
+void TheSameOutputIsAnnouncedOnce() {
+    AppState app;
+    CHECK(Send(app, Alerts::OutputChanged{L"Headset"}, 0).changed);
+    CHECK(!Send(app, Alerts::OutputChanged{L"Headset"}, 1).changed);
+    CHECK(Send(app, Alerts::OutputChanged{L"Speakers"}, 1).changed);
+}
+void SystemReadingsArrive() {
+    AppState app;
+    System::Readings r;
+    r.valid = true;
+    r.cpu = 42.0f;
+    const Outcome out = Send(app, System::Sampled{r}, 1.0);
+    CHECK(out.changed && out.wake == Wake::None && app.system->valid && app.system->cpu == 42.0f);
+}
+void SystemReadingsAreKeptForAMinute() {
+    AppState app;
+    for (int i = 0; i < 100; ++i) Send(app, System::Sampled{{.valid = true, .cpu = static_cast<float>(i)}}, 1000.0 + i);
+    const std::vector<System::Past>& past = app.system->past;
+    CHECK(past.back().level[System::kCpu] == 99.0f && past.back().at == 1099.0);
+    CHECK(1099.0 - past.front().at >= System::kMinute && past.size() < 70);
+    Send(app, System::Sampled{}, 1100.0);   // not measured yet
+    CHECK(app.system->past.back().at == 1099.0);
+    Send(app, System::Sampled{{.valid = true}}, 9000.0);   // the page was closed for long
+    CHECK(app.system->past.size() == 1);
+}
+
+void ALowBatteryBeatsAndThenRests() {
+    using namespace Alerts;
+    CHECK(BeatsIn(Times{}.toRead) == 4.0f && BeatsIn(4.0) == 2.0f && BeatsIn(5.0) == 3.0f && BeatsIn(1.0) == 1.0f);
+    for (const double seconds : {4.0, 5.0, 6.0, 8.0, 10.0, 15.0, 20.0}) {   // as in the settings
+        const float beats = BeatsIn(seconds), over = kFirstBeat + kBeatEvery * beats;
+        CHECK(LowBatteryBeat(0.3f, beats).ring == 0.0f);   // still coming up
+        CHECK(over <= seconds + 0.001 && LowBatteryBeat(over + 0.01f, beats).ring == 0.0f);   // none is cut off
+        float ring = 0.0f, jump = 0.0f;
+        int count = 0;
+        Beat last;
+        for (float t = 0.0f; t < seconds; t += 0.01f) {
+            const Beat b = LowBatteryBeat(t, beats);
+            ring = std::max(ring, b.ring);
+            jump = std::max(jump, std::fabs(b.ring - last.ring));
+            count += b.ring > 0.3f && last.ring <= 0.3f;
+            last = b;
+        }
+        CHECK(ring > 0.6f && jump < 0.12f && count == static_cast<int>(beats));   // nothing blinks
+    }
+}
+
+// The loop sleeps until then, so nothing that ends by itself may be missing.
+void TheNextToEndIsKnown() {
+    AppState app;
+    CHECK(Reducer::NextExpiry(app) == kForever);
+    app.alerts.Edit().status = {.active = true, .expiresAt = 100.0};
+    app.alerts.Edit().output = {.active = false, .expiresAt = 5.0};
+    CHECK(Reducer::NextExpiry(app) == 100.0);
+    app.media.Edit().available = true;
+    Send(app, Media::Pressed{Media::Button::PlayPause}, 8.0);
+    CHECK(Reducer::NextExpiry(app) == 8.0 + Media::kPlayPatience);
+    Send(app, VolumeDragged{0.5f, false}, 8.2);
+    CHECK(Reducer::NextExpiry(app) == 8.0 + Media::kPlayPatience);   // a held slider never gives up
+    Send(app, VolumeDragged{0.5f, true}, 8.2);
+    CHECK(Reducer::NextExpiry(app) == 8.2 + kVolumePatience);
+    // Each is over right after its time, and then no longer counts: otherwise the loop would never rest.
+    double at = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        const double next = Reducer::NextExpiry(app);
+        CHECK(next > at && next < kForever && !Reducer::Expire(app, next - 0.001));
+        Reducer::Expire(app, next + 0.001);
+        at = next;
+    }
+    CHECK(Reducer::NextExpiry(app) == kForever && !app.alerts->status.active && !app.media->playing.wanted && !app.audio->level.wanted);
+}
+
+// An alert that was flicked away makes room at once: what waited under it gets its own time from then on, not what was
+// added for the wait. Something else that comes up arrives with a bump; the island going back to small doesn't.
+void WhatWasUnderAFlickedAlertGetsItsTime() {
+    using namespace Alerts;
+    AppState app;
+    Send(app, AlertsHeld{true}, 0);
+    Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 1);
+    Send(app, StatusRaised{.kind = StatusKind::BatteryLow, .percent = 9}, 1);
+    Send(app, AlertsHeld{false}, 10);
+    CHECK(app.alerts->notification.expiresAt > 20.0);
+    CHECK(Send(app, QuickDismissed{.status = true}, 11).wake == Wake::Pop);
+    CHECK(!app.alerts->status.active && std::fabs(app.alerts->notification.expiresAt - 17.0) < 0.01);
+    CHECK(Send(app, NotificationDismissed{}, 12).wake == Wake::None);
+    // One that was nearly over is still there for long enough to be seen.
+    Send(app, NotificationsArrived{{Toast(L"Mail", L"2")}}, 20);
+    Send(app, CapsLockPressed{true}, 25);
+    Send(app, QuickDismissed{.capsLock = true}, 26);
+    CHECK(std::fabs(app.alerts->notification.expiresAt - 28.0) < 0.01);
+    Send(app, NotificationsArrived{{Toast(L"Chat", L"3")}}, 26.5);
+    CHECK(Send(app, NotificationDismissed{}, 27).wake == Wake::Pop && app.alerts->notification.active);
+    Send(app, NotificationDismissed{}, 28);
+    Send(app, CapsLockPressed{true}, 30);
+    CHECK(Send(app, QuickDismissed{.capsLock = true}, 31).wake == Wake::None);
+}
+
+int main() {
+    WhatWasUnderAFlickedAlertGetsItsTime();
+    TheNextToEndIsKnown();
+    ALowBatteryBeatsAndThenRests();
+    AnIdenticalPollChangesNothing();
+    NewTrackOnlyWhenOneStarts();
+    ASongStartsOnce();
+    PickingASourceIsNotANewTrack();
+    ABackwardsJumpWaitsForASecondPoll();
+    JitterThatGoesAwayIsNeverShown();
+    AForwardSeekShowsAtOnce();
+    ALocalSeekHoldsUntilThePlayerReports();
+    ASeekWhilePausedStays();
+    AClickStaysWithItsPlayer();
+    TwoQuickClicksDontFlicker();
+    PlayAnswersTheClickAtOnce();
+    ShuffleAndRepeatAnswerToo();
+    ASkipSaysWhichWayTheSongsGo();
+    MediaGoneClears();
+    SourcesKeptWhenUnreadable();
+    NotificationsFoldAndQueue();
+    NotificationsWaitForAnOpenIsland();
+    ALowBatteryWaitsForAnOpenIsland();
+    AnAlertIsThereForThePointer();
+    ThePlayersOwnNotificationsAreLeftOut();
+    TheQueueIsBounded();
+    CapsLockPopsOnceAndFollowsPresses();
+    LyricsForAnotherSongAreDropped();
+    DismissingTakesEveryAlertDown();
+    TheSameOutputIsAnnouncedOnce();
+    OneAlertAtATime();
+    EveryAlertStaysAsLongAsTheSettingsSay();
+    SystemReadingsArrive();
+    SystemReadingsAreKeptForAMinute();
+    std::printf(g_failures ? "%d check(s) failed\n" : "all reducer tests passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

@@ -1,0 +1,474 @@
+// Runs the island's own loop on a desktop nobody sees and counts the frames it draws (see build/build.py --test).
+int g_failures = 0, g_last = 0;
+#define CHECK(cond) \
+    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s (%d frames)\n", __func__, __LINE__, #cond, g_last); } } while (0)
+// The timer, stopwatch and reminders are in the state the clicks change.
+Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
+
+HDESK g_desk = nullptr;
+// Its own, so that the parts which run at the same time don't cover each other.
+std::wstring DesktopName() { return std::format(L"IslandLoop-{}", GetCurrentProcessId()); }
+int Frames(double seconds) {
+    const auto count = [] { return std::atomic_ref(g_frame.number).load(); };
+    const uint64_t before = count();
+    Sleep(static_cast<DWORD>(seconds * 1000));
+    return g_last = static_cast<int>(count() - before);
+}
+// Waits until nothing moves any more: no frame for half a second.
+bool Settles() {
+    for (int i = 0; i < 30; ++i) if (Frames(0.5) == 0) return true;
+    return false;
+}
+void Change(auto&& change) {
+    {
+        std::lock_guard lock(g_settingsMutex);
+        auto next = std::make_shared<Settings>(*g_publishedSettings);
+        change(*next);
+        g_publishedSettings = std::move(next);
+    }
+    RequestFrame();
+}
+// The window does it, between two frames.
+void OnWindow(const std::function<void()>& what) { SendMessageTimeoutW(g_hwnd, WM_APP + 99, 0, reinterpret_cast<LPARAM>(&what), SMTO_NORMAL, 3000, nullptr); }
+void Pin(bool open) { OnWindow([=] { g_store.view.pinnedExpanded = open; }); }
+LRESULT CALLBACK TestWndProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
+    if (msg != WM_APP + 99) return OverlayWndProc(hwnd, msg, w, l);
+    (*reinterpret_cast<const std::function<void()>*>(l))();
+    RequestFrame();
+    return 0;
+}
+
+void AStillIslandDrawsNothing() {
+    CHECK(IsWindowVisible(g_hwnd));
+    CHECK(Frames(1.5) <= 1);   // the minute may change
+    Pin(true);
+    CHECK(Frames(0.5) > 10);   // it opens
+    Sleep(4000);               // and the page dots go
+    CHECK(Settles() && Frames(1.0) <= 1);
+    Pin(false);
+    CHECK(Settles());
+}
+void APausedPlayerDrawsNothing() {
+    Pin(true);
+    Media::Polled poll;
+    poll.media.available = true;
+    poll.media.title = L"A Song", poll.media.artist = L"Someone", poll.media.endTicks = 2000000000;
+    poll.tick = GetTickCount64();
+    PostEvent(std::move(poll));
+    OnWindow([] { GoToTab(Tab::Media); });
+    CHECK(Frames(0.5) > 10);
+    Sleep(4000);               // and the page dots go
+    CHECK(Settles() && Frames(1.0) <= 1);
+    // It only stood still: the play button answers with a movement.
+    OnWindow([] { g_store.pointer.pressed = Spot{HitKind::Transport, 1}; });
+    CHECK(Frames(0.4) > 4);
+    OnWindow([] { g_store.pointer.pressed = Spot{}; });
+    Pin(false);
+    CHECK(Settles());
+}
+void AnAlertComesAndGoes() {
+    PostEvent(Alerts::AlertTimesSet{{.quick = 6.0}});   // so that a busy PC gets to look at it
+    PostEvent(Alerts::CapsLockPressed{true});
+    CHECK(Frames(0.5) > 10);
+    CHECK(CurrentState()->alerts->capsLock.active);
+    CHECK(Settles() && Frames(1.0) <= 1 && CurrentState()->alerts->capsLock.active);   // it just sits there
+    Sleep(4500);                                                                       // until its time is up
+    CHECK(Settles() && !CurrentState()->alerts->capsLock.active);
+}
+void ClocksTickOnTime() {
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(60000), L""); });
+    Settles();
+    const int timer = Frames(3.0);
+    CHECK(timer >= 2 && timer <= 8);
+    OnWindow([] { Tools::ResetTimer(); });
+    Settles();
+    OnWindow([] { Tools::ToggleStopwatch(); });   // with its hundredths, but no more pictures than those need
+    Sleep(1500);
+    const int stopwatch = Frames(1.0);
+    CHECK(stopwatch >= 12 && stopwatch <= 45);
+    OnWindow([] { Tools::ClearStopwatch(); });
+    Settles();
+    Change([](Settings& s) { s.secondsCollapsed = true; });
+    Frames(1.5);
+    const int clock = Frames(3.0);
+    CHECK(clock >= 2 && clock <= 8);
+    Change([](Settings& s) { s.secondsCollapsed = false; });
+    CHECK(Settles());
+}
+void HiddenItSleepsAndATimerStillRings() {
+    OnWindow([] { g_store.view.manuallyHidden = true; });
+    Sleep(200);
+    CHECK(!IsWindowVisible(g_hwnd) && Frames(0.5) == 0);
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(700), L""); });
+    Sleep(1200);
+    static bool s_rang;
+    OnWindow([] { s_rang = !ToolsNow().alerts.empty(); });
+    CHECK(s_rang && !IsWindowVisible(g_hwnd));
+    OnWindow([] { g_store.view.manuallyHidden = false; });
+    CHECK(Frames(0.5) > 10 && IsWindowVisible(g_hwnd));
+    OnWindow([] { ToolsNow().alerts.clear(); });
+    CHECK(Settles());
+}
+
+void CapsLockStaysOutOfGames() {
+    Change([](Settings& s) { s.capsLock = true; });
+    static bool s_wanted, s_inGame;
+    OnWindow([] {   // in one go: the loop looks for full-screen apps itself
+        s_wanted = CapsLockWanted();
+        g_store.view.isFullscreen = true;
+        s_inGame = CapsLockWanted();
+        g_store.view.isFullscreen = false;
+    });
+    CHECK(s_wanted && !s_inGame && CapsLockWanted());
+}
+
+// The pointer was on the menu, not on the island: it waits a few seconds for it, then closes.
+void ShowLyricsKeepsItOpenForAWhile() {
+    static bool s_open;
+    const auto open = [] {
+        OnWindow([] { s_open = g_pillClientRect.bottom - g_pillClientRect.top > 150.0f; });
+        return s_open;
+    };
+    Media::Polled poll;
+    poll.media.available = poll.media.shuffleSupported = true;
+    poll.media.title = L"A Song", poll.media.artist = L"Someone", poll.media.endTicks = 2000000000;
+    poll.tick = GetTickCount64();
+    PostEvent(std::move(poll));
+    CHECK(Settles() && !open());
+    for (const bool onHover : {true, false}) {
+        Change([&](Settings& s) { s.expandOnHover = onHover; });
+        OnWindow([] { Media::MediaMenuItems(false).front().run(); });
+        Sleep(2500);
+        CHECK(open());
+        Sleep(4500);
+        CHECK(!open());
+        OnWindow([] { CHECK(!g_store.view.clickExpanded); });
+    }
+}
+
+// A window over the island. Another app's is made by this test, started once more with `--cover=` and its place.
+bool InFrontOfTheIsland(HWND window) {
+    for (HWND w = GetWindow(g_hwnd, GW_HWNDPREV); w; w = GetWindow(w, GW_HWNDPREV)) if (w == window) return true;
+    return false;
+}
+bool Within(double seconds, auto&& ask) {
+    for (const double until = NowSeconds() + seconds; NowSeconds() < until; Sleep(20)) if (ask()) return true;
+    return ask();
+}
+struct AnotherAppsWindow {
+    HWND window = nullptr;
+    PROCESS_INFORMATION process = {};
+    explicit AnotherAppsWindow(const RECT& at) {
+        wchar_t exe[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        std::wstring line = std::format(L"\"{}\" --cover={},{},{},{}", std::wstring(exe), at.left, at.top, at.right, at.bottom), desktop = DesktopName();
+        STARTUPINFOW start = {.cb = sizeof(start), .lpDesktop = desktop.data()};
+        if (CreateProcessW(exe, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) {
+            Within(5.0, [&] { return (window = FindWindowW(L"IslandCover", nullptr)) && IsWindowVisible(window); });
+        }
+    }
+    ~AnotherAppsWindow() {
+        if (!process.hProcess) return;
+        TerminateProcess(process.hProcess, 0);
+        WaitForSingleObject(process.hProcess, 3000);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
+    // The other process.
+    static int Run(const wchar_t* place) {
+        RECT at = {};
+        swscanf_s(place, L"%ld,%ld,%ld,%ld", &at.left, &at.top, &at.right, &at.bottom);
+        WNDCLASSW wc{.lpfnWndProc = DefWindowProcW, .hInstance = GetModuleHandleW(nullptr), .lpszClassName = L"IslandCover"};
+        RegisterClassW(&wc);
+        const HWND window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP, at.left, at.top, at.right - at.left, at.bottom - at.top,
+                                            nullptr, nullptr, wc.hInstance, nullptr);
+        ShowWindow(window, SW_SHOW);
+        for (MSG m; GetMessageW(&m, nullptr, 0, 0) > 0;) DispatchMessageW(&m);
+        return 0;
+    }
+};
+
+// The ruler, like any slider, keeps the island open while it is held, however far the pointer slips off it. Let go of, it closes as always.
+void ADragKeepsItOpen() {
+    static RECT s_pill, s_bar;
+    static POINT s_at;
+    const auto look = [] {
+        OnWindow([] {
+            const PillClientRect& p = g_pillClientRect;
+            s_pill = {static_cast<LONG>(p.left), static_cast<LONG>(p.top), static_cast<LONG>(p.right), static_cast<LONG>(p.bottom)};
+            s_bar = {};
+            for (const HitRegion& r : g_store.hits.regions) if (r.kind == HitKind::Tool && r.index == Tools::ToolHit::kDial) s_bar = {static_cast<LONG>(r.l), static_cast<LONG>(r.t), static_cast<LONG>(r.r), static_cast<LONG>(r.b)};
+        });
+        return s_pill.bottom - s_pill.top > 150;
+    };
+    const auto point = [](LONG x, LONG y) {
+        s_at = {x, y};
+        OnWindow([] {
+            ClientToScreen(g_hwnd, &s_at);
+            g_pretendPointer = s_at;
+        });
+    };
+    const auto mouse = [](UINT what, LONG x, LONG y) { SendMessageTimeoutW(g_hwnd, what, 0, MAKELPARAM(x, y), SMTO_NORMAL, 3000, nullptr); };
+    OnWindow([] {
+        GoToTab(Tab::Control);
+        Tools::g_ui.page = Tools::ToolPage::kTimer;
+    });
+    CHECK(Settles() && !look());
+    point((s_pill.left + s_pill.right) / 2, (s_pill.top + s_pill.bottom) / 2);
+    CHECK(Within(3.0, [&] { return look() && s_bar.right > 0; }));
+    Settles();
+    look();
+    const LONG x = (s_bar.left + s_bar.right) / 2, y = (s_bar.top + s_bar.bottom) / 2;
+    point(x, y);
+    mouse(WM_LBUTTONDOWN, x, y);
+    point(x, y - 600);
+    mouse(WM_MOUSEMOVE, x, y - 600);
+    Sleep(1200);
+    CHECK(look());
+    mouse(WM_LBUTTONUP, x, y - 600);
+    CHECK(Within(3.0, [&] { return !look(); }));
+    OnWindow([] { g_pretendPointer.reset(); });
+}
+
+// Caps Lock only confirms a key press. Pointing at its pill opens the island, once, and it doesn't come back when that closes.
+void PointingAtCapsLockOpensTheIsland() {
+    static bool s_open, s_up;
+    static int s_kind;
+    const auto look = [] {
+        OnWindow([] {
+            s_open = g_pillClientRect.bottom - g_pillClientRect.top > 150.0f;
+            s_up = StateStore::app.alerts->capsLock.active;
+            s_kind = static_cast<int>(g_onIsland.kinds.front());
+        });
+        return s_open;
+    };
+    Change([](Settings& s) { s.capsLock = true; });
+    PostEvent(Alerts::AlertTimesSet{{.quick = 6.0}});
+    PostEvent(Alerts::CapsLockPressed{true});
+    CHECK(Within(2.0, [&] { return look(), s_kind == static_cast<int>(IslandKind::CapsLock); }));
+    Sleep(500);
+    OnWindow([] {
+        POINT at{static_cast<LONG>(g_pillClientRect.left + g_pillClientRect.right) / 2, static_cast<LONG>(g_pillClientRect.top + g_pillClientRect.bottom) / 2};
+        ClientToScreen(g_hwnd, &at);
+        g_pretendPointer = at;
+    });
+    CHECK(Within(2.0, look));
+    CHECK(Within(1.0, [&] { return look(), !s_up; }));
+    PostEvent(Alerts::CapsLockPressed{false});   // while it is open it passes
+    Sleep(300);
+    OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; });
+    CHECK(Within(3.0, [&] { return !look(); }));
+    CHECK(s_kind != static_cast<int>(IslandKind::CapsLock) && !s_up);
+    OnWindow([] { g_pretendPointer.reset(); });
+}
+
+// A click on the open island makes Tab its own, and only Tab itself takes the keyboard. Then it stays open without the pointer,
+// until Esc hands the keyboard back.
+void TabTakesTheKeyboardAfterAClick() {
+    static bool s_open, s_ready, s_pages, s_browsing;
+    static POINT s_middle;
+    const auto look = [] {
+        OnWindow([] {
+            const PillClientRect& p = g_pillClientRect;
+            s_open = p.bottom - p.top > 150.0f;
+            s_middle = {static_cast<LONG>(p.left + 30.0f), static_cast<LONG>((p.top + p.bottom) / 2)};
+            s_ready = Tools::TabKey::held;
+            s_pages = Tools::g_pageKeys.held;
+            s_browsing = g_store.keys.browsing && IslandKeys::active;
+        });
+        return s_open;
+    };
+    OnWindow([] { GoToTab(Tab::Clock); Tools::TabKey::pretend = true; });
+    look();
+    OnWindow([] { POINT at = s_middle; ClientToScreen(g_hwnd, &at); g_pretendPointer = at; });
+    CHECK(Within(3.0, look) && !s_ready);
+    Settles();
+    look();
+    for (const UINT what : {WM_LBUTTONDOWN, WM_LBUTTONUP}) SendMessageTimeoutW(g_hwnd, what, 0, MAKELPARAM(s_middle.x, s_middle.y), SMTO_NORMAL, 3000, nullptr);
+    CHECK(Within(1.0, [&] { return look(), s_ready; }) && !s_browsing && s_pages);
+    // Page Down turns the tabs right away, and leaves the keyboard with the app in front.
+    static int s_tab;
+    const auto tab = [] { OnWindow([] { s_tab = g_store.tabs.current; }); return s_tab; };
+    const int first = tab();
+    SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_PAGE_DOWN_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
+    CHECK(tab() != first && !s_browsing);
+    SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_PAGE_UP_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
+    CHECK(tab() == first);
+    // Another key: somebody types elsewhere, and a space is theirs. A click on the island brings it all back.
+    RawKey(VK_SPACE, false);
+    Sleep(100);
+    CHECK(look() && s_ready && s_pages);
+    RawKey('H', false);
+    CHECK(Within(1.0, [&] { return look(), !s_ready && !s_pages; }));
+    for (const UINT what : {WM_LBUTTONDOWN, WM_LBUTTONUP}) SendMessageTimeoutW(g_hwnd, what, 0, MAKELPARAM(s_middle.x, s_middle.y), SMTO_NORMAL, 3000, nullptr);
+    CHECK(Within(1.0, [&] { return look(), s_ready; }));
+    OnWindow([] { IslandKeys::pretend = true; });
+    SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_TAB_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
+    CHECK(Within(1.0, [&] { return look(), s_browsing; }));
+    CHECK(Within(1.0, [&] { return look(), !s_ready; }));   // its own window has the key now
+    OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; });
+    Sleep(800);
+    CHECK(look() && s_browsing);
+    SendMessageTimeoutW(g_hwnd, WM_KEYDOWN, VK_ESCAPE, 0, SMTO_NORMAL, 3000, nullptr);
+    CHECK(Within(3.0, [&] { return !look(); }) && !s_browsing && !s_ready);
+    OnWindow([] { g_pretendPointer.reset(), IslandKeys::pretend = false; });
+}
+
+void TwoQuickChangesAreTwoFrames() {
+    CHECK(Settles());
+    const auto count = [] { return std::atomic_ref(g_frame.number).load(); };
+    const uint64_t before = count();
+    RequestFrame();
+    Sleep(60);
+    RequestFrame();
+    Sleep(500);
+    g_last = static_cast<int>(count() - before);
+    CHECK(g_last >= 1 && g_last <= 4);
+}
+// The taskbar, open menus and tooltips stay in front of the island, whatever happens on it.
+void WhatBelongsAboveStaysThere() {
+    WNDCLASSW wc{.lpfnWndProc = DefWindowProcW, .hInstance = GetModuleHandleW(nullptr), .lpszClassName = L"tooltips_class32"};
+    RegisterClassW(&wc);
+    RECT at = {};
+    GetWindowRect(g_hwnd, &at);
+    static HWND s_tip;
+    s_tip = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"tooltips_class32", L"", WS_POPUP | WS_VISIBLE, at.left, at.top,
+                            at.right - at.left, at.bottom - at.top, nullptr, nullptr, wc.hInstance, nullptr);
+    CHECK(s_tip && InFrontOfTheIsland(s_tip));
+    RequestFrame();
+    Sleep(500);
+    CHECK(InFrontOfTheIsland(s_tip));
+    PostEvent(Alerts::CapsLockPressed{true});
+    Sleep(1000);
+    CHECK(InFrontOfTheIsland(s_tip));
+    DestroyWindow(s_tip);
+    PostEvent(Alerts::AlertsDismissed{});
+    CHECK(Settles());
+}
+void AnotherAppsWindowDoesNot() {
+    RECT at = {};
+    GetWindowRect(g_hwnd, &at);
+    const AnotherAppsWindow other(at);
+    CHECK(other.window);
+    CHECK(Within(3.0, [&] { return !InFrontOfTheIsland(other.window); }));
+}
+void AnAlertComesUpOverAFullScreenApp() {
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    CHECK(game.window);
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));   // it makes way
+    SetWindowPos(game.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    PostEvent(Alerts::CapsLockPressed{true});
+    CHECK(Within(0.6, [&] { return IsWindowVisible(g_hwnd) && !InFrontOfTheIsland(game.window); }));
+    g_pretendFront = nullptr;
+}
+
+// The graphics can go away, as when a driver is updated. Everything is made again, and nothing keeps the old ones.
+void TheGraphicsCanBeMadeAgain() {
+    Pin(true);
+    Media::Polled poll;
+    poll.media.available = poll.media.shuffleSupported = poll.media.repeatSupported = true;
+    poll.media.title = L"A Song", poll.media.artist = L"Someone", poll.media.endTicks = 2000000000;
+    poll.tick = GetTickCount64();
+    PostEvent(std::move(poll));
+    CHECK(Frames(0.5) > 10);
+    static ComPtr<ID3D11Device> s_old;
+    static ComPtr<ID2D1Device> s_oldDrawing;
+    for (int i = 0; i < 5; ++i) {
+        OnWindow([] {
+            s_old = g_menuRenderer->d3dDevice_;
+            s_oldDrawing = g_menuRenderer->d2dDevice_;
+            g_menuRenderer->recreateTarget_ = true;
+        });
+        static bool s_other;
+        CHECK(Within(3.0, [] { OnWindow([] { s_other = g_menuRenderer->d3dDevice_ && g_menuRenderer->d3dDevice_ != s_old; }); return s_other; }));
+        CHECK(Frames(0.3) > 0);
+        static ULONG s_left[2];
+        OnWindow([] {
+            const auto left = [](auto& device) { device->AddRef(); return device->Release(); };
+            s_left[0] = left(s_oldDrawing);
+            s_oldDrawing.Reset();
+            s_left[1] = left(s_old);
+            s_old.Reset();
+        });
+        if (s_left[0] != 1 || s_left[1] != 1) std::printf("    left: %lu for drawing, %lu for the card\n", s_left[0], s_left[1]);
+        CHECK(s_left[0] == 1 && s_left[1] == 1);
+    }
+    Pin(false);
+}
+
+DWORD WINAPI Loop(void*) {
+    g_windowThread = GetCurrentThreadId();
+    SetThreadDesktop(g_desk);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = TestWndProc;
+    wc.lpszClassName = L"IslandLoop";
+    wc.hInstance = GetModuleHandleW(nullptr);
+    RegisterClassW(&wc);
+    HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wc.lpszClassName, L"", WS_POPUP,
+                                  0, 0, 520, 140, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!window) return 1;
+    SetLayeredWindowAttributes(window, 0, 255, LWA_ALPHA);
+    ShowWindow(window, SW_SHOWNOACTIVATE);
+    IslandLoop island(window);
+    if (!island.Start()) return 1;
+    g_hwnd = window;
+    island.Run();
+    island.Stop();
+    return 0;
+}
+
+// No graphics yet, as can happen while Windows signs in: it keeps trying until it is told to stop.
+void ItWaitsForTheGraphics() {
+    std::thread stop([] { Sleep(1500); SetEvent(g_stopEvent); });
+    std::thread([] {
+        const double from = NowSeconds();
+        IslandLoop loop(nullptr);
+        CHECK(!loop.Start() && NowSeconds() - from > 1.3);
+        Compose::stage.Detach();
+        Compose::Stop();
+    }).join();
+    stop.join();
+    ResetEvent(g_stopEvent);
+}
+
+int main() {
+    if (const wchar_t* cover = wcsstr(GetCommandLineW(), L"--cover=")) return AnotherAppsWindow::Run(cover + 8);
+    g_desk = CreateDesktopW(DesktopName().c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    if (!g_desk || !SetThreadDesktop(g_desk)) {
+        std::printf("loop tests skipped: no desktop to run them on\n");
+        return 0;
+    }
+    g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    RenderCore::driver = D3D_DRIVER_TYPE_WARP;
+    Tools::g_ui.loaded = true;
+    Devices::g_toggles.refreshing = true;   // not this PC's radios
+    Tools::TabKey::pretend = true;
+    Change([](Settings& s) { s.toolSound = s.batteryAlerts = s.outputPill = s.weather = false; s.position = Position::BottomLeft; });   // away from the pointer
+    const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
+    if (!part || _wtoi(part + 7) == 0) ItWaitsForTheGraphics();
+    HANDLE loop = CreateThread(nullptr, 0, Loop, nullptr, 0, nullptr);
+    for (int i = 0; i < 1000 && !g_hwnd && WaitForSingleObject(loop, 10) == WAIT_TIMEOUT; ++i) {}
+    if (!g_hwnd) {
+        std::printf("loop tests skipped: can't draw here\n");
+        return 0;
+    }
+    CHECK(Settles());
+    // Each in a run of its own (see PARTS in build.py), since they mostly wait.
+    constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
+                                    HiddenItSleepsAndATimerStillRings, ShowLyricsKeepsItOpenForAWhile, TwoQuickChangesAreTwoFrames,
+                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick};
+    for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
+        if (!part || _wtoi(part + 7) == i) kParts[i]();
+    }
+    SetEvent(g_stopEvent);
+    CHECK(WaitForSingleObject(loop, 3000) == WAIT_OBJECT_0);
+    CHECK(g_wrongThread == 0);
+    static_cast<void>(g_store.view.clickExpanded.Value());   // and one that does is noticed
+    CHECK(g_wrongThread == 1);
+    std::printf(g_failures ? "%d check(s) failed\n" : "all loop tests passed\n", g_failures);
+    std::fflush(stdout);
+    TerminateProcess(GetCurrentProcess(), g_failures ? 1 : 0);
+}

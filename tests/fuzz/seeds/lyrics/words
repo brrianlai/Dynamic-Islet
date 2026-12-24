@@ -1,0 +1,12 @@
+2version: 1
+lines:
+- text: one two
+  start_ms: 1000
+  end_ms: 2000
+  words:
+  - text: 'one'
+    start_ms: 1000
+  - text: "t\u0077o"
+    start_ms: 1500
+- text: later
+  start_ms: 90000

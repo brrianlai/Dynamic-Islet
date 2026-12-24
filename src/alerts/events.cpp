@@ -1,0 +1,276 @@
+// What puts alerts up and takes them down.
+// The settings say how long an alert stays (State::times). A notification with more waiting behind it goes sooner, but
+// still gets long enough to read.
+constexpr double kQueuedNotificationSeconds = 2.5;
+constexpr size_t kMaxQueuedToasts = 5;
+constexpr double kReturnSeconds = 2.0;   // what an alert that was covered by another gets, at least, when it comes back
+
+namespace Reducer {
+
+double NotificationTime(const Alerts::State& alerts) { return alerts.toasts.empty() ? alerts.times.toRead : std::min(alerts.times.toRead, kQueuedNotificationSeconds); }
+
+// Shows the next waiting notification, or none.
+void AdvanceToast(Alerts::State& alerts, double now) {
+    if (alerts.toasts.empty()) {
+        alerts.notification = {};
+        return;
+    }
+    alerts.notification = std::move(alerts.toasts.front());
+    alerts.toasts.pop_front();
+    alerts.notification.shownAt = now;
+    alerts.notification.expiresAt = now + NotificationTime(alerts);
+}
+
+// Shortens the current banner only when another is waiting.
+void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double now) {
+    Alerts::NotificationSnapshot& current = alerts.notification;
+    next.arrivedAt = now;
+    // Several from one app fold into one banner, as a stack: the newest
+    // message shows, with a count badge, instead of a queue of separate banners.
+    auto fold = [&next](Alerts::NotificationSnapshot& into) {
+        next.count = into.count + 1;
+        if (!next.icon) next.icon = into.icon;
+        next.shownAt = into.shownAt;
+        next.expiresAt = into.expiresAt;
+        into = std::move(next);
+    };
+    if (alerts.held) {   // many can come meanwhile: one for each app, the latest last
+        const auto same = std::find_if(alerts.toasts.begin(), alerts.toasts.end(), [&](const auto& waiting) { return waiting.app == next.app; });
+        if (same != alerts.toasts.end()) {
+            fold(*same);
+            std::rotate(same, same + 1, alerts.toasts.end());
+            return;
+        }
+        if (alerts.toasts.size() >= kMaxQueuedToasts) alerts.toasts.pop_front();
+        alerts.toasts.push_back(std::move(next));
+        return;
+    }
+    if (current.active && current.expiresAt > now && current.app == next.app) {
+        fold(current);
+        current.expiresAt = now + NotificationTime(alerts);
+        return;
+    }
+    if (!alerts.toasts.empty() && alerts.toasts.back().app == next.app) {
+        fold(alerts.toasts.back());
+        return;
+    }
+    if (!current.active || (current.expiresAt <= now && alerts.toasts.empty())) {
+        next.shownAt = now;
+        next.expiresAt = now + alerts.times.toRead;
+        current = std::move(next);
+        return;
+    }
+    current.expiresAt = std::min(current.expiresAt, now + kQueuedNotificationSeconds);
+    if (alerts.toasts.size() >= kMaxQueuedToasts) alerts.toasts.pop_front();
+    alerts.toasts.push_back(std::move(next));
+}
+
+// The island shows one passing alert at a time, in this order (see ChooseActivities). The ones underneath wait.
+void LetCoveredWait(Alerts::State& alerts, double now) {
+    double until = 0.0;
+    auto next = [&](auto& alert) {
+        if (!alert.active || now >= alert.expiresAt) return;
+        if (until > 0.0) alert.expiresAt = std::max(alert.expiresAt, until + kReturnSeconds);
+        until = alert.expiresAt;
+    };
+    next(alerts.capsLock);
+    next(alerts.output);
+    next(alerts.status);
+    next(alerts.notification);
+}
+
+Outcome Apply(AppState& app, Alerts::NotificationsArrived&& e, double now) {
+    // A music player tells of every song it starts, and the island shows that already.
+    std::erase_if(e.items, [&](const Alerts::NotificationSnapshot& item) {
+        return !item.aumid.empty() && item.aumid == app.media->sourceAppUserModelId && app.media->FromMusicPlayer();
+    });
+    if (e.items.empty()) return {};
+    for (Alerts::NotificationSnapshot& item : e.items) QueueToast(app.alerts.Edit(), std::move(item), now);
+    LetCoveredWait(app.alerts.Edit(), now);
+    return {.changed = true, .wake = app.alerts->held ? Wake::None : Wake::Pop};
+}
+
+Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now);
+
+Outcome Apply(AppState& app, Alerts::AlertsHeld&& e, double now) {
+    if (app.alerts->held == e.held) return {};
+    Alerts::State& alerts = app.alerts.Edit();
+    alerts.held = e.held;
+    if (e.held) {
+        if (alerts.notification.active) alerts.toasts.push_front(std::exchange(alerts.notification, {}));
+        if (alerts.status.active && now < alerts.status.expiresAt && IsLow(alerts.status.kind)) alerts.lowBattery = std::exchange(alerts.status, {});
+        return {.changed = true};
+    }
+    Outcome out{.changed = true};
+    if (!alerts.toasts.empty()) {
+        AdvanceToast(alerts, now);
+        out.wake = Wake::Pop;
+    }
+    if (const auto low = std::exchange(alerts.lowBattery, {})) {
+        const double stays = alerts.notification.expiresAt - now;
+        out = Apply(app, Alerts::StatusRaised{low->kind, low->title, low->detail, low->percent}, now);
+        Alerts::State& up = app.alerts.Edit();   // it goes first, and the notification then has all of its time
+        if (up.notification.active) up.notification.expiresAt = up.status.expiresAt + stays;
+    } else {
+        LetCoveredWait(alerts, now);
+    }
+    return out;
+}
+
+Outcome Apply(AppState& app, Alerts::AlertPointed&& e, double now) {
+    Alerts::State& alerts = app.alerts.Edit();
+    alerts.yields = e.on && e.yields;
+    const auto stay = [&](auto& alert) { if (e.on && alert.active && now < alert.expiresAt) alert.expiresAt = std::max(alert.expiresAt, now + kReturnSeconds); };
+    stay(alerts.notification);
+    if (IsLow(alerts.status.kind)) stay(alerts.status);
+    LetCoveredWait(alerts, now);
+    return {.changed = true};
+}
+
+Outcome Apply(AppState& app, Alerts::NotificationIconFound&& e, double) {
+    Alerts::State& alerts = app.alerts.Edit();
+    for (Alerts::NotificationSnapshot& waiting : alerts.toasts) {
+        if (waiting.app == e.app) waiting.icon = e.icon;
+    }
+    if (alerts.notification.app != e.app) return {};
+    alerts.notification.icon = std::move(e.icon);
+    return {.changed = true};
+}
+
+Outcome Apply(AppState& app, Alerts::NotificationDismissed&&, double now) {
+    AdvanceToast(app.alerts.Edit(), now);
+    return {.changed = true, .wake = app.alerts->notification.active ? Wake::Pop : Wake::None};
+}
+
+Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
+    Alerts::State& alerts = app.alerts.Edit();
+    double left = 0.0;   // of its time, which what is under it no longer waits for
+    const auto putAway = [&](bool it, auto& alert) { if (it && std::exchange(alert.active, false)) left = std::max(left, alert.expiresAt - now); };
+    putAway(e.capsLock, alerts.capsLock);
+    putAway(e.output, alerts.output);
+    putAway(e.status, alerts.status);
+    bool more = false;
+    const auto comesUp = [&](auto& alert) {
+        if (!alert.active || now >= alert.expiresAt) return;
+        alert.expiresAt = std::max(alert.expiresAt - left, now + kReturnSeconds);
+        more = true;
+    };
+    comesUp(alerts.output);
+    comesUp(alerts.status);
+    comesUp(alerts.notification);
+    LetCoveredWait(alerts, now);
+    return {.changed = true, .wake = more ? Wake::Pop : Wake::None};
+}
+
+bool QuickIsUp(const Alerts::State& alerts) { return alerts.capsLock.active || alerts.output.active || (alerts.status.active && !IsLow(alerts.status.kind)); }
+Outcome Apply(AppState& app, Alerts::QuickPassed&&, double) {
+    if (!QuickIsUp(*app.alerts)) return {};
+    Alerts::State& alerts = app.alerts.Edit();
+    alerts.capsLock.active = alerts.output.active = false;
+    if (!IsLow(alerts.status.kind)) alerts.status.active = false;
+    return {.changed = true};
+}
+
+Outcome Apply(AppState& app, Alerts::NotificationsCleared&&, double) {
+    Alerts::State& alerts = app.alerts.Edit();
+    alerts.toasts.clear();
+    alerts.notification = {};
+    return {.changed = true};
+}
+
+Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
+    Alerts::State& alerts = app.alerts.Edit();
+    alerts.toasts.clear();
+    alerts.notification = {};
+    alerts.lowBattery.reset();
+    alerts.capsLock.active = alerts.output.active = alerts.status.active = false;
+    return {.changed = true, .wake = Wake::Pop};
+}
+
+Outcome Apply(AppState& app, Alerts::CapsLockPressed&& e, double now) {
+    Alerts::State& alerts = app.alerts.Edit();
+    Alerts::CapsLockSnapshot& caps = alerts.capsLock;
+    // Already showing (rapid presses): just flip the state and extend the
+    // timer. Replaying the pop-in on every press made it stutter.
+    const bool fresh = !caps.active || now >= caps.expiresAt;
+    caps.active = true;
+    caps.capsOn = e.on;
+    if (fresh) caps.shownAt = now;
+    caps.changedAt = now;
+    caps.expiresAt = now + alerts.times.quick;
+    alerts.output.active = false;   // both only confirm what was just done: the latest is the one to see
+    LetCoveredWait(alerts, now);
+    return {.changed = true, .wake = !fresh ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
+}
+
+Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
+    Alerts::State& alerts = app.alerts.Edit();
+    Alerts::OutputSnapshot& output = alerts.output;
+    if (output.active && output.name == e.name) return {};
+    output = {.active = true, .name = std::move(e.name), .changedAt = now, .expiresAt = now + alerts.times.quick};
+    alerts.capsLock.active = false;
+    LetCoveredWait(alerts, now);
+    return {.changed = true, .wake = Wake::Pop};
+}
+
+Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
+    Alerts::State& alerts = app.alerts.Edit();
+    if (!IsDevice(e.kind)) alerts.lowBattery.reset();   // there is something newer to say about it
+    if (alerts.held && IsLow(e.kind)) {
+        alerts.lowBattery = {.kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail), .percent = e.percent};
+        return {.changed = true};
+    }
+    // Low power mode comes on with a low battery: the alert that is up already says so then, and stays where it is.
+    const bool same = alerts.status.active && now < alerts.status.expiresAt && IsLow(alerts.status.kind) && IsLow(e.kind);
+    alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
+                     .percent = e.percent, .changedAt = same ? alerts.status.changedAt : now,
+                     .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick)};
+    LetCoveredWait(alerts, now);
+    return {.changed = true, .wake = same ? Wake::None : Wake::Pop};
+}
+
+Outcome Apply(AppState& app, Alerts::AlertTimesSet&& e, double) {
+    if (app.alerts->times != e.times) app.alerts.Edit().times = e.times;
+    return {};   // nothing to see yet
+}
+
+Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double) {
+    if (app.alerts->battery == e.battery) return {};
+    Alerts::State& alerts = app.alerts.Edit();
+    const Alerts::Battery before = std::exchange(alerts.battery, e.battery);
+    // What waits to be shown is told as it is by then, or not at all: plugged in, or with the energy saver off again.
+    if (auto& low = alerts.lowBattery) {
+        if ((e.battery.plugged && !before.plugged) || (low->kind == Alerts::StatusKind::LowPower && !e.battery.saver)) low.reset();
+        else if (low->percent >= 0 && e.battery.percent >= 0) low->percent = e.battery.percent, low->title = Alerts::BatteryTitle(e.battery.percent);
+    }
+    return {.changed = true};
+}
+
+// Takes down the alerts whose time is up. True when one was.
+bool ExpireAlerts(AppState& app, double now) {
+    const auto over = [now](const auto& alert) { return alert.active && now >= alert.expiresAt; };
+    const Alerts::State& up = *app.alerts;
+    if (!over(up.notification) && !over(up.capsLock) && !over(up.output) && !over(up.status)) return false;
+    Alerts::State& alerts = app.alerts.Edit();
+    if (alerts.yields && (over(alerts.notification) || over(alerts.status))) {
+        if (over(alerts.notification)) alerts.notification = {};
+        else if (alerts.notification.active) alerts.toasts.push_front(std::exchange(alerts.notification, {}));
+        alerts.held = !alerts.toasts.empty();
+        alerts.yields = false;
+    }
+    if (over(alerts.notification)) AdvanceToast(alerts, now);
+    if (over(alerts.capsLock)) alerts.capsLock.active = false;
+    if (over(alerts.output)) alerts.output.active = false;
+    if (over(alerts.status)) alerts.status.active = false;
+    return true;
+}
+
+double NextAlertExpiry(const AppState& app) {
+    const Alerts::State& up = *app.alerts;
+    double next = kForever;
+    const auto look = [&next](const auto& alert) { if (alert.active) next = std::min(next, alert.expiresAt); };
+    look(up.notification), look(up.capsLock), look(up.output), look(up.status);
+    return next;
+}
+
+}  // namespace Reducer

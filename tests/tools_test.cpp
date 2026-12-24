@@ -1,0 +1,1055 @@
+// Tests for the timer and reminder forms, the tab memory, the pill pair and the sound volume (see build/build.py --test).
+int g_failures = 0;
+void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // the window it opens isn't in this test
+#define CHECK(cond) \
+    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
+// The timer, stopwatch and reminders are in the state the clicks change.
+Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
+
+void Type(const wchar_t* text) { for (; *text; ++text) Tools::FormChar(*text); }
+
+void ATimerIsTyped() {
+    Tools::OpenTimerForm();
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldMinutes);
+    Type(L"25");   // moves on to the seconds
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldSeconds && Tools::g_form.minutes.text == L"25");
+    Type(L"30");
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldSeconds && Tools::g_form.Length() == Tools::ToolMs((25 * 60 + 30) * 1000));
+    Tools::FocusField(Tools::ToolHit::kFieldMinutes);
+    Type(L"9");    // no minute starts with a 9, so that is all of it
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldSeconds && Tools::g_form.minutes.Value() == 9);
+    Tools::FocusField(Tools::ToolHit::kFieldMessage);
+    Type(L"tea");
+    Tools::SubmitForm();
+    CHECK(ToolsNow().timer.duration == Tools::ToolMs((9 * 60 + 30) * 1000) && ToolsNow().timer.message == L"tea");
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kTimer);
+    Tools::ResetTimer();
+    Tools::OpenTimerForm();
+    for (Tools::NumberField* f : {&Tools::g_form.hours, &Tools::g_form.minutes, &Tools::g_form.seconds}) f->Set(L"");
+    CHECK(!Tools::g_form.Ready());
+    Tools::SubmitForm();
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kTimerForm);   // nothing to start yet
+    Tools::CloseForm();
+}
+void TheTwelveHourClock() {
+    Settings s;
+    s.clockFollowSystem = false;
+    s.use24HourClock = false;
+    Tools::OpenReminderForm(0, s);
+    CHECK(Tools::g_form.use12);
+    for (int h = 0; h < 24; ++h) {
+        Tools::g_form.SetTimeOfDay(h, 5);
+        CHECK(Tools::g_form.HourOfDay() == h);
+    }
+    Tools::g_form.hours.Set(L"15");   // typed the 24-hour way
+    Tools::g_form.Tidy();
+    CHECK(Tools::g_form.hours.text == L"3" && Tools::g_form.pm);
+    Tools::g_form.focus = Tools::ToolHit::kFieldHours;
+    Type(L"a");
+    CHECK(!Tools::g_form.pm && Tools::g_form.HourOfDay() == 3);
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kAmPm);
+    Tools::FocusField(Tools::ToolHit::kFieldHours);
+    Tools::g_form.SetTimeOfDay(23, 0);
+    Tools::g_form.Nudge(1);
+    CHECK(Tools::g_form.HourOfDay() == 0);
+    Tools::CloseForm();
+}
+int64_t FirstReminder() {
+    const std::vector<Tools::Reminder> list = Tools::UpcomingReminders(ToolsNow());
+    return list.empty() ? 0 : list[0].id;
+}
+void AReminderIsSavedChangedAndDeleted() {
+    Settings s;
+    Tools::g_ui.loaded = true;
+    ToolsNow().reminders.clear();
+    Tools::OpenReminderForm(0, s);
+    Type(L"stretch");
+    Tools::PickSoon(1);
+    const int64_t due = Tools::g_form.Due(), wait = due - UnixNowSeconds();
+    CHECK(wait > 3540 && wait <= 3600);   // the minute an hour from now, as on the clock
+    Tools::SubmitForm();
+    CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].message == L"stretch" && ToolsNow().reminders[0].dueUnix == due);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
+    Tools::OpenReminderForm(FirstReminder(), s);
+    CHECK(Tools::g_form.message.text == L"stretch" && Tools::g_form.Due() == due);
+    Tools::PickDay(AddDays(Tools::g_form.day, 1));
+    Tools::SubmitForm();
+    CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].dueUnix > due + 80000);
+    Tools::OpenReminderForm(FirstReminder(), s);
+    Tools::g_form.day = AddDays(LocalFromUnix(UnixNowSeconds()), -1), Tools::g_form.dayPicked = true;
+    CHECK(!Tools::g_form.Ready());
+    Tools::DeleteFormReminder();
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders && ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].removed);   // for a moment
+}
+
+void TheIslandOpensWhereItWasLeft() {
+    Settings s;
+    NoteIslandOpen();
+    auto& t = g_store.tabs;
+    t.mediaViewActive = true;
+    GoToTab(Tab::Calendar);
+    SettleClosedTab(s, 0.0);
+    CHECK(CurrentTab(s) == Tab::Calendar);
+    VisitTab(Tab::Control);   // pointing at the timer
+    CHECK(CurrentTab(s) == Tab::Control);
+    SettleClosedTab(s, 0.0);
+    CHECK(CurrentTab(s) == Tab::Calendar);
+    VisitTab(Tab::Control);
+    g_store.view.open = true;
+    StepIdleTab(-1, true);    // going on from there counts as going there
+    g_store.view.open = false;
+    const Tab went = CurrentTab(s);
+    SettleClosedTab(s, 0.0);
+    CHECK(CurrentTab(s) == went);
+}
+void TheClockStandsInForAPausedPlayer() {
+    Settings s;
+    g_store.tabs.mediaViewActive = true;
+    GoToTab(Tab::Media);
+    Media::g_ui.idle = true;
+    SettleClosedTab(s, 0.0);
+    CHECK(CurrentTab(s) == Tab::Clock);
+    Media::g_ui.idle = false;
+    SettleClosedTab(s, 0.0);
+    CHECK(CurrentTab(s) == Tab::Media);
+    g_store.tabs.mediaViewActive = false;   // the music app closed
+    CHECK(CurrentTab(s) == Tab::Clock);
+    g_store.tabs.mediaViewActive = true;
+    CHECK(CurrentTab(s) == Tab::Media);
+}
+
+// Paused for long, the clock is where the island opens. Going to the player from there is the user's choice, so it is
+// remembered like any other tab, until music plays again.
+void APausedPlayerGoneToIsRemembered() {
+    Settings s;
+    g_store.tabs.mediaViewActive = true;
+    GoToTab(Tab::Media);
+    Media::g_ui.idle = true;
+    SettleClosedTab(s, 0.0);
+    CHECK(CurrentTab(s) == Tab::Clock);
+    NoteIslandOpen();
+    g_store.view.open = true;
+    for (int i = 0; i < kTabCount && CurrentTab(s) != Tab::Media; ++i) StepIdleTab(-1);
+    for (int i = 0; i < kTabCount && CurrentTab(s) != Tab::Media; ++i) StepIdleTab(1);
+    g_store.view.open = false;
+    CHECK(CurrentTab(s) == Tab::Media);
+    SettleClosedTab(s, 1.0);
+    SettleClosedTab(s, 2.0);
+    CHECK(CurrentTab(s) == Tab::Media);
+    Media::g_ui.idle = false;   // played, and left paused again: the clock's turn
+    SettleClosedTab(s, 3.0);
+    Media::g_ui.idle = true;
+    SettleClosedTab(s, 4.0);
+    CHECK(CurrentTab(s) == Tab::Clock);
+    NoteIslandOpen();
+    ShowPlayerTab();            // a song started, the island goes there by itself
+    SettleClosedTab(s, 5.0);
+    CHECK(CurrentTab(s) == Tab::Clock);
+    Media::g_ui.idle = false;
+}
+// A song that starts, a video on some page maybe, never takes away what the island is open on. The player is next.
+void MusicWaitsUntilTheIslandHasClosed() {
+    Settings s;
+    s.controlCentre = true;
+    g_store.tabs.mediaViewActive = true;
+    GoToTab(Tab::Control);
+    NoteIslandOpen();
+    g_store.view.open = true;
+    ShowPlayerTab();
+    CHECK(CurrentTab(s) == Tab::Control);
+    g_store.view.open = false;
+    SettleClosedTab(s, 0.0);
+    CHECK(CurrentTab(s) == Tab::Media);
+    GoToTab(Tab::Control);      // closed, it goes there at once
+    ShowPlayerTab();
+    CHECK(CurrentTab(s) == Tab::Media);
+    // Opened on the clock because there was no player: that is what is being looked at.
+    g_store.tabs.mediaViewActive = false;
+    SettleClosedTab(s, 1.0);
+    g_store.view.open = true;
+    NoteIslandOpen();
+    CHECK(CurrentTab(s) == Tab::Clock);
+    g_store.tabs.mediaViewActive = true;
+    ShowPlayerTab();
+    CHECK(CurrentTab(s) == Tab::Clock);
+    g_store.view.open = false;
+    SettleClosedTab(s, 2.0);
+    CHECK(CurrentTab(s) == Tab::Media);
+    // A player that is gone for a moment while it is open comes back.
+    g_store.view.open = true;
+    NoteIslandOpen();
+    g_store.tabs.mediaViewActive = false;
+    NoteIslandOpen();
+    g_store.tabs.mediaViewActive = true;
+    CHECK(CurrentTab(s) == Tab::Media);
+    g_store.view.open = false;
+}
+
+void EveryToolPageComesUpLikeASheet() {
+    using namespace Tools::ToolPage;
+    for (const int page : {kTimer, kStopwatch, kReminders, kTimerForm, kReminderForm}) CHECK(IsSheet(page));
+    CHECK(!IsSheet(kGrid) && !IsSheet(kDatePicker));   // the days slide in from the right
+}
+// How often it repeats is picked in the form, by menu or with the arrow keys.
+void ARepeatIsPickedInTheForm() {
+    using Tools::Repeat;
+    Settings s;
+    Tools::g_ui.loaded = true;
+    ToolsNow().reminders.clear();
+    Tools::OpenReminderForm(0, s);
+    const MenuItems items = Tools::RepeatItems();
+    CHECK(items.size() == 5 && items[0].checked);
+    items[3].run();
+    CHECK(Tools::g_form.repeat == Repeat::Weekly && Tools::RepeatItems()[3].checked);
+    Tools::g_form.focus = Tools::ToolHit::kRepeat;
+    Tools::FormKeyDown(VK_UP, false, false);
+    CHECK(Tools::g_form.repeat == Repeat::Monthly);
+    Tools::SubmitForm();
+    CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].repeat == Repeat::Monthly);
+    Tools::OpenReminderForm(FirstReminder(), s);
+    CHECK(Tools::g_form.repeat == Repeat::Monthly);
+    Tools::CloseForm();
+    ToolsNow().reminders.clear();
+}
+// The names beside the calendar lead to the reminders, and stay there.
+void TheCalendarLeadsToTheReminders() {
+    Settings s;
+    Tools::g_ui.loaded = true;
+    GoToTab(Tab::Calendar);
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    Tools::RunToolHit(Tools::ToolHit::kUpcoming, s);
+    CHECK(CurrentTab(s) == Tab::Control && Tools::g_ui.page == Tools::ToolPage::kReminders);
+    const SYSTEMTIME today = Tools::Today();
+    SYSTEMTIME noon = AddDays(today, 1);
+    CHECK(Tools::DescribeDueShort(UnixFromLocal(noon), s).starts_with(L"Tomorrow, "));
+    noon = AddDays(today, 5);
+    CHECK(Tools::DescribeDueShort(UnixFromLocal(noon), s) == Tools::DescribeDay(noon));
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+}
+
+void TheTabIsForgottenAfterAWhile() {
+    Settings s;
+    s.rememberTabMin = 5;
+    g_store.tabs.mediaViewActive = true;
+    Media::g_ui.idle = false;
+    GoToTab(Tab::Weather);
+    NoteIslandOpen();
+    CHECK(!SettleClosedTab(s, 1000.0));
+    CHECK(!SettleClosedTab(s, 1299.0));
+    CHECK(CurrentTab(s) == Tab::Weather);
+    NoteIslandOpen();   // opened again: the wait starts over
+    CHECK(!SettleClosedTab(s, 1301.0));
+    CHECK(!SettleClosedTab(s, 1600.0));
+    CHECK(CurrentTab(s) == Tab::Weather);
+    CHECK(SettleClosedTab(s, 1601.0));
+    CHECK(CurrentTab(s) == Tab::Media);
+    CHECK(!SettleClosedTab(s, 1602.0));   // once
+    g_store.tabs.mediaViewActive = false;
+    CHECK(CurrentTab(s) == Tab::Clock);
+    s.rememberTabMin = -1;
+    GoToTab(Tab::Weather);
+    NoteIslandOpen();
+    CHECK(!SettleClosedTab(s, 0.0) && !SettleClosedTab(s, 1e9));
+    CHECK(CurrentTab(s) == Tab::Weather);
+}
+
+void TheTwoTimesTickTogether() {
+    TrackTimes was = ShownTrackTimes(0.0, 215.73);
+    int ticks = 0;
+    for (double t = 0.0; t < 216.5; t += 0.01) {
+        const TrackTimes now = ShownTrackTimes(t, 215.73);
+        CHECK(now.elapsed + now.left == 215);
+        CHECK((now.elapsed != was.elapsed) == (now.left != was.left));
+        ticks += now.elapsed != was.elapsed;
+        was = now;
+    }
+    CHECK(ticks == 215 && was.left == 0);
+    CHECK(ShownTrackTimes(5.0, 0.0).left == 0);
+}
+
+void MoreTimeForATimer() {
+    Tools::AddTimerTime(std::chrono::minutes(1));   // nothing is running
+    CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);
+    Tools::StartTimer(std::chrono::minutes(5), L"");
+    Tools::AddTimerTime(std::chrono::minutes(10));
+    const auto left = ToolsNow().timer.Remaining(Tools::ToolClock::now());
+    CHECK(left > std::chrono::minutes(14) && left <= std::chrono::minutes(15));
+    CHECK(ToolsNow().timer.total == std::chrono::minutes(15));
+    Tools::ToggleTimer();
+    Tools::AddTimerTime(std::chrono::minutes(1));
+    CHECK(ToolsNow().timer.left > std::chrono::minutes(15));
+    Tools::ResetTimer();
+    CHECK(ToolsNow().timer.Remaining(Tools::ToolClock::now()) == std::chrono::minutes(5));   // the length picked, not the longer one
+}
+void APausedTimerLeavesThePill() {
+    Tools::StartTimer(std::chrono::minutes(5), L"");
+    Tools::ToggleTimer();
+    CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::Timer);
+    ToolsNow().timer.pausedAt -= std::chrono::minutes(4);
+    CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::Timer);
+    ToolsNow().timer.pausedAt -= std::chrono::minutes(2);
+    CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::None && ToolsNow().timer.phase == Tools::TimerState::Phase::Paused);
+    Tools::ToggleStopwatch();
+    CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::Stopwatch);   // the paused timer makes way for it
+    Tools::ToggleTimer();
+    CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::Timer);
+    Tools::ResetTimer();
+    ToolsNow().stopwatch = Tools::StopwatchState{};
+}
+void SnoozingAndDismissing() {
+    Settings s;
+    s.toolSound = false;
+    Tools::StartTimer(std::chrono::minutes(5), L"tea");
+    ToolsNow().timer.endsAt = Tools::ToolClock::now();
+    CHECK(Tools::PollTools(s) && ToolsNow().alerts.size() == 1);
+    Tools::AnswerToolAlert(true, s);
+    CHECK(ToolsNow().alerts.empty() && ToolsNow().timer.phase == Tools::TimerState::Phase::Running);
+    CHECK(ToolsNow().timer.duration == std::chrono::minutes(5));
+    ToolsNow().timer.endsAt = Tools::ToolClock::now();
+    CHECK(Tools::PollTools(s));
+    Tools::AnswerToolAlert(false, s);
+    CHECK(ToolsNow().alerts.empty() && ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);
+}
+
+void PickingADay() {
+    Settings s;
+    Tools::OpenReminderForm(0, s);
+    const SYSTEMTIME today = Tools::Today();
+    Tools::PickDay(AddDays(Tools::Today(), 1));
+    CHECK(SameDay(Tools::g_form.day, AddDays(today, 1)));
+    Tools::g_form.SetTimeOfDay(0, 0);
+    Tools::PickDay(AddDays(Tools::Today(), 0));   // today, but midnight has gone: it says so, and stays as it was picked
+    CHECK(!Tools::g_form.Ready() && Tools::g_form.Passed() && Tools::g_form.HourOfDay() == 0 && SameDay(Tools::g_form.day, today));
+    Tools::PickDay(AddDays(today, -1));
+    CHECK(!EarlierDay(Tools::g_form.day, today));
+
+    Tools::OpenDatePicker();
+    CHECK(Tools::OnToolForm() && Tools::PickerAtFirstMonth());
+    Tools::MovePicker(-3);
+    CHECK(SameDay(Tools::g_form.picking, today));
+    Tools::FormKeyDown(VK_DOWN, false, false);
+    CHECK(SameDay(Tools::g_form.picking, AddDays(today, 7)));
+    Tools::g_form.picking.wYear = 2028; Tools::g_form.picking.wMonth = 1; Tools::g_form.picking.wDay = 31;
+    Tools::MovePickerMonth(1);
+    CHECK(Tools::g_form.picking.wMonth == 2 && Tools::g_form.picking.wDay == 29);
+    Tools::MovePickerMonth(-2);
+    CHECK(Tools::g_form.picking.wYear == 2027 && Tools::g_form.picking.wMonth == 12);
+    Tools::RunToolHit(Tools::ToolHit::kDayFirst + 24, s);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.day.wYear == 2027 && Tools::g_form.day.wDay == 24);
+    Tools::OpenDatePicker();
+    Tools::FormKeyDown(VK_ESCAPE, false, false);   // one page at a time
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm);
+    Tools::FormKeyDown(VK_ESCAPE, false, false);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
+    Tools::GoBack();
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kGrid);
+}
+void TabReachesTheButtons() {
+    Settings s;
+    ToolsNow().reminders.clear();
+    Tools::OpenReminderForm(0, s);
+    std::set<int> seen;
+    std::vector<int> days;   // each of them, from left to right, and then the calendar
+    for (int i = 0; i < 24; ++i) {
+        if (const int id = Tools::g_form.focus; seen.insert(id).second && (id == Tools::ToolHit::kDayLabel || (id >= Tools::ToolHit::kDayRow && id < Tools::ToolHit::kDayRow + Tools::ToolHit::kDayCount))) days.push_back(id);
+        Tools::FocusNextField(1);
+    }
+    CHECK((days == std::vector<int>{150, 151, 152, 153, 154, Tools::ToolHit::kDayLabel}));
+    for (int id : {Tools::ToolHit::kFieldMessage, Tools::ToolHit::kDayLabel, Tools::ToolHit::kFieldHours, Tools::ToolHit::kSoonFirst + 1, Tools::ToolHit::kRepeat, Tools::ToolHit::kSubmit}) {
+        CHECK(seen.count(id) == 1);
+    }
+    Tools::g_form.focus = Tools::ToolHit::kSoonFirst + 1;
+    Tools::FormKeyDown(VK_SPACE, false, false);
+    CHECK(std::llabs(Tools::g_form.Due() - UnixNowSeconds() - 3600) <= 60);
+    Tools::g_form.focus = Tools::ToolHit::kDayLabel;
+    // The arrows pick the day beside it. Past the last one they go on in the calendar's place.
+    const SYSTEMTIME today = Tools::Today();
+    Tools::FormKeyDown(VK_LEFT, false, false);
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayRow + 4 && SameDay(Tools::g_form.day, AddDays(today, 4)));
+    Tools::FormKeyDown(VK_LEFT, false, false);
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayRow + 3 && SameDay(Tools::g_form.day, AddDays(today, 3)));
+    Tools::FormKeyDown(VK_RIGHT, false, false), Tools::FormKeyDown(VK_RIGHT, false, false);
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayLabel && SameDay(Tools::g_form.day, AddDays(today, 5)));
+    Tools::FormKeyDown(VK_RIGHT, false, false);
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayLabel && SameDay(Tools::g_form.day, AddDays(today, 6)));
+    Tools::g_form.focus = Tools::ToolHit::kDayRow;
+    Tools::FormKeyDown(VK_LEFT, false, false);
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayRow);
+    Tools::g_form.focus = Tools::ToolHit::kDayRow + 1;
+    Tools::FormKeyDown(VK_SPACE, false, false);
+    CHECK(SameDay(Tools::g_form.day, AddDays(today, 1)));
+    Tools::g_form.focus = Tools::ToolHit::kSubmit;
+    Tools::FormKeyDown(VK_RETURN, false, false);
+    CHECK(ToolsNow().reminders.size() == 1);
+    Tools::OpenReminderForm(0, s);
+    Tools::g_form.day = AddDays(Tools::Today(), -1), Tools::g_form.dayPicked = true;
+    Tools::g_form.refusedAt = -10.0;
+    Tools::FormKeyDown(VK_RETURN, false, false);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.refusedAt > 0.0);
+    Tools::CloseForm();
+}
+// In the month Tab goes through what is along the top, and the arrows through the days.
+void TabReachesTheMonthsButtons() {
+    using namespace Tools::ToolHit;
+    Settings s;
+    ToolsNow().reminders.clear();
+    Tools::OpenReminderForm(0, s);
+    Tools::OpenDatePicker();
+    const auto press = [](WPARAM key, bool shift = false) { Tools::FormKeyDown(key, false, shift); return Tools::g_form.KeysOn(); };
+    CHECK(Tools::g_form.KeysOn() == kDayFirst);
+    for (const int id : {kBack, kMonthToday, kMonthNext, kDayFirst}) CHECK(press(VK_TAB) == id);   // this month there is none before
+    CHECK(press(VK_TAB, true) == kMonthNext);
+    const int month = Tools::g_form.picking.wMonth;
+    press(VK_RETURN);
+    CHECK(Tools::g_form.picking.wMonth == month % 12 + 1 && Tools::g_form.KeysOn() == kMonthNext);
+    CHECK(press(VK_TAB, true) == kMonthBack);
+    CHECK(press(VK_SPACE) == kMonthNext && Tools::g_form.picking.wMonth == month);   // it can't go further back
+    // The arrows go along the buttons, and leave the day alone until the keys are on the days again.
+    const int day = Tools::g_form.picking.wDay;
+    CHECK(press(VK_RIGHT) == kMonthNext && press(VK_LEFT) == kMonthToday && press(VK_LEFT) == kBack && press(VK_LEFT) == kBack && press(VK_UP) == kBack);
+    CHECK(press(VK_DOWN) == kDayFirst && Tools::g_form.picking.wDay == day);
+    press(VK_TAB);
+    press(VK_RETURN);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.focus == kDayLabel);
+    Tools::CloseForm();
+}
+// The timer's form is gone through as it is read, from wherever the keys begin.
+void TabGoesThroughTheTimersForm() {
+    using namespace Tools::ToolHit;
+    Tools::OpenTimerForm();
+    CHECK(Tools::g_form.focus == kFieldMinutes);
+    for (const int id : {kFieldSeconds, kBack, kFieldMessage, kSubmit, kFieldHours, kFieldMinutes}) {
+        Tools::FormKeyDown(VK_TAB, false, false);
+        CHECK(Tools::g_form.focus == id);
+    }
+    Tools::CloseForm();
+}
+// Several zones in every frame: each is looked up once, and is still right.
+void ManyZonesAreCheap() {
+    SYSTEMTIME utc, there{};
+    CHECK(!TimeInZone(L"Nowhere Standard Time", &there));
+    for (const wchar_t* zone : {L"Tokyo Standard Time", L"India Standard Time", L"UTC"}) CHECK(TimeInZone(zone, &there));
+    const auto from = std::chrono::steady_clock::now();
+    for (int i = 0; i < 300; ++i) for (const wchar_t* zone : {L"Tokyo Standard Time", L"India Standard Time", L"UTC"}) TimeInZone(zone, &there);
+    CHECK(std::chrono::steady_clock::now() - from < std::chrono::milliseconds(60));   // 300 frames
+    GetSystemTime(&utc);
+    CHECK(there.wHour == utc.wHour || utc.wMinute == 0);
+    TimeInZone(L"India Standard Time", &there);
+    CHECK((there.wHour * 60 + there.wMinute - utc.wHour * 60 - utc.wMinute + 1440) % 1440 - 330 <= 1);
+}
+void TickingOffAReminder() {
+    Settings s;
+    s.toolSound = false;
+    Tools::g_ui.loaded = true;
+    ToolsNow().reminders = {{1, UnixNowSeconds() + 500, L"a"}, {2, UnixNowSeconds() + 100, L"b"}};
+    Tools::RunToolHit(Tools::ToolHit::kReminderTick, s);   // the first row is the soonest one
+    CHECK(ToolsNow().reminders[1].tickedAt > 0.0 && ToolsNow().reminders[0].tickedAt == 0.0);
+    Tools::RunToolHit(Tools::ToolHit::kReminderTick, s);
+    CHECK(ToolsNow().reminders[1].tickedAt == 0.0);
+    Tools::RunToolHit(Tools::ToolHit::kReminderTick, s);
+    Tools::PollTools(s);
+    CHECK(ToolsNow().reminders.size() == 2);    // still there for a moment
+    Sleep(static_cast<DWORD>(Tools::kTickSec * 1000.0) + 50);
+    Tools::PollTools(s);
+    CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].id == 1);
+    CHECK(Tools::DescribeDue(UnixNowSeconds() + 700, s) == L"In 12 min" && Tools::DescribeDue(UnixNowSeconds() - 5, s) == L"Now");
+    CHECK(Tools::DescribeDue(UnixNowSeconds() + 3590, s) == L"In 1 hour");
+}
+// "In 15 min" says so in the list as well.
+void SoonIsWhatItSays() {
+    Settings s;
+    ToolsNow().reminders.clear();
+    for (const int which : {0, 1}) {
+        Tools::OpenReminderForm(0, s);
+        Tools::PickSoon(which);
+        const std::wstring due = Tools::DescribeDue(Tools::g_form.Due(), s);
+        CHECK(due == (which == 0 ? L"In 15 min" : L"In 1 hour") || LocalFromUnix(UnixNowSeconds()).wSecond == 0);
+        Tools::CloseForm();
+    }
+}
+// What was being written is there again after the island went somewhere else by itself. Closing the form drops it.
+void AnUnfinishedReminderIsKept() {
+    using namespace Tools;
+    Settings s;
+    g_publishedSettings = std::make_shared<Settings>(s);
+    ToolsNow().reminders = {{.id = 5, .dueUnix = UnixNowSeconds() + 90000, .message = L"Old"}};
+    GoToTab(Tab::Control);
+    OpenReminderForm(0, s);
+    Type(L"Milk");
+    StartTimer(ToolMs(600000), L"");
+    ShowLiveTool(s);   // the pointer comes to the timer beside the island
+    CHECK(g_ui.page == ToolPage::kTimer);
+    SettleClosedTab(s, 0.0);
+    SettleClosedPage();
+    CHECK(g_ui.page == ToolPage::kReminderForm && g_form.message.text == L"Milk" && g_form.ForReminder());
+    ShowLiveTool(s);
+    g_ui.page = ToolPage::kReminders;   // on from there by the user
+    SettleClosedPage();
+    CHECK(g_ui.page == ToolPage::kReminders);
+    OpenReminderForm(5, s);             // another one meanwhile
+    CHECK(g_form.message.text == L"Old");
+    CloseForm();
+    OpenTimerForm();
+    CloseForm();
+    OpenReminderForm(0, s);
+    CHECK(g_form.message.text == L"Milk" && g_form.reminderId == 0 && g_form.focus == ToolHit::kFieldMessage);
+    g_form.SetDue(UnixNowSeconds() + 7200);
+    const int hour = g_form.HourOfDay(), minute = g_form.minutes.Value();
+    g_ui.page = ToolPage::kGrid;        // forgotten, after a while
+    OpenReminderForm(0, s);
+    CHECK(g_form.message.text == L"Milk" && g_form.HourOfDay() == hour && g_form.minutes.Value() == minute);
+    CloseForm();
+    OpenReminderForm(0, s);
+    CHECK(g_form.message.text.empty());
+    // A time that was only offered is offered anew.
+    Type(L"Eggs");
+    g_form.SetTimeOfDay(3, 0);
+    g_form.offered = 180;
+    g_ui.page = ToolPage::kGrid;
+    OpenReminderForm(0, s);
+    CHECK(g_form.message.text == L"Eggs" && g_form.offered == g_form.HourOfDay() * 60 + g_form.minutes.Value() && g_form.Due() - UnixNowSeconds() <= 1800);
+    CloseForm();
+    ResetTimer();
+    ToolsNow().reminders.clear();
+}
+// "When this song ends" is about the end: not about a song that was skipped, and not about tomorrow's.
+void TheMusicStopsWithTheSong() {
+    constexpr int64_t kSec = 10000000;
+    struct Player {
+        Media::State m;
+        Media::SongEnd end;
+        int64_t tick = 1000000;
+        Player() { Play(L"One", 0); end.Set(m, tick); }
+        void Play(const wchar_t* title, int at, bool playing = true) {
+            m.available = true, m.title = title, m.endTicks = 200 * kSec, m.positionTicks = at * kSec, m.lastUpdatedTicks = tick, m.playing.reported = playing;
+        }
+        bool After(int seconds) { tick += seconds * 1000; return end.Step(m, tick); }
+    };
+    {   // a moment before its end, so nothing of the next one is heard. The loop knows when to look
+        Player p;
+        CHECK(!p.After(150) && p.end.NextLook(p.m, p.tick) > 48.0 && p.end.NextLook(p.m, p.tick) < 50.0);
+        p.tick += 49500;
+        CHECK(p.end.Step(p.m, p.tick) && !p.end.On());
+    }
+    {   // Spotify may tell of the next one's times before its title
+        Player p;
+        CHECK(!p.After(198));
+        p.Play(L"One", 0);
+        p.m.endTicks = 240 * kSec;
+        const bool now = p.After(1);
+        p.Play(L"Two", 1);
+        CHECK(now || p.After(0));
+    }
+    {   // skipped on the island, and then to the end of that one
+        Player p;
+        p.After(60);
+        p.m.skips.at += 5.0;
+        CHECK(!p.After(1));
+        p.Play(L"Two", 0);
+        CHECK(!p.After(1) && p.end.On() && !p.After(190));
+        p.tick += 9000;
+        CHECK(p.end.Step(p.m, p.tick));
+    }
+    {   // into the next one
+        Player p;
+        CHECK(!p.After(199));
+        p.Play(L"Two", 0);
+        CHECK(p.After(1) && !p.end.On());
+    }
+    {   // crossfading
+        Player p;
+        p.After(189);
+        p.Play(L"Two", 0);
+        CHECK(p.After(0));
+    }
+    {   // skipped, in the player or, near the end, on the island: then it is about the next one
+        Player p;
+        p.After(60);
+        p.Play(L"Two", 0);
+        CHECK(!p.After(1) && p.end.On());
+        p.After(195);
+        p.m.skips.at += 5.0;
+        CHECK(!p.After(0));
+        p.Play(L"Three", 0);
+        CHECK(!p.After(1) && p.end.On());
+        p.After(198);
+        p.Play(L"Four", 0);
+        CHECK(p.After(1));
+    }
+    {   // the last one on the list: nothing plays, and what is started later is left alone
+        Player p;
+        p.After(199);
+        p.Play(L"One", 0, false);
+        CHECK(!p.After(1));
+        p.Play(L"One", 0, false);
+        CHECK(!p.After(20));
+        p.Play(L"Tomorrow", 0);
+        CHECK(!p.After(3600) && !p.end.On());
+    }
+    {   // a moment without any player between two songs
+        Player p;
+        p.After(199);
+        p.m = {};
+        CHECK(!p.After(1));
+        p.Play(L"Two", 0);
+        CHECK(p.After(1));
+    }
+    {   // the player was closed
+        Player p;
+        p.After(50);
+        p.m = {};
+        CHECK(!p.After(1));
+        p.Play(L"Two", 0);
+        CHECK(!p.After(60) && !p.end.On());
+    }
+    {   // paused for a while, and on again
+        Player p;
+        p.After(50);
+        p.Play(L"One", 50, false);
+        CHECK(!p.After(1) && !p.After(120) && p.end.On());
+        p.Play(L"One", 50);
+        CHECK(!p.After(1) && !p.After(148));
+        p.Play(L"Two", 0);
+        CHECK(p.After(1));
+    }
+    {   // nothing happens for as long as it plays, as while the island is hidden
+        Player p;
+        p.m.endTicks = 900 * kSec, p.After(1);
+        CHECK(!p.After(400) && p.end.On());
+        p.Play(L"Two", 0);
+        CHECK(!p.After(1) && p.end.On());
+    }
+    {   // the same song again and again
+        Player p;
+        p.After(199);
+        p.Play(L"One", 0);
+        CHECK(p.After(1));
+        Player q;
+        q.After(199);
+        q.Play(L"One", 0), ++q.m.seeks;   // but not when the user went back in it
+        CHECK(!q.After(1) && q.end.On());
+    }
+    {   // a player that doesn't say how long the song is
+        Player p;
+        p.m.endTicks = 0;
+        p.After(20);
+        p.Play(L"Two", 0);
+        p.m.endTicks = 0;
+        CHECK(p.After(1));
+    }
+}
+// A player that plays on is asked again, a few times. Not one that has paused, nor when the user presses play.
+void ASleepyPlayerIsAskedAgain() {
+    Media::State m;
+    m.playing.reported = true;
+    const auto asks = [&](double until, auto&& change) {
+        Media::PauseForSleep pause;
+        pause.Start(100.0);
+        int count = 0;
+        for (double now = 100.0; now < until; now += 0.1) {
+            change(now);
+            count += pause.Step(m, now);
+        }
+        CHECK(pause.NextLook(until) == kForever);
+        return count;
+    };
+    CHECK(asks(120.0, [](double) {}) == 3);
+    CHECK(asks(120.0, [&](double now) { m.playing.reported = now < 101.0 || now > 105.0; }) == 0);   // and on again later
+    CHECK(asks(120.0, [&](double now) { m.playing.reported = true; if (now > 101.0) m.playing.wantedAt = 101.0; }) == 0);
+}
+void SlidersGlide() {
+    SliderGlide s;
+    s.Snap(0.2f);
+    s.Step(0.8f, true, 0.01f);           // clicked far away: on its way, not there yet
+    CHECK(s.shown > 0.2f && s.shown < 0.5f);
+    for (int i = 0; i < 100; ++i) s.Step(0.8f, true, 0.01f);
+    CHECK(s.shown.value == 0.8f);
+    s.Step(0.6f, true, 0.01f);           // dragged: right under the pointer
+    CHECK(s.shown.value == 0.6f);
+    s.Step(0.9f, false, 0.01f);          // changed elsewhere, like with the volume keys
+    CHECK(s.shown > 0.6f && s.shown < 0.8f);
+    for (int i = 0; i < 200; ++i) s.Step(0.9f, false, 0.01f);
+    CHECK(s.shown.value == 0.9f);
+    s.Snap(0.1f);
+    s.Follow(0.101f, false, 0.01f);      // playing: exactly where the song is
+    CHECK(s.shown.value == 0.101f);
+    s.Follow(0.7f, true, 0.01f);         // a skip glides
+    CHECK(s.shown > 0.1f && s.shown < 0.3f);
+}
+void ListsScroll() {
+    ScrollList list;
+    list.Lay(100.0f, 140.0f);
+    list.By(50.0f);
+    CHECK(list.target == 0.0f && list.FadeBelow() == 0.0f);   // it all fits
+    list.Lay(300.0f, 140.0f);
+    CHECK(list.FadeBelow() == 1.0f && list.FadeAbove() == 0.0f);
+    list.By(1000.0f);
+    for (int i = 0; i < 200; ++i) list.Step(0.01f);
+    CHECK(list.at.value == 160.0f && list.FadeBelow() == 0.0f && list.FadeAbove() == 1.0f);
+    list.Insert(20.0f);        // a new lap on top: the old ones stay put
+    list.Lay(320.0f, 140.0f);
+    CHECK(list.target == 180.0f && list.at.value == 180.0f);
+    list.By(-1000.0f);
+    CHECK(list.target == 0.0f);
+}
+
+void TheSmallPillComesOutFromBehind() {
+    const PairLayout in = LayOutPair(0, 0, 150, 44, 104, 44, 0.0f, 12, false, false, 44);
+    CHECK(in.total == 150 && in.side.right == 150 && in.side.left == 46);
+    const PairLayout out = LayOutPair(0, 0, 150, 44, 104, 44, 1.0f, 12, false, false, 44);
+    CHECK(out.total == 266 && out.side.left == 162 && out.side.right == 266 && out.side.top == 0 && out.side.bottom == 44);
+    const PairLayout open = LayOutPair(0, 0, 380, 184, 104, 44, 0.3f, 12, false, true, 44);
+    const PairLayout tucked = LayOutPair(0, 0, 380, 184, 104, 36, 0.0f, 12, false, false, 44);
+    // Fully in, its round end (radius 18) stays inside the main pill's corner (radius 44).
+    const float dx = (tucked.side.right - 18.0f) - (380.0f - 44.0f), dy = 18.0f - 44.0f;
+    CHECK(std::sqrt(dx * dx + dy * dy) <= 44.0f - 18.0f + 0.01f);
+    CHECK(open.side.bottom == 184);   // at the bottom of the screen it stays on the edge
+}
+
+std::vector<uint8_t> Wav(uint16_t format, uint16_t bits, const std::vector<uint8_t>& data) {
+    std::vector<uint8_t> w;
+    auto put = [&](uint32_t v, int n) { for (int i = 0; i < n; ++i) w.push_back(uint8_t(v >> (8 * i))); };
+    auto tag = [&](const char* t) { w.insert(w.end(), t, t + 4); };
+    tag("RIFF"); put(0, 4); tag("WAVE");
+    tag("LIST"); put(3, 4); put(0, 4);   // an odd chunk before the ones that matter
+    tag("fmt "); put(16, 4); put(format, 2); put(1, 2); put(44100, 4); put(0, 4); put(bits / 8, 2); put(bits, 2);
+    tag("data"); put(uint32_t(data.size()), 4);
+    w.insert(w.end(), data.begin(), data.end());
+    return w;
+}
+void SoundsGetQuieter() {
+    auto w16 = Wav(1, 16, {0xE8, 0x03, 0x18, 0xFC});   // 1000, -1000
+    CHECK(Tools::ScaleWav(w16, 0.25f));
+    int16_t a[2];
+    std::memcpy(a, w16.data() + w16.size() - 4, 4);
+    CHECK(a[0] == 250 && std::abs(a[1] + 250) <= 1);
+    auto w24 = Wav(1, 24, {0x00, 0x00, 0xC0});   // -4194304
+    CHECK(Tools::ScaleWav(w24, 0.5f));
+    CHECK(w24.back() == 0xE0);
+    auto w8 = Wav(1, 8, {228, 28});
+    CHECK(Tools::ScaleWav(w8, 0.5f));
+    CHECK(w8[w8.size() - 2] == 178 && w8.back() == 78);
+    auto odd = Wav(85, 16, {1, 2});   // MP3 in a wav
+    CHECK(!Tools::ScaleWav(odd, 0.5f));
+    std::vector<uint8_t> cut = {'R', 'I', 'F', 'F'};
+    CHECK(!Tools::ScaleWav(cut, 0.5f));
+}
+// The sounds Windows has picked on this PC can be read and made quieter.
+void WindowsOwnSoundsWork() {
+    for (const wchar_t* alias : {L"Notification.Looping.Alarm", L"Notification.Reminder"}) {
+        const std::wstring path = Tools::SoundFileFor(alias);
+        if (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) continue;
+        auto wav = Tools::ReadSoundFile(path);
+        CHECK(!wav.empty() && Tools::ScaleWav(wav, 0.5f));
+    }
+}
+// Every digit takes the same room, so a running timer never shifts.
+void TimerDigitsAreTheSameWidth() {
+    Microsoft::WRL::ComPtr<IDWriteFactory> dw;
+    DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw.GetAddressOf()));
+    for (float px : {10.5f, 15.0f, 22.0f}) {
+        auto font = IslandUI::MakeFormat(dw.Get(), IslandUI::FaceFor(px, L""), px, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        float first = 0.0f;
+        for (int n = 0; n < 60; ++n) {
+            IDWriteTextLayout* layout = TextCache::Get(dw.Get(), std::format(L"{:02}", n), font.Get(), 500, 40, true);
+            DWRITE_TEXT_METRICS m{};
+            if (layout) layout->GetMetrics(&m);
+            if (n == 0) first = m.width;
+            CHECK(m.width > 0.0f && std::fabs(m.width - first) < 0.01f);
+        }
+    }
+}
+
+void AnAnimatedValueKnowsWhetherItWasOnScreen() {
+    Animated a;
+    double now = 100.0;
+    auto frame = [&](double dt) { BeginFrame(now += dt); };
+    frame(0.01);
+    CHECK(a.To(1.0f, 0.3f) == 1.0f);                        // never seen: just there
+    frame(0.01);
+    const float first = a.To(0.0f, 0.3f);
+    CHECK(first < 1.0f && first > 0.5f);                    // on its way
+    CHECK(a.To(0.0f, 0.3f) == first);                       // once a frame, however often it is asked
+    for (int i = 0; i < 200; ++i) { frame(0.01); a.To(0.0f, 0.3f); }
+    CHECK(a.value == 0.0f && !a.Moving());
+    frame(60.0);                                            // no frame was drawn for a minute: still on screen
+    CHECK(a.To(1.0f, 0.3f) < 0.5f);
+    frame(0.01);
+    frame(1.0);                                             // frames went by without it: it was away
+    CHECK(a.To(0.0f, 0.3f) == 0.0f);
+    a = 1.0f;
+    frame(0.01);
+    CHECK(a.To(0.0f, 0.3f) > 0.5f);                         // put somewhere: moves on from there
+}
+
+void BoxesShareOutTheirRoom() {
+    constexpr Box area{10.0f, 20.0f, 210.0f, 80.0f};
+    constexpr auto c = Columns(area, {Fixed(30.0f), Share(), Fixed(50.0f)}, 10.0f);
+    CHECK(c[0].left == 10.0f && c[0].right == 40.0f && c[1].left == 50.0f && c[1].right == 150.0f && c[2].left == 160.0f && c[2].right == 210.0f);
+    CHECK(c[1].top == 20.0f && c[1].bottom == 80.0f);
+    constexpr auto r = Rows(area, {Share(), Share(2.0f)});
+    CHECK(r[0].bottom == 40.0f && r[1].top == 40.0f && r[1].bottom == 80.0f);
+    constexpr Box last = Cell(area, 2, 2, 3, 20.0f);
+    CHECK(last.left == 120.0f && last.top == 60.0f && last.right == 210.0f && last.bottom == 80.0f);
+    Box rest = area;
+    const Box right = rest.CutRight(40.0f, 8.0f);
+    CHECK(right.left == 170.0f && right.right == 210.0f && rest.right == 162.0f);
+}
+
+// Up to ten minutes the needle is where the pointer is; from there the ruler slides, four times as fast.
+void TheDialFollowsThePointer() {
+    // Ten pixels a minute, with the line at 150.
+    const auto about = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
+    Tools::TimerDial dial;
+    dial.Press(200.0f, 0.0f, 300.0f, 30.0f, 1.0);
+    dial.Move(180.0f, 1.2);                       // to the left: more
+    CHECK(about(dial.minutes, 32.0f) && about(Tools::TimerDial::Start(dial.minutes), 17.0f));
+    dial.Move(224.0f, 1.6);                       // and back past where it began
+    CHECK(about(dial.minutes, 27.6f));
+    CHECK(dial.Release(2.0) == 28.0f && !dial.held);   // it had come to a stop
+    dial.Press(200.0f, 0.0f, 300.0f, 30.0f, 1.0);      // clicked: that minute comes to the line
+    CHECK(dial.Release(1.1) == 35.0f);
+    dial.Press(152.0f, 0.0f, 300.0f, 3.4f, 1.0);       // on the line: nothing
+    CHECK(!dial.Release(1.1));
+    dial.Press(150.0f, 0.0f, 300.0f, 5.0f, 1.0);       // slowly, it stays where it was put
+    for (int i = 1; i <= 50; ++i) dial.Move(150.0f - static_cast<float>(i), 1.0 + i * 0.02);
+    CHECK(dial.Release(2.01) == 10.0f);
+    dial.Press(150.0f, 0.0f, 300.0f, 5.0f, 1.0);       // in a swing it runs on
+    for (int i = 1; i <= 10; ++i) dial.Move(150.0f - 10.0f * static_cast<float>(i), 1.0 + i * 0.01);
+    const std::optional<float> swung = dial.Release(1.105);
+    CHECK(swung && *swung > 25.0f && *swung < 50.0f);
+    dial.Press(150.0f, 0.0f, 300.0f, 10.0f, 1.0);
+    dial.Move(2000.0f, 2.0);
+    CHECK(dial.minutes >= 0.0f && dial.Release(3.0) == 1.0f);
+    dial.Press(150.0f, 0.0f, 300.0f, 100.0f, 1.0);
+    dial.Move(-2000.0f, 2.0);
+    CHECK(dial.Release(3.0) == Tools::TimerDial::kMost);
+    dial.Press(150.0f, 0.0f, 300.0f, 180.0f, 1.0);     // one that was typed can be longer
+    dial.Move(200.0f, 2.0);
+    CHECK(dial.Release(3.0) == 175.0f);
+}
+// What a time turns into, key by key. The numbers have fixed places, so each key either fills one or goes on to the next.
+void ATimeIsTypedKeyByKey() {
+    using namespace Tools;
+    const auto typed = [](bool use12, const wchar_t* keys) {
+        Settings s;
+        s.clockFollowSystem = false;
+        s.use24HourClock = !use12;
+        OpenReminderForm(0, s);
+        g_form.SetTimeOfDay(11, 0);
+        FocusField(ToolHit::kFieldHours);
+        Type(keys);
+        g_form.Tidy();
+        const std::wstring now = g_form.hours.text + L":" + g_form.minutes.text + (use12 ? (g_form.pm ? L" PM" : L" AM") : L"");
+        CloseForm();
+        return now;
+    };
+    CHECK(typed(true, L"1245p") == L"12:45 PM" && typed(true, L"130") == L"1:30 AM" && typed(true, L"730p") == L"7:30 PM");
+    CHECK(typed(true, L"0915") == L"9:15 AM" && typed(true, L"97") == L"9:07 AM" && typed(true, L"1:5") == L"1:05 AM" && typed(true, L"12a") == L"12:00 AM");
+    CHECK(typed(true, L"1245") == L"12:45 AM" && typed(true, L"1245815") == L"8:15 AM");   // once more from the start
+    CHECK(typed(false, L"1545") == L"15:45" && typed(false, L"0915") == L"09:15" && typed(false, L"915") == L"09:15" && typed(false, L"2745") == L"02:45");
+    CHECK(typed(false, L"1") == L"01:00" && typed(false, L"15p") == L"15:00" && typed(false, L"0") == L"00:00");
+}
+void ANumberTakenOutComesBack() {
+    using namespace Tools;
+    OpenTimerForm();
+    g_form.minutes.Set(L"25");
+    FocusField(ToolHit::kFieldMinutes);
+    FormKeyDown(VK_BACK, false, false);
+    CHECK(g_form.minutes.text.empty() && g_form.minutes.Value() == 25 && g_form.Length() > ToolMs(0));
+    FormKeyDown(VK_BACK, false, false);   // nothing left here: to the one before
+    CHECK(g_form.focus == ToolHit::kFieldHours && g_form.minutes.text == L"25");
+    FormKeyDown(VK_RIGHT, false, false);
+    CHECK(g_form.focus == ToolHit::kFieldMinutes);
+    Type(L"3");
+    FormKeyDown(VK_BACK, false, false);
+    CHECK(g_form.minutes.text.empty() && g_form.minutes.Value() == 25);
+    Type(L"12");                          // goes on to the seconds by itself, so this is about the 12
+    FormKeyDown(VK_BACK, false, false);
+    CHECK(g_form.focus == ToolHit::kFieldMinutes && g_form.minutes.text.empty() && !g_form.seconds.text.empty());
+    Type(L"25");
+    FormKeyDown(VK_LEFT, false, false);   // gone to by hand: this one
+    FormKeyDown(VK_BACK, false, false);
+    CHECK(g_form.focus == ToolHit::kFieldMinutes && g_form.minutes.text.empty());
+    Type(L"12");
+    FormKeyDown(VK_UP, false, false);     // on the seconds, so those are what was touched last
+    FormKeyDown(VK_BACK, false, false);
+    CHECK(g_form.focus == ToolHit::kFieldSeconds && g_form.seconds.text.empty() && g_form.minutes.text == L"12");
+    // A click on a number says nothing about where the caret goes in the name.
+    g_form.message.Set(L"tea");
+    g_form.clickFraction = 0.4f;
+    FocusField(ToolHit::kFieldMinutes);
+    FocusField(ToolHit::kFieldMessage);
+    CHECK(g_form.clickFraction < 0.0f && g_form.message.caret == 3);
+    FocusField(ToolHit::kFieldMinutes);
+    Type(L"4");
+    FormKeyDown(VK_RETURN, false, false);   // with one digit it is done too
+    CHECK(ToolsNow().timer.duration == ToolMs((4 * 60 + g_form.seconds.Value()) * 1000));
+    ResetTimer();
+}
+// A time that has passed goes to the next day by itself, until the day is picked by hand.
+void ADayFollowsTheTime() {
+    using namespace Tools;
+    const auto at = [](int day, int h, int m) { return UnixFromLocal({2026, 3, 0, static_cast<WORD>(day), static_cast<WORD>(h), static_cast<WORD>(m), 0, 0}); };
+    const auto next = [&](int today, int h, int m, Repeat repeat) { return static_cast<int>(ToolForm::DayFor(h, m, repeat, at(today, 10, 30)).wDay); };   // the 10th is a Tuesday
+    CHECK(next(10, 12, 45, Repeat::Never) == 10 && next(10, 0, 45, Repeat::Never) == 11 && next(10, 10, 30, Repeat::Never) == 11);
+    CHECK(next(13, 9, 0, Repeat::Weekdays) == 16 && next(13, 11, 0, Repeat::Weekdays) == 13 && next(14, 11, 0, Repeat::Weekdays) == 16);
+    CHECK(next(13, 9, 0, Repeat::Weekly) == 14 && next(13, 9, 0, Repeat::Monthly) == 14 && next(13, 9, 0, Repeat::Daily) == 14);
+
+    Settings s;
+    OpenReminderForm(0, s);
+    const SYSTEMTIME today = Today(), now = LocalFromUnix(UnixNowSeconds());
+    if (now.wHour > 0 && now.wHour < 23) {
+        g_form.SetTimeOfDay(now.wHour - 1, 0);
+        g_form.Settle();
+        CHECK(SameDay(g_form.day, AddDays(today, 1)) && g_form.Ready() && !g_form.Passed());
+        g_form.SetTimeOfDay(23, 59);
+        g_form.Settle();
+        CHECK(SameDay(g_form.day, today));
+        g_form.SetTimeOfDay(now.wHour - 1, 0);
+        PickDay(today);
+        g_form.Settle();
+        CHECK(SameDay(g_form.day, today) && g_form.Passed());
+        SubmitForm();
+        CHECK(g_ui.page == ToolPage::kReminderForm && g_form.refusedAt > 0.0);
+        PickSoon(0);                         // and that one is always to come
+        CHECK(g_form.Ready() && !g_form.dayPicked);
+    }
+    // A weekly one stays on its weekday when its time changes, and one that begins later isn't brought forward.
+    {
+        const auto series = [&](int day, int h, int m, Repeat repeat, int now) { return static_cast<int>(ToolForm::DayFor(h, m, repeat, at(now, 15, 0), LocalFromUnix(at(day, 17, 0))).wDay); };
+        CHECK(series(10, 14, 0, Repeat::Weekly, 10) == 17 && series(3, 16, 0, Repeat::Weekly, 10) == 10 && series(13, 14, 0, Repeat::Weekly, 10) == 13);
+        CHECK(series(20, 9, 0, Repeat::Daily, 10) == 20 && series(3, 16, 0, Repeat::Daily, 10) == 10 && series(3, 14, 0, Repeat::Daily, 10) == 11);
+        CHECK(series(10, 14, 0, Repeat::Monthly, 10) == 10);   // of April
+        ToolsNow().reminders = {{.id = 77, .dueUnix = UnixNowSeconds() + 3 * 86400, .repeat = Repeat::Weekly, .startUnix = UnixNowSeconds() - 4 * 86400}};
+        const SYSTEMTIME due = LocalFromUnix(ToolsNow().reminders[0].dueUnix);
+        OpenReminderForm(77, s);
+        g_form.Settle();
+        CHECK(SameDay(g_form.day, due) && !g_form.dayPicked);
+        g_form.repeat = Repeat::Never;   // once, on that day
+        g_form.Settle();
+        CHECK(SameDay(g_form.day, due));
+        OpenReminderForm(77, s);
+        PickSoon(1);
+        g_form.Settle();
+        CHECK(std::llabs(g_form.Due() - UnixNowSeconds() - 3600) <= 60);
+        ToolsNow().reminders.clear();
+    }
+    // While it is typed, the day stays: 12:45 is over until the P comes.
+    OpenReminderForm(0, s);
+    if (now.wHour > 0 && now.wHour < 12) {
+        FocusField(ToolHit::kFieldHours);
+        Type(L"1200");
+        g_form.Settle();
+        CHECK(SameDay(g_form.day, today) && !g_form.Passed() && g_form.CanFinish());
+        Type(L"p");
+        g_form.typedAt = -10.0;   // a moment later
+        g_form.Settle();
+        CHECK(SameDay(g_form.day, today) && g_form.Ready());
+        Type(L"a");
+        SubmitForm();             // at once
+        CHECK(ToolsNow().reminders.size() == 1 && SameDay(LocalFromUnix(ToolsNow().reminders[0].dueUnix), AddDays(today, 1)));
+        ToolsNow().reminders.clear();
+    }
+    // Halfway through a number nothing is decided yet.
+    OpenReminderForm(0, s);
+    const SYSTEMTIME was = g_form.day;
+    FocusField(ToolHit::kFieldHours);
+    Type(L"1");
+    g_form.Settle();
+    CHECK(SameDay(g_form.day, was) && g_form.CanFinish());
+    CloseForm();
+}
+// 12 or 24 hours is what the clock on the island shows, also when that is changed while the form is open.
+void TheFormFollowsTheClock() {
+    using namespace Tools;
+    CHECK(!Shows24Hours(L"h:mm tt") && Shows24Hours(L"HH:mm") && Shows24Hours(L"H'h'mm") && !Shows24Hours(L"tt h:mm 'H'"));
+    Settings s;
+    s.clockFollowSystem = false;
+    OpenReminderForm(0, s);
+    CHECK(g_form.use12);
+    g_form.SetTimeOfDay(15, 5);
+    g_form.UseClock(false);
+    CHECK(!g_form.use12 && g_form.hours.text == L"15" && g_form.minutes.text == L"05");
+    FocusField(ToolHit::kFieldHours);
+    Type(L"2");
+    g_form.UseClock(true);   // halfway through a number
+    CHECK(g_form.use12 && g_form.hours.text == L"2" && !g_form.pm);
+    g_form.SetTimeOfDay(0, 30);
+    g_form.UseClock(false);
+    CHECK(g_form.hours.text == L"00");
+    s.clockFollowSystem = true;
+    const std::wstring island = FormatIslandTime({2026, 3, 2, 10, 15, 30, 0, 0}, true, false, false);
+    CHECK(Uses12Hours(s) == !island.contains(L"15"));
+    CloseForm();
+}
+void ATimeIsPasted() {
+    using namespace Tools;
+    Settings s;
+    s.clockFollowSystem = false;
+    OpenReminderForm(0, s);
+    PasteTime(L"3:30 PM");
+    CHECK(g_form.HourOfDay() == 15 && g_form.minutes.Value() == 30);
+    PasteTime(L"8:15 p.m.");
+    CHECK(g_form.HourOfDay() == 20 && g_form.minutes.Value() == 15);
+    PasteTime(L"17:05");
+    CHECK(g_form.HourOfDay() == 17 && g_form.minutes.Value() == 5);
+    PasteTime(L"12:10 am");
+    CHECK(g_form.HourOfDay() == 0);
+    PasteTime(L"no time");
+    PasteTime(L"99:99");
+    CHECK(g_form.HourOfDay() == 0 && g_form.minutes.Value() == 10);
+    OpenTimerForm();
+    PasteTime(L"1:02:03");
+    CHECK(g_form.Length() == ToolMs(3723000));
+    PasteTime(L"4:05");
+    CHECK(g_form.Length() == ToolMs(245000));
+    CloseForm();
+}
+
+int main() {
+    ATimeIsTypedKeyByKey();
+    ANumberTakenOutComesBack();
+    ADayFollowsTheTime();
+    TheFormFollowsTheClock();
+    ATimeIsPasted();
+    Settings quiet;
+    quiet.toolSound = false;   // what rings here must not be heard
+    g_publishedSettings = std::make_shared<Settings>(quiet);
+    AnAnimatedValueKnowsWhetherItWasOnScreen();
+    BoxesShareOutTheirRoom();
+    ATimerIsTyped();
+    TheDialFollowsThePointer();
+    TheTwelveHourClock();
+    AReminderIsSavedChangedAndDeleted();
+    TheIslandOpensWhereItWasLeft();
+    TheClockStandsInForAPausedPlayer();
+    APausedPlayerGoneToIsRemembered();
+    MusicWaitsUntilTheIslandHasClosed();
+    EveryToolPageComesUpLikeASheet();
+    ARepeatIsPickedInTheForm();
+    TabReachesTheMonthsButtons();
+    TabGoesThroughTheTimersForm();
+    ManyZonesAreCheap();
+    TheCalendarLeadsToTheReminders();
+    TheTabIsForgottenAfterAWhile();
+    TheTwoTimesTickTogether();
+    MoreTimeForATimer();
+    APausedTimerLeavesThePill();
+    SnoozingAndDismissing();
+    PickingADay();
+    TabReachesTheButtons();
+    TickingOffAReminder();
+    SoonIsWhatItSays();
+    AnUnfinishedReminderIsKept();
+    TheMusicStopsWithTheSong();
+    ASleepyPlayerIsAskedAgain();
+    SlidersGlide();
+    ListsScroll();
+    TheSmallPillComesOutFromBehind();
+    SoundsGetQuieter();
+    WindowsOwnSoundsWork();
+    TimerDigitsAreTheSameWidth();
+    std::printf(g_failures ? "%d check(s) failed\n" : "all tool tests passed\n", g_failures);
+    return g_failures ? 1 : 0;
+}

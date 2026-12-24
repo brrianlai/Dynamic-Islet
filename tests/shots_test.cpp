@@ -1,0 +1,906 @@
+// Draws the island in its various states with Windows' software renderer (WARP) and compares each picture with the
+// one in tests/shots (see build/build.py --test). After a change that is meant to show: build/build.py --shots.
+// The pictures hold for one version of Windows and its fonts, so small differences are let through.
+int g_failures = 0;
+bool g_write = false;
+ComPtr<IWICImagingFactory> g_wic;
+Renderer* g_renderer = nullptr;
+Settings g_shown;
+AppState g_state;
+Weather::Snapshot& Reading() { return g_state.weather.Edit(); }
+double g_now = 1000.0;
+constexpr float kSize = 1.5f;
+
+// The timer, stopwatch and reminders are in the state the clicks change.
+Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
+struct Picture {
+    UINT width = 0, height = 0;
+    std::vector<uint8_t> bgra;
+    uint8_t* At(UINT x, UINT y) { return bgra.data() + (static_cast<size_t>(y) * width + x) * 4; }
+};
+// What was drawn last, cut to the part that isn't empty.
+Picture Capture() {
+    const D2D1_SIZE_U size = g_renderer->backBuffer_->GetPixelSize();
+    const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, g_renderer->backBuffer_->GetPixelFormat());
+    ComPtr<ID2D1Bitmap1> copy;
+    g_renderer->target_->CreateBitmap(size, nullptr, 0, &properties, &copy);
+    copy->CopyFromBitmap(nullptr, g_renderer->backBuffer_.Get(), nullptr);
+    D2D1_MAPPED_RECT mapped = {};
+    copy->Map(D2D1_MAP_OPTIONS_READ, &mapped);
+    UINT left = size.width, top = size.height, right = 0, bottom = 0;
+    for (UINT y = 0; y < size.height; ++y) {
+        for (UINT x = 0; x < size.width; ++x) {
+            if (mapped.bits[y * mapped.pitch + x * 4 + 3] == 0) continue;
+            left = std::min(left, x), right = std::max(right, x + 1), top = std::min(top, y), bottom = std::max(bottom, y + 1);
+        }
+    }
+    Picture p;
+    if (right <= left) return p;
+    p.width = right - left;
+    p.height = bottom - top;
+    p.bgra.resize(static_cast<size_t>(p.width) * p.height * 4);
+    for (UINT y = 0; y < p.height; ++y) memcpy(p.At(0, y), mapped.bits + (top + y) * mapped.pitch + left * 4, p.width * 4);
+    return p;
+}
+bool Save(const std::wstring& path, Picture p) {
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapEncoder> encoder;
+    ComPtr<IWICBitmapFrameEncode> frame;
+    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+    return SUCCEEDED(g_wic->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
+           SUCCEEDED(g_wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
+           SUCCEEDED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) &&
+           SUCCEEDED(frame->Initialize(nullptr)) && SUCCEEDED(frame->SetSize(p.width, p.height)) && SUCCEEDED(frame->SetPixelFormat(&format)) &&
+           SUCCEEDED(frame->WritePixels(p.height, p.width * 4, static_cast<UINT>(p.bgra.size()), p.bgra.data())) &&
+           SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
+}
+Picture Load(const std::wstring& path) {
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    ComPtr<IWICBitmapSource> pixels;
+    Picture p;
+    if (FAILED(g_wic->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) ||
+        FAILED(decoder->GetFrame(0, &frame)) || FAILED(WICConvertBitmapSource(GUID_WICPixelFormat32bppBGRA, frame.Get(), &pixels)) ||
+        FAILED(pixels->GetSize(&p.width, &p.height))) {
+        return {};
+    }
+    p.bgra.resize(static_cast<size_t>(p.width) * p.height * 4);
+    if (FAILED(pixels->CopyPixels(nullptr, p.width * 4, static_cast<UINT>(p.bgra.size()), p.bgra.data()))) return {};
+    return p;
+}
+
+// The pixels are compared over black, as they look: the colour of a clear pixel means nothing.
+size_t Different(const Picture& a, const Picture& b) {
+    size_t different = 0;
+    for (size_t i = 0; i < a.bgra.size(); i += 4) {
+        int most = 0;
+        for (size_t c = 0; c < 4; ++c) most = std::max(most, std::abs(a.bgra[i + c] - b.bgra[i + c]));
+        if (most > 24) ++different;
+    }
+    return different;
+}
+
+std::function<void()> g_eachFrame;   // to hold a running time still
+// Writes what is on screen, or holds it against the picture there is.
+void Compare(const char* name) {
+    const Picture now = Capture();
+    const std::wstring file(name, name + strlen(name)), path = L"tests\\shots\\" + file + L".png";
+    if (g_write) {
+        if (!Save(path, now)) { ++g_failures; std::printf("  couldn't write %s\n", name); }
+        return;
+    }
+    const Picture before = Load(path);
+    const bool sameSize = before.width == now.width && before.height == now.height;
+    const size_t different = sameSize ? Different(before, now) : 0;
+    if (sameSize && different <= now.bgra.size() / 4 / 2000) return;
+    ++g_failures;
+    wchar_t temp[MAX_PATH];
+    GetTempPathW(MAX_PATH, temp);
+    const std::wstring folder = std::wstring(temp) + L"island-shots\\";
+    CreateDirectoryW(folder.c_str(), nullptr);
+    Save(folder + file + L".png", now);
+    std::printf("  FAILED %s: %ux%u, was %ux%u, %zu pixels differ. Now: %ls%ls.png\n", name, now.width, now.height, before.width, before.height,
+                different, folder.c_str(), file.c_str());
+}
+void Shot(const char* name, const Activity& main, std::optional<Activity> side = std::nullopt, int frames = 60) {
+    for (int i = 0; i < frames; ++i) {
+        if (g_eachFrame) g_eachFrame();
+        g_state.tools = StateStore::app.tools;
+        g_now += 0.02;
+        g_renderer->Render(g_state, g_shown, main, side, side ? 1.0f : 0.0f, main.width, main.height, false, false, g_now);
+    }
+    if (name) Compare(name);   // without one it is only to let time pass
+}
+
+Activity SizeOf(IslandKind kind, bool beside = false) { return ActivityForKind(kind, PillContext{*g_renderer, g_state, g_shown, g_now}, beside); }
+void Shot(const char* name, IslandKind kind) { Shot(name, SizeOf(kind)); }
+
+Activity Open(IslandKind kind = IslandKind::Idle) {
+    Activity open = SizeOf(IslandKind::Idle);
+    open.kind = kind;
+    open.width = 380 * kSize;
+    open.height = 184 * kSize;
+    return open;
+}
+
+// The island on its way from one size to another, on its real springs: a picture after each of `frames`, numbered.
+void Moves(const char* name, const Activity& from, const Activity& to, std::optional<Activity> side, std::initializer_list<int> frames) {
+    IslandSprings springs;
+    const auto step = [&](const Activity& at) {
+        if (g_eachFrame) g_eachFrame();
+        g_state.tools = StateStore::app.tools;
+        g_now += 0.0167;
+        springs.Aim({at.width, at.height}, side, kSize);
+        springs.Step(0.0167f);
+        g_renderer->Render(g_state, g_shown, at, springs.Beside(), springs.Side(), springs.Size().width, springs.Size().height, false, false, g_now);
+    };
+    for (int i = 0; i < 150; ++i) step(from);
+    int done = 0, picture = 0;
+    for (const int until : frames) {
+        for (; done < until; ++done) step(to);
+        Compare(std::format("{}_{}", name, ++picture).c_str());
+    }
+    for (int i = 0; i < 90; ++i) step(to);
+}
+
+// What every group starts from.
+void SomethingToShow() {
+    const double ago = NowSeconds() - 20, later = 1e9;
+    Reading() = {.hasData = true, .temperature = 12.0f, .weatherCode = 116, .city = L"Sampletown", .lastUpdated = 1e6};
+    g_state.alerts.Edit().capsLock = {true, true, ago, ago, later};
+    g_state.alerts.Edit().output = {true, L"Speakers (USB Audio)", ago, later};
+    g_state.alerts.Edit().status = {true, Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", 0, ago, later};
+    g_state.alerts.Edit().notification.active = true;
+    g_state.alerts.Edit().notification.app = L"Mail";
+    g_state.alerts.Edit().notification.title = L"Hello";
+    g_state.alerts.Edit().notification.body = L"A message";
+    g_state.alerts.Edit().notification.expiresAt = later;
+}
+void ThePills() {
+    Shot("pill_clock", IslandKind::Idle);
+    GoToTab(Tab::Clock);
+    Shot("pill_caps_lock", IslandKind::CapsLock);
+    Shot("pill_output", IslandKind::Output);
+    Shot("pill_status", IslandKind::Status);
+    Shot("pill_notification", IslandKind::Notification);
+}
+// The battery, long names and the other alerts that come up now and then.
+void TheAlerts() {
+    const double ago = NowSeconds() - 20, later = 1e9;
+    auto status = [&](const char* name, Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent = 0) {
+        g_state.alerts.Edit().status = {true, kind, title, detail, percent ? percent : _wtoi(detail), ago, later};
+        Shot(name, IslandKind::Status);
+    };
+    status("alert_battery_low", Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
+    status("alert_battery_very_low", Alerts::StatusKind::BatteryLow, L"10% Battery", L"Click for battery settings", 10);
+    status("alert_charging", Alerts::StatusKind::Charging, L"Charging", L"64%");
+    status("alert_charging_early", Alerts::StatusKind::Charging, L"Charging", L"12%");
+    status("alert_charging_late", Alerts::StatusKind::Charging, L"Charging", L"93%");
+    status("alert_charged_at_limit", Alerts::StatusKind::Charged, L"Charged", L"80%");
+    status("alert_charged", Alerts::StatusKind::Charged, L"Charged", L"100%");
+    status("alert_low_power", Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
+    status("alert_low_power_desktop", Alerts::StatusKind::LowPower, L"Low power mode", L"On", -1);
+    status("alert_usb", Alerts::StatusKind::Usb, L"Connected", L"Card Reader");
+    status("alert_bluetooth_short", Alerts::StatusKind::Bluetooth, L"Connected", L"Buds");
+    status("alert_bluetooth_long", Alerts::StatusKind::Bluetooth, L"Connected", L"Somebody's Wireless Noise Cancelling Headphones");
+    g_state.alerts.Edit().output.name = L"Wireless Gaming Headset (Surround Sound Receiver)";
+    Shot("alert_output_long", IslandKind::Output);
+    g_state.alerts.Edit().capsLock.capsOn = false;
+    Shot("alert_caps_lock_off", IslandKind::CapsLock);
+    const Alerts::NotificationSnapshot before = g_state.alerts.Edit().notification;
+    g_state.alerts.Edit().notification.count = 3;
+    g_state.alerts.Edit().notification.title = L"A subject that goes on for longer than there is room";
+    g_state.alerts.Edit().notification.body = L"The message is long too, so both of its lines have to end early";
+    Shot("alert_notification_stack", IslandKind::Notification);
+    g_state.alerts.Edit().notification = before;
+    ToolsNow().alerts.push_back({false, 1, L"Reminder", L"Call the bank"});
+    ToolsNow().alertShownAt = g_now;
+    Shot("alert_reminder", IslandKind::ToolAlert);
+    ToolsNow().alerts.clear();
+}
+void AddForecast() {
+    Weather::Snapshot& w = g_state.weather.Edit();
+    w.maxTempC = 15, w.minTempC = 7, w.sunriseMin = 6 * 60 + 25, w.sunsetMin = 18 * 60 + 2;
+    w.windKmph = 15, w.windFromDeg = 220, w.gustKmph = 28, w.precipMm = 0.0;
+    w.feelsLike = 9.0f, w.uvIndex = 4, w.humidityPct = 81, w.visibilityKm = 9, w.pressureHpa = 1024;
+    const double uv[6] = {5, 7, 2, 0, 0, 0}, sight[6] = {10, 6, 4, 8, 11, 10};
+    const int codes[6] = {116, 296, 308, 296, 113, 113};
+    for (int i = 0; i < 6; ++i) {
+        w.hours[i] = {.minutes = 720 + 180 * i, .code = codes[i], .tempC = 13.0 - i, .chanceRain = i < 4 ? 80 - 10 * i : 0, .chanceSnow = 0,
+                      .precipMm = i < 4 ? 1.2 : 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0 + i,
+                      .uvIndex = uv[i], .humidityPct = 80.0 + 4 * (i % 4), .visibilityKm = sight[i], .pressureHpa = 1023.0 - 4 * i};
+    }
+    w.hourCount = 6;
+}
+void TheFullTabs() {
+    const Weather::Snapshot plain = g_state.weather.Edit();
+    AddForecast();
+    g_now = 1997.0;   // the pill takes turns: the temperature, then the rain
+    g_state.weather.Edit().lastUpdated = g_now;
+    Shot("pill_clock_rain_soon", IslandKind::Idle);
+    g_shown.batteryInPill = PillBattery::On;
+    g_state.alerts.Edit().battery = {76};
+    Shot("pill_clock_battery", IslandKind::Idle);
+    g_now = 2002.0;
+    g_state.alerts.Edit().battery = {64, true};
+    Shot("pill_clock_battery_charging", IslandKind::Idle);
+    g_state.alerts.Edit().battery = {38, false, true};
+    Shot("pill_clock_battery_low_power", IslandKind::Idle);
+    g_state.alerts.Edit().battery = {12};
+    Shot("pill_clock_battery_low", IslandKind::Idle);
+    g_state.alerts.Edit().battery = {};
+    g_shown.batteryInPill = PillBattery::Off;
+    GoToTab(Tab::Weather);
+    Shot("tab_weather_forecast", Open());
+    g_shown.use24HourClock = true;
+    Shot("tab_weather_24h", Open());
+    g_shown.use24HourClock = false;
+    Reading().city = L"San Francisco International";
+    Shot("tab_weather_long_name", Open());
+    Reading().city = L"Sampletown";
+    // Picked in the settings: three tabs, in another order, and only one.
+    g_shown.weatherTabs = {2, 0, 3};
+    Shot("tab_weather_three_tabs", Open());
+    g_shown.weatherTabs = {0};
+    Shot("tab_weather_one_tab", Open());
+    g_shown.weatherTabs = Settings{}.weatherTabs;
+    static constexpr const char* kGraphs[] = {"tab_weather_precipitation", "tab_weather_wind", "tab_weather_uv", "tab_weather_humidity", "tab_weather_visibility", "tab_weather_pressure"};
+    for (int i = 0; i < 6; ++i) {
+        Weather::mode = 1 + i;
+        Shot(kGraphs[i], Open());
+    }
+    Weather::mode = 2;                                    // the numbers count to the next page's as the graph bends
+    Shot(nullptr, Open());
+    Weather::mode = 4;
+    for (const char* name : {"weather_counts_1", "weather_counts_2", "weather_counts_3"}) Shot(name, Open(), std::nullopt, 4);
+    Shot(nullptr, Open());
+    Weather::mode = 0;                                    // and to the temperature
+    Shot("weather_counts_4", Open(), std::nullopt, 5);
+    Weather::mode = 1;
+    Shot(nullptr, Open());
+    Weather::mode = 0;
+    for (const char* name : {"weather_counts_11", "weather_counts_12", "weather_counts_13"}) Shot(name, Open(), std::nullopt, name[16] == '1' ? 3 : 7);
+    Weather::mode = 5;
+    Shot(nullptr, Open());
+    Weather::mode = 6;                                    // through the thousands, and back down to a %
+    for (const char* name : {"weather_counts_5", "weather_counts_6", "weather_counts_7"}) Shot(name, Open(), std::nullopt, 5);
+    Shot(nullptr, Open());
+    Weather::mode = 4;
+    for (const char* name : {"weather_counts_8", "weather_counts_9", "weather_counts_10"}) Shot(name, Open(), std::nullopt, 5);
+    for (const char* name : {"weather_counts_14", "weather_counts_15", "weather_counts_16"}) Shot(name, Open(), std::nullopt, 3);
+    Weather::mode = 6;
+    Shot(nullptr, Open());
+    g_shown.weatherFeelsLike = g_shown.weatherFahrenheit = true;
+    Shot("tab_weather_pressure_imperial", Open());
+    Weather::mode = 1;
+    Shot("tab_weather_precipitation_imperial", Open());
+    g_shown.weatherFeelsLike = g_shown.weatherFahrenheit = false;
+    for (auto& h : g_state.weather.Edit().hours) h.precipMm = 0, h.chanceRain = 0;
+    Shot("tab_weather_precipitation_dry", Open());
+    Weather::mode = 0;
+    Reading() = {.requestFailed = true};
+    Shot("tab_weather_failed", Open());
+    Reading() = plain;
+
+    g_state.system.Edit() = {.valid = true, .cpu = 23, .cpuGhz = 4.2f, .gpu = 61, .mem = 48, .disk = 7, .net = 12, .memUsedGB = 15.3, .memTotalGB = 32,
+                      .gpuTempC = 58, .vramUsedGB = 5.1, .vramTotalGB = 12, .diskTempC = 41, .diskReadBps = 124e6, .diskWriteBps = 0.4e6,
+                      .netDownBps = 3.2e6, .battery = 76, .charging = false, .batterySecondsLeft = 3 * 3600 + 1200,
+                      .cpuName = L"Ultra 7 155H", .gpuName = L"RTX 3060 Ti"};
+    GoToTab(Tab::System);
+    const auto minute = [](double sec) {   // as if the page had been open for so long
+        System::Readings& now = g_state.system.Edit();
+        now.past.clear();
+        for (double ago = sec; ago >= 0.0; ago -= 1.0) {
+            const auto wave = [&](float level, float by, float every) { return std::clamp(level + by * static_cast<float>(std::sin(ago / every) + 0.5 * std::sin(ago / every * 2.7)), 0.0f, 100.0f); };
+            now.past.push_back({g_now - ago, {wave(now.cpu, 12, 4), wave(now.gpu, 20, 6), wave(now.mem, 2, 9), wave(now.disk, 9, 3),
+                                              wave(50, 40, 5) / 70.0f * static_cast<float>(now.netDownBps), static_cast<float>(now.battery)}, wave(50, 40, 5) * 5.6e6f});
+        }
+    };
+    const char* names[] = {"all", "processor", "graphics", "memory", "disk", "network", "battery"};
+    for (int i = 0; i <= 6; ++i) {
+        System::shown = i;
+        minute(63);
+        if (i > 1) for (int k = 1; k <= 3; ++k) Shot(std::format("tab_system_to_{}_{}", names[i], k).c_str(), Open(), std::nullopt, 6);
+        Shot(std::format("tab_system_{}", names[i]).c_str(), Open());
+    }
+    for (int k = 1; k <= 5; ++k) System::shown = 5, Shot(std::format("tab_system_battery_to_network_{}", k).c_str(), Open(), std::nullopt, 5);
+    System::shown = 6;
+    const System::Readings was = *g_state.system;
+    g_state.system.Edit().charging = g_state.system.Edit().plugged = true;
+    Shot("tab_system_battery_charging", Open());
+    g_state.system.Edit() = was;
+    g_state.system.Edit().saver = true, g_state.system.Edit().battery = 38, g_state.system.Edit().batterySecondsLeft = 5400;
+    Shot("tab_system_battery_low_power", Open());
+    g_state.system.Edit() = was;
+    g_state.system.Edit().battery = 9, g_state.system.Edit().batterySecondsLeft = 1500;
+    Shot("tab_system_battery_low", Open());
+    g_state.system.Edit() = was;
+    Shot(nullptr, Open());
+    System::shown = 0;                                     // it goes back to its place among the others
+    for (int k = 1; k <= 5; ++k) Shot(std::format("tab_system_closing_{}", k).c_str(), Open(), std::nullopt, 5);
+    Shot(nullptr, Open());
+    System::shown = 2;
+    for (int k = 1; k <= 5; ++k) Shot(std::format("tab_system_opening_{}", k).c_str(), Open(), std::nullopt, 5);
+    minute(6);
+    Shot("tab_system_first_seconds", Open());
+    System::shown = 0;
+    g_state.system.Edit().battery = -1;
+    g_state.system.Edit().cpuName = L"i5-13600K";
+    Shot(nullptr, Open());
+    Shot("tab_system_desktop", Open());
+    System::shown = 5;                                     // 12% becomes 26 Mbps
+    minute(63);
+    for (int k = 1; k <= 5; ++k) Shot(std::format("tab_system_network_opening_{}", k).c_str(), Open(), std::nullopt, 5);
+    System::shown = 0;
+    Shot(nullptr, Open());
+    g_state.system.Edit().cpu = g_state.system.Edit().gpu = g_state.system.Edit().mem = g_state.system.Edit().disk = g_state.system.Edit().net = 100;
+    g_state.system.Edit().netDownBps = 1.17e8;
+    g_state.system.Edit().memUsedGB = 127.9, g_state.system.Edit().memTotalGB = 128;
+    Shot("tab_system_busy", Open());
+    g_state.system.Edit().battery = 80;
+    Shot("tab_system_busy_battery", Open());
+    g_state.system.Edit() = {};
+
+    AudioState& audio = g_state.audio.Edit();
+    Devices::State& devices = g_state.devices.Edit();
+    devices.wifi.reported = devices.bluetooth.reported = 1, audio.micMuted.reported = 0, devices.wifiSignal = 60;
+    devices.wifiName = L"Home network";
+    devices.bluetoothName = L"Noise Cancelling Headphones";
+    audio.outputs.list = {{L"a", L"Speakers"}, {L"b", L"Headphones (Wireless Headset)"}, {L"c", L"Monitor (Display Audio)"}, {L"d", L"Digital Output"}, {L"e", L"Living Room TV"}};
+    audio.inputs.list = {{L"m", L"Microphone (USB Audio Interface)"}, {L"n", L"Microphone (Webcam)"}};
+    audio.outputs.inUse.reported = L"a", audio.inputs.inUse.reported = L"m", audio.level.reported = 0.4f, devices.brightness.reported = 62;
+    GoToTab(Tab::Toggles);
+    Shot("tab_toggles_on", Open());
+    for (const int level : {0, 25, 100}) {   // the sun's rays grow with it
+        devices.brightness.reported = level;
+        Shot(std::format("tab_toggles_brightness_{}", level).c_str(), Open());
+    }
+    devices.brightness.reported = 11, audio.level.reported = 0.0f;
+    Shot("tab_toggles_low", Open());
+    audio.level.reported = 1.0f, audio.muted.reported = true;
+    Shot("tab_toggles_muted", Open());
+    audio.level.reported = 0.4f, audio.muted.reported = false;
+    Shot(nullptr, Open());
+    devices.wifi.reported = devices.bluetooth.reported = 0, audio.micMuted.reported = 1, devices.wifiSignal = -1;
+    for (int i = 1; i <= 2; ++i) Shot(std::format("tab_toggles_changing_{}", i).c_str(), Open(), std::nullopt, 4);
+    Shot("tab_toggles_off", Open());
+    audio = {};
+    devices = {};
+
+    GoToTab(Tab::Clock);
+    for (int i = 0; i < 5; ++i) Shot(i < 4 ? nullptr : "tab_clock_at_rest", Open());   // the dots have gone
+}
+void TheTabs() {
+    for (const auto& [tab, name] : {std::pair{Tab::Clock, "tab_clock"}, {Tab::Calendar, "tab_calendar"}, {Tab::Weather, "tab_weather"},
+                                    {Tab::Toggles, "tab_toggles"}, {Tab::Control, "tab_control"}, {Tab::System, "tab_system"}}) {
+        GoToTab(tab);
+        Shot(name, Open());
+    }
+}
+// The 24-hour clock, wherever there is a time.
+void TheTimesIn24Hours() {
+    const Settings shown = g_shown;
+    g_shown.use24HourClock = true;
+    g_publishedSettings = std::make_shared<Settings>(g_shown);
+    Shot("pill_clock_24h", IslandKind::Idle);
+    GoToTab(Tab::Clock);
+    Shot("tab_clock_24h", Open());
+    g_shown = shown;
+    g_publishedSettings = std::make_shared<Settings>(g_shown);
+}
+void Music() {
+    const Settings shown = g_shown;
+    g_state.media.Edit().available = true;
+    g_state.media.Edit().title = L"A Song";
+    g_state.media.Edit().artist = L"Someone";
+    g_state.media.Edit().albumTitle = L"Album";
+    g_state.media.Edit().endTicks = 2000000000;
+    g_state.media.Edit().positionTicks = 500000000;
+    g_store.tabs.mediaViewActive = true;
+    Shot("pill_media", IslandKind::Media);
+    GoToTab(Tab::Media);
+    Shot("tab_media", Open(IslandKind::Media));
+    Tools::StartTimer(Tools::ToolMs(300000), L"");
+    Tools::ToggleTimer();
+    ToolsNow().timer.left = Tools::ToolMs(299000);
+    // The volume slider comes in as the buttons leave, and the other way round.
+    const auto loud = g_state.audio.Edit();
+    g_state.audio.Edit().level.reported = 0.6f;
+    Shot(nullptr, Open(IslandKind::Media));
+    g_store.pointer.hovered = Spot{HitKind::Transport, 5};
+    for (const char* name : {"volume_opens_1", "volume_opens_2", "volume_opens_3", "volume_opens_4", "volume_opens_5"}) Shot(name, Open(IslandKind::Media), std::nullopt, 4);
+    Shot("tab_media_volume", Open(IslandKind::Media));
+    g_store.pointer.hovered = Spot{};
+    Shot("volume_closes_1", Open(IslandKind::Media), std::nullopt, 27);
+    Shot("volume_closes_2", Open(IslandKind::Media), std::nullopt, 4);
+    g_state.audio.Edit() = loud;
+    Shot(nullptr, Open(IslandKind::Media));
+    // Lyrics: beside the player, under way, missing, and on the pill.
+    const Media::State plain = g_state.media.Edit();
+    g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = g_state.media.Edit().shuffle.reported = true;
+    g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = false;
+    g_state.media.Edit().sourceAppUserModelId = L"AppleInc.AppleMusicWin_nzyj5cx40ttqa!App";
+    for (int i = 0; i < 2; ++i) Shot(nullptr, Open(IslandKind::Media));
+    Shot("tab_media_apple_music", Open(IslandKind::Media));   // no shuffle or repeat, but lyrics
+    g_state.media.Edit() = plain;
+    g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = g_state.media.Edit().shuffle.reported = true;
+    Shot(nullptr, Open(IslandKind::Media));
+    Media::g_ui.lyricsOpen = true;
+    g_state.lyrics.Edit().fetching = false;
+    Shot("tab_media_no_lyrics", Open(IslandKind::Media));
+    std::vector<Lyrics::LyricsLine> lines;
+    for (const wchar_t* text : {L"The first line of the song", L"And then the second one", L"A third to sing along", L"The last line"}) {
+        lines.push_back({.timeMs = 40000 + 6000 * static_cast<int64_t>(lines.size()), .text = text});
+    }
+    g_state.lyrics.Edit() = {.hasData = true, .synced = true, .matchedTitle = L"A Song", .matchedArtist = L"Someone", .lines = Lyrics::LyricsLines(std::move(lines))};
+    Shot("tab_media_lyrics", Open(IslandKind::Media));
+    g_store.pointer.hovered = Spot{HitKind::Transport, 5};               // the slider pushes the time bar aside too
+    for (const char* name : {"lyrics_volume_opens_1", "lyrics_volume_opens_2", "lyrics_volume_opens_3"}) Shot(name, Open(IslandKind::Media), std::nullopt, 3);
+    Shot("tab_media_lyrics_volume", Open(IslandKind::Media));
+    g_store.pointer.hovered = Spot{};
+    Shot(nullptr, Open(IslandKind::Media));
+    Media::g_ui.lyricsOpen = false;
+    Shot("tab_media_shuffle_on", Open(IslandKind::Media));
+    Media::g_ui.lyricsOpen = true;                 // on the way there: the title and artist travel with the cover
+    Shot("tab_media_to_lyrics_1", Open(IslandKind::Media), std::nullopt, 5);
+    Shot("tab_media_to_lyrics_2", Open(IslandKind::Media), std::nullopt, 4);
+    Shot(nullptr, Open(IslandKind::Media));
+    Media::g_ui.lyricsOpen = false;                // and back
+    Shot("tab_media_from_lyrics", Open(IslandKind::Media), std::nullopt, 7);
+    Shot(nullptr, Open(IslandKind::Media));
+    {
+        const Media::State song = *g_state.media;
+        g_state.media.Edit().title = L"A song whose title is a good deal longer than the player is wide";
+        for (int i = 0; i < 4; ++i) Shot(nullptr, Open(IslandKind::Media));   // it scrolls by now
+        Media::g_ui.lyricsOpen = true;
+        Shot("tab_media_to_lyrics_long", Open(IslandKind::Media), std::nullopt, 7);
+        g_state.media.Edit().title = L"The Next Song";                        // and another one starts on the way
+        Shot("tab_media_to_lyrics_next", Open(IslandKind::Media), std::nullopt, 6);
+        g_state.media.Edit().title = L"Nobody's Song";
+        g_state.media.Edit().artist = L"";
+        Shot("tab_media_lyrics_no_artist", Open(IslandKind::Media));
+        g_state.media.Edit() = song;
+        Media::g_ui.lyricsOpen = false;
+        Shot(nullptr, Open(IslandKind::Media));
+        g_state.media.Edit().title = L"A site is playing media";
+        g_state.media.Edit().artist = L"";
+        Shot("tab_media_no_artist", Open(IslandKind::Media));
+        // Another source: its times come in as the old ones go, with the title and the cover.
+        g_state.media.Edit().sourceAppUserModelId = L"Another.App";
+        g_state.media.Edit().title = L"Another Song";
+        g_state.media.Edit().endTicks = 4000000000LL;
+        Shot("tab_media_other_source", Open(IslandKind::Media), std::nullopt, 6);
+        g_state.media.Edit() = song;
+        Shot(nullptr, Open(IslandKind::Media));
+    }
+    {
+        const Media::State song = *g_state.media;        // only the artist is too long: its soft ends stay off the title
+        g_state.media.Edit().title = L"Blackhole";
+        g_state.media.Edit().artist = L"Architects \u2014 The Sky, The Earth & All Between";
+        for (int i = 0; i < 4; ++i) Shot(nullptr, Open(IslandKind::Media));
+        Shot("tab_media_long_artist", Open(IslandKind::Media));
+        g_state.media.Edit() = song;
+        Shot(nullptr, Open(IslandKind::Media));
+    }
+    Shot("tab_media_shuffle_on", Open(IslandKind::Media));
+    Shot("pill_media_lyrics", IslandKind::Media);
+    Media::g_ui.lyricsOpen = true;                        // the lyrics fade in where they belong
+    Moves("open_media_lyrics", SizeOf(IslandKind::Media), Open(IslandKind::Media), std::nullopt, {3, 6, 9, 14, 24});
+    Moves("close_media_lyrics", Open(IslandKind::Media), SizeOf(IslandKind::Media), std::nullopt, {4, 8, 12});
+    Media::g_ui.lyricsOpen = false;
+    const Lyrics::State sung = *g_state.lyrics;          // a stretch without singing
+    g_state.media.Edit().title = g_state.lyrics.Edit().matchedTitle = L"Another Song";
+    g_state.lyrics.Edit().lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{0, L"One line before"}, {40000, L""}, {90000, L"And one line after"}});
+    Shot("pill_media_lyrics_note", IslandKind::Media);
+    Media::g_ui.lyricsOpen = true;
+    g_state.media.Edit().title = g_state.lyrics.Edit().matchedTitle = L"A Wordy Song";
+    g_state.lyrics.Edit().lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{40000, L"A line that is long enough to need a second row once there is room for the lyrics"}, {60000, L"And the next"}});
+    Moves("open_media_lyrics_long", SizeOf(IslandKind::Media), Open(IslandKind::Media), std::nullopt, {3, 6, 9, 14, 24});
+    Shot("tab_media_lyrics_long", Open(IslandKind::Media));
+    g_state.media.Edit().title = g_state.lyrics.Edit().matchedTitle = L"Another Song";
+    g_state.lyrics.Edit().lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{0, L"One line before"}, {40000, L""}, {90000, L"And one line after"}});
+    Shot("tab_media_lyrics_note", Open(IslandKind::Media));
+    {   // without times they scroll
+        std::vector<Lyrics::LyricsLine> plain;
+        for (int i = 1; i <= 14; ++i) plain.push_back({-1, std::format(L"Line {} of the words", i)});
+        g_state.media.Edit().title = g_state.lyrics.Edit().matchedTitle = L"A Song Without Times";
+        g_state.lyrics.Edit().lines = Lyrics::LyricsLines(std::move(plain));
+        g_state.lyrics.Edit().synced = false;
+        Shot("tab_media_lyrics_plain", Open(IslandKind::Media));
+        Lyrics::g_plainScroll.By(90.0f);
+        Shot("tab_media_lyrics_plain_scrolled", Open(IslandKind::Media));
+        Lyrics::g_plainScroll.By(9000.0f);
+        Shot("tab_media_lyrics_plain_end", Open(IslandKind::Media));
+        g_state.lyrics.Edit().synced = true;
+    }
+    Media::g_ui.lyricsOpen = false;
+    Shot(nullptr, Open(IslandKind::Media));
+    g_state.lyrics.Edit() = sung;
+    g_state.media.Edit().title = L"A Song";
+    Shot(nullptr, IslandKind::Media);
+    g_state.media.Edit().songStartedAt = g_now;
+    Shot("pill_media_lyrics_title", IslandKind::Media);
+    for (int i = 0; i < 3; ++i) Shot(nullptr, IslandKind::Media);
+    Shot("pill_media_lyrics", IslandKind::Media);         // and on to the lyrics
+    g_shown.collapsedLyrics = false;
+    g_state.media.Edit().songStartedAt = g_now;
+    Shot("pill_media_title", IslandKind::Media);
+    g_state.media.Edit().songStartedAt = 1e9;             // the title stays up
+    Moves("open_media_title", SizeOf(IslandKind::Media), Open(IslandKind::Media), std::nullopt, {3, 6, 9, 14});
+    Moves("close_media_title", Open(IslandKind::Media), SizeOf(IslandKind::Media), std::nullopt, {4, 8, 12});
+    GoToTab(Tab::Calendar);                               // from another page, all of the pill rides along with its middle
+    Moves("close_calendar_music", Open(IslandKind::Media), SizeOf(IslandKind::Media), std::nullopt, {10, 12, 14, 16, 20});
+    GoToTab(Tab::Media);
+    g_state.media.Edit().songStartedAt = g_now;
+    g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    Shot("pill_media_title_clock", IslandKind::Media);
+    g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    g_state.media.Edit().title = L"A video whose title is a good deal longer than the pill is wide";
+    g_state.media.Edit().songStartedAt = g_now;
+    Shot("pill_media_title_long", IslandKind::Media);
+    for (int i = 0; i < 6; ++i) Shot(nullptr, IslandKind::Media);
+    Shot("pill_media_title_gone", IslandKind::Media);
+    g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    Shot("pill_media_clock", IslandKind::Media);          // the clock, the cover and the waveform, close together
+    g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    g_shown.collapsedLyrics = true;                       // nor does it stay when there are no lyrics
+    const Lyrics::State found = *g_state.lyrics;
+    g_state.lyrics.Edit() = {};
+    Shot("pill_media_title_gone", IslandKind::Media);
+    g_shown.keepPillTitle = true;
+    Shot("pill_media_title_long", IslandKind::Media);     // unless it is asked to
+    g_shown.keepPillTitle = false;
+    g_state.lyrics.Edit() = found;
+    g_state.media.Edit().title = L"A Song";
+    g_state.media.Edit().songStartedAt = -1.0;
+    g_shown = shown;
+    g_state.lyrics.Edit() = {};
+    g_state.media.Edit() = plain;
+    // Beside an alert, with every setting that makes the pill wider.
+    g_shown.mediaPillClock = g_shown.collapsedLyrics = true;
+    ToolsNow().alerts.push_back({true, 0, L"Timer", L"5:00 is up"});
+    Shot("pills_alert_and_media", SizeOf(IslandKind::ToolAlert), SizeOf(IslandKind::Media, true));
+    const Tab tab = CurrentTab(g_shown);
+    Media::g_ui.idle = true;   // paused for long: the clock, on the tab the island goes to by then
+    GoToTab(Tab::Clock);
+    Shot("pills_alert_and_idle_media", SizeOf(IslandKind::ToolAlert), SizeOf(IslandKind::Media, true));
+    Media::g_ui.idle = false;
+    GoToTab(tab);
+    ToolsNow().alerts.clear();
+    g_shown = shown;
+    Activity media = SizeOf(IslandKind::Media), timer = SizeOf(IslandKind::ToolLive, true);
+    timer.height = media.height;
+    Shot("pills_media_and_paused_timer", media, timer);
+    Tools::ToggleTimer();
+    g_eachFrame = [] { ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(83900); };
+    Shot("pills_media_and_timer", media, timer);
+    Tools::ResetTimer();
+    g_eachFrame = nullptr;
+    Tools::ToggleStopwatch();
+    g_eachFrame = [] { ToolsNow().stopwatch.startedAt = Tools::ToolClock::now() - Tools::ToolMs(83100); };
+    Shot("pills_media_and_stopwatch", media, timer);
+    const Tab playing = CurrentTab(g_shown);
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kStopwatch;
+    Moves("open_stopwatch", SizeOf(IslandKind::Idle), Open(), timer, {3, 6, 9, 14});
+    Moves("close_stopwatch", Open(), SizeOf(IslandKind::Idle), timer, {6, 10, 14, 20});
+    Tools::g_ui.page = 0;
+    GoToTab(playing);
+    g_eachFrame = nullptr;
+    Moves("alert_comes", SizeOf(IslandKind::Idle), SizeOf(IslandKind::Notification), std::nullopt, {4, 9, 14, 20});
+    g_shown.batteryInPill = PillBattery::On;
+    const auto battery = [&](const char* name, Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
+        const Alerts::StatusSnapshot was = g_state.alerts->status;
+        g_state.alerts.Edit().battery = {.percent = percent, .plugged = kind == Alerts::StatusKind::Charging, .saver = kind == Alerts::StatusKind::LowPower};
+        g_state.alerts.Edit().status = {true, kind, title, detail, percent, NowSeconds() - 20, 1e9};
+        Moves(std::format("{}_comes", name).c_str(), SizeOf(IslandKind::Idle), SizeOf(IslandKind::Status), std::nullopt, {4, 9, 14, 20});
+        Moves(std::format("{}_goes", name).c_str(), SizeOf(IslandKind::Status), SizeOf(IslandKind::Idle), std::nullopt, {4, 9, 14, 20});
+        g_state.alerts.Edit().status = was;
+        g_state.alerts.Edit().battery = {};
+    };
+    battery("battery_charging", Alerts::StatusKind::Charging, L"Charging", L"64%", 64);
+    battery("battery_low", Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
+    battery("battery_low_power", Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
+    g_shown.batteryInPill = PillBattery::Off;
+    g_renderer->idle_.batteryShown_ = 0.0f;   // it has been off for a while
+    battery("battery_from_clock", Alerts::StatusKind::Charging, L"Charging", L"64%", 64);
+    Moves("alert_goes", SizeOf(IslandKind::Notification), SizeOf(IslandKind::Idle), std::nullopt, {4, 9, 14, 20});
+    Tools::ToggleStopwatch();
+    ToolsNow().stopwatch.banked = Tools::ToolMs(83100);
+    Shot("pills_media_and_paused_stopwatch", media, timer);
+    ToolsNow().stopwatch.banked = Tools::ToolMs(3599990);
+    Shot("pills_media_and_stopwatch_long", media, timer);
+    ToolsNow().stopwatch.banked = Tools::ToolMs(36083450);
+    Shot("pills_media_and_stopwatch_hours", media, timer);
+    ToolsNow().stopwatch = {};
+    g_state.media.Edit() = {};
+    g_store.tabs.mediaViewActive = false;
+}
+void TheTools() {
+    GoToTab(Tab::Control);
+    auto page = [&](const char* name, int which, int hovered = -1) {
+        Tools::g_ui.page = which;
+        g_store.pointer.hovered = Spot{HitKind::Tool, hovered};
+        Shot(name, Open());
+        g_store.pointer.hovered = Spot{};
+    };
+    const auto turns = [&](const char* name, int which) {   // three pictures on the way there
+        Tools::g_ui.page = which;
+        for (int i = 1; i <= 3; ++i) Shot(std::format("{}_{}", name, i).c_str(), Open(), std::nullopt, 3);
+        Shot(nullptr, Open());
+    };
+    turns("tool_stopwatch_opens", Tools::ToolPage::kStopwatch);
+    turns("tool_stopwatch_closes", Tools::ToolPage::kGrid);
+    page("tool_timer", Tools::ToolPage::kTimer, Tools::ToolHit::kPresetFirst + 1);
+    Tools::SetTimerMinutes(30.0f);                        // the ruler has slid along
+    page("tool_timer_30", Tools::ToolPage::kTimer, Tools::ToolHit::kDial);
+    Tools::SetTimerMinutes(42.0f);
+    g_store.keys.browsing = true;
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kCustom};
+    page("keys_timer_custom", Tools::ToolPage::kTimer);
+    g_store.keys.browsing = false;
+    Tools::StartTimer(Tools::ToolMs(300000), L"Tea");
+    g_eachFrame = [] { ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(200900); };
+    page("tool_timer_running", Tools::ToolPage::kTimer);
+    g_eachFrame = nullptr;
+    ToolsNow().timer.message = L"Take the sourdough out of the oven";
+    Tools::ToggleTimer();
+    ToolsNow().timer.left = Tools::ToolMs(200000);
+    page("tool_timer_paused", Tools::ToolPage::kTimer);
+    Tools::ToggleStopwatch();
+    ToolsNow().stopwatch.banked = Tools::ToolMs(83400);
+    ToolsNow().stopwatch.running = false;
+    ToolsNow().stopwatch.stoppedAt = Tools::ToolClock::now();
+    page("tab_control_busy", Tools::ToolPage::kGrid);
+    ToolsNow().stopwatch = {};
+    Tools::ResetTimer();
+    ToolsNow().stopwatch.laps = {Tools::ToolMs(20000), Tools::ToolMs(41000), Tools::ToolMs(60000)};
+    ToolsNow().stopwatch.banked = Tools::ToolMs(83400);
+    ToolsNow().stopwatch.stoppedAt = Tools::ToolClock::now();
+    page("tool_stopwatch", Tools::ToolPage::kStopwatch);
+    g_eachFrame = [] { ToolsNow().stopwatch.startedAt = Tools::ToolClock::now(); };
+    ToolsNow().stopwatch.running = true;
+    page("tool_stopwatch_running", Tools::ToolPage::kStopwatch);
+    g_eachFrame = nullptr;
+    ToolsNow().stopwatch.running = false;
+    ToolsNow().stopwatch.banked = Tools::ToolMs(36083450);
+    page("tool_stopwatch_hours", Tools::ToolPage::kStopwatch);
+    ToolsNow().stopwatch.laps = {Tools::ToolMs(20000), Tools::ToolMs(95000), Tools::ToolMs(4000000), Tools::ToolMs(4100000), Tools::ToolMs(4123000), Tools::ToolMs(4200000)};
+    ToolsNow().stopwatch.banked = Tools::ToolMs(4208100);
+    Tools::g_ui.lapScroll = {.target = 26.5f};
+    page("tool_stopwatch_many", Tools::ToolPage::kStopwatch);
+    Tools::g_ui.lapScroll = {};
+    ToolsNow().stopwatch = {};
+    page("tool_stopwatch_ready", Tools::ToolPage::kStopwatch);
+    ToolsNow().stopwatch = {};
+    Tools::OpenTimerForm();
+    Tools::g_form.message.Set(L"Tea");
+    page("tool_timer_form", Tools::ToolPage::kTimerForm);
+    IslandKeys::active = true;
+    Tools::g_form.focus = Tools::ToolHit::kFieldMinutes;
+    page("tool_timer_form_focus", Tools::ToolPage::kTimerForm);
+    IslandKeys::active = false;
+    page("tool_reminders_none", Tools::ToolPage::kReminders);
+    for (int i = 0; i < 3; ++i) ToolsNow().reminders.push_back({i + 1, UnixNowSeconds() + 86400 * (i + 1), i == 2 ? L"" : i ? L"Pick up the parcel from the post office" : L"Call the bank"});
+    page("tab_control_next_up", Tools::ToolPage::kGrid, Tools::ToolHit::kReminders);
+    page("tool_reminders", Tools::ToolPage::kReminders, Tools::ToolHit::kReminderFirst + 1);
+    Shot(nullptr, Open());
+    ToolsNow().reminders[1].tickedAt = g_now;   // cleared: it can come back for a moment
+    ToolsNow().reminders[1].removed = true;
+    Shot("tool_reminders_cleared", Open());
+    ToolsNow().reminders[1].tickedAt = 0.0;
+    ToolsNow().reminders[1].removed = false;
+    page("tool_reminders_tick_hovered", Tools::ToolPage::kReminders, Tools::ToolHit::kReminderTick + 1);
+    Shot(nullptr, Open());
+    ToolsNow().reminders[1].tickedAt = g_now;
+    Shot("tool_reminders_ticking", Open(), std::nullopt, 4);
+    Shot("tool_reminders_ticked", Open());
+    ToolsNow().reminders[1].tickedAt = 0.0;
+    Shot("tool_reminders_unticking", Open(), std::nullopt, 4);
+    GoToTab(Tab::Calendar);
+    Shot(nullptr, Open());
+    ToolsNow().reminders[1].tickedAt = g_now - 1.0;
+    ToolsNow().reminders[2].repeat = Tools::Repeat::Weekly;
+    Shot("tab_calendar_reminders", Open());
+    g_store.keys.browsing = true;
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kUpcoming};
+    Shot("keys_calendar", Open());
+    g_store.keys.browsing = false;
+    ToolsNow().reminders.resize(2);
+    ToolsNow().reminders[1].tickedAt = 0.0;
+    Shot("tab_calendar_two_reminders", Open());
+    ToolsNow().reminders.resize(1);
+    Shot("tab_calendar_one_reminder", Open());
+    g_store.pointer.hovered = Spot{HitKind::Tool, Tools::ToolHit::kUpcoming};
+    Shot("tab_calendar_reminder_hovered", Open());
+    g_store.pointer.hovered = Spot{};
+    GoToTab(Tab::Control);
+    ToolsNow().reminders = {{1, UnixNowSeconds() + 86400, L"Call the bank"},
+                            {.id = 2, .dueUnix = UnixNowSeconds() + 86400 * 2, .message = L"Take out the bins", .repeat = Tools::Repeat::Weekly},
+                            {3, UnixNowSeconds() + 86400 * 3, L""}};
+    page("tool_reminders_repeat", Tools::ToolPage::kReminders);
+    g_store.keys.browsing = true;
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kReminderFirst + 1};
+    page("keys_reminder", Tools::ToolPage::kReminders);
+    g_store.keys.browsing = false;
+    Shot(nullptr, Open());
+    page("tool_reminders_back", Tools::ToolPage::kReminders, Tools::ToolHit::kBack);
+    {
+        const std::vector<Tools::Reminder> kept = ToolsNow().reminders;
+        ToolsNow().reminders[0].message = L"Take the sourdough out of the oven before it burns";
+        ToolsNow().reminders[0].dueUnix = UnixNowSeconds() + 1500;
+        page("tool_reminders_soon", Tools::ToolPage::kReminders, Tools::ToolHit::kReminderFirst);
+        ToolsNow().reminders[0].tickedAt = g_now;
+        Shot("tool_reminders_next_ticked", Open());
+        ToolsNow().reminders[0].tickedAt = 0.0;
+        for (int i = 0; i < 5; ++i) ToolsNow().reminders.push_back({10 + i, UnixNowSeconds() + 86400 * (4 + i), std::format(L"Errand {}", i + 1)});
+        for (int i = 0; i < 30; ++i) Shot(nullptr, Open(), std::nullopt, 1);
+        Tools::g_ui.reminderScroll.By(76.0f);
+        for (int i = 0; i < 60; ++i) Shot(i < 59 ? nullptr : "tool_reminders_many", Open(), std::nullopt, 1);
+        Tools::g_ui.reminderScroll = {};
+        ToolsNow().reminders.resize(1);
+        for (int i = 0; i < 3; ++i) Shot(i < 2 ? nullptr : "tool_reminders_one", Open());
+        ToolsNow().reminders = kept;
+        Shot(nullptr, Open());
+    }
+    g_shown.use24HourClock = true;
+    Tools::g_form.hours.Set(L"09");
+    Tools::g_form.minutes.Set(L"30");
+    Tools::g_form.day = AddDays(Tools::Today(), 1), Tools::g_form.dayPicked = true;
+    Tools::g_form.reminderId = 2;
+    Tools::g_form.message.Set(L"Call the bank");
+    page("tool_reminder_form", Tools::ToolPage::kReminderForm, Tools::ToolHit::kDelete);
+    // Focus goes from field to field, and another day comes in from the side it lies on.
+    IslandKeys::active = true;
+    Tools::g_form.focus = Tools::ToolHit::kFieldHours;
+    page("tool_reminder_focus", Tools::ToolPage::kReminderForm);
+    Tools::g_form.focus = Tools::ToolHit::kDelete;
+    Shot("keys_delete", Open());
+    Tools::g_form.focus = Tools::ToolHit::kRepeat;
+    Shot("keys_repeat", Open());
+    {   // a long name, from its start and with the caret in the middle of it
+        const auto kept = Tools::g_form.message;
+        Tools::g_form.message.Set(L"Take the sourdough out of the oven before it burns");
+        Shot("tool_reminder_long_name", Open());
+        Tools::g_form.focus = Tools::ToolHit::kFieldMessage;
+        Tools::g_form.message.MoveTo(24, false);
+        Tools::g_form.message.scroll = 60.0f;
+        g_eachFrame = [] { Tools::g_form.caretAt = g_now; };
+        Shot("tool_reminder_long_name_typing", Open());
+        g_eachFrame = nullptr;
+        Tools::g_form.message = kept;
+    }
+    Tools::g_form.focus = Tools::ToolHit::kFieldHours;
+    Shot(nullptr, Open());
+    Tools::g_form.focus = Tools::ToolHit::kDayLabel;
+    Shot("tool_reminder_focus_changes", Open(), std::nullopt, 5);
+    Shot("tool_reminder_focus_day", Open());
+    Tools::g_form.day = AddDays(Tools::Today(), 2);
+    Shot("tool_reminder_next_day", Open(), std::nullopt, 5);
+    Shot(nullptr, Open());
+    Tools::g_form.day = AddDays(Tools::Today(), 1);
+    Shot("tool_reminder_day_before", Open(), std::nullopt, 5);
+    Shot(nullptr, Open());
+    Tools::g_form.focus = 0;
+    IslandKeys::active = false;
+    Tools::g_form.repeat = Tools::Repeat::Weekdays;       // picked in the calendar, on a 12-hour clock, and a new one
+    g_shown.use24HourClock = false;
+    Tools::g_form.reminderId = 0;
+    Tools::g_form.day = AddDays(Tools::Today(), 30);
+    Tools::g_form.message.Set(L"");
+    page("tool_reminder_other_day", Tools::ToolPage::kReminderForm, Tools::ToolHit::kDayRow + 1);
+    Tools::g_form.day = Tools::Today();
+    Tools::g_form.hours.Set(L"1");
+    page("tool_reminder_late", Tools::ToolPage::kReminderForm);
+    Tools::g_form.repeat = Tools::Repeat::Never;
+    Tools::g_form.day = AddDays(Tools::Today(), 1);
+    Tools::g_form.picking = Tools::g_form.day;
+    page("tool_date", Tools::ToolPage::kDatePicker, Tools::ToolHit::kMonthNext);
+    IslandKeys::active = true;
+    Tools::g_form.pickerFocus = Tools::ToolHit::kMonthToday;
+    page("keys_date", Tools::ToolPage::kDatePicker);
+    IslandKeys::active = false;
+    Shot(nullptr, Open());
+    Tools::MovePickerMonth(1);
+    Shot("tool_date_next_month", Open(), std::nullopt, 4);
+    Shot(nullptr, Open());
+    Tools::MovePickerMonth(-1);
+    Shot("tool_date_month_before", Open(), std::nullopt, 4);
+    Tools::g_ui.page = 0;
+    ToolsNow().alerts.push_back({true, 0, L"Timer", L"5:00 is up"});
+    ToolsNow().alertShownAt = g_now;
+    Shot("pill_timer_is_up", IslandKind::ToolAlert);
+    ToolsNow().alerts = {{false, 1, L"Reminder", L"Call the bank"}};
+    Shot("pill_reminder_is_due", IslandKind::ToolAlert);
+    ToolsNow().alerts.clear();
+    g_store.keys.browsing = true;
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimer};
+    page("keys_card", Tools::ToolPage::kGrid);
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimerStart};
+    page("keys_card_button", Tools::ToolPage::kGrid);
+    g_store.keys.browsing = false;
+}
+
+// A cover with thin rings and lines, which flicker and break up when it is made small carelessly.
+PixelsRef FineCover(D2D1_COLOR_F paper, D2D1_COLOR_F ink) {
+    constexpr int kSide = static_cast<int>(kCoverSide);
+    BitmapPixels p{.width = kCoverSide, .height = kCoverSide};
+    for (int y = 0; y < kSide; ++y) {
+        for (int x = 0; x < kSide; ++x) {
+            const float d = std::hypot(x - kSide * 0.5f, y - kSide * 0.4f);
+            const bool on = y < 300 ? std::fmod(d, 24.0f) < 5.0f && d < 130.0f : x > 40 && x < 344 && y % 24 < 6;
+            const D2D1_COLOR_F& c = on ? ink : paper;
+            for (float v : {c.b, c.g, c.r, 1.0f}) p.bgra.push_back(static_cast<uint8_t>(v * 255.0f + 0.5f));
+        }
+    }
+    p.generation = ++g_artGenerationCounter;
+    p.colours = SampleCoverColours(p);
+    return PixelsRef(std::move(p));
+}
+void Covers() {
+    g_state.media.Edit() = {.available = true, .playing = {true}, .title = L"A Song", .artist = L"Someone", .endTicks = 2000000000, .positionTicks = 500000000};
+    g_state.media.Edit().art = FineCover(D2D1::ColorF(0.12f, 0.25f, 0.62f), D2D1::ColorF(1.0f, 0.82f, 0.35f));
+    g_store.tabs.mediaViewActive = true;
+    GoToTab(Tab::Media);
+    Shot("pill_cover", IslandKind::Media);
+    Moves("cover_opening", SizeOf(IslandKind::Media), Open(IslandKind::Media), std::nullopt, {6, 12});
+    Shot("tab_media_cover", Open(IslandKind::Media));
+    g_state.media.Edit().art = FineCover(D2D1::ColorF(0.86f, 0.30f, 0.22f), D2D1::ColorF(0.98f, 0.95f, 0.88f));
+    Shot("tab_media_cover_changes", Open(IslandKind::Media), std::nullopt, 6);
+    // The light on what Tab has reached.
+    g_state.media.Edit().seekSupported = g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = true;
+    g_store.keys.browsing = true;
+    const auto keys = [](const char* name, HitKind kind, int index) {
+        g_store.keys.on = Spot{kind, index};
+        Shot(name, Open(IslandKind::Media));
+    };
+    keys("keys_timeline", HitKind::Scrubber, 0);
+    keys("keys_play", HitKind::Transport, 1);
+    keys("keys_next", HitKind::Transport, 2);
+    keys("keys_shuffle", HitKind::Transport, static_cast<int>(Media::Button::Shuffle));
+    keys("keys_speaker", HitKind::Transport, kSpeaker);
+    g_store.keys.browsing = false;
+    g_store.keys.on = Spot{};
+}
+
+int main() {
+    g_write = wcsstr(GetCommandLineW(), L"--write") != nullptr;
+    HDESK desk = CreateDesktopW(L"IslandShots", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    if (!desk || !SetThreadDesktop(desk)) {
+        std::printf("screenshot tests skipped: no desktop to run them on\n");
+        return 0;
+    }
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_wic));
+    WNDCLASSW wc{};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.lpszClassName = L"IslandShots";
+    wc.hInstance = GetModuleHandleW(nullptr);
+    RegisterClassW(&wc);
+    HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP,
+                                  0, 0, 520, 140, nullptr, nullptr, wc.hInstance, nullptr);
+    g_shown.baseSizeScale = kSize;
+    g_shown.clockFollowSystem = false;   // 12-hour, whatever this PC uses
+    g_shown.dateFormat = L"dddd, MMMM d";
+    g_shown.firstDayOfWeek = 0;
+    g_shown.toolSound = false;
+    g_publishedSettings = std::make_shared<Settings>(g_shown);
+    Tools::g_ui.loaded = true;
+    Devices::g_toggles.refreshing = true;   // not this PC's radios
+    RenderCore::driver = D3D_DRIVER_TYPE_WARP;
+    Renderer renderer;
+    g_renderer = &renderer;
+    if (!g_wic || !renderer.Initialize(window)) {
+        std::printf("screenshot tests skipped: can't draw here\n");
+        return 0;
+    }
+    SomethingToShow();
+    // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
+    constexpr void (*kParts[])() = {ThePills, TheAlerts, TheTabs, TheTimesIn24Hours, TheFullTabs, Music, Covers, TheTools};
+    const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
+    for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
+        if (!part || _wtoi(part + 7) == i) kParts[i]();
+    }
+    std::printf(g_failures ? "%d picture(s) changed\n" : g_write ? "pictures written\n" : "all pictures look the same\n", g_failures);
+    return g_failures ? 1 : 0;
+}

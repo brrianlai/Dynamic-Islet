@@ -1,0 +1,187 @@
+// The pill: its surface, what it shows, and one thing giving way to another.
+namespace PillSwap {
+// Alerts come, go and take over from one another by fading, with the music and the clock too.
+bool IsAlert(IslandKind kind) { return !ProviderFor(kind).CrossFades(); }
+bool IsBatteryAlert(IslandKind kind, const Alerts::State& alerts) { return kind == IslandKind::Status && !Alerts::IsDevice(alerts.status.kind); }
+// How far the new thing has come up. With an alert it would be words over words, so there it waits for the old one to be
+// nearly gone.
+float Arrived(double swapAt, bool withAlert, double now) {
+    return SmoothStep01((MotionSince(swapAt, now) - (withAlert ? 0.10f : 0.08f)) / (withAlert ? 0.24f : 0.30f));
+}
+// The battery on the closed island, which its alerts take over. Not from the player or a tab.
+std::optional<Alerts::ClosedBattery> BatteryOf(const IdleStrip& idle, const D2D1_SIZE_F& size) {
+    return size.height <= IdleStripLayout::kHeight ? idle.battery_ : std::nullopt;
+}
+}  // namespace PillSwap
+
+void Renderer::DrawPill(const AppState& state, const Settings& settings, const Activity& activity, D2D1_RECT_F rect, float scale, double now, bool primaryPill) {
+    // Content that is too small to click turns this off for itself. The other pill must not inherit that.
+    hitsEnabled_ = true;
+    const Box resting(rect);
+    const Box pill = Around(resting.Centre(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
+    const float size = SizeScale(settings), radius = std::min({pill.H() * 0.5f, pill.W() * 0.5f, kMaxRadius * size});
+    DrawPillSurface(pill, radius, settings);
+
+    // The content is laid out at its own size, about the middle of the pill.
+    const Transformed sized(target_.Get(), D2D1::Matrix3x2F::Scale(size, size, pill.Centre()));
+    const Box content = Around(pill.Centre(), pill.W() * 0.5f / size, pill.H() * 0.5f / size);
+    // Beside an alert the music has room for its cover and waveform, not for the clock.
+    std::optional<Settings> small;
+    if (!primaryPill && settings.mediaPillClock) small.emplace(settings).mediaPillClock = false;
+    const PillContext context{*this, state, small ? *small : settings, now, nullptr, !primaryPill};
+
+    PillLook& look = primaryPill ? mainLook_ : sideLook_;
+    look.zoom = scale;
+    StepLook(look, state, activity, primaryPill, size, now);
+    look.wasVisible = pill.W() > 4.0f && pill.H() > 4.0f;
+    look.height = content.H();
+    const float since = MotionSince(look.swapAt, now);
+    if (look.handover) {
+        DrawBatteryHandover(look, context, activity.kind, content, radius / size);
+    } else if (since >= 0.0f && since < 0.6f) {
+        DrawSwap(look, context, activity.kind, content, radius / size, since);
+    } else {
+        look.leaving.reset();
+        ProviderFor(activity.kind).Draw(context, content);
+    }
+}
+
+// Notices that the pill shows something else, and keeps what it needs of the old thing until that is gone.
+void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& activity, bool primaryPill, float size, double now) {
+    using namespace PillSwap;
+    const IslandKind kind = activity.kind;
+    const double item = ProviderFor(kind).Item(state);
+    // Clock to music and back as well. A paused player draws no frames, so "was on screen" is what counts, not how recently.
+    const bool sameLook = Media::g_ui.idle || idleMix_ > 0.001f;
+    // Open, only its pages may differ, and they turn by themselves.
+    const bool pages = ProviderFor(kind).HasTabs() && ProviderFor(look.kind).HasTabs() && look.height > 120.0f;
+    const bool fades = !primaryPill || IsAlert(kind) || IsAlert(look.kind) || !(sameLook || pages);
+    const bool changed = kind != look.kind || item != look.item;
+    if (look.valid && changed && fades && look.wasVisible) {
+        const bool comes = !IsAlert(look.kind) && IsBatteryAlert(kind, *state.alerts), goes = !IsAlert(kind) && IsBatteryAlert(look.kind, *look.alerts);
+        const bool handover = primaryPill && !ReduceMotion() && (comes || goes);
+        if (handover) {
+            if (!look.handover) look.arrived = comes ? 0.0f : 1.0f;
+            look.battery = BatteryOf(idle_, look.size);
+        }
+        look.handover = handover;
+        // One that hadn't come up yet is passed over: the one before it goes on fading out.
+        const float up = Arrived(look.swapAt, IsAlert(look.kind) || IsAlert(look.prevKind), now);
+        if (handover || up > 0.02f || MotionSince(look.swapAt, now) > 0.6f) {
+            look.prevAlpha = up;
+            look.prevKind = look.kind;
+            look.prevSize = look.size;
+            // Still opening or closing, it isn't laid out as it is at rest.
+            if (ProviderFor(look.kind).HasTabs() && look.height > IdleStripLayout::kHeight + 12.0f) look.prevSize.height = look.height;
+            look.swapAt = now;
+            look.leaving.reset();
+            if (IsAlert(look.kind)) {   // by now it may be gone from the state
+                look.leaving = state;
+                look.leaving->alerts = look.alerts;
+                look.leaving->tools = look.tools;
+            }
+        }
+    } else if (changed) {
+        look.swapAt = -10.0;
+        look.handover = false;
+    }
+    look.kind = kind;
+    look.item = item;
+    look.valid = true;
+    look.size = {activity.Rest().width / size, activity.Rest().height / size};
+    if (IsAlert(kind)) look.alerts = state.alerts, look.tools = state.tools;
+}
+
+// One thing of a swap, faded and a little smaller. With an alert each is laid out at its own size, however far the pill has
+// got, and cut to the pill's shape. The open island grows and shrinks with the pill instead.
+void Renderer::DrawFading(const PillContext& context, const AppState& from, IslandKind kind, const Box& content, ID2D1Geometry* shape, D2D1_SIZE_F size,
+                          float alpha, float zoom) {
+    ID2D1Layer* layer = AcquireLayer();
+    if (alpha <= 0.01f && !layer) return;
+    const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Centre()));
+    if (layer) {
+        target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha, nullptr, D2D1_LAYER_OPTIONS_NONE), layer);
+    }
+    const bool ownSize = shape && (PillSwap::IsAlert(kind) || size.height <= IdleStripLayout::kHeight + 2.0f);
+    ProviderFor(kind).Draw(PillContext{*this, from, context.settings, context.now, nullptr, context.beside}, ownSize ? Around(content.Centre(), size.width * 0.5f, size.height * 0.5f) : content);
+    if (layer) target_->PopLayer();
+}
+
+// The old thing fades out and shrinks a touch, while the new one fades in and settles from 96 %.
+void Renderer::DrawSwap(const PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius, float since) {
+    KeepAnimating();
+    const bool withAlert = PillSwap::IsAlert(kind) || PillSwap::IsAlert(look.prevKind);
+    const auto grown = [&look](const D2D1_SIZE_F& size) { return D2D1::SizeF(size.width * look.zoom, size.height * look.zoom); };
+    const ComPtr<ID2D1Geometry> shape = withAlert ? GetShapeGeometry(content, radius) : nullptr;
+    const float gone = SmoothStep01(since / (withAlert ? 0.14f : 0.22f)), oldAlpha = look.prevAlpha * (1.0f - gone);
+    const float newAlpha = PillSwap::Arrived(look.swapAt, withAlert, context.now);
+    const size_t clickable = frameHits_.size();
+    const bool scrubbable = frameScrubValid_;
+    if (oldAlpha > 0.01f) DrawFading(context, look.leaving ? *look.leaving : context.state, look.prevKind, content, shape.Get(), grown(look.prevSize), oldAlpha, 1.0f - 0.04f * gone);
+    frameHits_.resize(clickable);   // it is on its way out
+    frameScrubValid_ = scrubbable;
+    if (newAlpha <= 0.01f) return;
+    DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), 0.45f, 0.86f)));
+}
+
+// Between the closed island and a battery alert the battery itself moves from the one to the other.
+void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
+    const bool alert = PillSwap::IsAlert(kind);
+    const float way = look.arrived.To(alert ? 1.0f : 0.0f, Springs::kSlide), closedAlpha = 1.0f - SmoothStep01(way / 0.45f);
+    const D2D1_SIZE_F rest = alert ? look.prevSize : look.size, size = {rest.width * look.zoom, rest.height * look.zoom};
+    const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(content, radius);
+    const size_t clickable = frameHits_.size();
+    const bool scrubbable = frameScrubValid_;
+    idle_.batteryAway_ = true;
+    DrawFading(context, context.state, alert ? look.prevKind : kind, content, shape.Get(), size, closedAlpha, 1.0f);   // also unseen: it says where its battery goes
+    idle_.batteryAway_ = false;
+    if (!alert) look.battery = PillSwap::BatteryOf(idle_, size);
+    if (alert || closedAlpha < 0.5f) {
+        frameHits_.resize(clickable);
+        frameScrubValid_ = scrubbable;
+    }
+    ID2D1Layer* layer = AcquireLayer();
+    if (layer) target_->PushLayer(D2D1::LayerParameters(content, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
+    alerts_.DrawBatteryAlert(!alert && look.leaving ? *look.leaving : context.state, content, {way, look.battery});
+    if (layer) target_->PopLayer();
+    if (look.arrived.Moving()) return;
+    look.handover = false;
+    look.swapAt = -10.0;
+    look.leaving.reset();
+}
+
+// With nothing playing: the clock while it is closed, the tabs while it is open. In between, by its height, the one
+// fades into the other. All of it is cut to the island's shape.
+void Renderer::DrawIdleDashboard(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
+    const float height = rect.bottom - rect.top;
+    const bool hitsWere = std::exchange(hitsEnabled_, height > MediaLayout::kExpandedMinHeight);
+    const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(rect, ContentIslandRadius(height));
+    ID2D1Layer* layer = shape ? AcquireLayer() : nullptr;
+    if (layer) target_->PushLayer(D2D1::LayerParameters(rect, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
+    else target_->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+
+    const float closed = SmoothStep01((70.0f - height) / 30.0f), open = SmoothStep01((height - 56.0f) / 64.0f);
+    if (closed > 0.01f) {
+        const Fade fade(*this, closed);
+        idle_.Draw(state, rect, settings, now);
+    }
+    if (open > 0.01f) {
+        const Fade fade(*this, open);
+        const std::vector<Tab> tabs = TabList(settings);
+        const int count = static_cast<int>(tabs.size());
+        const D2D1_RECT_F card = CardRect(rect);
+        const TextCache::Ahead rest({tabsAhead_});
+        const PillContext context{*this, state, settings, now};
+        // The player still leaves as it was when its app has closed.
+        const PillContext player{*this, lastPlayer_.state, settings, now, &lastPlayer_.frame};
+        tabs_.Draw(std::min(CurrentTabIndex(settings), count - 1), tabs, card, [&](Tab tab) { tab == Tab::Media ? DrawTab(tab, player, rect) : DrawTab(tab, context, card); });
+        if (!tabs_.Leaving(Tab::Media)) lastPlayer_ = {};
+        tabs_.DrawDots(card, count, TabStrip::HidesDots(settings), now);
+    } else {
+        tabs_.Reset();
+    }
+
+    if (layer) target_->PopLayer();
+    else target_->PopAxisAlignedClip();
+    hitsEnabled_ = hitsWere;
+}
