@@ -41,6 +41,13 @@ std::atomic<bool> g_toastEvents{false};   // Windows says when one arrives
 
 std::atomic<bool> g_dndInitialized{false};
 
+// Do Not Disturb or airplane mode has been turned on or off.
+void ShowMode(StatusKind kind, bool on) {
+    const auto settings = CurrentSettings();
+    const bool dnd = kind == StatusKind::DoNotDisturb;
+    if (dnd ? settings->dndAlerts : settings->airplaneAlerts) PostEvent(StatusRaised{.kind = kind, .title = dnd ? L"Do Not Disturb" : L"Airplane mode", .on = on});
+}
+
 NTSTATUS NTAPI WnfDndCallback(
     ULONG64 stateName,
     ULONG changeStamp,
@@ -58,6 +65,7 @@ NTSTATUS NTAPI WnfDndCallback(
     if (!g_dndInitialized.exchange(true) || prev == active) return 0;
 
     if (active && g_respectDnd.load()) PostEvent(NotificationsCleared{});
+    ShowMode(StatusKind::DoNotDisturb, active);
     return 0;
 }
 
@@ -110,6 +118,9 @@ void UnsubscribeDndNotification() {
 // How long until the notifications are read again when nothing says there is a new one. `followUp`: the event may come
 // before the notification can be read, so look again shortly after one.
 int NotificationsWaitMs(bool followUp, bool eventsWork) { return followUp ? 200 : eventsWork ? 30000 : 1500; }
+
+// Whether one came without Windows saying so. `waited`: it was there the last time too, still without its words.
+bool CameUnannounced(bool woken, bool waited, winrt::Windows::Foundation::TimeSpan age) { return !woken && !waited && age > std::chrono::seconds(3); }
 
 // What to do with a notification that was read.
 enum class Toast {
@@ -197,7 +208,7 @@ class NotificationWatch {
     Task<bool> ReadNew(const Listener& listener, bool woken) {
         const auto all = co_await Answered(listener.GetNotificationsAsync(winrt::Windows::UI::Notifications::NotificationKinds::Toast));
         if (!all) co_return false;
-        std::set<Key> now;
+        std::set<Key> now, wordless;
         std::vector<std::pair<int64_t, NotificationSnapshot>> fresh;   // by the time they came
         std::unordered_map<std::wstring, AppDisplayInfo> iconless;
         bool missed = false;
@@ -211,7 +222,7 @@ class NotificationWatch {
                 key = {notification.Id(), created.time_since_epoch().count()};
                 if (created < baseline_ || !now.insert(key).second || seen_.contains(key)) continue;
                 const auto age = winrt::clock::now() - created;
-                missed |= !woken && age > std::chrono::seconds(3);
+                missed |= CameUnannounced(woken, wordless_.contains(key), age);
                 // Old ones turn up after a change of permission or a long break.
                 if (age > std::chrono::seconds(20) || Quiet()) continue;
                 NotificationSnapshot toast;
@@ -226,9 +237,9 @@ class NotificationWatch {
             } catch (...) {
                 Wh_Log(L"Couldn't read a notification.");
             }
-            if (what == Toast::NotYet) now.erase(key);
+            if (what == Toast::NotYet && now.erase(key)) wordless.insert(key);
         }
-        seen_ = std::move(now);
+        seen_ = std::move(now), wordless_ = std::move(wordless);
         if (!fresh.empty()) {
             std::ranges::stable_sort(fresh, {}, &std::pair<int64_t, NotificationSnapshot>::first);
             if (g_bannersEnabled.load() && !Quiet()) {
@@ -295,7 +306,7 @@ class NotificationWatch {
     // An app can replace a notification and keep its number, so the time counts as well.
     using Key = std::pair<uint32_t, int64_t>;
     static constexpr size_t kMostIcons = 64;
-    std::set<Key> seen_;
+    std::set<Key> seen_, wordless_;   // wordless_: their words may still come
     winrt::clock::time_point baseline_ = winrt::clock::now();
     std::unordered_map<std::wstring, PixelsRef> icons_;   // by app
     bool troubleLogged_ = false;

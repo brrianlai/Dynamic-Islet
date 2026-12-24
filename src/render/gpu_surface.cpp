@@ -39,6 +39,7 @@ class GpuSurface {
             ComPtr<IDXGIAdapter> adapter;
             ComPtr<IDXGIFactory2> factory;
             if (FAILED(dxgiDevice_->GetAdapter(&adapter)) || FAILED(adapter->GetParent(IID_PPV_ARGS(&factory)))) {
+                recreateTarget_ = true;   // the device may have gone again already: only another one helps
                 return false;
             }
             DXGI_SWAP_CHAIN_DESC1 desc = {};
@@ -53,6 +54,7 @@ class GpuSurface {
             hr = factory->CreateSwapChainForComposition(d3dDevice_.Get(), &desc, nullptr, &swapChain_);
             if (FAILED(hr) || !Compose::stage.Show(swapChain_.Get())) {
                 swapChain_.Reset();
+                recreateTarget_ = true;
                 return false;
             }
         } else {

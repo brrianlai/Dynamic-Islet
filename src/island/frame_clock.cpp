@@ -30,7 +30,9 @@ Pace DecidePace(bool changed, Motion motion, double nextDeadline, int monitorHz,
     if (!changed && motion == Motion::None && now < nextDeadline) return {false, nextDeadline - now, false};
     const int most = cap > 0 ? std::min(monitorHz, cap) : monitorHz;
     // Only gentle motion: every 2nd refresh at 120-179 Hz, every 4th at 240, so about 60 a second or more.
-    const int skip = changed || motion == Motion::Full ? 1 : std::max(1, (most + 1) / 60);   // + 1: 119.88 Hz reads as 119
+    // Slow: about 40 a second, so every 2nd one at 60 Hz, every 3rd at 120 and every 4th at 165.
+    const int skip = changed || motion == Motion::Full ? 1 : motion == Motion::Gentle ? std::max(1, (most + 1) / 60)   // + 1: 119.88 Hz reads as 119
+                                                                                     : std::max(1, (most + 20) / 40);
     // Matching the monitor, showing the frame waits for the next refresh by itself.
     if (cap == 0 && skip == 1) return {true, 0.0, true};
     return {true, 1.0 / std::clamp(static_cast<double>(most) / skip, 30.0, 1000.0), skip == 1};

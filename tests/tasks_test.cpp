@@ -66,6 +66,46 @@ void AQueueKeepsItsOrder() {
     CHECK(Within(30000, [] { return count == 200; }));
     CHECK(std::is_sorted(done.begin(), done.end()) && done.size() == 200);
 }
+// One that never answers is waited for only so long, and what comes after it goes on.
+// By hand: the ones that winrt makes need a function that the 32-bit import library doesn't have.
+struct Operation : winrt::implements<Operation, winrt::Windows::Foundation::IAsyncOperation<bool>, winrt::Windows::Foundation::IAsyncInfo> {
+    using Status_ = winrt::Windows::Foundation::AsyncStatus;
+    using Handler = winrt::Windows::Foundation::AsyncOperationCompletedHandler<bool>;
+    std::atomic<Status_> status{Status_::Started};
+    Handler handler{nullptr};
+    void Completed(const Handler& h) { handler = h; }
+    Handler Completed() { return handler; }
+    bool GetResults() { return true; }
+    uint32_t Id() { return 1; }
+    Status_ Status() { return status; }
+    winrt::hresult ErrorCode() { return S_OK; }
+    void Cancel() { status = Status_::Canceled; }
+    void Close() {}
+    Task<> AnswerIn(int ms) {
+        const auto self = get_strong();
+        co_await Pause(ms);
+        status = Status_::Completed;
+        handler(*this, Status_::Completed);
+    }
+};
+void WhatHangsIsGivenUp() {
+    static std::atomic<int> count{0}, answers{0};
+    const auto ask = [](winrt::Windows::Foundation::IAsyncOperation<bool> asked, int ms) -> Task<> {
+        if (co_await AnsweredWithin(asked, ms)) ++answers;
+        ++count;
+    };
+    const auto hangs = winrt::make_self<Operation>(), answered = winrt::make_self<Operation>();
+    WorkQueue queue;
+    const ULONGLONG at = GetTickCount64();
+    queue.Post([=] { return ask(*hangs, 100); });
+    queue.Post([=] {
+        Tasks::Run(answered->AnswerIn(50));
+        return ask(*answered, 5000);
+    });
+    queue.Post([ask] { return ask(nullptr, 100); });
+    CHECK(Within(5000, [] { return count == 3; }) && answers == 1);
+    CHECK(GetTickCount64() - at >= 90 && hangs->status == Operation::Status_::Canceled);
+}
 void StoppingEndsEverything() {
     Tasks::Run(Sleeps());
     const ULONGLONG at = GetTickCount64();
@@ -82,6 +122,7 @@ int main() {
     ASignalWakesOneWaiter();
     ASignalIsKept();
     AQueueKeepsItsOrder();
+    WhatHangsIsGivenUp();
     StoppingEndsEverything();
     if (!g_failures) std::printf("all task tests passed\n");
     return g_failures ? 1 : 0;

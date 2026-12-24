@@ -123,7 +123,7 @@ void ThePagesAnswerClicks() {
     CHECK(ToolsNow().reminders[0].tickedAt > 0.0);
 }
 
-// The toggles' tall sliders fill from the bottom. The round icons on the mic and sound cards mute, and the rest of the card has a menu.
+// The toggles' sliders fill from the left. The round microphone and the speaker mute, and the rest of their rows has a menu.
 void TheTogglesAnswerClicks() {
     AppState state;
     std::vector<AudioOutput>& outputs = StateStore::app.audio.Edit().outputs.list;
@@ -139,8 +139,9 @@ void TheTogglesAnswerClicks() {
         CHECK(!"there");
         return HitRegion{};
     };
-    const auto send = [](UINT what, const HitRegion& r, float up) {
-        OverlayWndProc(g_testWindow, what, 0, MAKELPARAM(static_cast<int>((r.l + r.r) * 0.5f), static_cast<int>(r.b - (r.b - r.t) * up)));
+    const auto send = [](UINT what, const HitRegion& r, float along) {   // from the middle of the one round end to that of the other
+        const float end = std::min(r.r - r.l, r.b - r.t) * 0.5f;
+        OverlayWndProc(g_testWindow, what, 0, MAKELPARAM(std::lround(r.l + end + (r.r - r.l - 2.0f * end) * along), static_cast<int>((r.t + r.b) * 0.5f)));
     };
     const auto tap = [&](int id) {
         const HitRegion r = find(id);
@@ -187,6 +188,16 @@ void TheTogglesAnswerClicks() {
     CHECK(audio().micMuted.Shown() == 0 && audio().muted.Shown() == muted);
     tap(kMute);
     CHECK(audio().muted.Shown() != muted);
+    // Dragged from the speaker it is the slider that moves, and nothing is muted or turns the tab.
+    StateStore::app.audio.Edit().muted = {}, StateStore::app.audio.Edit().level = {.reported = 0.6f};
+    state.audio = StateStore::app.audio;
+    const HitRegion speaker = find(kMute), slider = find(kVolume);
+    send(WM_LBUTTONDOWN, speaker, 0.5f);
+    CHECK(!audio().dragging);
+    send(WM_MOUSEMOVE, slider, 0.8f);
+    CHECK(audio().dragging && std::fabs(audio().level.Shown() - 0.8f) < 0.01f);
+    send(WM_LBUTTONUP, slider, 0.8f);
+    CHECK(!audio().dragging && !audio().muted.Shown() && CurrentTab(g_testSettings) == Tab::Toggles);
     StateStore::app.audio.Edit() = {};
     StateStore::app.devices.Edit() = {};
 }
@@ -345,8 +356,8 @@ void AnAlertIsFlickedAway() {
     PublishState(), ShowNow(*g_publishedSettings);
     GoToTab(static_cast<Tab>(tab));
 }
-// The tall sliders of the toggles turn with the wheel as the player's does, unless it only got there by turning the tabs.
-void TheWheelTurnsTheTallSliders() {
+// The sliders of the toggles turn with the wheel as the player's does, unless it only got there by turning the tabs.
+void TheWheelTurnsTheSliders() {
     using namespace Devices::ToggleHit;
     const auto turn = [](int delta) { OverlayWndProc(g_testWindow, WM_MOUSEWHEEL, MAKEWPARAM(0, delta), 0); };
     const auto wasOpen = wil::scope_exit([was = std::exchange(g_store.view.open, true)] { g_store.view.open = was; });
@@ -454,8 +465,8 @@ void TheRoundButtonKeepsItsReminderLit() {
     };
     GoToTab(Tab::Control);
     Tools::g_ui.page = Tools::ToolPage::kReminders;
-    CHECK(staysLit(kReminderFirst, kReminderTick));           // the card
-    CHECK(staysLit(kReminderFirst + 1, kReminderTick + 1));   // a row
+    CHECK(staysLit(kReminderFirst, kReminderTick));
+    CHECK(staysLit(kReminderFirst + 1, kReminderTick + 1));
     Tools::g_ui.page = Tools::ToolPage::kGrid;
     GoToTab(Tab::Calendar);
     CHECK(staysLit(kUpcoming, kReminderTick));
@@ -466,7 +477,7 @@ void TheRoundButtonKeepsItsReminderLit() {
 void TheBatteryPageSaysWhatItIsDoing() {
     const auto page = [](System::Readings r) {
         r.valid = true;
-        return System::View::Describe(r, g_testSettings)[System::kBattery];
+        return System::View::Describe(r)[System::kBattery];
     };
     const auto same = [](const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
     const auto use = page({.battery = 76, .batterySecondsLeft = 3 * 3600 + 1200});
@@ -682,7 +693,18 @@ void TheWeatherCounts() {
     CHECK(Counted(L"10", L"1,024", 0.99f) == L"1,014");
     CHECK(Counted(L"1,024", L"62%", 0.0f) == L"1,024");
     CHECK(Counted(L"12\u00B0", L"80%", 1.0f) == L"80");
-    CHECK(Counted(L"-4\u00B0", L"2.5", 0.0f) == L"-4.0");
+    CHECK(Counted(L"-4\u00B0", L"2.5", 0.0f) == L"-4" && Counted(L"-4\u00B0", L"2.5", 1.0f) == L"2.5");
+    // From inches of rain to miles an hour the decimals go one by one, and come back the same way.
+    CHECK(Counted(L"0.57", L"9", 0.0f) == L"0.57" && Counted(L"0.57", L"9", 0.5f) == L"5.2" && Counted(L"0.57", L"9", 0.9f) == L"8");
+    CHECK(Counted(L"9", L"0.57", 0.1f) == L"8" && Counted(L"9", L"0.57", 0.5f) == L"5.2" && Counted(L"9", L"0.57", 1.0f) == L"0.57");
+    CHECK(Counted(L"30.12", L"6", 1.0f) == L"6" && Counted(L"6", L"30.12", 1.0f) == L"30.12" && Counted(L"0.3", L"1,024", 1.0f) == L"1,024");
+    double before = 0.0;   // they count up from .00
+    bool up = true;
+    for (int i = 0; i <= 100; ++i) {
+        const double now = std::wcstod(Counted(L"9", L"0.57", static_cast<float>(i) / 100.0f).c_str(), nullptr), part = now - std::floor(now + 1e-9);
+        up = up && part >= before - 1e-6, before = part;
+    }
+    CHECK(up && std::fabs(before - 0.57) < 1e-6);
     CHECK(Counted(L"--", L"5", 0.5f).empty() && Counted(L"", L"5", 0.5f).empty());
 }
 
@@ -771,6 +793,111 @@ void TheCoverFadesIntoTheClock() {
     Media::g_ui.idle = false;
     for (int i = 0; i < 60; ++i) g_testNow += 0.01, g_testRenderer->Render(state, g_testSettings, island, std::nullopt, 0.0f, 230.0f, 44.0f, false, false, g_testNow);
     CHECK(g_testRenderer->artOuterAlpha_ > 0.99f);   // and it is back with the music
+}
+// The clock on the music's pill comes and goes with its setting. The pill, the cover and the clock move together, without a jump
+// also when it is changed again half way, an alert comes in between or the island opens.
+void TheClockComesToTheMusic() {
+    Settings settings = g_testSettings;
+    settings.mediaPillClock = false;
+    AppState state;
+    Media::State& song = state.media.Edit();
+    song.available = true, song.title = L"A Song", song.artist = L"Someone", song.endTicks = 2000000000;
+    song.songStartedAt = 0.0;
+    GoToTab(Tab::Media);
+    Media::View& view = g_testRenderer->media_;
+    IslandSprings springs;
+    bool alert = false, open = false;
+    float width = 0.0f, cover = 0.0f, widest = 0.0f, furthest = 0.0f, least = 1e9f;   // the largest steps, and the least room beside the cover
+    const auto run = [&](int frames) {
+        widest = furthest = 0.0f, least = 1e9f;
+        for (int i = 0; i < frames; ++i) {
+            const PillContext c{*g_testRenderer, state, settings, g_testNow};
+            const Activity main = ActivityForKind(alert ? IslandKind::Notification : IslandKind::Media, c, false, open);
+            const std::optional<Activity> side = alert ? std::optional(ActivityForKind(IslandKind::Media, c, true)) : std::nullopt;
+            springs.Aim({main.width, main.height}, side, SizeScale(settings));
+            springs.Step(0.01f);
+            g_testNow += 0.01;
+            g_animating = Motion::None;
+            g_testRenderer->Render(state, settings, main, springs.Beside(), springs.Side(), springs.Size().width, springs.Size().height, false, false, g_testNow);
+            const float w = springs.Size().width / SizeScale(settings), at = view.MeasureMediaPill(settings).sectionWidth;
+            if (i > 0) widest = std::max(widest, std::fabs(w - width)), furthest = std::max(furthest, std::fabs(at - cover));
+            if (!alert && !open) least = std::min(least, w - at);
+            width = w, cover = at;
+        }
+    };
+    const auto still = [&] { return g_animating == Motion::None && !springs.Moving(); };
+    run(250);
+    const float without = width;
+    CHECK(cover == 0.0f && still());
+    settings.mediaPillClock = true;
+    run(1);
+    CHECK(cover < 5.0f);   // it doesn't pop up
+    // The cover is as far along as the pill is all the way, a small swing past the end included.
+    const float whole = view.MeasureMediaPill(settings).fullWidth, wider = whole + MediaPillLayout::kClockedWidth - MediaPillLayout::kBaseWidth;
+    float apart = 0.0f, past = 0.0f;
+    for (int i = 0; i < 100; ++i) {
+        run(1);
+        apart = std::max(apart, std::fabs((width - without) / wider - cover / whole)), past = std::max(past, cover / whole);
+    }
+    CHECK(apart < 0.05f && past > 1.005f && past < 1.06f);
+    if (apart >= 0.05f) std::printf("  %.3f apart, %.3f at most\n", apart, past);
+    run(100);
+    const float with = width, section = cover;
+    CHECK(with > without && section > 40.0f && still());
+    CHECK(least > MediaPillLayout::kClockedWidth - 2.0f);   // there is always room for the cover and the waveform
+    settings.mediaPillClock = false;
+    run(200);
+    CHECK(std::fabs(width - without) < 0.1f && cover == 0.0f && widest < 4.0f && furthest < 4.0f && still());
+    // Changed again before it is there.
+    for (int i = 0; i < 6; ++i) {
+        settings.mediaPillClock = !settings.mediaPillClock;
+        run(12);
+        CHECK(widest < 6.0f && furthest < 7.0f);
+    }
+    // An alert comes while the clock does: the music beside it has none. When it has gone, the clock is there.
+    settings.mediaPillClock = true;
+    run(10);
+    alert = true;
+    state.alerts.Edit().notification = {.active = true, .app = L"Mail", .title = L"Hello", .shownAt = g_testNow, .expiresAt = 1e9};
+    run(200);
+    CHECK(springs.Beside() && std::fabs(springs.Beside()->width - MediaPillLayout::kBaseWidth * SizeScale(settings)) < 0.5f);
+    alert = false;
+    run(250);
+    CHECK(std::fabs(width - with) < 0.1f && cover == section && still());
+    // Turned off while an alert is up: nothing is left of it after that.
+    alert = true;
+    run(100);
+    settings.mediaPillClock = false;
+    run(100);
+    alert = false;
+    run(250);
+    CHECK(std::fabs(width - without) < 0.1f && cover == 0.0f && still());
+    // The island opens half way, and closes on the pill with its clock.
+    settings.mediaPillClock = true;
+    run(10);
+    open = true;
+    run(200);
+    open = false;
+    run(250);
+    CHECK(std::fabs(width - with) < 0.1f && cover == section && still());
+    // With lyrics on it the pill has their width all along.
+    settings.mediaPillClock = false, settings.collapsedLyrics = true;
+    state.lyrics.Edit() = {.hasData = true, .synced = true, .matchedTitle = L"A Song", .matchedArtist = L"Someone",
+                           .lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{0, L"These are the words"}})};
+    run(250);
+    CHECK(std::fabs(width - Media::kCollapsedLyricsWidth) < 0.1f);
+    settings.mediaPillClock = true;
+    run(200);
+    CHECK(std::fabs(width - MediaLayout::kExpandedWidth) < 0.1f && widest < 6.0f && still());
+    // Without animations it is there at once.
+    g_reduceMotion = true;
+    settings.mediaPillClock = false;
+    run(2);
+    CHECK(cover == 0.0f);
+    settings.mediaPillClock = true;
+    run(2);
+    CHECK(cover == section);
+    g_reduceMotion = false;
 }
 // A title can be whole on the pill and too long for the player, or the other way round. It changes over on the way, also
 // when it has scrolled a good deal by then.
@@ -913,6 +1040,13 @@ void NobodyIsLeftWithoutLyrics() {
     wait(1.0);
     CHECK(!button());
     play(L"Three", Looking);
+    wait(1.0);
+    CHECK(!button());
+    // Opened from the menu meanwhile, they can be closed again.
+    Media::g_ui.lyricsOpen = true;
+    wait(1.0);
+    CHECK(button());
+    Media::g_ui.lyricsOpen = false;
     wait(1.0);
     CHECK(!button());
     // It is looked for all the same, or the button would never be back.
@@ -1395,6 +1529,7 @@ void AlertsHandOverSmoothly(int part) {   // a quarter of them
         {"battery", [](AppState& s) { status(s, StatusKind::BatteryLow, L"Low battery", L"20% left", 20); }},
         {"charging", [](AppState& s) { status(s, StatusKind::Charging, L"Charging", L"64%", 64); }},
         {"bluetooth", [](AppState& s) { status(s, StatusKind::Bluetooth, L"Connected", L"Headphones", 0); }},
+        {"airplane", [](AppState& s) { Reducer::Apply(s, StatusRaised{.kind = StatusKind::Airplane, .title = L"Airplane mode", .on = !s.alerts->status.on}, g_testNow); }},
         {"notification", [](AppState& s) { Reducer::Apply(s, NotificationsArrived{{{.active = true, .app = s.alerts->notification.active ? L"Mail" : L"Chat", .title = L"Alex", .body = L"See you at six?"}}}, g_testNow); }},
     };
     int turn = 0;
@@ -1504,7 +1639,7 @@ void AUnitStaysInItsPlace() {
     Weather::View& view = g_testRenderer->weather_;
     const auto length = [&] {
         const std::wstring figure = view.wxFigures_[0];
-        return IslandUI::WidthOf(g_testRenderer->IslandUiFor(settings, 1.0f), figure.substr(0, FigureUI::NumberEnd(figure)), kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        return IslandUI::WidthOf(g_testRenderer->IslandUiFor(settings, 1.0f), figure.substr(0, FigureUI::NumberEnd(figure)), kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
     };
     for (const auto& [from, to] : {std::pair{6, 5}, {5, 6}, {6, 2}, {4, 2}, {6, 4}}) {
         Weather::mode = from;
@@ -1533,7 +1668,7 @@ void AUnitStaysInItsPlace() {
     Weather::mode = 0;
 }
 
-// The next reminder has the card, and the wheel reaches all of the others beside it.
+// The wheel reaches all of them.
 void ManyRemindersScroll() {
     AppState state;
     const std::vector<Tools::Reminder> kept = ToolsNow().reminders;
@@ -1550,12 +1685,12 @@ void ManyRemindersScroll() {
     GoToTab(Tab::Control);
     Tools::g_ui.page = Tools::ToolPage::kReminders;
     draw();
-    CHECK(there(0) && there(1) && there(3) && !there(11));
-    ScrollList* list = Tools::ListUnder(Tools::ToolHit::kReminderFirst);   // also with the pointer on the card
+    CHECK(there(0) && there(1) && there(2) && !there(11));
+    ScrollList* list = Tools::ListUnder(Tools::ToolHit::kReminderFirst);
     CHECK(list != nullptr);
     if (list) list->By(10000.0f);
     draw();
-    CHECK(there(0) && !there(1) && there(11));
+    CHECK(!there(0) && !there(1) && there(11));
     ToolsNow().reminders = kept;
     Tools::g_ui.reminderScroll = {};
     Tools::g_ui.page = Tools::ToolPage::kGrid;
@@ -1624,8 +1759,9 @@ void RemindersClearFromTheirMenu() {
     };
     const auto clear = [&](int id, const wchar_t* label) {
         const MenuItems items = on(id);
-        CHECK(!items.empty() && items[0].label == label);
-        if (!items.empty()) items[0].run();
+        const auto it = std::find_if(items.begin(), items.end(), [&](const MenuItem& item) { return item.label == label; });
+        CHECK(it != items.end());
+        if (it != items.end()) it->run();
     };
     const auto left = [&](int64_t id) { return std::any_of(ToolsNow().reminders.begin(), ToolsNow().reminders.end(), [&](const Tools::Reminder& r) { return r.id == id && !r.removed; }); };
     GoToTab(Tab::Control);
@@ -1646,6 +1782,12 @@ void RemindersClearFromTheirMenu() {
         if (r.kind == HitKind::Tool && r.index >= Tools::ToolHit::kReminderTick) CHECK(r.r - r.l < 50.0f && r.b - r.t < 50.0f);
     }
     std::erase_if(ToolsNow().reminders, [](const Tools::Reminder& r) { return r.removed; });   // some time later
+    // Changing one opens its form, wherever the menu was.
+    GoToTab(Tab::Calendar);
+    clear(Tools::ToolHit::kUpcoming, L"Edit reminder");
+    CHECK(CurrentTab(settings) == Tab::Control && Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.reminderId == 3);
+    Tools::CloseForm();
+    g_store.view.clickExpanded = false, g_store.view.openUntil = 0.0;
     GoToTab(Tab::Calendar);
     clear(Tools::ToolHit::kUpcoming + 1, L"Clear reminder");
     CHECK(left(3) && !left(4) && left(5));
@@ -1723,7 +1865,7 @@ void EachPageHasItsOwnMenu() {
     CHECK((page() == Names{L"Output", L"Microphone"}));
     g_store.tabs.mediaViewActive = true;
     GoToTab(Tab::Media);
-    CHECK((page() == Names{L"Media source", L"Lyrics", L"Sleep timer"}));   // a browser has no lyrics
+    CHECK((page() == Names{L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));   // a browser has no lyrics
     // A music player has them, unless the song turned out to have none.
     const AppState kept = StateStore::app;
     const auto song = [&](Lyrics::State lyrics) {
@@ -1733,9 +1875,9 @@ void EachPageHasItsOwnMenu() {
         StateStore::app.lyrics.Edit() = std::move(lyrics);
         StateStore::published = std::make_shared<AppState>(StateStore::app);
     };
-    const std::wstring kFirst = L"Media source";
+    const std::wstring kFirst = L"Output";
     song({});
-    CHECK((page() == Names{L"Show lyrics", L"", L"Media source", L"Lyrics", L"Sleep timer"}));
+    CHECK((page() == Names{L"Show lyrics", L"", L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));
     ContextMenuItems(MenuUnder({}, 10, settings))[0].run();
     CHECK(Media::g_ui.lyricsOpen && CurrentTab(settings) == Tab::Media && g_store.view.openUntil > NowSeconds() + 1.0);
     song({.matchedTitle = L"Song", .matchedArtist = L"Someone"});
@@ -2037,7 +2179,7 @@ void TheTabsAndControls() {
     TheWheelKeepsItsWay();
     SideSwipesTurnTheTabs();
     TheWheelTurnsTheVolume();
-    TheWheelTurnsTheTallSliders();
+    TheWheelTurnsTheSliders();
     WakingUpCountsOnce();
     TheRoundButtonKeepsItsReminderLit();
     LowPowerModeAndALowBatteryAreOneAlert();
@@ -2130,6 +2272,7 @@ void TheRest() {
     TheCoverLandsWithTheIsland();
     TheCoverFadesIntoTheClock();
     ALongTitleTravelsWithoutAJump();
+    TheClockComesToTheMusic();
     TheCollapsedClockCanGoWithoutTheWeather();
     TheWeatherFadesIntoTheClosedPill();
     AlertsFadeInAndOut();
@@ -2222,7 +2365,14 @@ void TabGoesThroughTheButtons() {
     seen.clear();
     using namespace Devices::ToggleHit;
     for (int i = 0; i < 3; ++i) key(VK_TAB), seen.push_back(on().index);
-    CHECK((seen == std::vector<int>{kWifi, kBrightness, Devices::ToggleHit::kVolume}));
+    CHECK((seen == std::vector<int>{kWifi, kBrightness, kSound}));
+    state.devices.Edit().bluetooth.reported = 1, state.audio.Edit().micMuted = {.reported = 0};
+    draw();
+    g_store.keys.on = Spot{};
+    seen.clear();
+    for (int i = 0; i < 7; ++i) key(VK_TAB), seen.push_back(on().index);   // down the one card, and then the other two
+    CHECK((seen == std::vector<int>{kWifi, kBluetooth, kMic, kMicMute, kBrightness, kSound, Devices::ToggleHit::kVolume}));
+    state.audio.Edit() = {};
     StateStore::app.audio.Edit().level.reported = 0.5f;
     PublishState();
     g_store.keys.on = Spot{HitKind::Toggle, Devices::ToggleHit::kVolume};
@@ -2360,7 +2510,7 @@ void TabGoesThroughTheReminders() {
             CHECK(step(VK_TAB) == id);
             const HitRegion* at = RegionOf(g_store.hits.regions, g_store.keys.on);
             CHECK(at && !at->outOfSight);
-            if (id > kReminderFirst && id < kReminderTick) CHECK(at && std::fabs((at->b - at->t) / SizeScale(settings) - 36.0f) < 1.5f);   // all of it
+            if (id >= kReminderFirst && id < kReminderTick) CHECK(at && std::fabs((at->b - at->t) / SizeScale(settings) - 36.0f) < 1.5f);   // all of it
         }
     }
     // And back again.
@@ -2429,6 +2579,8 @@ void TheMenusAndTheWindow() {
 }
 
 int main() {
+    BYTE noKeys[256] = {};
+    SetKeyboardState(noKeys);   // Ctrl or Shift may be held in another app while the tests run
     HDESK desk = CreateDesktopW(L"IslandTest", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
     if (!desk || !SetThreadDesktop(desk)) {
         std::printf("click tests skipped: no desktop to run them on\n");

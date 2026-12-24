@@ -268,7 +268,8 @@ class FormView : ToolPart {
         const SYSTEMTIME today = Today();
         int chosen = ToolHit::kDayCount;
         for (int k = 0; k < ToolHit::kDayCount; ++k) if (SameDay(g_form.day, AddDays(today, k))) chosen = k;
-        const auto middle = [](float k) { return kPage.left + 18.0f + 47.4f * k; };
+        constexpr float kApart = (kPage.right - kPage.left - 36.0f) / ToolHit::kDayCount;
+        const auto middle = [](float k) { return kPage.left + 18.0f + kApart * k; };
         const Box pill = Around({middle(Clamp(chosen_.To(static_cast<float>(chosen), Springs::kSlide, 0.002f), 0.0f, static_cast<float>(ToolHit::kDayCount))), kDayY}, 16.0f, 10.0f);
         std::wstring numbers[ToolHit::kDayCount + 1];
         const auto number = [&](int k, const D2D1_COLOR_F& color) {
@@ -291,7 +292,7 @@ class FormView : ToolPart {
             const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary * (1.0f - 0.14f * kit_.Press(id)));
             number(k, other ? SystemColor::A(ink, ink.a * on) : ink);
             if (other) calendar(ink, 1.0f - on);
-            if (live) core_.AddHit(HitKind::Tool, id, Box{x - 23.7f, 117.0f, x + 23.7f, 165.0f});
+            if (live) core_.AddHit(HitKind::Tool, id, Box{x - kApart * 0.5f, 117.0f, x + kApart * 0.5f, 165.0f});
         }
         // The numbers are black where the orange is over them, also while it slides from one to another.
         kit_.FillPill(pill, SystemColor::kOrange);
@@ -304,18 +305,6 @@ class FormView : ToolPart {
             const Box place = Around({middle(static_cast<float>(k)), kDayY}, 16.0f, 10.0f);
             kit_.KeysHere(k == ToolHit::kDayCount ? ToolHit::kDayLabel : ToolHit::kDayRow + k, place, 10.0f, live);
         }
-
-        const Box again{kPage.right - 58.0f, 117.0f, kPage.right + 2.0f, 165.0f};
-        const float lit = kit_.Hover(ToolHit::kRepeat), repeats = kit_.Mix(ToolHit::kRepeat * 4 + 2, g_form.repeat != Repeat::Never);
-        // Lit like a day: a pill behind what it is set to, as wide as that needs.
-        const float words = IslandUI::WidthOf(ui, kRepeatNames[static_cast<int>(g_form.repeat)], 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        const Box value = Around({again.Centre().x, kDayY}, std::max(16.0f, words * 0.5f + 2.0f), 10.0f);
-        if (lit > 0.003f) kit_.FillPill(value, IslandUI::White(Fill::kButton * lit));
-        kit_.KeysHere(ToolHit::kRepeat, value, 10.0f, live);
-        kit_.Label(ui, L"Repeat", 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({again.Centre().x, kDayNameY}, 30.0f, 9.0f), kit_.Between(SystemColor::kSecondaryLabel, IslandUI::White(1.0f), 0.6f * lit), DWRITE_TEXT_ALIGNMENT_CENTER);
-        kit_.SwapLabel(ui, ToolHit::kRepeat, kRepeatNames[static_cast<int>(g_form.repeat)], 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({again.Centre().x, kDayY}, 30.0f, 10.0f),
-                       SystemColor::A(kit_.Between(IslandUI::White(Ink::kPrimary + (1.0f - Ink::kPrimary) * lit), SystemColor::kOrange, repeats), 1.0f - 0.14f * kit_.Press(ToolHit::kRepeat)), DWRITE_TEXT_ALIGNMENT_CENTER);
-        if (live) core_.AddHit(HitKind::Tool, ToolHit::kRepeat, again);
     }
 
     // A month to pick the reminder's day from. Days gone by are dim; today is orange; the light is where the keys are.

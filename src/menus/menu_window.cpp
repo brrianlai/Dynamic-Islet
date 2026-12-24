@@ -363,7 +363,9 @@ class MenuWindow {
             Stroke(context, {{c.x - 1.6f * s, c.y - 4.2f * s}, {c.x + 2.6f * s, c.y}, {c.x - 1.6f * s, c.y + 4.2f * s}}, 1.6f * s, 0.55f);
         }
         if (!item.detail.empty()) {
-            const float w = IslandUI::WidthOf(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL);
+            // A long one, like a device's name, fades before it reaches the label.
+            const float room = rest.W() - Menu::kDetailGap * s - IslandUI::WidthOf(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL);
+            const float w = std::max(0.0f, std::min(IslandUI::WidthOf(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL), room));
             IslandUI::Text(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL, rest.CutRight(std::ceil(w) + 1.0f, 8.0f * s), IslandUI::White(0.50f), DWRITE_TEXT_ALIGNMENT_TRAILING);
         }
         IslandUI::Text(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL, rest, IslandUI::White(ink));

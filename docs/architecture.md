@@ -12,7 +12,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 | `python build/build.py --check` | compiles and links it for x86, x64 and ARM64, and checks the rules below |
 | `python build/build.py --test` | runs the tests in `tests/`. With `--quick`, only those that need no screen, and with `--x86` as 32-bit programs |
 | `python build/build.py --shots` | draws the pictures in `tests/shots` again, after a change that is meant to show |
-| `python build/build.py --readmes` | draws the pictures in `docs/images` again, for the readmes. The animation needs ffmpeg |
+| `python build/build.py --readmes` | draws the pictures in `docs/images` again, for the readmes. The animations need ffmpeg. With names, such as `--readmes tabs weather-pages`, only those |
 | `python build/build.py --fuzz 60` | feeds the lyrics and weather parsers made-up input, 60 seconds each |
 
 `mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`.
@@ -38,7 +38,7 @@ A feature lives in one folder and one namespace:
 
 | Module | What it is |
 |---|---|
-| `alerts` | notifications, battery, Bluetooth, USB, Caps Lock, output changes |
+| `alerts` | notifications, battery, Bluetooth, USB, Caps Lock, Do Not Disturb, airplane mode, output changes |
 | `clock` | the Clock and Calendar tabs. The calendar asks the renderer for the next reminders, which `tools` draws |
 | `devices` | the quick toggles and the brightness |
 | `lyrics` | looking them up, keeping them, timing and drawing them |
@@ -100,7 +100,7 @@ Everything else is a coroutine on Windows' thread pool (`src/core/tasks.cpp`) an
 - `Task<T>` is a coroutine you `co_await`; `Tasks::Run` starts one that runs by itself.
 - `Pause(ms)` waits, and says whether the mod is being unloaded.
 - `Signal` wakes a waiting task: another song, another city, a new notification.
-- `WorkQueue` does things in order. `g_slowWork` has whatever asks a player or another program for something. `g_audioWork` has the sound output, so that a player which doesn't answer never holds up the volume.
+- `WorkQueue` does things in order. `g_slowWork` has whatever asks Windows or another program for something, and `g_playerWork` what asks a player. `g_audioWork` has the sound output, so that a player which doesn't answer never holds up the volume.
 
 A task may continue on another thread after each `co_await`, so tasks keep nothing in thread-local storage and hold no lock across one. Unloading sets every signal, ends the web requests that are still out, and waits up to three seconds.
 
@@ -110,7 +110,7 @@ At rest the mod draws nothing.
 
 - `src/island/loop.cpp` is the window thread's loop, and the only place that decides what shows and whether the island goes in front of other windows. Only when there is a message, an event, a moving pointer or a deadline does it work out what to show, and it draws only if that looks different.
 - What it decides sits next to it in small pieces without Windows calls: whether the pointer means it (`hover.cpp`), whether the island shows over a full-screen app (`visibility.cpp`), its size (`springs.cpp`), and when to draw (`frame_clock.cpp`).
-- Publishing the state and writing a `Watched` field ask for a frame by themselves. Draw code says what it needs next: `KeepAnimating()` while something moves, `KeepAnimatingGently()` for small, slow things such as the waveform, and `DrawAgainAt(when)` for a picture that changes at a known time, such as a clock.
+- Publishing the state and writing a `Watched` field ask for a frame by themselves. Draw code says what it needs next: `KeepAnimating()` while something moves, `KeepAnimatingGently()` for small, slow things such as the waveform, `KeepAnimatingSlowly()` for that on the closed island, and `DrawAgainAt(when)` for a picture that changes at a known time, such as a clock.
 - What ends by itself, such as an alert or a click that nobody answers, is over at a known time. `Reducer::NextExpiry` says when, and the loop wakes for it.
 - Windows says when to look at something again (`LookAgain`, `src/platform/watchers.cpp`): the window in front, the monitors, a device, the battery. A slow check stands behind each one, in case it doesn't.
 

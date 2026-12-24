@@ -2,7 +2,7 @@
 namespace PillSwap {
 // Alerts come, go and take over from one another by fading, with the music and the clock too.
 bool IsAlert(IslandKind kind) { return !ProviderFor(kind).CrossFades(); }
-bool IsBatteryAlert(IslandKind kind, const Alerts::State& alerts) { return kind == IslandKind::Status && !Alerts::IsDevice(alerts.status.kind); }
+bool IsBatteryAlert(IslandKind kind, const Alerts::State& alerts) { return kind == IslandKind::Status && Alerts::IsBattery(alerts.status.kind); }
 // How far the new thing has come up. With an alert it would be words over words, so there it waits for the old one to be
 // nearly gone.
 float Arrived(double swapAt, bool withAlert, double now) {
@@ -25,10 +25,7 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
     // The content is laid out at its own size, about the middle of the pill.
     const Transformed sized(target_.Get(), D2D1::Matrix3x2F::Scale(size, size, pill.Centre()));
     const Box content = Around(pill.Centre(), pill.W() * 0.5f / size, pill.H() * 0.5f / size);
-    // Beside an alert the music has room for its cover and waveform, not for the clock.
-    std::optional<Settings> small;
-    if (!primaryPill && settings.mediaPillClock) small.emplace(settings).mediaPillClock = false;
-    const PillContext context{*this, state, small ? *small : settings, now, nullptr, !primaryPill};
+    const PillContext context{*this, state, settings, now, nullptr, !primaryPill};
 
     PillLook& look = primaryPill ? mainLook_ : sideLook_;
     look.zoom = scale;

@@ -27,6 +27,14 @@ class View {
         else draw(page, true);
     }
 
+    // Seconds until a time on the cards reads differently. Never while nothing runs.
+    static double ToNextSecond(const State& tools, ToolClock::time_point now = ToolClock::now()) {
+        double next = kForever;
+        if (tools.timer.phase == TimerState::Phase::Running) next = static_cast<double>(tools.timer.Remaining(now).count() % 1000 + 1) / 1000.0;
+        if (tools.stopwatch.running) next = std::min(next, static_cast<double>(1001 - tools.stopwatch.Elapsed(now).count() % 1000) / 1000.0);
+        return next;
+    }
+
    private:
     void DrawPage(int page, const AppState& state, IslandUI::Ui& ui, const Settings& settings, double now, bool live) {
         kit_.drawing_ = page;
@@ -61,7 +69,7 @@ class View {
             kit_.Icon(app.icon, both.Left(kIcon).Centre(), kIcon, ink);
             kit_.Label(ui, app.name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{both.left + kIcon + kGap, both.top, card.right, both.bottom}, ink);
         }
-        if (kit_.LiveAny(tools)) KeepAnimatingGently();   // the times on it tick
+        DrawAgainAt(NowSeconds() + ToNextSecond(tools));   // the times on it tick. From now on, not from when the frame began: that would be too early
     }
 
     PageTurn turn_;

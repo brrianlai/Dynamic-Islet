@@ -238,7 +238,6 @@
       - '60': 1 hour
   - Sound: true                     #> toolSound
     $name: Play a sound for reminders and timers
-    $description: Silent during Do Not Disturb when "Quiet during Do Not Disturb" is on.
   - TimerSound: windows             #> timerSound text
     $name: Timer sound
     $description: The Windows one is the alarm picked in Windows' own sound settings, where you can also choose a file of yours.
@@ -303,25 +302,15 @@
 - System:
   - Enabled: true                   #> systemTab
     $name: Show system tab
-    $description: CPU, GPU, memory, disk, and network use. Only measured while the tab is open.
+    $description: CPU, GPU, memory, disk, and network use, plus the battery if your PC has one. Only measured while the tab is open.
   - Gpu: ""                         #> systemGpu
     $name: GPU
     $description: Leave empty for the primary GPU, or type part of its name, like NVIDIA, AMD, or Intel.
-  - VideoMemory: amount             #> vramPercent = percent
-    $name: GPU memory
-    $options:
-      - amount: Used / total GB
-      - percent: Percentage
-  - Memory: amount                  #> memPercent = percent
-    $name: Memory
-    $options:
-      - amount: Used / total GB
-      - percent: Percentage
   $name: System tab
 - Alerts:
   - QuickTime: '3.5'                #> quickAlertSec 1..30
     $name: Quick alerts stay for
-    $description: Caps Lock, sound output, Bluetooth, USB, charging, and charged.
+    $description: Caps Lock, Do Not Disturb, airplane mode, sound output, Bluetooth, USB, charging, and charged.
     $options:
       - '2.0': 2 seconds
       - '2.5': 2.5 seconds
@@ -346,11 +335,18 @@
     $description: Needs Settings > Privacy & security > Notifications > "Let apps access your notifications".
   - RespectDnD: true                #> notificationRespectDnD
     $name: Quiet during Do Not Disturb
+    $description: Hides notifications and silences reminders and timers.
   - InFullScreen: true              #> alertsInFullscreen
     $name: Show alerts in full screen
     $description: Reminders, timers, and battery alerts. Others don't show there. Reminders and timers make their sound either way.
   - CapsLock: true                  #> capsLock
     $name: Show Caps Lock
+  - DoNotDisturb: true              #> dndAlerts
+    $name: Show Do Not Disturb
+    $description: A brief pill when it turns on or off.
+  - AirplaneMode: true              #> airplaneAlerts
+    $name: Show airplane mode
+    $description: A brief pill when it turns on or off.
   - OutputChange: true              #> outputPill
     $name: Show sound output changes
     $description: A brief pill with the new device's name when the default output switches.

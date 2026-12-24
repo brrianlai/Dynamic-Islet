@@ -182,6 +182,12 @@ MenuItems SoundItems(bool input) {
     return items;
 }
 
+// That menu in another one, for any page: which one it is, and at its right the device in use.
+MenuItem SoundItem(bool input) {
+    const auto audio = CurrentState()->audio;
+    return {.label = input ? L"Microphone" : L"Output", .detail = (input ? audio->inputs : audio->outputs).Name(), .sub = SoundItems(input)};
+}
+
 // A click on the tab. The sliders are held instead: the window follows the pointer for those.
 void RunToggleHit(int id) {
     using namespace ToggleHit;

@@ -66,13 +66,23 @@ void WindowsAreAsked() {
 }
 
 // An app that is closing: Windows still has its session, and answers nothing to every question. That is no error to catch.
+struct PlaysOn : winrt::implements<PlaysOn, winrt::Windows::Media::Control::IGlobalSystemMediaTransportControlsSessionPlaybackInfo> {
+    template <class T> using Maybe = winrt::Windows::Foundation::IReference<T>;
+    winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackControls Controls() { return nullptr; }
+    SessionStatus PlaybackStatus() { return SessionStatus::Playing; }
+    Maybe<winrt::Windows::Media::MediaPlaybackType> PlaybackType() { return nullptr; }
+    Maybe<winrt::Windows::Media::MediaPlaybackAutoRepeatMode> AutoRepeatMode() { return nullptr; }
+    Maybe<double> PlaybackRate() { return nullptr; }
+    Maybe<bool> IsShuffleActive() { return nullptr; }
+};
 struct GoneSession : winrt::implements<GoneSession, winrt::Windows::Media::Control::IGlobalSystemMediaTransportControlsSession> {
     template <class T> using Asked = winrt::Windows::Foundation::IAsyncOperation<T>;
     template <class E> using Handler = winrt::Windows::Foundation::TypedEventHandler<Session, E>;
+    winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo playback{nullptr};
     winrt::hstring SourceAppUserModelId() { return L"Clock"; }
     Asked<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties> TryGetMediaPropertiesAsync() { return nullptr; }
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionTimelineProperties GetTimelineProperties() { return nullptr; }
-    winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo GetPlaybackInfo() { return nullptr; }
+    winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo GetPlaybackInfo() { return playback; }
     Asked<bool> TryPlayAsync() { return nullptr; }
     Asked<bool> TryPauseAsync() { return nullptr; }
     Asked<bool> TryStopAsync() { return nullptr; }
@@ -99,6 +109,11 @@ void APlayerThatIsClosingIsNoPlayer() {
     const Session gone = winrt::make<GoneSession>().as<Session>();
     CHECK(IdOf(gone) == L"Clock" && !IsPlaying(gone) && !IsPlaying(nullptr));
     CHECK(SourcesOf({gone}).size() == 1 && !SourcesOf({gone})[0].second && SessionToShow({gone}, gone, L"Clock") == gone);
+    // Of several sessions of one app the clicks go to the one that is shown: the one that plays.
+    const auto one = winrt::make_self<GoneSession>();
+    one->playback = winrt::make<PlaysOn>().as<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo>();
+    const Session playing = one.as<Session>();
+    CHECK(SessionOf({gone, playing}, L"Clock") == playing && SessionOf({gone}, L"Clock") == gone && !SessionOf({gone, playing}, L"Other"));
     bool done = false;
     Polled poll;
     PlayerWatch watch;

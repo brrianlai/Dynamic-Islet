@@ -90,6 +90,19 @@ void AFailureKeepsTheLastReading() {
     CHECK(!Send(app, Weather::Failed{0}, 3).changed);
 }
 
+// What an old reading said of the hours that have passed since no longer counts.
+void PassedHoursAreForgotten() {
+    Weather::Snapshot w;
+    w.hourCount = 4;
+    for (int i = 0; i < 4; ++i) w.hours[static_cast<size_t>(i)] = {.minutes = 180 * (i + 1), .precipMm = i + 1.0};
+    w.ForgetHoursUntil(100);
+    CHECK(w.hourCount == 4);
+    w.ForgetHoursUntil(360);
+    CHECK(w.hourCount == 2 && w.hours[0].minutes == 540 && w.hours[1].minutes == 720 && w.ExpectedMm() == 21.0);
+    w.ForgetHoursUntil(5000);
+    CHECK(w.hourCount == 0 && w.ExpectedMm() < 0);
+}
+
 // The reading from before the PC slept is still good for a while. How old it is, whoever shows it asks for itself.
 void SleepKeepsTheReading() {
     AppState app;
@@ -109,6 +122,7 @@ int main() {
     TheCityIsWrittenProperly();
     OldAnswersAreDropped();
     AFailureKeepsTheLastReading();
+    PassedHoursAreForgotten();
     TheWindAndTheDew();
     TheRainAddsUp();
     TheReadingsComeThrough();

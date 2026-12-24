@@ -226,10 +226,12 @@ class Cache {
         Wh_Log(L"Lyrics cache cleared.");
     }
 
-    // At once the first time and when the limit changed, else a while after something was added.
+    // Every file is opened for it. So at once the first time and when the limit changed, but after that only when what was added
+    // is too much, and once a day for those that are old by then.
     void CleanUpWhenDue(double now) {
         if (most_ == 0) return;
-        if (cleanedFor_ == most_ && !(changed_ && now - cleanedAt_ >= 60.0)) return;
+        const double since = now - cleanedAt_;
+        if (cleanedFor_ == most_ && !(changed_ && since >= 60.0 && (g_cacheStatus.bytes > most_ || since >= 24 * 3600.0))) return;
         folder_.CleanUp(most_, UnixNowSeconds());
         cleanedFor_ = most_;
         cleanedAt_ = now;

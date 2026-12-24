@@ -370,6 +370,26 @@ void OneAlertAtATime() {
     Send(app, Alerts::CapsLockPressed{false}, 6);
     CHECK(!app.alerts->output.active && app.alerts->capsLock.active);
 }
+// Do Not Disturb and airplane mode turn around in place, as Caps Lock does.
+void ModesTurnAroundInPlace() {
+    using namespace Alerts;
+    AppState app;
+    const auto dnd = [&](bool on, double at) { return Send(app, StatusRaised{.kind = StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = on}, at).wake; };
+    CHECK(dnd(true, 0) == Wake::Pop && app.alerts->status.on);
+    CHECK(dnd(false, 1) == Wake::None && !app.alerts->status.on && app.alerts->status.changedAt == 0);
+    CHECK(app.alerts->status.expiresAt == 1 + app.alerts->times.quick);
+    CHECK(dnd(false, 20) == Wake::Quiet && app.alerts->status.changedAt == 20);
+    CHECK(Send(app, StatusRaised{.kind = StatusKind::Airplane, .title = L"Airplane mode", .on = true}, 21).wake == Wake::Pop && app.alerts->status.changedAt == 21);   // another one
+    // What waits about the battery goes on waiting.
+    Send(app, AlertsHeld{true}, 30);
+    Send(app, StatusRaised{StatusKind::BatteryLow, L"20% Battery", L"", 20}, 31);
+    dnd(true, 32);
+    CHECK(app.alerts->lowBattery && app.alerts->status.kind == StatusKind::DoNotDisturb);
+    Send(app, QuickPassed{}, 33);
+    CHECK(!app.alerts->status.active);
+    Send(app, AlertsHeld{false}, 34);
+    CHECK(app.alerts->status.active && app.alerts->status.kind == StatusKind::BatteryLow);
+}
 // Two settings say how long they stay: one for what is seen at a glance, one for what has to be read.
 void EveryAlertStaysAsLongAsTheSettingsSay() {
     using namespace Alerts;
@@ -381,7 +401,7 @@ void EveryAlertStaysAsLongAsTheSettingsSay() {
         CHECK(app.alerts->capsLock.expiresAt == 100 + times.quick);
         Send(app, OutputChanged{L"Headset"}, 200);
         CHECK(app.alerts->output.expiresAt == 200 + times.quick);
-        for (const StatusKind kind : {StatusKind::Charging, StatusKind::Charged, StatusKind::Bluetooth, StatusKind::Usb}) {
+        for (const StatusKind kind : {StatusKind::Charging, StatusKind::Charged, StatusKind::Bluetooth, StatusKind::Usb, StatusKind::DoNotDisturb, StatusKind::Airplane}) {
             Send(app, StatusRaised{kind, L"", L"", 20}, 300);
             CHECK(app.alerts->status.expiresAt == 300 + times.quick);
         }
@@ -529,6 +549,7 @@ int main() {
     ThePlayersOwnNotificationsAreLeftOut();
     TheQueueIsBounded();
     CapsLockPopsOnceAndFollowsPresses();
+    ModesTurnAroundInPlace();
     LyricsForAnotherSongAreDropped();
     DismissingTakesEveryAlertDown();
     TheSameOutputIsAnnouncedOnce();

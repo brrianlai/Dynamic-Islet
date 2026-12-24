@@ -215,18 +215,20 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
 
 Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
     Alerts::State& alerts = app.alerts.Edit();
-    if (!IsDevice(e.kind)) alerts.lowBattery.reset();   // there is something newer to say about it
+    if (IsBattery(e.kind)) alerts.lowBattery.reset();   // there is something newer to say about it
     if (alerts.held && IsLow(e.kind)) {
         alerts.lowBattery = {.kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail), .percent = e.percent};
         return {.changed = true};
     }
     // Low power mode comes on with a low battery: the alert that is up already says so then, and stays where it is.
-    const bool same = alerts.status.active && now < alerts.status.expiresAt && IsLow(alerts.status.kind) && IsLow(e.kind);
+    // So does a mode that is turned back: only its "On" becomes "Off", as with Caps Lock.
+    const bool same = alerts.status.active && now < alerts.status.expiresAt &&
+                      ((IsLow(alerts.status.kind) && IsLow(e.kind)) || (IsMode(e.kind) && alerts.status.kind == e.kind));
     alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
                      .percent = e.percent, .changedAt = same ? alerts.status.changedAt : now,
-                     .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick)};
+                     .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick), .on = e.on};
     LetCoveredWait(alerts, now);
-    return {.changed = true, .wake = same ? Wake::None : Wake::Pop};
+    return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
 }
 
 Outcome Apply(AppState& app, Alerts::AlertTimesSet&& e, double) {

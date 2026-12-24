@@ -50,6 +50,7 @@ MenuItems MediaMenuItems(bool open) {
     std::wstring left;
     if (g_sleepAt > 0.0) left = std::format(L"{} min", std::max(1, static_cast<int>(std::ceil((g_sleepAt - NowSeconds()) / 60.0))));
     else if (g_songEnd.On()) left = L"End of song";
+    items.push_back(OutputItem());
     items.push_back({.label = L"Media source", .sub = MediaSourceItems()});
     items.push_back({.label = L"Lyrics", .sub = Lyrics::LyricsMenuItems()});
     items.push_back({.label = L"Sleep timer", .detail = std::move(left), .sub = SleepMenuItems()});

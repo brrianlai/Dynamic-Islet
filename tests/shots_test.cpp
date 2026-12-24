@@ -94,11 +94,18 @@ const auto* ReadmePicture(const char* name) {
     const auto found = std::ranges::find(kReadmePictures, std::string_view(name), [](const auto& picture) { return std::string_view(picture.first); });
     return found == std::end(kReadmePictures) ? nullptr : found;
 }
+// Whether the readmes' picture or film of this name is to be drawn: any is, unless --only=these,and,those says which.
+bool Wanted(const wchar_t* name) {
+    const wchar_t* only = wcsstr(GetCommandLineW(), L"--only=");
+    if (!only) return true;
+    const std::wstring_view rest(only + 7), names = rest.substr(0, rest.find(L' '));
+    return (L"," + std::wstring(names) + L",").find(L"," + std::wstring(name) + L",") != std::wstring::npos;
+}
 // Writes what is on screen, or holds it against the picture there is.
 void Compare(const char* name) {
     if (g_readmes) {
         const auto* wanted = ReadmePicture(name);
-        if (!wanted || Save(std::format(L"docs\\images\\{}.png", wanted->second), Capture())) return;
+        if (!wanted || !Wanted(wanted->second) || Save(std::format(L"docs\\images\\{}.png", wanted->second), Capture())) return;
         ++g_failures;
         std::printf("  couldn't write %s\n", name);
         return;
@@ -142,6 +149,26 @@ Activity Open(IslandKind kind = IslandKind::Idle) {
     open.width = 380 * g_size;
     open.height = 184 * g_size;
     return open;
+}
+
+// The clock on the music's pill comes or goes: its setting has just changed.
+void ClockTurns(const char* name, std::initializer_list<int> frames) {
+    IslandSprings springs;
+    const auto step = [&] {
+        g_now += 0.0167;
+        const Activity at = SizeOf(IslandKind::Media);
+        springs.Aim({at.width, at.height}, std::nullopt, g_size);
+        springs.Step(0.0167f);
+        g_renderer->Render(g_state, g_shown, at, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_now);
+    };
+    g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    for (int i = 0; i < 60; ++i) step();
+    g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    int done = 0, picture = 0;
+    for (const int until : frames) {
+        for (; done < until; ++done) step();
+        Compare(std::format("{}_{}", name, ++picture).c_str());
+    }
 }
 
 // The island on its way from one size to another, on its real springs: a picture after each of `frames`, numbered.
@@ -202,6 +229,12 @@ void TheAlerts() {
     status("alert_low_power", Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
     status("alert_low_power_desktop", Alerts::StatusKind::LowPower, L"Low power mode", L"On", -1);
     status("alert_usb", Alerts::StatusKind::Usb, L"Connected", L"Samsung T7");
+    for (const auto& [name, kind, title] : {std::tuple{"alert_dnd", Alerts::StatusKind::DoNotDisturb, L"Do Not Disturb"}, {"alert_airplane", Alerts::StatusKind::Airplane, L"Airplane mode"}}) {
+        for (const bool on : {true, false}) {
+            g_state.alerts.Edit().status = {true, kind, title, L"", 0, ago + on, later, on};
+            Shot(std::format("{}_{}", name, on ? "on" : "off").c_str(), IslandKind::Status);
+        }
+    }
     status("alert_bluetooth_short", Alerts::StatusKind::Bluetooth, L"Connected", L"AirPods Pro");
     status("alert_bluetooth_long", Alerts::StatusKind::Bluetooth, L"Connected", L"Somebody's Wireless Noise Cancelling Headphones");
     g_state.alerts.Edit().output.name = L"Wireless Gaming Headset (Surround Sound Receiver)";
@@ -297,6 +330,43 @@ void TheRainIsNeverCutOff() {
         cut += most > 60;
     }
     if (cut) ++g_failures, std::printf("  FAILED: the rain runs into the end of the pill in %d frames\n", cut);
+}
+// Decimals that only one of two numbers has fade in and out where they belong, and count up from .00 to the end.
+void DecimalsComeSmoothly() {
+    const AppState before = g_state;
+    GoToTab(Tab::Weather);
+    g_shown.weatherFahrenheit = true;
+    Weather::Snapshot& w = g_state.weather.Edit();
+    for (auto& h : w.hours) h.precipMm = 0.0f;
+    w.hours[0].precipMm = 0.57f * 25.4f, w.windKmph = 9 * 1.609f, w.lastUpdated += 1.0;
+    Weather::mode = 1;
+    Shot(nullptr, Open());
+    const std::wstring& figure = g_renderer->weather_.wxFigures_[0];
+    const std::wstring rain = figure;
+    bool good = rain.find(L'.') != rain.npos;
+    for (const int to : {2, 1, 2, 1}) {
+        Weather::mode = to;
+        float seen = to == 2 ? 1.0f : 0.0f, part = 0.0f;
+        for (int i = 0; i < 45; ++i) {
+            Shot(nullptr, Open(), std::nullopt, 1);
+            const FigureUI::Decimals& d = g_renderer->weather_.wxDecimals_;
+            const float now = to == 2 ? (d.Apart() ? d.Place().Goes() : 0.0f) : d.Place().Comes();
+            good = good && std::fabs(now - seen) < 0.35f;                     // no digit pops up or away
+            seen = now;
+            const size_t point = figure.find(L'.');
+            if (to == 2) good = good && point == figure.npos;
+            if (to == 1 && point != figure.npos) {
+                const float at = std::wcstof(figure.c_str() + point, nullptr);
+                good = good && at >= part - 0.001f && at < part + 0.15f;       // from .00, up, and without a jump
+                part = at;
+            }
+        }
+        good = good && (to == 2 ? figure == L"9" : figure == rain);
+    }
+    if (!good) ++g_failures, std::printf("  FAILED: the decimals jump, at %ls\n", figure.c_str());
+    g_shown.weatherFahrenheit = false;
+    Weather::mode = 0;
+    g_state = before;
 }
 // A number that gets wider waits for the unit that was after it: "9 km" on its way to "1,024 hPa".
 void NoNumberRunsIntoTheUnitBefore() {
@@ -398,6 +468,17 @@ void TheFullTabs() {
     Weather::mode = 0;
     Reading() = {.requestFailed = true};
     Shot("tab_weather_failed", Open());
+    // No answer for hours: the last reading stays with its age, without the hours that have passed.
+    Reading() = plain;
+    AddForecast();
+    Reading().requestFailed = true, Reading().lastUpdated = g_now - 5.5 * 3600.0;
+    for (auto& h : Reading().hours) h.minutes -= 300;
+    Shot("tab_weather_old", Open());
+    Weather::mode = 1;
+    Shot("tab_weather_old_precipitation", Open());
+    Weather::mode = 0;
+    Reading().lastUpdated = g_now - 13 * 3600.0;   // too old
+    Shot("tab_weather_too_old", Open());
     Reading() = plain;
 
     ALaptop();
@@ -430,6 +511,14 @@ void TheFullTabs() {
     FillTheGraphs(6);
     Shot("tab_system_first_seconds", Open());
     System::shown = 0;
+    Shot(nullptr, Open());
+    System::shown = 1;                                     // the same words at both ends: they only move and grow
+    for (int k = 1; k <= 5; ++k) Shot(std::format("tab_system_processor_opening_{}", k).c_str(), Open(), std::nullopt, 5);
+    System::shown = 0;
+    Shot(nullptr, Open());
+    System::shown = 4;                                     // others: the one turns into the other on the way
+    for (int k = 1; k <= 5; ++k) Shot(std::format("tab_system_disk_opening_{}", k).c_str(), Open(), std::nullopt, 5);
+    System::shown = 0;
     g_state.system.Edit().battery = -1;
     g_state.system.Edit().cpuName = L"Ultra 7 270K Plus", g_state.system.Edit().gpuName = L"RTX 5070 Ti", g_state.system.Edit().vramTotalGB = 16;
     Shot(nullptr, Open());
@@ -460,6 +549,13 @@ void TheFullTabs() {
     Shot("tab_toggles_low", Open());
     audio.level.reported = 1.0f, audio.muted.reported = true;
     Shot("tab_toggles_muted", Open());
+    for (const auto& [id, name] : {std::pair{Devices::ToggleHit::kVolume, "tab_toggles_volume_hovered"}, {Devices::ToggleHit::kMute, "tab_toggles_speaker_hovered"},
+                                   {Devices::ToggleHit::kSound, "tab_toggles_output_hovered"}, {Devices::ToggleHit::kMic, "tab_toggles_microphone_hovered"}}) {
+        g_state.audio.Edit().muted.reported = false;
+        g_store.pointer.hovered = Spot{HitKind::Toggle, id};
+        Shot(name, Open());
+    }
+    g_store.pointer.hovered = Spot{};
     audio.level.reported = 0.4f, audio.muted.reported = false;
     Shot(nullptr, Open());
     devices.wifi.reported = devices.bluetooth.reported = 0, audio.micMuted.reported = 1, devices.wifiSignal = -1;
@@ -473,7 +569,7 @@ void TheFullTabs() {
     ALaptop();
     if (!g_write && !g_readmes) TheFiguresLandSoftly();
     AddForecast();
-    if (!g_write && !g_readmes) TheRainIsNeverCutOff(), NoNumberRunsIntoTheUnitBefore();
+    if (!g_write && !g_readmes) TheRainIsNeverCutOff(), NoNumberRunsIntoTheUnitBefore(), DecimalsComeSmoothly();
 }
 void TheTabs() {
     for (const auto& [tab, name] : {std::pair{Tab::Clock, "tab_clock"}, {Tab::Calendar, "tab_calendar"}, {Tab::Weather, "tab_weather"},
@@ -493,6 +589,47 @@ void TheTimesIn24Hours() {
     g_shown = shown;
     g_publishedSettings = std::make_shared<Settings>(g_shown);
 }
+// The spinner while lyrics are looked up: it comes, goes round and makes way for them, also when it is only half there.
+void LyricsLoading() {
+    const Media::State media = *g_state.media;
+    const Lyrics::State lyrics = *g_state.lyrics;
+    g_state.media.Edit() = {.available = true, .title = L"A Song", .artist = L"Someone", .positionTicks = 500000000, .endTicks = 2000000000, .shuffleSupported = true};
+    g_store.tabs.mediaViewActive = true;
+    GoToTab(Tab::Media);
+    g_state.lyrics.Edit() = {};
+    Shot(nullptr, Open(IslandKind::Media));
+    Media::g_ui.lyricsOpen = true;
+    const auto steps = [](const char* name, int count) {
+        for (int k = 1; k <= count; ++k) Shot(std::format("{}_{}", name, k).c_str(), Open(IslandKind::Media), std::nullopt, 4);
+    };
+    const Lyrics::State none;   // nothing was looked up yet: one that has none closes them
+    Lyrics::State found = {.hasData = true, .synced = true, .matchedTitle = L"A Song", .matchedArtist = L"Someone"};
+    found.lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{0, L"The first line of the song"}, {40000, L"And then the second one"}, {90000, L"The last line"}});
+    Shot(nullptr, Open(IslandKind::Media));
+    g_state.lyrics.Edit().fetching = true;
+    steps("lyrics_loading_comes", 5);
+    Shot(nullptr, Open(IslandKind::Media));
+    for (int k = 1; k <= 5; ++k) Shot(std::format("lyrics_loading_turns_{}", k).c_str(), Open(IslandKind::Media), std::nullopt, 20);
+    g_state.lyrics.Edit() = found;
+    steps("lyrics_loading_goes", 5);
+    g_state.lyrics.Edit() = none;
+    Shot(nullptr, Open(IslandKind::Media));
+    g_state.lyrics.Edit().fetching = true;
+    Shot("lyrics_loading_cut_short_1", Open(IslandKind::Media), std::nullopt, 9);
+    g_state.lyrics.Edit() = found;
+    Shot("lyrics_loading_cut_short_2", Open(IslandKind::Media), std::nullopt, 2);
+    Shot("lyrics_loading_cut_short_3", Open(IslandKind::Media), std::nullopt, 5);
+    g_reduceMotion = true;                                 // it is said in words where nothing may move
+    g_state.lyrics.Edit() = none;
+    g_state.lyrics.Edit().fetching = true;
+    Shot("lyrics_loading_still", Open(IslandKind::Media));
+    g_reduceMotion = false;
+    Media::g_ui.lyricsOpen = false;
+    g_state.media.Edit() = media;
+    g_state.lyrics.Edit() = lyrics;
+    g_store.tabs.mediaViewActive = false;
+}
+
 void Music() {
     const Settings shown = g_shown;
     g_state.media.Edit().available = true;
@@ -638,16 +775,22 @@ void Music() {
     GoToTab(Tab::Media);
     g_state.media.Edit().songStartedAt = g_now;
     g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    ClockTurns("media_clock_comes", {5, 9, 13, 18});
+    Shot(nullptr, IslandKind::Media);
     Shot("pill_media_title_clock", IslandKind::Media);
     g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    ClockTurns("media_clock_goes", {5, 9, 13, 18});
+    Shot(nullptr, IslandKind::Media);
     g_state.media.Edit().title = L"A video whose title is a good deal longer than the pill is wide";
     g_state.media.Edit().songStartedAt = g_now;
     Shot("pill_media_title_long", IslandKind::Media);
     for (int i = 0; i < 6; ++i) Shot(nullptr, IslandKind::Media);
     Shot("pill_media_title_gone", IslandKind::Media);
     g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    Shot(nullptr, IslandKind::Media);
     Shot("pill_media_clock", IslandKind::Media);          // the clock, the cover and the waveform, close together
     g_shown.mediaPillClock = !g_shown.mediaPillClock;
+    Shot(nullptr, IslandKind::Media);
     g_shown.collapsedLyrics = true;                       // nor does it stay when there are no lyrics
     const Lyrics::State found = *g_state.lyrics;
     g_state.lyrics.Edit() = {};
@@ -673,6 +816,7 @@ void Music() {
     GoToTab(tab);
     ToolsNow().alerts.clear();
     g_shown = shown;
+    Shot(nullptr, IslandKind::Media);   // until the clock has gone from it
     Activity media = SizeOf(IslandKind::Media), timer = SizeOf(IslandKind::ToolLive, true);
     timer.height = media.height;
     Shot("pills_media_and_paused_timer", media, timer);
@@ -720,6 +864,7 @@ void Music() {
     ToolsNow().stopwatch = {};
     g_state.media.Edit() = {};
     g_store.tabs.mediaViewActive = false;
+    LyricsLoading();
 }
 void TheTools() {
     GoToTab(Tab::Control);
@@ -805,7 +950,6 @@ void TheTools() {
     GoToTab(Tab::Calendar);
     Shot(nullptr, Open());
     ToolsNow().reminders[1].tickedAt = g_now - 1.0;
-    ToolsNow().reminders[2].repeat = Tools::Repeat::Weekly;
     Shot("tab_calendar_reminders", Open());
     g_store.keys.browsing = true;
     g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kUpcoming};
@@ -821,9 +965,8 @@ void TheTools() {
     g_store.pointer.hovered = Spot{};
     GoToTab(Tab::Control);
     ToolsNow().reminders = {{1, UnixNowSeconds() + 86400, L"Call the bank"},
-                            {.id = 2, .dueUnix = UnixNowSeconds() + 86400 * 2, .message = L"Take out the bins", .repeat = Tools::Repeat::Weekly},
+                            {.id = 2, .dueUnix = UnixNowSeconds() + 86400 * 2, .message = L"Take out the bins"},
                             {3, UnixNowSeconds() + 86400 * 3, L""}};
-    page("tool_reminders_repeat", Tools::ToolPage::kReminders);
     g_store.keys.browsing = true;
     g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kReminderFirst + 1};
     page("keys_reminder", Tools::ToolPage::kReminders);
@@ -861,8 +1004,6 @@ void TheTools() {
     page("tool_reminder_focus", Tools::ToolPage::kReminderForm);
     Tools::g_form.focus = Tools::ToolHit::kDelete;
     Shot("keys_delete", Open());
-    Tools::g_form.focus = Tools::ToolHit::kRepeat;
-    Shot("keys_repeat", Open());
     {   // a long name, from its start and with the caret in the middle of it
         const auto kept = Tools::g_form.message;
         Tools::g_form.message.Set(L"Take the sourdough out of the oven before it burns");
@@ -888,8 +1029,7 @@ void TheTools() {
     Shot(nullptr, Open());
     Tools::g_form.focus = 0;
     IslandKeys::active = false;
-    Tools::g_form.repeat = Tools::Repeat::Weekdays;       // picked in the calendar, on a 12-hour clock, and a new one
-    g_shown.use24HourClock = false;
+    g_shown.use24HourClock = false;   // picked in the calendar, on a 12-hour clock, and a new one
     Tools::g_form.reminderId = 0;
     Tools::g_form.day = AddDays(Tools::Today(), 30);
     Tools::g_form.message.Set(L"");
@@ -897,7 +1037,6 @@ void TheTools() {
     Tools::g_form.day = Tools::Today();
     Tools::g_form.hours.Set(L"1");
     page("tool_reminder_late", Tools::ToolPage::kReminderForm);
-    Tools::g_form.repeat = Tools::Repeat::Never;
     Tools::g_form.day = AddDays(Tools::Today(), 1);
     Tools::g_form.picking = Tools::g_form.day;
     page("tool_date", Tools::ToolPage::kDatePicker, Tools::ToolHit::kMonthNext);
@@ -1048,7 +1187,7 @@ void TheReadmes() {
     for (int i = 0; i < 3; ++i) Shot(i < 2 ? nullptr : "readme_closed_clock", IslandKind::Idle);
     const int64_t now = UnixNowSeconds(), day = 86400, hour = 3600;
     ToolsNow().reminders = {{1, now + day, L"Call the bank"},
-                            {.id = 2, .dueUnix = now + 2 * day - 2 * hour, .message = L"Take out the bins", .repeat = Tools::Repeat::Weekly, .startUnix = now + 2 * day - 2 * hour},
+                            {.id = 2, .dueUnix = now + 2 * day - 2 * hour, .message = L"Take out the bins"},
                             {3, now + 3 * day + 7 * hour, L"Water the plants"}};
     GoToTab(Tab::Calendar);
     Shot("readme_calendar", Open());
@@ -1602,12 +1741,15 @@ int main() {
     }
     SomethingToShow();
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
-    constexpr void (*kParts[])() = {ThePills, TheAlerts, TheTabs, TheTimesIn24Hours, TheFullTabs, Music, Covers, TheTools, TheReadmes,
-                                      FilmTheTabs, FilmMedia, FilmCollapsedLyrics, FilmAlerts, FilmTheWeather, FilmTheSystem, FilmTheIsland, FilmTheToggles, FilmTheKeys, FilmMusicAndATimer,
-                                      FilmControlCentre, FilmTimer, FilmStopwatch};
+    struct Part { void (*draw)(); const wchar_t* film = nullptr; };
+    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheReadmes},
+                               {FilmTheTabs, L"tabs"}, {FilmMedia, L"media"}, {FilmCollapsedLyrics, L"closed-lyrics"}, {FilmAlerts, L"alerts"},
+                               {FilmTheWeather, L"weather-pages"}, {FilmTheSystem, L"system-pages"}, {FilmTheIsland, L"island"}, {FilmTheToggles, L"quick-toggles"},
+                               {FilmTheKeys, L"keyboard"}, {FilmMusicAndATimer, L"closed-timer"}, {FilmControlCentre, L"control-centre"}, {FilmTimer, L"timer"},
+                               {FilmStopwatch, L"stopwatch"}};
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
-        if (!part || _wtoi(part + 7) == i) kParts[i]();
+        if ((!part || _wtoi(part + 7) == i) && (!kParts[i].film || Wanted(kParts[i].film))) kParts[i].draw();
     }
     std::printf(g_failures ? "%d picture(s) changed\n" : g_write || g_readmes ? "pictures written\n" : "all pictures look the same\n", g_failures);
     return g_failures ? 1 : 0;

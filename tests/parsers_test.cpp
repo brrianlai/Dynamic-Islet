@@ -75,6 +75,9 @@ void NamesAreCleaned() {
         CHECK(MainArtist(name) == main);
     }
     CHECK(CompareNames(L"Don't Stop!", L"don t  stop") == Alike::Same && CompareNames(L"Night Bus", L"Night Bus (Live)") == Alike::Partly);
+    CHECK(CompareNames(L"Beyonc\u00e9", L"Beyonce") == Alike::Same && CompareNames(L"Sigur R\u00f3s", L"sigur ros") == Alike::Same);
+    CHECK(CompareNames(L"Simon & Garfunkel", L"Simon and Garfunkel") == Alike::Same && CompareNames(L"\u5b87\u591a\u7530\u30d2\u30ab\u30eb", L"\u5b87\u591a\u7530\u30d2\u30ab\u30eb") == Alike::Same);
+    CHECK(MainArtist(L"The Band \u2014 The Album") == L"The Band");   // Apple Music puts the album there
     CHECK(CompareNames(L"Night Bus", L"Day Bus") == Alike::No && CompareNames(L"?!", L"?!") == Alike::No);
 }
 void AskedInOrder() {

@@ -182,29 +182,33 @@ class View {
             }
         }
 
+        // Status: "On" in system green and "Off" in secondary grey cross-fade in place
+        // with the same spring, so a press mid-change just turns the fade around.
+        DrawOnOff(L"Caps Lock", rect, fill, SystemColor::kGreen, appear, SmoothStep01(Clamp((shown - 0.08f) / 0.20f, 0.0f, 1.0f)));
+    }
+
+    // The name of what is on or off, beside its glyph, and which of the two it is. `on`: 0..1 while it changes.
+    void DrawOnOff(const wchar_t* name, D2D1_RECT_F rect, float on, D2D1_COLOR_F color, float nameIn, float statusIn) {
         // Text, its capitals centred on the glyph: the layout box puts the cap
         // centre at ascent - cap / 2 from its top.
         const RenderCore::CapMetrics capM = core_.CapMetricsFor(core_.textFormat_.Get());
-        const float textTop = cy - (capM.ascent - 0.5f * capM.cap) * core_.textFormat_->GetFontSize();
+        const float textTop = (rect.top + rect.bottom) * 0.5f - (capM.ascent - 0.5f * capM.cap) * core_.textFormat_->GetFontSize();
         const float tx = rect.left + 44.0f;
         const auto text = [&](const wchar_t* label, D2D1_RECT_F box, D2D1_COLOR_F color) {
             IslandUI::Text(core_.Kit(), label, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, color, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
         };
-        text(L"Caps Lock", D2D1::RectF(tx, textTop, rect.right - 46.0f, textTop + 24.0f), IslandUI::White(Ink::kPrimary * appear));
-
-        // Status: "On" in system green and "Off" in secondary grey cross-fade in place
-        // with the same spring, so a press mid-change just turns the fade around.
-        const float statusIn = SmoothStep01(Clamp((shown - 0.08f) / 0.20f, 0.0f, 1.0f));
+        text(name, D2D1::RectF(tx, textTop, rect.right - 46.0f, textTop + 24.0f), IslandUI::White(Ink::kPrimary * nameIn));
         const D2D1_RECT_F statusRect = D2D1::RectF(rect.right - 44.0f, textTop, rect.right - 12.0f, textTop + 24.0f);
-        const float onA = statusIn * SmoothStep01(fill), offA = statusIn * (1.0f - SmoothStep01(fill));
-        if (onA > 0.004f) text(L"On", statusRect, SystemColor::A(SystemColor::kGreen, onA));
+        const float onA = statusIn * SmoothStep01(on), offA = statusIn * (1.0f - SmoothStep01(on));
+        if (onA > 0.004f) text(L"On", statusRect, SystemColor::A(color, onA));
         if (offA > 0.004f) text(L"Off", statusRect, SystemColor::A(SystemColor::kSecondaryLabel, offA));
     }
 
     // A symbol, the title, and the detail on the right. Devices have only their name.
     void DrawStatusPill(const AppState& state, D2D1_RECT_F rect) {
         const StatusSnapshot& s = state.alerts->status;
-        if (!IsDevice(s.kind)) return DrawBatteryAlert(state, rect);
+        if (IsMode(s.kind)) return DrawMode(s, rect);
+        if (IsBattery(s.kind)) return DrawBatteryAlert(state, rect);
         if (rect.bottom - rect.top < 24.0f || rect.right - rect.left < 110.0f) return;
         IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
         const float age = MotionSince(s.changedAt, g_frame.now);
@@ -226,6 +230,21 @@ class View {
         const float textAlpha = SmoothStep01(Clamp(st / 0.20f, 0.0f, 1.0f));
         const float rise = 6.0f * (1.0f - SpringCurve(st, Springs::kPick));
         IslandUI::NameInPill(ui, s.detail, rect, rise, 0.95f * textAlpha);
+    }
+
+    // Do Not Disturb or airplane mode, turned on or off. It moves as Caps Lock does: one spring that turns around if it is changed back.
+    void DrawMode(const StatusSnapshot& s, D2D1_RECT_F rect) {
+        if (rect.bottom - rect.top < 24.0f || rect.right - rect.left < 110.0f) return;
+        const float shown = MotionSince(s.changedAt, g_frame.now);
+        if (shown < 0.6f) KeepAnimating();
+        if (std::exchange(modeShownAt_, s.changedAt) != s.changedAt) modeOn_ = s.on ? 0.0f : 1.0f;
+        const float on = Clamp(modeOn_.To(s.on ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
+        const float appear = SmoothStep01(Clamp(shown / 0.16f, 0.0f, 1.0f)), pop = 0.55f + 0.45f * SpringCurve(shown, Springs::kPop);
+        const float hop = Clamp(-0.45f * modeOn_.velocity, -4.0f, 4.0f);
+        const bool moon = s.kind == StatusKind::DoNotDisturb;
+        core_.glyphs_.DrawIcon(moon ? FluentGlyphs::kDoNotDisturb : FluentGlyphs::kAirplane, D2D1::Point2F(rect.left + 25.0f, (rect.top + rect.bottom) * 0.5f + hop),
+                               20.0f * pop, IslandUI::White((0.62f + 0.34f * on) * appear));
+        DrawOnOff(s.title.c_str(), rect, on, moon ? SystemColor::kPurple : SystemColor::kOrange, appear, SmoothStep01(Clamp((shown - 0.08f) / 0.20f, 0.0f, 1.0f)));
     }
 
     void DrawBatteryAlert(const AppState& state, D2D1_RECT_F rect, const Arrival& come = {}) {
@@ -331,7 +350,8 @@ class View {
     static constexpr float kPillBattery = 21.0f;    // the icon on the closed island
     static constexpr float kLargeBattery = 47.0f;   // an icon as large as the one on the glow
     ComPtr<ID2D1PathGeometry> bluetoothGlyph_;
-    Animated capsFill_;
+    Animated capsFill_, modeOn_;
+    double modeShownAt_ = -1.0;
     float beats_ = 1.0f;       // of the low battery alert
     Animated lowPower_;        // the low battery alert: 1 with low power mode on
     std::wstring lowDetail_;   // what it said before that

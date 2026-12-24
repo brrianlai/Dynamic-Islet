@@ -53,11 +53,11 @@ void NoteTabWheel(int x, int y) {
     g_store.tabs.wheelFrom = POINT{x, y};
 }
 
-// The volume, over the player's speaker or slider or the tall one among the toggles, and the brightness beside that.
+// The volume, over the player's speaker or slider or the one among the toggles, and the brightness above that.
 bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
     const bool bright = hit.kind == HitKind::Toggle && hit.index == Devices::ToggleHit::kBrightness;
     const bool volume = hit.kind == HitKind::Volume || (hit.kind == HitKind::Transport && hit.index == kSpeaker) ||
-                        (hit.kind == HitKind::Toggle && hit.index == Devices::ToggleHit::kVolume);
+                        (hit.kind == HitKind::Toggle && (hit.index == Devices::ToggleHit::kVolume || hit.index == Devices::ToggleHit::kMute));
     if ((!bright && !volume) || WheelIsForTheTabs(x, y)) return false;
     const auto state = CurrentState();
     if (bright) {

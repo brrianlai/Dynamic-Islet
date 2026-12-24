@@ -7,7 +7,8 @@ class WaveBars {
     // the music (one frequency band each, low to high), tinted left to right with
     // two colours from the cover. Quiet bars shrink to round dots.
     // Paused, the bars settle to grey dots, and the cover's colours ease back on play.
-    void Draw(bool playing, const CoverColours& colours, D2D1_RECT_F rect) {
+    // `closed`: on the closed island.
+    void Draw(bool playing, const CoverColours& colours, D2D1_RECT_F rect, bool closed = false) {
         const auto& [first, second] = colours;
         const bool here = specSeen_.Here();
         const float dt = g_frame.real;   // the music's own pace
@@ -53,7 +54,7 @@ class WaveBars {
             canvas_.FillRound(bar, barW * 0.5f, c);
         }
         // Keep the bars moving while they are on screen; paused and settled, stay still.
-        if (playTarget > 0.0f || moving) KeepAnimatingGently();
+        if (playTarget > 0.0f || moving) closed ? KeepAnimatingSlowly() : KeepAnimatingGently();
     }
 
    private:

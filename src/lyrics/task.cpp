@@ -109,6 +109,11 @@ class LyricsWatch {
         }
         Wh_Log(L"Lyrics: requesting (attempt %d).", failures_ + 1);
         Answer answer = co_await ask_(std::move(song));
+        if (answer.over && !answer.lyrics.synced) {   // should it come back, it is asked for from the start
+            title_.clear();
+            artist_.clear();
+            co_return;
+        }
         if (answer.lyrics) {
             failures_ = 0;
             lyrics.hasData = true;

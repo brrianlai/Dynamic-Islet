@@ -1,7 +1,10 @@
 """Tests for what build/build.py checks about the sources. build/build.py --test runs it."""
+import contextlib
+import io
 import os
 import sys
 import unittest
+import unittest.mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build"))
 import build
@@ -38,6 +41,18 @@ class DrawingKitTest(unittest.TestCase):
 class QuickTests(unittest.TestCase):
     def test_only_those_that_need_a_screen_are_left_out(self):
         self.assertEqual(set(build.TESTS) - set(build.quick_tests()), {"tests/shots_test.cpp", "tests/loop_test.cpp", "tests/clicks_test.cpp"})
+
+
+class ReadmePictures(unittest.TestCase):
+    def test_every_picture_there_is_can_be_drawn_by_name(self):
+        there = {os.path.splitext(name)[0] for name in os.listdir(os.path.join(build.ROOT, "docs", "images"))}
+        self.assertEqual(build.readme_pictures(), there)
+
+    def test_a_name_that_is_not_one_draws_nothing(self):
+        with unittest.mock.patch.object(build, "run_tests") as run, contextlib.redirect_stdout(io.StringIO()) as said:
+            self.assertFalse(build.draw_readmes(["tabs", "wether"]))
+        run.assert_not_called()
+        self.assertIn("No such picture: wether.", said.getvalue())
 
 
 class TestMenu(unittest.TestCase):

@@ -102,7 +102,9 @@ bool Parse(const std::string& body, bool fahrenheit, int utcOffsetMin, Snapshot*
         w->sunsetMin = IslandWeather::ClockMinutes(sun->Str("sunset"));
     }
     if (w->sunriseMin >= 0 && !std::isnan(w->lat) && !std::isnan(w->lon)) w->utcOffsetMin = ZoneOf(w->sunriseMin, w->lat, w->lon, nowUtc);
-    ReadHours(days, MinutesNow(w->utcOffsetMin != INT_MIN ? w->utcOffsetMin : utcOffsetMin), *w);
+    const PlaceTime there = TimeThere(w->utcOffsetMin != INT_MIN ? w->utcOffsetMin : utcOffsetMin);
+    w->day = there.day;
+    ReadHours(days, there.minutes, *w);
     return true;
 }
 

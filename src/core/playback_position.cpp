@@ -21,7 +21,7 @@ double ShownPositionSec(const Media::State& media) {
     const double now = NowSeconds();
     const double endSec = media.endTicks > 0 ? media.endTicks / 10000000.0 : 1e9;
     double reported = media.positionTicks / 10000000.0;
-    if (media.playing.reported && media.lastUpdatedTicks > 0) reported += (GetTickCount64() - media.lastUpdatedTicks) / 1000.0;
+    if (media.playing.reported && media.lastUpdatedTicks > 0) reported += (GetTickCount64() - media.lastUpdatedTicks) / 1000.0 * media.rate;
     reported = std::clamp(reported, 0.0, endSec);
 
     const bool playing = media.playing.Shown();
@@ -42,7 +42,7 @@ double ShownPositionSec(const Media::State& media) {
     c.lastNow = now;
     if (dt <= 0.0) return c.shownSec;
 
-    double next = c.shownSec + (std::exchange(c.wasPlaying, playing) && playing ? dt : 0.0);
+    double next = c.shownSec + (std::exchange(c.wasPlaying, playing) && playing ? dt * media.rate : 0.0);
     // While the click's request is still pending, the player's reports are stale: ignore them.
     if (playing == media.playing.reported) {
         const double err = reported - next;
@@ -50,7 +50,7 @@ double ShownPositionSec(const Media::State& media) {
             next = reported;
         } else if (std::fabs(err) > 0.5) {
             double step = err * (1.0 - std::exp(-dt / 0.3));
-            if (playing) step = std::max(step, -dt);  // hold still rather than count backwards
+            if (playing) step = std::max(step, -dt * media.rate);  // hold still rather than count backwards
             next += step;
         } else if (playing) {
             next += err * (1.0 - std::exp(-dt / 4.0));

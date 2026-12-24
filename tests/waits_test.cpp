@@ -40,6 +40,9 @@ void NotificationsAreReadWhenOneArrives() {
     CHECK(Alerts::NotificationsWaitMs(false, true) == 30000);
     CHECK(Alerts::NotificationsWaitMs(true, true) == 200);     // the event may come before the notification
     CHECK(Alerts::NotificationsWaitMs(false, false) == 1500);  // no event, or one that has let us down
+    using std::chrono::seconds;
+    CHECK(Alerts::CameUnannounced(false, false, seconds(9)) && !Alerts::CameUnannounced(true, false, seconds(9)) && !Alerts::CameUnannounced(false, false, seconds(1)));
+    CHECK(!Alerts::CameUnannounced(false, true, seconds(9)));   // one that stays without words says nothing about the events
 }
 void ANotificationHasTwoLines() {
     using namespace Alerts;
@@ -120,6 +123,39 @@ void OldWordsStayUntilThereAreBetterOnes() {
     RemoveDirectoryW(path.c_str());
     RemoveDirectoryW(path.substr(0, path.find_last_of(L'\\')).c_str());
 }
+// The next song waits for this, so it stops when nobody wants to know any more.
+void ASkippedSongIsNotAskedFor() {
+    using namespace Lyrics;
+    static int s_asked;
+    static std::atomic<int> s_over;
+    const auto play = [](const wchar_t* title) {
+        StateStore::app.media.Edit().title = title;
+        PublishState();
+    };
+    const auto ask = [&](Get get) {
+        play(L"Night Bus");
+        s_asked = 0, s_over = -1;
+        Tasks::Run([](Get get) -> Task<> {
+            const Answer answer = co_await AskAll({.title = L"Night Bus", .artist = L"The Band", .seconds = 200}, get);
+            s_over = answer.over ? 1 : 0;
+        }(get));
+        for (int i = 0; i < 5000 && s_over < 0; ++i) Sleep(1);
+        return s_over == 1;
+    };
+    CHECK(!ask([](std::wstring) -> Task<HttpResult> { ++s_asked; co_return HttpResult{true, 404}; }) && s_asked == 3);
+    CHECK(ask([](std::wstring) -> Task<HttpResult> {
+        ++s_asked;
+        StateStore::app.media.Edit().title = L"Another";
+        PublishState();
+        co_return HttpResult{true, 404};
+    }) && s_asked == 1);
+    CHECK(ask([](std::wstring) -> Task<HttpResult> {   // nor is a failed one tried again
+        ++s_asked;
+        StateStore::app.media.Edit().title = L"Another";
+        PublishState();
+        co_return HttpResult{};
+    }) == false && s_asked == 1);
+}
 void WeatherComesBackSoonAfterSleep() {
     CHECK(Weather::RetryMs(0, true) == 5000 && Weather::RetryMs(1, true) == 10000 && Weather::RetryMs(3, true) == 60000);
     CHECK(Weather::RetryMs(0, false) == 60000 && Weather::RetryMs(3, false) == 900000 && Weather::RetryMs(50, true) == 900000);
@@ -128,6 +164,7 @@ void WeatherComesBackSoonAfterSleep() {
 int main() {
     Tasks::Start();
     OldWordsStayUntilThereAreBetterOnes();
+    ASkippedSongIsNotAskedFor();
     WeatherComesBackSoonAfterSleep();
     PlayersSayWhenSomethingChanges();
     BehindMeansNobodySeesIt();

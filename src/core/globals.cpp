@@ -44,9 +44,11 @@ ComPtr<IAudioEndpointVolume> VolumeOf(EDataFlow flow) {
     return Activate<IAudioEndpointVolume>(device.Get(), __uuidof(IAudioEndpointVolume));
 }
 
-// What asks Windows, a driver or a player for something and may take a while, one after another.
+// What asks Windows or another program for something and may take a while, one after another.
 WorkQueue g_slowWork;
-// The same for the sound output, so that a player which doesn't answer never holds up the volume.
+// What asks a player for something: one that hangs holds up nothing else.
+WorkQueue g_playerWork;
+// The same for the sound output, so that nothing else ever holds up the volume.
 WorkQueue g_audioWork;
 
 // What wakes the background tasks.

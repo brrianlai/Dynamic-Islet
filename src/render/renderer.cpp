@@ -69,6 +69,7 @@ class Renderer : public RenderCore {
         if ((at.resized || !backBuffer_) && !EnsureSwapChain(at.stage.width, at.stage.height)) return false;
 
         BeginPicture(at, now);
+        media_.StepClock(settings);
         cover_.StepAccent(state);
         const float hoverScale = settings.expandOnHover && (hover || pinned) ? 1.025f : 1.0f;
         DrawPills(state, settings, primary, secondary, at, hoverSpring_.To(hoverScale, 0.30f, 0.72f, 0.0005f), now);

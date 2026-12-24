@@ -204,6 +204,12 @@ class IslandLoop {
     // The graphics device can go (a driver update, a dock): then everything that draws is made again.
     bool RendererWorks() {
         if (!renderer_->NeedsRebuild()) return true;
+        // One that is gone again right away isn't made anew as fast as that goes.
+        if (NowSeconds() - rebuiltAt_ < 0.25) {
+            WaitForSingleObject(g_stopEvent, 50);
+            return false;
+        }
+        rebuiltAt_ = NowSeconds();
         g_menu.CloseNow();   // it draws with the same device
         auto replacement = std::make_unique<Renderer>();
         if (!replacement->Initialize(hwnd_)) {
@@ -272,7 +278,7 @@ class IslandLoop {
         const bool changed = scene.moved || g_changes.load(std::memory_order_acquire) != drawnChanges_;
         const Motion before = resizing ? Motion::Full : g_animating;
         const int cap = settings_->frameRateCap;
-        if (DecidePace(changed, before, g_drawAgainAt, refreshRate_, cap, now_).draw) Draw(scene);
+        const bool failed = DecidePace(changed, before, g_drawAgainAt, refreshRate_, cap, now_).draw && !Draw(scene);
         g_menu.Frame(now_);
 
         // Parked once the island has shrunk away, so it is seen to go.
@@ -284,7 +290,7 @@ class IslandLoop {
         const Pace pace = DecidePace(changed, resizing ? Motion::Full : g_animating, std::min(checks_.Next(), g_drawAgainAt),
                                      refreshRate_, cap, now_);
         compositor_.SetBoost(pace.draw && pace.boost);
-        if (pace.draw) WaitForFrame(pace.waitSec);
+        if (pace.draw) WaitForFrame(failed ? std::max(pace.waitSec, 0.05) : pace.waitSec);   // showing a frame does the waiting, and there was none
         else WaitForNews(pace.waitSec);
     }
 
@@ -541,21 +547,23 @@ class IslandLoop {
                             (scene.Opened() || g_store.view.clickExpanded));
     }
 
-    void Draw(const Scene& scene) {
+    // False if it couldn't be shown.
+    bool Draw(const Scene& scene) {
         const Motion before = std::exchange(g_animating, Motion::None);   // whatever still moves says so again
         const D2D1_SIZE_F size = springs_.Size();
         renderer_->drop_ = springs_.Drop() * SizeScale(*settings_);
         if (!renderer_->Render(*state_, *settings_, scene.main, springs_.Beside(), springs_.Side(), size.width, size.height,
                                scene.hover, scene.pinned, now_)) {
             g_animating = std::max(g_animating, before);   // nothing was drawn, so nothing has settled
-            return;
+            return false;
         }
         drawnChanges_ = changes_;
         if (scene.provider->HasTabs()) {   // there is a clock on it, or a date
             SYSTEMTIME local = {};
             GetLocalTime(&local);
-            DrawAgainAt(now_ + ToNextTick(local, settings_->secondsCollapsed || settings_->secondsExpanded));
+            DrawAgainAt(now_ + ToNextTick(local, scene.Opened() || scene.newTrack ? settings_->secondsExpanded : settings_->secondsCollapsed));
         }
+        return true;
     }
 
     // Sleeps between frames use a high-resolution waitable timer, which is precise to well under a millisecond without
@@ -601,6 +609,7 @@ class IslandLoop {
     Away away_ = Away::No;
     uint64_t drawnChanges_ = 0;   // g_changes as of the last frame drawn
     double frontSeenAt_ = 0.0;
+    double rebuiltAt_ = -1.0;   // when the renderer was last made again
     bool frontMoving_ = false;
     double steppedAt_ = NowSeconds(), nextFrame_ = 0.0, wheelAt_ = 0.0;
     IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;

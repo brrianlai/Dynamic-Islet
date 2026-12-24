@@ -32,7 +32,7 @@ constexpr int kSpeaker = 5;   // of HitKind::Transport, after the player's own b
 // Most code never asks: publishing state or settings and writing a Watched field do it.
 std::atomic<uint64_t> g_changes{1};
 std::atomic<bool> g_repaintAll{true};
-enum class Motion : uint8_t { None, Gentle, Full };
+enum class Motion : uint8_t { None, Slow, Gentle, Full };
 Motion g_animating = Motion::None;   // what the last frame left moving; window thread only
 
 // Any thread: something on screen changed that isn't in the published state or a Watched field.
@@ -47,6 +47,8 @@ void KeepAnimating() { g_animating = Motion::Full; }
 // The same for small, slow things (the waveform, playback time): 60 or so frames a second will do, so a
 // 144 or 240 Hz monitor isn't redrawn at its full rate for as long as music plays.
 void KeepAnimatingGently() { g_animating = std::max(g_animating, Motion::Gentle); }
+// About 40 a second, for the small waveform on the closed island: it is there for hours.
+void KeepAnimatingSlowly() { g_animating = std::max(g_animating, Motion::Slow); }
 
 // A value that is drawn: writing a different one asks for a frame. Safe from any thread.
 template <typename T>

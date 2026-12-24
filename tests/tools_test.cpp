@@ -190,27 +190,6 @@ void EveryToolPageComesUpLikeASheet() {
     for (const int page : {kTimer, kStopwatch, kReminders, kTimerForm, kReminderForm}) CHECK(IsSheet(page));
     CHECK(!IsSheet(kGrid) && !IsSheet(kDatePicker));   // the days slide in from the right
 }
-// How often it repeats is picked in the form, by menu or with the arrow keys.
-void ARepeatIsPickedInTheForm() {
-    using Tools::Repeat;
-    Settings s;
-    Tools::g_ui.loaded = true;
-    ToolsNow().reminders.clear();
-    Tools::OpenReminderForm(0, s);
-    const MenuItems items = Tools::RepeatItems();
-    CHECK(items.size() == 5 && items[0].checked);
-    items[3].run();
-    CHECK(Tools::g_form.repeat == Repeat::Weekly && Tools::RepeatItems()[3].checked);
-    Tools::g_form.focus = Tools::ToolHit::kRepeat;
-    Tools::FormKeyDown(VK_UP, false, false);
-    CHECK(Tools::g_form.repeat == Repeat::Monthly);
-    Tools::SubmitForm();
-    CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].repeat == Repeat::Monthly);
-    Tools::OpenReminderForm(FirstReminder(), s);
-    CHECK(Tools::g_form.repeat == Repeat::Monthly);
-    Tools::CloseForm();
-    ToolsNow().reminders.clear();
-}
 // The names beside the calendar lead to the reminders, and stay there.
 void TheCalendarLeadsToTheReminders() {
     Settings s;
@@ -355,7 +334,7 @@ void TabReachesTheButtons() {
         Tools::FocusNextField(1);
     }
     CHECK((days == std::vector<int>{150, 151, 152, 153, 154, Tools::ToolHit::kDayLabel}));
-    for (int id : {Tools::ToolHit::kFieldMessage, Tools::ToolHit::kDayLabel, Tools::ToolHit::kFieldHours, Tools::ToolHit::kSoonFirst + 1, Tools::ToolHit::kRepeat, Tools::ToolHit::kSubmit}) {
+    for (int id : {Tools::ToolHit::kFieldMessage, Tools::ToolHit::kDayLabel, Tools::ToolHit::kFieldHours, Tools::ToolHit::kSoonFirst + 1, Tools::ToolHit::kSubmit}) {
         CHECK(seen.count(id) == 1);
     }
     Tools::g_form.focus = Tools::ToolHit::kSoonFirst + 1;
@@ -891,10 +870,8 @@ void ANumberTakenOutComesBack() {
 void ADayFollowsTheTime() {
     using namespace Tools;
     const auto at = [](int day, int h, int m) { return UnixFromLocal({2026, 3, 0, static_cast<WORD>(day), static_cast<WORD>(h), static_cast<WORD>(m), 0, 0}); };
-    const auto next = [&](int today, int h, int m, Repeat repeat) { return static_cast<int>(ToolForm::DayFor(h, m, repeat, at(today, 10, 30)).wDay); };   // the 10th is a Tuesday
-    CHECK(next(10, 12, 45, Repeat::Never) == 10 && next(10, 0, 45, Repeat::Never) == 11 && next(10, 10, 30, Repeat::Never) == 11);
-    CHECK(next(13, 9, 0, Repeat::Weekdays) == 16 && next(13, 11, 0, Repeat::Weekdays) == 13 && next(14, 11, 0, Repeat::Weekdays) == 16);
-    CHECK(next(13, 9, 0, Repeat::Weekly) == 14 && next(13, 9, 0, Repeat::Monthly) == 14 && next(13, 9, 0, Repeat::Daily) == 14);
+    const auto next = [&](int today, int h, int m) { return static_cast<int>(ToolForm::DayFor(h, m, at(today, 10, 30)).wDay); };   // the 10th is a Tuesday
+    CHECK(next(10, 12, 45) == 10 && next(10, 0, 45) == 11 && next(10, 10, 30) == 11);
 
     Settings s;
     OpenReminderForm(0, s);
@@ -915,26 +892,16 @@ void ADayFollowsTheTime() {
         PickSoon(0);                         // and that one is always to come
         CHECK(g_form.Ready() && !g_form.dayPicked);
     }
-    // A weekly one stays on its weekday when its time changes, and one that begins later isn't brought forward.
-    {
-        const auto series = [&](int day, int h, int m, Repeat repeat, int now) { return static_cast<int>(ToolForm::DayFor(h, m, repeat, at(now, 15, 0), LocalFromUnix(at(day, 17, 0))).wDay); };
-        CHECK(series(10, 14, 0, Repeat::Weekly, 10) == 17 && series(3, 16, 0, Repeat::Weekly, 10) == 10 && series(13, 14, 0, Repeat::Weekly, 10) == 13);
-        CHECK(series(20, 9, 0, Repeat::Daily, 10) == 20 && series(3, 16, 0, Repeat::Daily, 10) == 10 && series(3, 14, 0, Repeat::Daily, 10) == 11);
-        CHECK(series(10, 14, 0, Repeat::Monthly, 10) == 10);   // of April
-        ToolsNow().reminders = {{.id = 77, .dueUnix = UnixNowSeconds() + 3 * 86400, .repeat = Repeat::Weekly, .startUnix = UnixNowSeconds() - 4 * 86400}};
-        const SYSTEMTIME due = LocalFromUnix(ToolsNow().reminders[0].dueUnix);
-        OpenReminderForm(77, s);
-        g_form.Settle();
-        CHECK(SameDay(g_form.day, due) && !g_form.dayPicked);
-        g_form.repeat = Repeat::Never;   // once, on that day
-        g_form.Settle();
-        CHECK(SameDay(g_form.day, due));
-        OpenReminderForm(77, s);
-        PickSoon(1);
-        g_form.Settle();
-        CHECK(std::llabs(g_form.Due() - UnixNowSeconds() - 3600) <= 60);
-        ToolsNow().reminders.clear();
-    }
+    // One that is being changed stays on its day.
+    ToolsNow().reminders = {{.id = 77, .dueUnix = UnixNowSeconds() + 3 * 86400}};
+    OpenReminderForm(77, s);
+    g_form.SetTimeOfDay(0, 5);
+    g_form.Settle();
+    CHECK(SameDay(g_form.day, LocalFromUnix(ToolsNow().reminders[0].dueUnix)));
+    PickSoon(1);
+    g_form.Settle();
+    CHECK(std::llabs(g_form.Due() - UnixNowSeconds() - 3600) <= 60);
+    ToolsNow().reminders.clear();
     // While it is typed, the day stays: 12:45 is over until the P comes.
     OpenReminderForm(0, s);
     if (now.wHour > 0 && now.wHour < 12) {
@@ -1007,6 +974,40 @@ void ATimeIsPasted() {
     CloseForm();
 }
 
+// The weather may be read before midnight and looked at after it.
+void TheForecastSurvivesMidnight() {
+    Settings s;
+    s.clockFollowSystem = false, s.use24HourClock = true;
+    SYSTEMTIME utc;
+    GetSystemTime(&utc);
+    AppState state;
+    RenderCore core;
+    Weather::View view(core);
+    const auto at = [&](int local, int daysSince) {   // the strip when it is that late there
+        Weather::State w;
+        w.hasData = true, w.lastUpdated = NowSeconds(), w.sunriseMin = 420, w.sunsetMin = 1080, w.hourCount = 6;
+        w.utcOffsetMin = local - (utc.wHour * 60 + utc.wMinute);
+        w.day = Weather::TimeThere(w.utcOffsetMin).day - daysSince;
+        for (int i = 0; i < 6; ++i) w.hours[static_cast<size_t>(i)] = {.minutes = 1440 + 180 * i, .code = 113, .tempC = 10, .chanceRain = i == 1 ? 90 : 0};
+        state.weather.Set(w);
+        std::wstring strip;
+        for (const Weather::HourView& h : view.BuildCard(state, s, true, 0.0).hours) strip += (h.event ? h.temp : h.time) + L" ";
+        return strip + L"| " + view.RainAlertLabel(w, s, NowSeconds());
+    };
+    CHECK(at(1410, 0) == L"00:00 03:00 06:00 Sunrise 09:00 12:00 15:00 | Rain 03:00");
+    CHECK(at(20, 1) == at(1410, 0));
+}
+void TheCardsTickOncePerSecond() {
+    Tools::State tools;
+    const Tools::ToolClock::time_point now = Tools::ToolClock::now();
+    CHECK(Tools::View::ToNextSecond(tools, now) == kForever);
+    tools.timer.phase = Tools::TimerState::Phase::Paused, tools.timer.left = Tools::ToolMs(5000), tools.stopwatch.banked = Tools::ToolMs(700);
+    CHECK(Tools::View::ToNextSecond(tools, now) == kForever);   // paused, nothing on them changes
+    tools.timer.phase = Tools::TimerState::Phase::Running, tools.timer.endsAt = now + Tools::ToolMs(5250);
+    CHECK(std::fabs(Tools::View::ToNextSecond(tools, now) - 0.251) < 1e-6);
+    tools.stopwatch.running = true, tools.stopwatch.startedAt = now - Tools::ToolMs(200);
+    CHECK(std::fabs(Tools::View::ToNextSecond(tools, now) - 0.101) < 1e-6);
+}
 int main() {
     ATimeIsTypedKeyByKey();
     ANumberTakenOutComesBack();
@@ -1027,7 +1028,6 @@ int main() {
     APausedPlayerGoneToIsRemembered();
     MusicWaitsUntilTheIslandHasClosed();
     EveryToolPageComesUpLikeASheet();
-    ARepeatIsPickedInTheForm();
     TabReachesTheMonthsButtons();
     TabGoesThroughTheTimersForm();
     ManyZonesAreCheap();
@@ -1049,6 +1049,8 @@ int main() {
     TheSmallPillComesOutFromBehind();
     SoundsGetQuieter();
     WindowsOwnSoundsWork();
+    TheForecastSurvivesMidnight();
+    TheCardsTickOncePerSecond();
     TimerDigitsAreTheSameWidth();
     std::printf(g_failures ? "%d check(s) failed\n" : "all tool tests passed\n", g_failures);
     return g_failures ? 1 : 0;

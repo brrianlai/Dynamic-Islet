@@ -32,7 +32,7 @@ class IslandSprings {
         }
         for (SpringValue* s : {&width_, &height_}) {
             const bool growing = s->target > s->value;
-            s->StepSpring(dt, growing ? 0.44f : 0.36f, growing ? 0.74f : 0.94f);
+            s->StepSpring(dt, growing ? Springs::kGrow.response : 0.36f, growing ? Springs::kGrow.damping : 0.94f);
             if (s->value < 0.0f) s->value = s->velocity = 0.0f;
         }
         for (SpringValue* s : {&moreW_, &moreH_}) s->StepSpring(dt, 0.40f, 0.94f);

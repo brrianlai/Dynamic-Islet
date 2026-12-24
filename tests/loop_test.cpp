@@ -6,6 +6,7 @@ int g_failures = 0, g_last = 0;
 Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
 
 HDESK g_desk = nullptr;
+HANDLE g_loop = nullptr;   // the island's thread
 // Its own, so that the parts which run at the same time don't cover each other.
 std::wstring DesktopName() { return std::format(L"IslandLoop-{}", GetCurrentProcessId()); }
 int Frames(double seconds) {
@@ -18,6 +19,10 @@ int Frames(double seconds) {
 bool Settles() {
     for (int i = 0; i < 30; ++i) if (Frames(0.5) == 0) return true;
     return false;
+}
+bool Within(double seconds, auto&& ask) {
+    for (const double until = NowSeconds() + seconds; NowSeconds() < until; Sleep(20)) if (ask()) return true;
+    return ask();
 }
 void Change(auto&& change) {
     {
@@ -66,6 +71,84 @@ void APausedPlayerDrawsNothing() {
     Pin(false);
     CHECK(Settles());
 }
+void PlaySong(const wchar_t* title, bool playing) {
+    Media::Polled poll;
+    poll.media.available = true, poll.media.playing.reported = playing;
+    poll.media.title = title, poll.media.artist = L"Someone", poll.media.endTicks = 2000000000;
+    poll.tick = GetTickCount64();
+    PostEvent(std::move(poll));
+}
+// It rests at its start without any pictures, and then goes slowly: not at the monitor's full rate.
+void ALongTitleScrollsGently() {
+    Pin(true);
+    OnWindow([] { GoToTab(Tab::Media); });
+    PlaySong(L"A Song", false);
+    Sleep(4000);
+    CHECK(Settles());
+    Pin(false);
+    CHECK(Settles());
+    Change([](Settings& s) { s.mediaPillClock = true; });   // the clock comes with a movement, and then all is still
+    CHECK(Frames(0.4) > 10 && Settles());
+    Change([](Settings& s) { s.mediaPillClock = false; });
+    CHECK(Frames(0.4) > 10 && Settles());
+    Pin(true);
+    Sleep(4000);   // the page dots go
+    CHECK(Settles());
+    PlaySong(L"A title that is much too long for the room there is beside the cover of the open player", false);
+    Sleep(1500);
+    CHECK(Frames(1.0) <= 1);
+    Sleep(1200);
+    static int s_hz;
+    OnWindow([] { s_hz = GetMonitorRefreshRate(GetAnchorMonitor()); });
+    const int frames = Frames(2.0);
+    CHECK(frames > 20 && frames < 2 * (s_hz < 120 ? s_hz : 90) + 10);
+    Pin(false);
+}
+// The waveform on the closed island is there for hours.
+void TheSmallWaveformIsCheap() {
+    PlaySong(L"A Song", true);
+    Sleep(7000);   // the title has had its time
+    const int frames = Frames(2.0);
+    CHECK(frames > 20 && frames < 100);
+    PlaySong(L"A Song", false);
+}
+// Seconds that only the clock tab shows, and the times on the cards, ask for no more than they need.
+void OnlyWhatShowsTicks() {
+    Change([](Settings& s) { s.secondsExpanded = true; });
+    Settles();
+    CHECK(Frames(3.0) <= 1);
+    Change([](Settings& s) { s.secondsExpanded = false; });
+    OnWindow([] { GoToTab(Tab::Control); Tools::StartTimer(Tools::ToolMs(600000), L""); });
+    Pin(true);
+    Sleep(4500);
+    const int running = Frames(3.0);
+    CHECK(running >= 2 && running <= 8);
+    OnWindow([] { Tools::ToggleTimer(); });
+    CHECK(Settles() && Frames(1.0) <= 1);
+    OnWindow([] { Tools::ResetTimer(); });
+    Pin(false);
+}
+// Nothing to show a picture through: it tries again now and then, instead of as fast as it can, and comes back by itself.
+void WithoutASwapChainItWaits() {
+    static winrt::Windows::UI::Composition::Compositor s_kept{nullptr};
+    OnWindow([] {
+        s_kept = std::exchange(Compose::compositor, nullptr);
+        g_menuRenderer->target_->SetTarget(nullptr);
+        g_menuRenderer->backBuffer_.Reset();
+        g_menuRenderer->swapChain_.Reset();
+    });
+    const auto used = [] {
+        FILETIME made, ended, kernel, user;
+        GetThreadTimes(g_loop, &made, &ended, &kernel, &user);
+        return static_cast<double>((static_cast<int64_t>(kernel.dwHighDateTime + user.dwHighDateTime) << 32) + kernel.dwLowDateTime + user.dwLowDateTime) / 1e7;
+    };
+    const double before = used();
+    Sleep(2000);
+    CHECK(used() - before < 0.7);
+    OnWindow([] { Compose::compositor = std::exchange(s_kept, nullptr); });
+    static bool s_shows;
+    CHECK(Within(5.0, [] { OnWindow([] { s_shows = g_menuRenderer->swapChain_ && g_menuRenderer->backBuffer_; }); return s_shows; }));
+}
 void AnAlertComesAndGoes() {
     PostEvent(Alerts::AlertTimesSet{{.quick = 6.0}});   // so that a busy PC gets to look at it
     PostEvent(Alerts::CapsLockPressed{true});
@@ -74,6 +157,44 @@ void AnAlertComesAndGoes() {
     CHECK(Settles() && Frames(1.0) <= 1 && CurrentState()->alerts->capsLock.active);   // it just sits there
     Sleep(4500);                                                                       // until its time is up
     CHECK(Settles() && !CurrentState()->alerts->capsLock.active);
+}
+// Airplane mode from the registry, with a key of our own in place of Windows', and Do Not Disturb as Windows tells of it.
+void ModesAreNoticed() {
+    using namespace Alerts;
+    const std::wstring path = std::format(L"Software\\DynamicIsletTest{}", GetCurrentProcessId());
+    HKEY key = nullptr;
+    CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr, REG_OPTION_VOLATILE, KEY_ALL_ACCESS, nullptr, &key, nullptr) == ERROR_SUCCESS);
+    const auto write = [&](DWORD value) { RegSetValueExW(key, nullptr, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value)); };
+    const auto shows = [](StatusKind kind, bool on) { const auto state = CurrentState(); return state->alerts->status.active && state->alerts->status.kind == kind && state->alerts->status.on == on; };
+    write(0);
+    if (Tasks::Stopping()) Tasks::Start();
+    Tasks::Run(AirplaneWatch::Follow(HKEY_CURRENT_USER, path));
+    Sleep(500);
+    CHECK(!CurrentState()->alerts->status.active);        // as it was all along: nothing to tell
+    write(0);
+    Sleep(300);
+    CHECK(!CurrentState()->alerts->status.active);        // written again, but the same
+    for (const bool on : {true, false, true, false}) {    // it is told of each one, not only of the first
+        write(on);
+        CHECK(Within(2.0, [&] { return shows(StatusKind::Airplane, on); }));
+    }
+    RegCloseKey(key);
+    RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str());
+
+    const auto told = [](int profile) { WnfDndCallback(kWnfQuietHoursActiveProfileChanged, 0, nullptr, nullptr, &profile, sizeof(profile)); };
+    g_dndInitialized = true, g_isDnDActive = false;
+    for (const int profile : {1, 0, 2}) {                 // on, off, and alarms only
+        told(profile);
+        CHECK(Within(2.0, [&] { return shows(StatusKind::DoNotDisturb, profile != 0); }));
+    }
+    PostEvent(AlertsDismissed{});
+    CHECK(Within(2.0, [] { return !CurrentState()->alerts->status.active; }));
+    told(1);                                              // from one kind of quiet to the other: it was on already
+    Change([](Settings& s) { s.dndAlerts = false; });
+    told(0);
+    Sleep(300);
+    CHECK(!CurrentState()->alerts->status.active && !g_isDnDActive);
+    CHECK(Settles());
 }
 void ClocksTickOnTime() {
     OnWindow([] { Tools::StartTimer(Tools::ToolMs(60000), L""); });
@@ -150,10 +271,6 @@ void ShowLyricsKeepsItOpenForAWhile() {
 bool InFrontOfTheIsland(HWND window) {
     for (HWND w = GetWindow(g_hwnd, GW_HWNDPREV); w; w = GetWindow(w, GW_HWNDPREV)) if (w == window) return true;
     return false;
-}
-bool Within(double seconds, auto&& ask) {
-    for (const double until = NowSeconds() + seconds; NowSeconds() < until; Sleep(20)) if (ask()) return true;
-    return ask();
 }
 struct AnotherAppsWindow {
     HWND window = nullptr;
@@ -363,7 +480,7 @@ void AnAlertComesUpOverAFullScreenApp() {
     // Not for this one, not even for a moment: Windows would tell of its window being shown.
     static int s_shown;
     s_shown = 0;
-    const HWINEVENTHOOK watch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, [](HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
+    const HWINEVENTHOOK watch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, [](HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) CALLBACK {
         s_shown += window == g_hwnd && object == OBJID_WINDOW;
     }, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
     PostEvent(Alerts::CapsLockPressed{true});
@@ -464,7 +581,7 @@ int main() {
     Change([](Settings& s) { s.toolSound = s.batteryAlerts = s.outputPill = s.weather = false; s.position = Position::BottomLeft; });   // away from the pointer
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
     if (!part || _wtoi(part + 7) == 0) ItWaitsForTheGraphics();
-    HANDLE loop = CreateThread(nullptr, 0, Loop, nullptr, 0, nullptr);
+    const HANDLE loop = g_loop = CreateThread(nullptr, 0, Loop, nullptr, 0, nullptr);
     for (int i = 0; i < 1000 && !g_hwnd && WaitForSingleObject(loop, 10) == WAIT_TIMEOUT; ++i) {}
     if (!g_hwnd) {
         std::printf("loop tests skipped: can't draw here\n");
@@ -474,7 +591,8 @@ int main() {
     // Each in a run of its own (see PARTS in build.py), since they mostly wait.
     constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
                                     HiddenItSleepsAndATimerStillRings, ShowLyricsKeepsItOpenForAWhile, TwoQuickChangesAreTwoFrames,
-                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick};
+                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick,
+                                    ALongTitleScrollsGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed};
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();
     }

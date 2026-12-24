@@ -13,10 +13,8 @@ class View : public Lyrics::View {
     // width. Measured in the widest-digit form so the width does not wobble as
     // the digits change.
     MediaPillMetrics MeasureMediaPill(const Settings& settings) {
-        MediaPillMetrics metrics;
-        if (!settings.mediaPillClock) {
-            return metrics;
-        }
+        MediaPillMetrics metrics{.shown = ClockShown(settings)};
+        if (metrics.shown <= 0.0f && !settings.mediaPillClock) return metrics;
 
         core_.EnsureTextFormats(SizeScale(settings), settings.fontFamily);
         IDWriteTextFormat* fmt = core_.idleTextFormat_.Get();
@@ -30,14 +28,38 @@ class View : public Lyrics::View {
         float section = MediaPillLayout::kClockPadLeft + metrics.clockWidth +
                         MediaPillLayout::kSlotGap + MediaPillLayout::kDividerWidth;
         section = std::ceil(section / MediaPillLayout::kWidthQuantum) * MediaPillLayout::kWidthQuantum;
-        metrics.sectionWidth = section;
+        metrics.fullWidth = section;
+        metrics.sectionWidth = section * metrics.shown;
         return metrics;
+    }
+    // Once a frame, with the settings themselves. All that is measured and drawn in it goes by the same value.
+    void StepClock(const Settings& settings) {
+        const bool here = clockSeen_.Here();
+        if (!here || ReduceMotion()) {
+            pillClock_ = settings.mediaPillClock ? 1.0f : 0.0f;
+        } else if (settings.mediaPillClock) {   // it comes on the spring that the pill grows on, so they move as one
+            if (pillClock_.Step(1.0f, g_frame.dt, Springs::kGrow.response, Springs::kGrow.damping, 0.0005f)) KeepAnimating();
+        } else if (pillClock_ != 0.0f) {
+            clockGone_ = std::min(1.0f, clockGone_ + g_frame.dt / 0.4f);
+            const float was = std::exchange(pillClock_.value, clockFrom_ * (1.0f - SmoothStep01(clockGone_)));
+            pillClock_.velocity = clockGone_ < 1.0f ? (pillClock_ - was) / std::max(g_frame.dt, 0.001f) : 0.0f;   // should it be wanted back
+            KeepAnimating();
+        }
+        if (settings.mediaPillClock) clockFrom_ = pillClock_, clockGone_ = 0.0f;
+    }
+    float ClockShown(const Settings& settings) const {
+        const bool stepped = clockSeen_.frame != 0 && clockSeen_.frame + 1 >= g_frame.number;
+        return stepped ? std::max(0.0f, pillClock_.value) : settings.mediaPillClock ? 1.0f : 0.0f;
     }
 
     // The most room the collapsed pill has for a title or a line of the lyrics.
     float PillTextRoom(const Settings& settings) {
-        const float pill = settings.mediaPillClock ? MediaLayout::kExpandedWidth - MeasureMediaPill(settings).sectionWidth : kCollapsedLyricsWidth;
-        return pill - MediaPillLayout::kTextLeft - MediaPillLayout::kTextRight;
+        const MediaPillMetrics clock = MeasureMediaPill(settings);
+        return RoomWith(clock, clock.shown);
+    }
+    // `much`: how much of the clock there is, 0..1.
+    static float RoomWith(const MediaPillMetrics& clock, float much) {
+        return Between(kCollapsedLyricsWidth, MediaLayout::kExpandedWidth - clock.fullWidth, much) - MediaPillLayout::kTextLeft - MediaPillLayout::kTextRight;
     }
     float PillTitleLength(const AppState& state, const Settings& settings) {
         core_.EnsureTextFormats(SizeScale(settings), settings.fontFamily);
@@ -53,13 +75,16 @@ class View : public Lyrics::View {
     // them is up. With the clock that is the open island's width, so opening only grows it downward.
     float PillWidth(const AppState& state, const Settings& settings, double now) {
         const PillText text = PillTextAt(state, settings, now);
-        const float clock = MeasureMediaPill(settings).sectionWidth, room = PillTextRoom(settings);
+        const MediaPillMetrics clock = MeasureMediaPill(settings);
+        // The pill goes ahead when the clock comes, and waits when it goes: so the cover never pushes the title out of it.
+        const float much = settings.mediaPillClock && clock.fullWidth > 0.0f ? 1.0f : clock.shown, room = RoomWith(clock, much);
         const bool lyrics = text == PillText::Lyrics ||
                             (text == PillText::Title && settings.collapsedLyrics &&
                              (Lyrics::HasSyncedLyrics(state) || (state.media->FromMusicPlayer() && !settings.keepPillTitle)));
         const float width = text == PillText::None ? 0.0f : lyrics ? room : std::min(std::ceil(PillTitleLength(state, settings)) + 2.0f, room);
-        if (clock > 0.0f && text == PillText::None) return clock + MediaPillLayout::kClockedWidth;
-        return clock + std::max(clock > 0.0f ? 0.0f : MediaPillLayout::kBaseWidth, MediaPillLayout::kTextLeft + width + MediaPillLayout::kTextRight);
+        const float words = MediaPillLayout::kTextLeft + width + MediaPillLayout::kTextRight;
+        const float without = text == PillText::None ? MediaPillLayout::kBaseWidth : std::max(MediaPillLayout::kBaseWidth, words);
+        return Between(without, clock.fullWidth + (text == PillText::None ? MediaPillLayout::kClockedWidth : words), much);
     }
 
     // Eased 0..1 mix between the player and the lyrics pane. Always 0 when the setting is off.
@@ -617,7 +642,7 @@ class View : public Lyrics::View {
                 if (media.FromMusicPlayer()) Lyrics::LyricsOnScreen(state, now);
                 if (Lyrics::HasLyrics(state)) songHasLyrics_ = true;
                 else if (Lyrics::NoLyricsFor(state)) songHasLyrics_ = false;
-                const bool there = media.FromMusicPlayer() && songHasLyrics_;
+                const bool there = media.FromMusicPlayer() && (songHasLyrics_ || g_ui.lyricsOpen);   // the way back from them is always there
                 DrawLyricsButton(at, mix, there);
                 if (there && live) core_.AddHit(HitKind::LyricsButton, 0, Around(at, kBtnRadius + kBtnHitPad), 0, Ring(at, MediaLayout::kSmallHaloRadius));
             }
@@ -630,6 +655,9 @@ class View : public Lyrics::View {
     }
 
    public:
+    SpringFloat pillClock_;         // 1 while the closed pill has a clock, and a little past that as it arrives
+    float clockFrom_ = 0.0f, clockGone_ = 0.0f;   // on its way out: from where, and how far, 0..1
+    Presence clockSeen_;
     // The timeline.
     SliderGlide scrubShown_;        // the timeline glides to a click, a skip or a new song
     float scrubLast_ = 0.0f;        // the position it was at, to notice a jump

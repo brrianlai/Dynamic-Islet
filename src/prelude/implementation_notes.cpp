@@ -34,6 +34,8 @@
 //     battery alerts. Without a battery only low power mode can show one.
 //   A DeviceWatcher on paired Bluetooth devices (classic and LE), watching System.Devices.Aep.IsConnected,
 //     and one on USB devices as they are plugged in.
+//   HKLM\SYSTEM\CurrentControlSet\Control\RadioManagement\SystemRadioState is read, never written, to tell when
+//     airplane mode turns on or off. RegNotifyChangeKeyValue says when it may have.
 //   Reminders are kept in the mod's local storage (value "Reminders").
 
 

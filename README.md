@@ -29,7 +29,7 @@ You can change the island's position, size, and animation speed, reorder its tab
 
 ## Alerts
 
-The island shows Windows notifications, reminders, timers, battery changes, new sound outputs, Bluetooth and USB connections, and Caps Lock. You can turn off any of them except reminders and timers.
+The island shows Windows notifications, reminders, timers, battery changes, new sound outputs, Bluetooth and USB connections, Caps Lock, Do Not Disturb, and airplane mode. You can turn off any of them except reminders and timers.
 
 ## Privacy
 

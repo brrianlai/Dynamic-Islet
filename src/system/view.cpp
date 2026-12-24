@@ -17,7 +17,7 @@ class View {
         const RenderCore::CardSpace card(core_.target_.Get(), rect);
         IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
 
-        const std::array<Stat, kStats> stats = Describe(st, settings);
+        const std::array<Stat, kStats> stats = Describe(st);
         const int count = StatCount(st);
         const bool here = seen_.Here();
         Choose(shown > count ? 0 : shown.Value(), here, now);
@@ -75,7 +75,7 @@ class View {
 
     // "1.9 / 8 GB", "15.3 / 32 GB".
     static std::wstring UsedOf(double used, double total) { return std::format(L"{:.1f} / {:.0f} GB", used, total); }
-    static std::array<Stat, kStats> Describe(const Readings& st, const Settings& settings) {
+    static std::array<Stat, kStats> Describe(const Readings& st) {
         std::array<Stat, kStats> out = {{{L"Processor", SystemColor::kBlue, st.cpu / 100.0f}, {L"Graphics", SystemColor::kPurple, st.gpu / 100.0f},
                                          {L"Memory", SystemColor::kYellow, st.mem / 100.0f}, {L"Disk", SystemColor::kOrange, st.disk / 100.0f},
                                          {L"Network", SystemColor::kCyan, st.net / 100.0f},
@@ -96,7 +96,7 @@ class View {
         } else {
             if (!st.gpuName.empty()) gpu.name = st.gpuName;
             const bool memory = st.vramUsedGB >= 0 && st.vramTotalGB > 0;
-            if (memory) gpu.note = settings.vramPercent ? std::format(L"VRAM {:.0f}%", st.vramUsedGB / st.vramTotalGB * 100.0) : UsedOf(st.vramUsedGB, st.vramTotalGB);
+            if (memory) gpu.note = UsedOf(st.vramUsedGB, st.vramTotalGB);
             if (st.gpuTempC > 0) {
                 const std::wstring warm = std::format(L"{:.0f}°C", st.gpuTempC);
                 gpu.note += (memory ? L" · " : L"") + warm;
@@ -105,7 +105,7 @@ class View {
             if (gpu.aside.empty()) gpu.aside = gpu.note;
         }
 
-        if (st.memTotalGB > 0 && !settings.memPercent) {
+        if (st.memTotalGB > 0) {
             out[kMem].aside = std::format(L"{:.1f} GB", st.memUsedGB);
             out[kMem].note = UsedOf(st.memUsedGB, st.memTotalGB);
         }
@@ -166,13 +166,18 @@ class View {
         core_.FillRound(bar, round, IslandUI::White(0.13f * alpha));
         if (level > 0.004f) core_.FillRound(bar.Left(std::max(2.0f * std::min(round, 5.0f), bar.W() * level)), std::min(round, std::max(5.0f, bar.W() * level * 0.5f)), SystemColor::A(color, alpha));
     }
+    // The line beside the value ends at the right of the cell. How large it is, so that it fits, and the room it has.
+    struct AsideSize { float px, room; };
+    static AsideSize AsideOf(IslandUI::Ui& ui, const Stat& s, const Box& cell) {
+        const float room = cell.W() - IslandUI::WidthOf(ui, s.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) - 4.0f;
+        return {IslandUI::WidthOf(ui, s.aside, 11, DWRITE_FONT_WEIGHT_NORMAL, true) > room ? 10.0f : 11.0f, room};
+    }
     void DrawAside(IslandUI::Ui& ui, const Stat& s, const Box& cell, float alpha) {
         if (s.aside.empty() || alpha <= 0.003f) return;
-        const float beside = IslandUI::WidthOf(ui, s.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) + 4.0f;
-        const float px = IslandUI::WidthOf(ui, s.aside, 11, DWRITE_FONT_WEIGHT_NORMAL, true) > cell.W() - beside ? 10.0f : 11.0f;
+        const AsideSize size = AsideOf(ui, s, cell);
         const float y = cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD) -
-                        IslandUI::BaselineFromMiddle(ui, px, DWRITE_FONT_WEIGHT_NORMAL);
-        IslandUI::Text(ui, s.aside, px, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cell.left + beside, y - 8.0f, cell.right, y + 8.0f),
+                        IslandUI::BaselineFromMiddle(ui, size.px, DWRITE_FONT_WEIGHT_NORMAL);
+        IslandUI::Text(ui, s.aside, size.px, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cell.right - size.room, y - 8.0f, cell.right, y + 8.0f),
                        SystemColor::A(SystemColor::kSecondaryLabel, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
     }
     void DrawCell(IslandUI::Ui& ui, const Stat& s, const Box& cell, float level, float alpha, float hover, float press) {
@@ -219,6 +224,7 @@ class View {
     }
 
     FigureUI::UnitPlace unitAt_;
+    FigureUI::Decimals decimals_;
     std::wstring figure_, figureFrom_;  // as it was drawn last, and when it changed
 
    private:
@@ -265,9 +271,8 @@ class View {
         }
         DrawName(ui, o, TitleBox(count).W());
         const float unitEnd = DrawFigure(ui, o);
-        if (o.old) DrawNote(ui, *o.old, st.plugged, unitEnd, o.leaving * o.late);
-        DrawNote(ui, o.s, st.plugged, unitEnd, o.arriving * o.late);
-        DrawAside(ui, o.s, o.cell, o.early * o.arriving);
+        if (o.old) DrawNote(ui, o, *o.old, st.plugged, unitEnd, o.leaving);
+        DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
         DrawOpenGraph(ui, st, o, count, now);
     }
 
@@ -304,12 +309,20 @@ class View {
         std::wstring counted;   // the figure on its way, if it counts
         if (o.old && !o.still) counted = FigureUI::Counted(figureFrom_, goal, movedAt(o.mix));
         else if (!o.old && o.grown < 1.0f && o.s.value != goal) counted = FigureUI::Counted(o.s.value, goal, o.grown);
+        // Decimals that only one of the two has come and go on their own.
+        const std::wstring wholeFrom = FigureUI::Decimals::Whole(figureFrom_), wholeTo = FigureUI::Decimals::Whole(goal);
+        const bool wider = o.old && width(wholeTo) > width(wholeFrom) + 1.0f;
+        const auto wholeAt = [&](float sec) { return FigureUI::Counted(wholeFrom, wholeTo, Opening::MovedAt(FigureUI::WaitsForUnit(o.mix + sec / kChangeSec, wider, kChangeSec))); };
+        if (unitTurns_ && o.old) decimals_.Changes();
+        const bool apart = decimals_.Step(figureFrom_, goal, o.old && !counted.empty(), width, wholeAt);
+        if (apart) counted = wholeAt(0.0f);
         const std::wstring digits = counted.empty() ? last : counted;
-        figure_ = digits + sign;
+        figure_ = digits + (apart ? decimals_.Now() : L"") + sign;
 
         const float length = width(digits);
         if (std::exchange(unitTurns_, false) && o.old) unitAt_.Changes(sign == signOf(o.old->large) && o.s.unit == o.old->unit);
         if (o.still) unitAt_.Put(width(last));
+        else if (apart) unitAt_.Step(width(last), [&](float sec) { return decimals_.LengthAt(sec, width(wholeAt(sec)), width); });
         else if (o.old || unitAt_.Comes() < 1.0f) unitAt_.Step(width(last), [&](float sec) { return counted.empty() ? length : width(FigureUI::Counted(figureFrom_, goal, movedAt(o.mix + sec / kChangeSec))); });
         else unitAt_.Put(length);
 
@@ -334,6 +347,10 @@ class View {
             const bool swaps = o.old && counted.empty();
             if (swaps) large(o.old->large, 0.0f, o.leaving);
             large(digits, 0.0f, swaps ? o.arriving : 1.0f);
+            if (apart) {
+                large(decimals_.Before(), decimals_.Place().Before(), decimals_.Place().Goes());
+                large(decimals_.Now(), decimals_.Place().At(), decimals_.Place().Comes());
+            }
             if (o.old) {
                 large(signOf(o.old->large), unitAt_.Before(), goes);
                 unit(o.old->unit, unitAt_.Before(), goes);
@@ -347,19 +364,44 @@ class View {
         return end;
     }
 
-    // At the right, on the line of the figure and above it.
-    void DrawNote(IslandUI::Ui& ui, const Stat& of, bool plugged, float unitEnd, float alpha) {
+    // At the right, on the line of the figure and above it. It comes from beside the small value and grows on the way. What
+    // it says there and here can differ; then the one fades into the other as both move.
+    void DrawNote(IslandUI::Ui& ui, const Opening& o, const Stat& of, bool plugged, float unitEnd, float alpha) {
+        constexpr float kPx = 13.0f;
         if (alpha <= 0.003f) return;
-        const float y = 79.0f + IslandUI::BaselineFromMiddle(ui, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        const Box line{kLeft + unitEnd + 10.0f, y - 9.0f, kRight, y + 9.0f};
-        IslandUI::Text(ui, of.note, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, IslandUI::White(alpha),
+        const AsideSize small = AsideOf(ui, of, o.cell);
+        const float px = Between(small.px, kPx, o.grown), right = Between(o.cell.right, kRight, o.grown);
+        const float base = Between(o.cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD),
+                                   79.0f + IslandUI::BaselineFromMiddle(ui, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD), o.grown);
+        // The same words are drawn to one width, so that the light cut turns into the bold one in place.
+        const bool same = of.aside == of.note;
+        const float light = std::max(1.0f, IslandUI::WidthOf(ui, of.aside, small.px, DWRITE_FONT_WEIGHT_NORMAL, true));
+        const float bold = std::max(1.0f, IslandUI::WidthOf(ui, of.note, kPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true)), width = Between(light, bold, o.grown);
+        const auto placed = [&](float own, float size) {
+            return D2D1::Matrix3x2F::Scale(same ? width / own : px / size, px / size) * D2D1::Matrix3x2F::Translation(right, base);
+        };
+        const float comes = o.still ? o.late : SmoothStep01((o.grown - 0.15f) / 0.55f), goes = o.still ? 0.0f : 1.0f - comes;
+        if (goes > 0.003f && !of.aside.empty()) {
+            const Transformed there(core_.target_.Get(), placed(light, small.px));
+            const float y = -IslandUI::BaselineFromMiddle(ui, small.px, DWRITE_FONT_WEIGHT_NORMAL);
+            IslandUI::Text(ui, of.aside, small.px, DWRITE_FONT_WEIGHT_NORMAL, Box{-std::max(small.room, light + 1.0f), y - 8.0f, 0.0f, y + 8.0f},
+                           SystemColor::A(SystemColor::kSecondaryLabel, alpha * goes), DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+        }
+        alpha *= comes;
+        if (alpha <= 0.003f) return;
+        const Transformed here(core_.target_.Get(), placed(bold, kPx));
+        const float y = -IslandUI::BaselineFromMiddle(ui, kPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        const float room = Between(same ? bold + 1.0f : small.room * kPx / px, kRight - kLeft - unitEnd - 10.0f, o.grown);
+        const Box line{-room, y - 9.0f, 0.0f, y + 9.0f};
+        IslandUI::Text(ui, of.note, kPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, IslandUI::White(alpha),
                        DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
-        IslandUI::Text(ui, of.above, 12, DWRITE_FONT_WEIGHT_MEDIUM, line.Moved(0.0f, -18.0f), SystemColor::A(SystemColor::kSecondaryLabel, alpha),
+        const float late = alpha * o.late;   // there is nothing like it among the others
+        IslandUI::Text(ui, of.above, 12, DWRITE_FONT_WEIGHT_MEDIUM, line.Moved(0.0f, -18.0f), SystemColor::A(SystemColor::kSecondaryLabel, late),
                        DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
         if (of.state.empty()) return;
         const bool above = of.state == of.above;
         const float length = above ? IslandUI::WidthOf(ui, of.state, 12, DWRITE_FONT_WEIGHT_MEDIUM, true) : IslandUI::WidthOf(ui, of.state, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
-        core_.glyphs_.DrawBattery({kRight - length - 14.0f, line.Centre().y - (above ? 18.0f : 0.0f)}, 19.0f, of.level, plugged, SystemColor::A(of.color, alpha));
+        core_.glyphs_.DrawBattery({-length - 14.0f, line.Centre().y - (above ? 18.0f : 0.0f)}, 19.0f, of.level, plugged, SystemColor::A(of.color, late));
     }
 
     // The graph, between two lines. It starts out as the bar. The battery has a large bar instead.
@@ -385,12 +427,12 @@ class View {
         if (o.grown < 1.0f && !isLevel(o.s)) {
             FigureUI::GraphShape bar = graph_;
             bar.alpha = bar.areaAlpha = 1.0f;
-            if (graph_.alpha <= 0.0f) bar.colors.fill(o.s.color);
+            bar.colors.fill(o.s.color);
             for (size_t i = 0; i < bar.line.size(); ++i) {
                 const float place = static_cast<float>(i) / FigureUI::GraphShape::kSteps;
                 bar.line[i] = bar.area[i] = Clamp((o.fill - place) * bar.line.size() * 0.5f, 0.0f, 1.0f) * (kBar - 1.0f);
             }
-            shape = FigureUI::Between(bar, graph_, o.grown, 1.0f, false);
+            shape = FigureUI::Between(bar, graph_, o.grown, o.grown, false);
             shape.alpha = SmoothStep01(o.grown * 5.0f);
             Bar({band.left, band.bottom - kBar, band.right, band.bottom}, o.s.color, o.fill, 1.0f - SmoothStep01(o.grown * 4.0f));
         }

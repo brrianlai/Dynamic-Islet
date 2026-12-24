@@ -21,7 +21,6 @@ namespace ToolHit {
     constexpr int kDayRow = 150, kDayCount = 5;        // today and the days after it
     constexpr int kDayLabel = 79;                      // another day: opens the date picker. The keys move the day from here
     constexpr int kReminderNew = 80;
-    constexpr int kRepeat = 81;
     constexpr int kAddFirst = 85;                      // 85..87: more time for a running timer, in kAddMin order
     constexpr int kMonthBack = 90, kMonthNext = 91, kMonthToday = 92;
     constexpr int kDayFirst = 100;                     // 101..131: the days in the date picker
@@ -188,12 +187,12 @@ ScrollList* ListUnder(int id) {
                        : id == ToolHit::kReminderList || id >= ToolHit::kReminderFirst ? &g_ui.reminderScroll : nullptr;
     return list && list->Max() > 0.0f ? list : nullptr;
 }
-// The keys are on a reminder, or on its circle: the list scrolls to it. The first one has the card, which is always there.
+// The keys are on a reminder, or on its circle: the list scrolls to it.
 constexpr float kReminderRowH = 38.0f;
 void BringIntoSight(int id) {
     ScrollList* list = id >= ToolHit::kReminderFirst ? ListUnder(id) : nullptr;
-    const int row = (id - ToolHit::kReminderFirst) % (ToolHit::kReminderTick - ToolHit::kReminderFirst) - 1;
-    if (list && row >= 0) list->Show(static_cast<float>(row) * kReminderRowH, static_cast<float>(row + 1) * kReminderRowH);
+    const int row = (id - ToolHit::kReminderFirst) % (ToolHit::kReminderTick - ToolHit::kReminderFirst);
+    if (list) list->Show(static_cast<float>(row) * kReminderRowH, static_cast<float>(row + 1) * kReminderRowH);
 }
 
 }  // namespace Tools

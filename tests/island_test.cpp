@@ -206,6 +206,10 @@ void ItDrawsOnlyWhenSomethingIsDue() {
     CHECK(Near(DecidePace(false, Motion::Gentle, 60.0, 240, 0, 10.0).waitSec, 4 / 240.0));
     CHECK(Near(DecidePace(false, Motion::Gentle, 60.0, 119, 0, 10.0).waitSec, 2 / 119.0));
     CHECK(DecidePace(false, Motion::Gentle, 60.0, 60, 0, 10.0).waitSec == 0.0);
+    // The waveform on the closed island: some 40 a second.
+    for (const auto& [hz, every] : {std::pair{60, 2}, {120, 3}, {144, 4}, {165, 4}, {240, 6}}) {
+        CHECK(Near(DecidePace(false, Motion::Slow, 60.0, hz, 0, 10.0).waitSec, static_cast<double>(every) / hz));
+    }
 }
 void DeadlinesComeDueOnce() {
     Deadlines<3> d;
@@ -244,12 +248,35 @@ void ThePositionDoesNotJumpAfterARest() {
 }
 
 
+// A video at another speed: the clock keeps up with it, and changing the speed doesn't make it jump.
+void ASpeedMovesThePosition() {
+    AppState app;
+    const int64_t start = 1000000;
+    const auto report = [&](double rate, int64_t tick, int64_t position, int64_t stamp) {
+        Media::Polled poll;
+        Media::State& m = poll.media;
+        m.available = true, m.title = L"A Talk", m.endTicks = 36000000000, m.rate = rate, m.playing.reported = true;
+        poll.hasTimeline = true, poll.tick = start + tick, poll.stamp = stamp, poll.rawPosition = position;
+        m.positionTicks = position + static_cast<int64_t>(static_cast<double>(tick) * 10000.0 * rate);   // aged, as the media task does it
+        Reducer::Apply(app, std::move(poll), static_cast<double>(tick) / 1000.0);
+        return (static_cast<double>(app.media->positionTicks) + static_cast<double>(start + tick - app.media->lastUpdatedTicks) * 10000.0 * app.media->rate) / 1e7;
+    };
+    CHECK(Near(report(2.0, 0, 0, 1), 0.0) && Near(report(2.0, 10000, 0, 1), 20.0));
+    CHECK(Near(report(1.0, 20000, 0, 1), 40.0));   // ten seconds more at twice the speed, then it changed
+    CHECK(Near(report(1.0, 30000, 0, 1), 50.0));
+
+    Media::State m;
+    m.title = L"A Talk", m.endTicks = 36000000000, m.positionTicks = 0, m.rate = 2.0, m.playing.reported = true;
+    m.lastUpdatedTicks = static_cast<int64_t>(GetTickCount64()) - 10000;
+    CHECK(Near(ShownPositionSec(m), 20.0, 0.1));
+}
 int main() {
     ItDrawsOnlyWhenSomethingIsDue();
     DeadlinesComeDueOnce();
     TheClockKnowsWhenItNextTicks();
     WhatIsDrawnSaysWhenItChanges();
     ThePositionDoesNotJumpAfterARest();
+    ASpeedMovesThePosition();
     OnlyARestingPointerOpensIt();
     PausedMusicGivesWayToTheClock();
     TheClockTakesOverOnceTheMusicHasFaded();

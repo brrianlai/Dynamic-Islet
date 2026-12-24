@@ -98,6 +98,7 @@ src/audio/output_device.cpp
 src/media/commands.cpp
 src/devices/radios.cpp
 src/media/sleep_timer.cpp
+src/menus/output_item.cpp
 src/lyrics/menu.cpp
 src/media/menu.cpp
 src/menus/popups_and_context_menu.cpp
@@ -135,6 +136,7 @@ src/devices/brightness.cpp
 src/core/effects.cpp
 src/alerts/battery_bluetooth.cpp
 src/alerts/usb.cpp
+src/alerts/airplane.cpp
 src/input/island_keys.cpp
 src/tools/forms.cpp
 src/devices/view.cpp

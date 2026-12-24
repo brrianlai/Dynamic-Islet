@@ -16,6 +16,7 @@ bool StartThreads() {
     Tasks::Run(Alerts::NotificationsTask());
     Tasks::Run(Alerts::BluetoothWatch::Start());
     Tasks::Run(Alerts::UsbWatch::Follow());
+    Tasks::Run(Alerts::AirplaneWatch::Follow());
     Tasks::Run(Devices::Brightness::Follow());
     Alerts::SubscribeDndNotification();
     return true;

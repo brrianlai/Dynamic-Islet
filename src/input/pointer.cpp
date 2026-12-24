@@ -38,7 +38,7 @@ class PointerInput {
             g_store.pointer.scrubDragFraction = std::max(0.0f, ScrubFractionAt(x));
             g_store.pointer.scrubbing = true;
         } else if (press_->drag != Drag::No) {
-            Follow(x, y);
+            Follow(x);
         }
         Show(x, y);
     }
@@ -46,7 +46,11 @@ class PointerInput {
     void Move(HWND hwnd, int x, int y) {
         TRACKMOUSEEVENT leave = {.cbSize = sizeof(leave), .dwFlags = TME_LEAVE, .hwndTrack = hwnd};
         TrackMouseEvent(&leave);
-        if (press_ && press_->drag != Drag::No) Follow(x, y);
+        // The speaker lies on its slider: a click on it mutes, but whoever drags from there means the slider.
+        if (press_ && press_->on.kind == HitKind::Toggle && press_->on.index == Devices::ToggleHit::kMute && std::abs(x - press_->x) > GetSystemMetrics(SM_CXDRAG)) {
+            if (const HitRegion* slider = RegionOf(g_store.hits.regions, {HitKind::Toggle, Devices::ToggleHit::kVolume})) press_->on = *slider, press_->drag = Drag::Volume, Show(x, y);
+        }
+        if (press_ && press_->drag != Drag::No) Follow(x);
         else Show(x, y);
     }
 
@@ -125,16 +129,16 @@ class PointerInput {
         g_store.pointer.pressed = press_ && press_->drag == Drag::No && Same(press_->on, hit) ? on : Spot{};
     }
 
-    // The slider's level under the pointer. A tall one fills from the bottom.
-    float Level(int x, int y) const {
+    // The slider's level under the pointer. On the toggles its round end is under the pointer, so it stops short of the edges.
+    float Level(int x) const {
         const HitRegion& on = press_->on;
-        return on.kind == HitKind::Toggle ? (on.b - static_cast<float>(y)) / std::max(1.0f, on.b - on.t)
-                                          : (static_cast<float>(x) - on.l) / std::max(1.0f, on.r - on.l);
+        const float end = on.kind == HitKind::Toggle ? (on.b - on.t) * 0.5f : 0.0f;
+        return Clamp((static_cast<float>(x) - on.l - end) / std::max(1.0f, on.r - on.l - 2.0f * end), 0.0f, 1.0f);
     }
-    void Follow(int x, int y) const {
+    void Follow(int x) const {
         switch (press_->drag) {
-            case Drag::Volume: Send(VolumeDragged{Level(x, y)}); break;
-            case Drag::Brightness: Send(Devices::BrightnessDragged{static_cast<int>(std::lround(100.0f * Level(x, y)))}); break;
+            case Drag::Volume: Send(VolumeDragged{Level(x)}); break;
+            case Drag::Brightness: Send(Devices::BrightnessDragged{static_cast<int>(std::lround(100.0f * Level(x)))}); break;
             case Drag::Dial:
                 Tools::g_ui.dial.Move(static_cast<float>(x), NowSeconds());
                 RequestFrame();

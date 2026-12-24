@@ -15,6 +15,7 @@ struct Snapshot {
     double visibilityKm = -1, precipMm = -1, uvIndex = -1, pressureHpa = -1;
     int sunriseMin = -1, sunsetMin = -1;   // local minutes after midnight
     int utcOffsetMin = INT_MIN;            // the place's UTC offset; INT_MIN: use this PC's
+    int64_t day = -1;                      // the one that is today here, counted from 1601. The next one may have begun since; -1: unknown
     double maxTempC = -999, minTempC = -999;   // today
     struct Hour {
         int minutes = -1;                  // local minutes after today's midnight (tomorrow: + 1440)
@@ -35,6 +36,11 @@ struct Snapshot {
             if (const double mm = hours[static_cast<size_t>(i)].precipMm; mm >= 0) sum = std::max(sum, 0.0) + 3.0 * mm;
         }
         return sum;
+    }
+    // Leaves out the forecasts for up to `now`, in minutes as they count them.
+    void ForgetHoursUntil(int now) {
+        const auto end = std::remove_if(hours.begin(), hours.begin() + hourCount, [now](const Hour& h) { return h.minutes <= now; });
+        hourCount = static_cast<int>(end - hours.begin());
     }
     float Shown(bool feels) const { return feels && feelsLike == feelsLike ? feelsLike : temperature; }
 };
@@ -58,15 +64,22 @@ inline double UnixNowUtc() {
     return double(t) / 1e7 - 11644473600.0;
 }
 
-// Minutes after midnight at the weather's place (its UTC offset when known, else this PC's time zone).
-inline int MinutesNow(int utcOffsetMin) {
+// The day and the minutes after midnight at the weather's place (its UTC offset when known, else this PC's time zone).
+struct PlaceTime { int64_t day = 0; int minutes = 0; };
+inline PlaceTime TimeThere(int utcOffsetMin) {
     SYSTEMTIME st;
-    if (utcOffsetMin == INT_MIN) {
-        GetLocalTime(&st);
-        return st.wHour * 60 + st.wMinute;
-    }
-    GetSystemTime(&st);
-    return ((st.wHour * 60 + st.wMinute + utcOffsetMin) % 1440 + 1440) % 1440;
+    if (utcOffsetMin == INT_MIN) GetLocalTime(&st);
+    else GetSystemTime(&st);
+    FILETIME ft{};
+    SystemTimeToFileTime(&st, &ft);
+    const int64_t all = (static_cast<int64_t>(ft.dwHighDateTime) << 32 | ft.dwLowDateTime) / 600000000LL + (utcOffsetMin == INT_MIN ? 0 : utcOffsetMin);
+    return {all / 1440, static_cast<int>(all % 1440)};
+}
+inline int MinutesNow(int utcOffsetMin) { return TimeThere(utcOffsetMin).minutes; }
+// Now, as the hours of a reading count: from the midnight before it was read, so after the next one it is 1440 and more.
+inline int MinutesOf(const Snapshot& w) {
+    const PlaceTime now = TimeThere(w.utcOffsetMin);
+    return now.minutes + (w.day < 0 ? 0 : static_cast<int>(now.day - w.day) * 1440);
 }
 
 // The scene for right now: the sun's height from the coordinates (or wttr.in's sunrise and sunset when they're

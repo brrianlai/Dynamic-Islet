@@ -8,7 +8,7 @@ constexpr Box kPage{IslandSpacing::kEdge, 23.0f, kRight, 162.0f};
 constexpr float kRound = 22.0f;   // the radius of the round Start and Reset buttons
 constexpr Box kHeader = kPage.Top(26.0f);
 // Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below.
-enum : int { kMixTimer = -11, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixOneReminder, kMixLate, kMixBubblePaused, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps };
+enum : int { kMixTimer = -11, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixBubblePaused, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps };
 // Places for text that changes; buttons use their own id.
 enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapCardName = -20, kSwapCardValue = -21 };
 // The timer and the stopwatch have their time and their buttons in the same place.
@@ -90,7 +90,6 @@ class ToolKit {
 
     // Started and not reset, going or paused.
     static bool LiveTimer(const State& tools) { return tools.timer.phase != TimerState::Phase::Idle; }
-    static bool LiveAny(const State& tools) { return LiveTimer(tools) || tools.stopwatch.Active(); }
     float Mix(int key, bool on) { return Clamp(mix_[key].To(on ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f); }
     static D2D1_COLOR_F Between(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float t) {
         return IslandUI::Mix(a, b, t);
@@ -121,23 +120,7 @@ class ToolKit {
         core_.glyphs_.DrawIcon(glyph, c, size, color, rim);
     }
     void DrawRing(D2D1_POINT_2F c, float r, float stroke, float t, D2D1_COLOR_F color) {
-        if (t <= 0.004f) return;
-        ID2D1SolidColorBrush* brush = core_.AcquireBrush(color);
-        if (!brush || !core_.d2dFactory_) return;
-        if (t >= 0.999f) {
-            core_.target_->DrawEllipse(D2D1::Ellipse(c, r, r), brush, stroke);
-            return;
-        }
-        ComPtr<ID2D1PathGeometry> path;
-        ComPtr<ID2D1GeometrySink> sink;
-        if (FAILED(core_.d2dFactory_->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) return;
-        const float a = t * 6.2831853f;
-        sink->BeginFigure(D2D1::Point2F(c.x, c.y - r), D2D1_FIGURE_BEGIN_HOLLOW);
-        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F(c.x + r * std::sin(a), c.y - r * std::cos(a)), D2D1::SizeF(r, r), 0.0f,
-                                      D2D1_SWEEP_DIRECTION_CLOCKWISE, t > 0.5f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
-        sink->EndFigure(D2D1_FIGURE_END_OPEN);
-        sink->Close();
-        core_.target_->DrawGeometry(path.Get(), brush, stroke, core_.RoundEnds());
+        core_.DrawArc(c, r, stroke, 0.0f, t, color);
     }
     static Swap& Changed(Swap& s, const std::wstring& text, double now) {
         const bool here = s.seen.Here(1.5);

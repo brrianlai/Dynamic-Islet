@@ -32,6 +32,11 @@ std::vector<HitRegion> KeyStops() {
             std::ranges::copy_if(parts, std::back_inserter(order), [&](const HitRegion& part) { return part.kind == r.kind && part.partOf == r.index; });
         }
     }
+    // The toggles are two columns, and read down one and then the other.
+    if (!order.empty() && std::ranges::all_of(order, [](const HitRegion& r) { return r.kind == HitKind::Toggle; })) {
+        const float middle = (std::ranges::min(order, {}, &HitRegion::l).l + std::ranges::max(order, {}, &HitRegion::r).r) * 0.5f;
+        std::ranges::stable_partition(order, [middle](const HitRegion& r) { return r.l < middle; });
+    }
     return order;
 }
 auto KeyStopNow(const std::vector<HitRegion>& stops) {

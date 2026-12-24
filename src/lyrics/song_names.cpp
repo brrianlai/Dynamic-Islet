@@ -36,7 +36,7 @@ std::wstring CleanTitle(std::wstring title) {
     return Cropped(title);
 }
 
-// "A, B", "A feat. B" and "A - Topic": "A".
+// "A, B", "A feat. B", "A - Topic" and "A — Album", as Apple Music has it: "A".
 std::wstring MainArtist(std::wstring artist) {
     artist = Cropped(artist);
     std::wstring lower = ToLowerCopy(artist);
@@ -46,7 +46,7 @@ std::wstring MainArtist(std::wstring artist) {
         break;
     }
     size_t length = lower.size();
-    for (const std::wstring_view between : {L",", L";", L"/", L" feat", L" ft.", L" ft ", L" featuring ", L" x ", L" \u00d7 "}) {
+    for (const std::wstring_view between : {L",", L";", L"/", L" feat", L" ft.", L" ft ", L" featuring ", L" x ", L" \u00d7 ", L" \u2014 "}) {
         if (const size_t at = lower.find(between); at != std::wstring::npos && at > 0) length = std::min(length, at);
     }
     artist.resize(length);
@@ -55,12 +55,23 @@ std::wstring MainArtist(std::wstring artist) {
 
 enum class Alike { No, Partly, Same };   // Partly: one name has the other in it
 
-// Without regard to capitals and punctuation.
+// Without regard to capitals, accents and punctuation: "Beyoncé" is Beyonce, "Simon & Garfunkel" is Simon and Garfunkel.
 Alike CompareNames(std::wstring_view a, std::wstring_view b) {
     const auto plain = [](std::wstring_view text) {
         std::wstring out;
         bool space = false;
-        for (const wchar_t c : text) {
+        std::wstring apart(text);   // each letter, and its accents after it
+        if (const int length = text.empty() ? 0 : FoldStringW(MAP_COMPOSITE, text.data(), static_cast<int>(text.size()), nullptr, 0); length > 0) {
+            apart.resize(static_cast<size_t>(length));
+            FoldStringW(MAP_COMPOSITE, text.data(), static_cast<int>(text.size()), apart.data(), length);
+        }
+        for (const wchar_t c : apart) {
+            if (c >= 0x0300 && c <= 0x036F) continue;
+            if (c == L'&') {
+                out += out.empty() ? L"and" : L" and";
+                space = true;
+                continue;
+            }
             if (!iswalnum(c)) {
                 space = !out.empty();
                 continue;

@@ -8,7 +8,7 @@ const struct TogglesTab : TabProvider {
         c.renderer.toggles_.Draw(c.state, rect, c.settings, c.now);
     }
     MenuItems Menu(const Settings&) const override {
-        return {{.label = L"Output", .sub = SoundItems(false)}, {.label = L"Microphone", .sub = SoundItems(true)}};
+        return {SoundItem(false), SoundItem(true)};
     }
 } g_togglesTab;
 

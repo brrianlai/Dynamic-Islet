@@ -255,6 +255,29 @@ class Canvas : public GpuSurface, public Fonts {
         return roundEnds_.Get();
     }
     ComPtr<ID2D1StrokeStyle> roundEnds_;
+    // Part of a circle, clockwise from `from`. Both in turns: 0 is at the top, and a `length` of 1 is all of it.
+    void DrawArc(D2D1_POINT_2F c, float r, float stroke, float from, float length, D2D1_COLOR_F color) {
+        if (length <= 0.004f) return;
+        ID2D1SolidColorBrush* brush = AcquireBrush(color);
+        if (!brush || !d2dFactory_) return;
+        if (length >= 0.999f) {
+            target_->DrawEllipse(D2D1::Ellipse(c, r, r), brush, stroke);
+            return;
+        }
+        ComPtr<ID2D1PathGeometry> path;
+        ComPtr<ID2D1GeometrySink> sink;
+        if (FAILED(d2dFactory_->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) return;
+        const auto at = [&](float turns) {
+            const float a = turns * 6.2831853f;
+            return D2D1::Point2F(c.x + r * std::sin(a), c.y - r * std::cos(a));
+        };
+        sink->BeginFigure(at(from), D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddArc(D2D1::ArcSegment(at(from + length), D2D1::SizeF(r, r), 0.0f, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                                      length > 0.5f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        sink->Close();
+        target_->DrawGeometry(path.Get(), brush, stroke, RoundEnds());
+    }
     void FillCircle(D2D1_POINT_2F c, float radius, D2D1_COLOR_F color) {
         if (ID2D1SolidColorBrush* b = AcquireBrush(color)) target_->FillEllipse(D2D1::Ellipse(c, radius, radius), b);
     }

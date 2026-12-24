@@ -105,13 +105,19 @@ void TheFolderIsKeptTidy(const TestFolder& folder) {
     cache.CleanUpWhenDue(120.0);
     CHECK(folder.Names().size() == 5);   // not again so soon
     cache.CleanUpWhenDue(161.0);
-    CHECK(folder.Names().size() == 4);
+    CHECK(folder.Names().size() == 5);   // there is room, so the files aren't looked through for one more song
+    cache.CleanUpWhenDue(100.0 + 24 * 3600.0);
+    CHECK(folder.Names().size() == 4);   // but once a day they are
+    const uint64_t counted = g_cacheStatus.bytes.exchange(2ull << 20);
+    cache.Keep(Key(300), Song(L"three"));
+    cache.CleanUpWhenDue(200.0 + 24 * 3600.0);
+    CHECK(g_cacheStatus.bytes == counted);   // too much, as far as is known: counted again
 
     std::string old = kSaved;
     const std::string now = std::to_string(UnixNowSeconds());
     for (int i = 0; i < 3; ++i) folder.Put(std::format(L"{}.lrc", i), std::string(kSaved).replace(old.find("1767225600"), 10, now), 5 - i);
     cache.Allow(g_cacheStatus.bytes + old.size() * 2);   // room for what was there, and one and a bit
-    cache.CleanUpWhenDue(162.0);                         // the limit changed: at once
+    cache.CleanUpWhenDue(201.0 + 24 * 3600.0);   // the limit changed: at once
     const auto names = folder.Names();
     CHECK(!std::ranges::contains(names, L"0.lrc") && std::ranges::contains(names, L"2.lrc") && std::ranges::contains(names, Key(300).FileName()));
 }

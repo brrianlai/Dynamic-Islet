@@ -5,7 +5,7 @@ using namespace FigureUI;
 
 struct Reading { std::wstring text = L"--"; float level = -1.0f; };   // level: 0..1 up its graph; < 0: unknown
 struct HourView {
-    std::wstring time, temp, chance;   // chance: "40%" or empty
+    std::wstring time, temp, chance, amount;   // chance: "40%" or empty. amount: of rain or snow in its three hours, "3.6"
     IslandWeather::Look look;
     int minutes = 0;                   // local minutes after today's midnight (tomorrow: + 1440)
     int chanceRain = -1, chanceSnow = -1;
@@ -18,6 +18,7 @@ struct Card {
     bool hasData = false;
     bool imperial = false;   // wind in mph
     std::wstring city, temp, headline, highLow, loading;
+    std::wstring age;        // "Updated 2h ago" for an old reading, or empty
     IslandWeather::Look look;
     std::vector<HourView> hours;
     // What the modes after the first are about now: "Wind", "15" "km/h" "SW", "Gusts 28 km/h".
@@ -44,6 +45,7 @@ struct Chrome {
     GraphShape graph;             // out: what it looks like now
     Figures figuresFrom, figures;   // the same for the numbers
     UnitPlace* unit = nullptr;      // of the sign or unit after the large number
+    Decimals* decimals = nullptr;   // of the large number
     std::array<Animated, 6>* hourEnds = nullptr;   // how far right of its column's middle each hour's number ends
     EventSpot* eventAt = nullptr;
     D2D1_RECT_F switchRect{};     // out: where the switch was drawn
@@ -77,8 +79,8 @@ GraphShape GraphOf(const Card& v, int mode) {
         const float at = (float(i) + 0.5f) / float(n);
         if (mode == 2) {
             if (h.windKmph < 0) continue;
-            line.push_back({at, 1.0f + 21.0f * float(h.windKmph) / fastest});
-            area.push_back({at, 1.0f + 21.0f * float(std::max(h.gustKmph, h.windKmph)) / fastest});
+            line.push_back({at, 1.0f + (kGraphBand - 1.0f) * float(h.windKmph) / fastest});
+            area.push_back({at, 1.0f + (kGraphBand - 1.0f) * float(std::max(h.gustKmph, h.windKmph)) / fastest});
         } else if (const float level = h.event ? -1.0f : h.readings[mode - 3].level; level >= 0.0f) {
             line.push_back({at, 1.0f + (kGraphBand - 1.0f) * level});
         }
@@ -173,15 +175,24 @@ class CardPainter {
     }
     float LengthOf(const std::wstring& text) {
         const size_t end = NumberEnd(text);
-        return WidthOf(ui_, end ? text.substr(0, end) : text, kFigurePx, kBold);
+        return WidthOf(ui_, end ? text.substr(0, end) : text, kFigurePx, kBold, true);
     }
     void StepLargeNumber() {
         const std::wstring& goal = c_.mode > 0 ? v_.details[c_.mode - 1].value : v_.temp;
         const float length = LengthOf(goal);
-        const bool longer = length > LengthOf(c_.figuresFrom[0]) + 1.0f;
+        const std::wstring& from = c_.figuresFrom[0];
+        const bool longer = length > LengthOf(from) + 1.0f;
         const auto movedAt = [&](float mix) { return MovedAt(WaitsForUnit(mix, longer, kChangeSec)); };
         valueCounts_ = Counts(0, goal, movedAt(c_.mix));
-        if (changing_ && !valueCounts_) c_.unit->Put(length);
+        const auto width = [&](const std::wstring& text) { return WidthOf(ui_, text, kFigurePx, kBold, true); };
+        const std::wstring wholeFrom = Decimals::Whole(from), wholeTo = Decimals::Whole(goal);
+        const bool wider = width(wholeTo) > width(wholeFrom) + 1.0f;
+        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, MovedAt(WaitsForUnit(c_.mix + sec / kChangeSec, wider, kChangeSec))); };
+        if (c_.decimals->Step(from, goal, valueCounts_, width, wholeAt)) {
+            valueCounts_ = true;
+            c_.figures[0] = wholeAt(0.0f) + c_.decimals->Now();
+            c_.unit->Step(length, [&](float sec) { return c_.decimals->LengthAt(sec, width(wholeAt(sec)), width); });
+        } else if (changing_ && !valueCounts_) c_.unit->Put(length);
         else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figuresFrom[0], goal, movedAt(c_.mix + sec / kChangeSec))) : length; });
         glides_ = valueCounts_ || (!changing_ && c_.unit->Comes() < 1.0f);
     }
@@ -197,7 +208,8 @@ class CardPainter {
         const float unitAlpha = !glides_ ? alpha : mode == c_.mode ? c_.unit->Comes() : c_.unit->Goes(), start = left_ - S(2);
         const float unit = mode == c_.mode ? c_.unit->At() : c_.unit->Before();
         const auto figure = [&](const std::wstring& text, float at, float a) {
-            Text(ui_, text, kFigurePx, kBold, D2D1::RectF(at, top_ + S(6), right_, top_ + S(80)), White(a));
+            Text(ui_, text, kFigurePx, kBold, D2D1::RectF(at, top_ + S(6), right_, top_ + S(80)), White(a), DWRITE_TEXT_ALIGNMENT_LEADING,
+                 DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);   // digits of one width, so it doesn't wobble as it counts
         };
         if (!glides_) {
             figure(value, start, alpha);
@@ -205,15 +217,21 @@ class CardPainter {
             if (mode == c_.mode) {
                 // On its way a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
                 // narrower then, so it stays clear of the unit.
-                const std::wstring digits = c_.figures[0].substr(0, NumberEnd(c_.figures[0]));
+                const bool apart = c_.decimals->Apart();
+                const std::wstring digits = apart ? Decimals::Whole(c_.figures[0]) : c_.figures[0].substr(0, NumberEnd(c_.figures[0]));
                 const float width = LengthOf(digits), clear = c_.unit->Comes() > 0.0f ? unit : c_.unit->Goes() > 0.0f ? c_.unit->Before() : width, room = width < clear * 1.2f ? clear : width;
                 const Transformed fits(ui_.rt, D2D1::Matrix3x2F::Scale(std::min(1.0f, room / std::max(width, 1.0f)), 1.0f, {start, 0.0f}));
                 figure(digits, start, 1.0f);
+                if (apart) {
+                    const UnitPlace& place = c_.decimals->Place();
+                    figure(c_.decimals->Before(), start + place.Before(), place.Goes());
+                    figure(c_.decimals->Now(), start + place.At(), place.Comes());
+                }
             }
             if (!sign.empty()) figure(sign, start + unit, unitAlpha);
         }
         if (!detail) return DrawInWords(alpha);
-        const float valueEnd = glides_ ? unit + (sign.empty() ? 0.0f : WidthOf(ui_, sign, kFigurePx, kBold)) : WidthOf(ui_, value, kFigurePx, kBold);
+        const float valueEnd = glides_ ? unit + (sign.empty() ? 0.0f : WidthOf(ui_, sign, kFigurePx, kBold, true)) : WidthOf(ui_, value, kFigurePx, kBold, true);
         DrawAfterValue(*detail, start + valueEnd, unitAlpha, alpha);
     }
     // The unit, what comes after it and the note are smaller, on the value's baseline.
@@ -228,15 +246,18 @@ class CardPainter {
         }
         const float noteY = base - BaselineFromMiddle(ui_, 13, kBold);
         Text(ui_, detail.note, 13, kBold, D2D1::RectF(at + S(10), noteY - S(9), right_, noteY + S(9)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        Text(ui_, v_.age, 12, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(at + S(10), noteY - S(27), right_, noteY - S(9)), SystemColor::A(SystemColor::kSecondaryLabel, alpha),
+             DWRITE_TEXT_ALIGNMENT_TRAILING);
     }
-    // "Light rain" with its symbol, over the high and low.
+    // "Light rain" with its symbol, over the high and low. An old reading has its age there instead: that day may be over.
     void DrawInWords(float alpha) {
         const float from = middle_ - S(20);
-        const auto line = [&](const std::wstring& text, float x, float y) {
-            Text(ui_, text, 13, kBold, D2D1::RectF(x, top_ + S(y), right_, top_ + S(y + 17)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        const auto line = [&](const std::wstring& text, float x, float y, const D2D1_COLOR_F& ink) {
+            Text(ui_, text, 13, kBold, D2D1::RectF(x, top_ + S(y), right_, top_ + S(y + 17)), SystemColor::A(ink, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
         };
-        line(v_.headline, from, 34);
-        line(v_.highLow, middle_ - S(40), 51);
+        line(v_.headline, from, 34, White(1));
+        if (v_.age.empty()) line(v_.highLow, middle_ - S(40), 51, White(1));
+        else line(v_.age, middle_ - S(40), 51, SystemColor::kSecondaryLabel);
         const float words = std::min(WidthOf(ui_, v_.headline, 13, kBold), right_ - from), box = S(22);
         const int symbol = SymbolFor(v_.look);
         const float width = symbol >= 0 ? SymbolSize(symbol, box).width : box * 0.8f;
@@ -265,7 +286,6 @@ class CardPainter {
             if (mode >= 2 && (!hourCounts_[i] || mode == c_.mode)) DrawHourFigure(i, at, mode, alpha);
             if (mode == 0) DrawHourWeather(h, at, alpha);
             if (mode == 1) DrawHourRain(h, at, alpha);
-            if (mode == 2) InColumn(at, v_.imperial ? L"mph" : L"km/h", 10.5f, 31, 44, SystemColor::A(SystemColor::kSecondaryLabel, alpha));
         }
         ID2D1SolidColorBrush* line = mode >= 3 && !hours_.empty() ? ui_.Color(White(Fill::kLine * alpha)) : nullptr;
         for (int k = 0; line && k <= 2; ++k) {
@@ -313,7 +333,8 @@ class CardPainter {
         SymbolById(ui_, Around({at.middle, y}, box * 0.5f, box * 0.5f), symbol, alpha);
         InColumn(at, h.temp, 14, 52, 70, SystemColor::A(White(1), alpha));
     }
-    // A bar on a track marked in thirds (light, moderate, heavy), white for snow and blue for rain, over the chance.
+    // A bar on a track marked in thirds (light, moderate, heavy), white for snow and blue for rain, over how much it is.
+    // The unit is beside the total. The chance is among the conditions.
     void DrawHourRain(const HourView& h, const Column& at, float alpha) {
         const bool snow = h.chanceSnow > std::max(h.chanceRain, 0);
         const D2D1_COLOR_F tint = snow ? White(1) : kRainBlue;
@@ -332,27 +353,25 @@ class CardPainter {
                 ui_.rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(track.left, track.bottom - bar, track.right, track.bottom), ends, ends), b);
         }
 
-        const int chance = std::max({h.chanceRain, h.chanceSnow, 0});
-        const std::wstring percent = std::to_wstring(chance) + L"%";
-        if (chance == 0) return InColumn(at, percent, 10.5f, 55, 69, SystemColor::A(White(0.45f), alpha));
+        if (h.amount == L"0" || h.precipMm < 0) return InColumn(at, h.amount, 10.5f, 55, 69, SystemColor::A(SystemColor::kSecondaryLabel, alpha));
         // A snowflake (white) or drop (blue) leads the number, the pair centred.
         const int glyph = Symbol(snow ? Id::Snowflake : Id::Drop);
         const float box = S(snow ? 11.0f : 10.0f), width = SymbolSize(glyph, box).width, gap = S(2.5f), y = rowTop_ + S(62);
-        const float x = at.middle - (width + gap + WidthOf(ui_, percent, 10.5f, kBold)) * 0.5f;
+        const float x = at.middle - (width + gap + WidthOf(ui_, h.amount, 10.5f, kBold)) * 0.5f;
         SymbolById(ui_, Around({x + width * 0.5f, y}, box * 0.5f, box * 0.5f), glyph, alpha, &tint);
-        Text(ui_, percent, 10.5f, kBold, D2D1::RectF(x + width + gap, y - S(7), at.right + S(20), y + S(7)), White(alpha));
+        Text(ui_, h.amount, 10.5f, kBold, D2D1::RectF(x + width + gap, y - S(7), at.right + S(20), y + S(7)), White(alpha));
     }
 
     // Sunrise and sunset have a symbol where the others have their reading, and a word under it. Both only move and
     // change size. Over a graph there is no room for the word, so there it fades.
     void DrawEvents() {
-        const auto hasWord = [](int mode) { return mode < 3; };
+        const auto hasWord = [](int mode) { return mode < 2; };
         EventSpot& at = *c_.eventAt;
         at.y.To(c_.mode < 2 ? 33.5f : 25.0f, Springs::kSlide, 0.05f);
-        at.half.To(c_.mode < 3 ? 12.5f : 9.0f, Springs::kSlide, 0.05f);
+        at.half.To(c_.mode < 2 ? 12.5f : 9.0f, Springs::kSlide, 0.05f);
         const bool comes = changing_ && !hasWord(c_.prevMode), goes = changing_ && hasWord(c_.prevMode);
         if (hasWord(c_.mode)) {
-            const float y = c_.mode < 2 ? 61.5f : 39.5f, px = c_.mode == 0 ? kWord : kSmallWord;
+            const float y = 61.5f, px = c_.mode == 0 ? kWord : kSmallWord;
             if (comes && arriving_ <= 0.003f) at.wordY = y, at.wordPx = px;   // out of sight: nothing to come from
             at.wordY.To(y, Springs::kSlide, 0.05f);
             at.wordPx.To(px, Springs::kSlide, 0.02f);

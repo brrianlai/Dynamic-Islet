@@ -56,18 +56,32 @@ void AlertsWaitWhileTyping() {
     CHECK((ChooseActivities(Busy(), AllOn(), kNow) == Kinds{IslandKind::Media}));
     IslandKeys::active = false;
 }
+// Each kind of status has its own setting.
+void EachStatusHasItsSetting() {
+    AppState s;
+    s.alerts.Edit().status = {.active = true, .expiresAt = kNow + 1.0};
+    for (const auto& [kind, setting] : {std::pair{Alerts::StatusKind::Usb, &Settings::usbAlerts}, {Alerts::StatusKind::DoNotDisturb, &Settings::dndAlerts},
+                                        {Alerts::StatusKind::Airplane, &Settings::airplaneAlerts}, {Alerts::StatusKind::Charging, &Settings::batteryAlerts}}) {
+        s.alerts.Edit().status.kind = kind;
+        Settings settings;
+        settings.*setting = true;
+        CHECK(ChooseActivities(s, settings, kNow).front() == IslandKind::Status);
+        settings.*setting = false;
+        CHECK(ChooseActivities(s, settings, kNow).front() != IslandKind::Status);
+    }
+}
 // Over a full-screen app only the battery, reminders, and timers come up, and those can be turned off.
 void FewShowInFullScreen() {
     AppState s = Busy();
     Settings on = AllOn();
-    on.usbAlerts = true;
+    on.usbAlerts = on.dndAlerts = on.airplaneAlerts = true;
     const auto first = [&](const Settings& settings) { return ChooseActivities(s, settings, kNow).front(); };
     g_store.view.isFullscreen = true;
     for (const Alerts::StatusKind kind : {Alerts::StatusKind::BatteryLow, Alerts::StatusKind::LowPower, Alerts::StatusKind::Charging, Alerts::StatusKind::Charged}) {
         s.alerts.Edit().status.kind = kind;
         CHECK(first(on) == IslandKind::Status);               // Caps Lock and the sound output don't get in its way
     }
-    for (const Alerts::StatusKind kind : {Alerts::StatusKind::Bluetooth, Alerts::StatusKind::Usb}) {
+    for (const Alerts::StatusKind kind : {Alerts::StatusKind::Bluetooth, Alerts::StatusKind::Usb, Alerts::StatusKind::DoNotDisturb, Alerts::StatusKind::Airplane}) {
         s.alerts.Edit().status.kind = kind;
         CHECK(first(on) == IslandKind::Media);                // nor does the notification show
     }
@@ -215,6 +229,7 @@ int main() {
     TheMostPressingComesFirst();
     AlertsWaitWhileTyping();
     FewShowInFullScreen();
+    EachStatusHasItsSetting();
     SettingsAndTimeTakeThemOff();
     ASkippedSongStaysInThePill();
     ANewSongShowsItsTitle();

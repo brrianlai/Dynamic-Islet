@@ -50,7 +50,7 @@ void ResetLyricsNudge() {
 // Where every lyric view is in the song, in ms: the shown position plus the lookahead.
 // The lookahead stays on while paused, so pausing never pulls the lyrics back.
 int64_t LyricsPositionMs(const AppState& state) {
-    const double sec = ShownPositionSec(*state.media) + LyricsLookaheadSec();
+    const double sec = ShownPositionSec(*state.media) + LyricsLookaheadSec() * state.media->rate;
     return std::max<int64_t>(0, static_cast<int64_t>(sec * 1000.0));
 }
 

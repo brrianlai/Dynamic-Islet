@@ -60,7 +60,7 @@ class SongEnd {
     static constexpr double kAtEnd = 3.0, kFading = 15.0;
     static double LeftOf(const State& media, int64_t tick) {
         if (media.endTicks <= 0) return 0.0;   // it doesn't say: any end will do
-        return static_cast<double>(media.endTicks - media.positionTicks) / 1e7 - (media.playing.reported ? static_cast<double>(tick - media.lastUpdatedTicks) / 1000.0 : 0.0);
+        return static_cast<double>(media.endTicks - media.positionTicks) / 1e7 / media.rate - (media.playing.reported ? static_cast<double>(tick - media.lastUpdatedTicks) / 1000.0 : 0.0);
     }
     // Of the song as it was last seen.
     double Left(int64_t tick) const { return left_ - (playing_ ? static_cast<double>(tick - lookedAt_) / 1000.0 : 0.0); }

@@ -165,6 +165,7 @@ class PlayerWatch {
             next.repeatSupported = controls.IsRepeatEnabled();
             next.seekSupported = controls.IsPlaybackPositionEnabled();
         }
+        if (const auto rate = playback.PlaybackRate(); rate && rate.Value() >= 0.1 && rate.Value() <= 16.0) next.rate = rate.Value();   // some say 0 while paused
         if (const auto shuffle = playback.IsShuffleActive()) next.shuffle.reported = shuffle.Value();
         if (const auto repeat = playback.AutoRepeatMode()) next.repeat.reported = static_cast<int>(repeat.Value());
         next.title = properties.Title().c_str();
@@ -199,7 +200,7 @@ class PlayerWatch {
         next.endTicks = timeline.EndTime().count();
         // The report is as old as its stamp: count on from there.
         if (next.playing.reported && poll.stamp > 0 && next.endTicks > poll.rawPosition && poll.rawPosition >= 0) {
-            const int64_t age = (winrt::clock::now() - updated).count();
+            const int64_t age = static_cast<int64_t>(static_cast<double>((winrt::clock::now() - updated).count()) * next.rate);
             if (age > 0 && age < next.endTicks - poll.rawPosition) next.positionTicks += age;
         }
     }

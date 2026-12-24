@@ -54,17 +54,21 @@ std::vector<std::pair<std::wstring, bool>> SourcesOf(const std::vector<Session>&
     return sources;
 }
 
+// The session of an app, which may have several: the one that plays, or else the first.
+Session SessionOf(const std::vector<Session>& sessions, const std::wstring& id) {
+    Session paused{nullptr};
+    for (const Session& session : sessions) {
+        if (IdOf(session) != id) continue;
+        if (IsPlaying(session)) return session;
+        if (!paused) paused = session;
+    }
+    return paused;
+}
 // The one to show: `chosen` if it is there, playing or not. Else one that plays, first the one Windows calls current: that
 // is often a paused one of another player. Without any, the current one.
 Session SessionToShow(const std::vector<Session>& sessions, const Session& current, const std::wstring& chosen) {
     if (!chosen.empty()) {
-        Session paused{nullptr};   // an app may have several
-        for (const Session& session : sessions) {
-            if (IdOf(session) != chosen) continue;
-            if (IsPlaying(session)) return session;
-            if (!paused) paused = session;
-        }
-        if (paused) return paused;
+        if (const Session its = SessionOf(sessions, chosen)) return its;
     }
     if (IsPlaying(current)) return current;
     const auto playing = std::ranges::find_if(sessions, IsPlaying);

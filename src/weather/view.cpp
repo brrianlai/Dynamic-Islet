@@ -23,7 +23,7 @@ class View {
     std::wstring RainAlertLabel(const Snapshot& w, const Settings& settings, double now) {
         if (!settings.weather || !settings.weatherInPill || !settings.weatherRainNote || !w.hasData || now - w.lastUpdated > 3600.0) return {};
         if (w.precipMm >= 0.2) return {};   // already wet: the icon says so
-        const int nowMin = MinutesNow(w.utcOffsetMin);
+        const int nowMin = MinutesOf(w);
         for (int i = 0; i < w.hourCount; ++i) {
             const Snapshot::Hour& h = w.hours[size_t(i)];
             const int ahead = h.minutes - nowMin;
@@ -67,7 +67,7 @@ class View {
         return out;
     }
 
-    // How much rain or snow is expected in the hours of the strip, and when most of it falls. The chances are below.
+    // How much rain or snow is expected in the hours of the strip, and when most of it falls.
     Card::Detail RainOrSnow(const Snapshot& w, const Settings& settings) {
         const double total = w.ExpectedMm();
         Card::Detail d{.name = L"Precipitation", .value = RainAmount(total, settings.weatherFahrenheit)};
@@ -82,13 +82,21 @@ class View {
         return d;
     }
 
-    Card BuildCard(const AppState& state, const Settings& settings, bool hasWeather) {
+    // An old reading stays, with its age, when no newer one can be had. In that time some of its forecast is still to come.
+    static constexpr double kOldSec = 3600.0, kTooOldSec = 12 * 3600.0;
+
+    // `age`: of the reading, in seconds.
+    Card BuildCard(const AppState& state, const Settings& settings, bool hasWeather, double age) {
         using IslandWeather::DayPhase;
         Card v;
         v.loading = state.weather->requestFailed ? L"Weather unavailable. Retrying..." : L"Loading...";
         v.hasData = hasWeather;
         if (!hasWeather) return v;
-        const Snapshot& w = *state.weather;
+        Snapshot w = *state.weather;
+        if (age >= kOldSec) {
+            v.age = std::format(L"Updated {}h ago", static_cast<int>(age / 3600.0));
+            w.ForgetHoursUntil(MinutesOf(w));
+        }
         const bool imperial = settings.weatherFahrenheit;
         v.imperial = imperial;
         const auto deg = [imperial](double c) {
@@ -157,6 +165,7 @@ class View {
             hv.chanceRain = h.chanceRain;
             hv.chanceSnow = h.chanceSnow;
             hv.precipMm = h.precipMm;
+            hv.amount = RainAmount(h.precipMm < 0 ? -1 : 3.0 * h.precipMm, imperial);   // these add up to the total
             hv.windKmph = h.windKmph;
             hv.gustKmph = h.gustKmph;
             v.hours.push_back(hv);
@@ -165,9 +174,9 @@ class View {
         // Sunrise and sunset fall between the hours: their exact time,
         // the symbol, and the word where the temperature goes.
         if (!v.hours.empty() && w.sunriseMin >= 0 && w.sunsetMin > w.sunriseMin) {
-            const int nowMin = MinutesNow(w.utcOffsetMin);
+            const int nowMin = MinutesOf(w);
             const int lastMin = v.hours.back().minutes;
-            for (int day = 0; day < 2; ++day) {
+            for (int day = 0; day < 3; ++day) {
                 for (int e = 1; e <= 2; ++e) {
                     const int at = (e == 1 ? w.sunriseMin : w.sunsetMin) + day * 1440;
                     if (at <= nowMin || at >= lastMin) continue;
@@ -194,22 +203,25 @@ class View {
     GraphShape wxGraph_, wxGraphFrom_;   // as it was drawn last, and when the mode changed
     Figures wxFigures_, wxFiguresFrom_;
     UnitPlace wxUnit_;
+    Decimals wxDecimals_;
     std::array<Animated, 6> wxHourEnds_;
     EventSpot wxEventAt_;
     Card wxCard_, wxCardFrom_;   // as it was drawn last, and before the newest reading came
-    std::tuple<bool, double, bool, bool> wxReading_;
+    std::tuple<bool, double, bool, bool, std::wstring> wxReading_;
     double wxReadAt_ = -10.0;
 
     void Draw(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now, float scale) {
-        const bool hasWeather = state.weather->hasData && now - state.weather->lastUpdated < 3600.0;
+        const double age = now - state.weather->lastUpdated;
+        const bool hasWeather = state.weather->hasData && age < kTooOldSec;
+        if (hasWeather) DrawAgainAt(now + kOldSec - std::fmod(std::max(age, 0.0), kOldSec));   // when its age changes
         rect.right = std::max(rect.right, rect.left + MediaLayout::kExpandedWidth * scale);
         rect.bottom = std::max(rect.bottom, rect.top + MediaLayout::kExpandedHeight * scale);
-        Card view = BuildCard(state, settings, hasWeather);
+        Card view = BuildCard(state, settings, hasWeather, age);
 
         // The mode switch: the capsule springs to the chosen segment, the numbers count, the other texts crossfade and the graph bends.
         const bool here = wxSeen_.Here();
         // A new reading while it is on screen comes in over the old one.
-        const std::tuple reading{hasWeather, state.weather->lastUpdated, settings.weatherFahrenheit, settings.weatherFeelsLike};
+        const std::tuple reading{hasWeather, state.weather->lastUpdated, settings.weatherFahrenheit, settings.weatherFeelsLike, view.age};
         if (std::exchange(wxReading_, reading) != reading) {
             wxCardFrom_ = std::move(wxCard_);
             wxReadAt_ = here ? now : -10.0;
@@ -220,7 +232,7 @@ class View {
             wxMode_ = mode;
             wxSwapAt_ = now;
             wxFiguresFrom_ = wxFigures_;
-            if (here) wxUnit_.Changes();
+            if (here) wxUnit_.Changes(), wxDecimals_.Changes();
             wxGraphFrom_ = wxGraph_;   // it bends on from here, also when the last change was still under way
         }
         Chrome chrome;
@@ -231,6 +243,7 @@ class View {
         chrome.graphFrom = wxGraphFrom_;
         chrome.figuresFrom = wxFiguresFrom_;
         chrome.unit = &wxUnit_;
+        chrome.decimals = &wxDecimals_;
         chrome.hourEnds = &wxHourEnds_;
         chrome.eventAt = &wxEventAt_;
         chrome.mix = std::clamp(MotionSince(wxSwapAt_, now) / kChangeSec, 0.0f, 1.0f);
@@ -248,9 +261,10 @@ class View {
             KeepAnimating();
             Chrome old = chrome;   // with copies of what moves, which is only to move once in a frame
             UnitPlace unit = wxUnit_;
+            Decimals decimals = wxDecimals_;
             std::array<Animated, 6> hourEnds = wxHourEnds_;
             EventSpot eventAt = wxEventAt_;
-            old.unit = &unit, old.hourEnds = &hourEnds, old.eventAt = &eventAt;
+            old.unit = &unit, old.decimals = &decimals, old.hourEnds = &hourEnds, old.eventAt = &eventAt;
             DrawCard(core_.IslandUiFor(settings, scale), rect, wxCardFrom_, old);
         }
         {

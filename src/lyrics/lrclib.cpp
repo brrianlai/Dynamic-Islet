@@ -137,13 +137,23 @@ std::vector<Question> Questions(const Wanted& playing, const Wanted& clean) {
 struct Answer {
     Found lyrics;
     bool heard = true;   // false: LRCLIB couldn't be reached, so nothing found doesn't mean that there is nothing
+    bool over = false;   // another song plays by now, so it wasn't asked everything
 };
 
-Task<Answer> AskLrclib(Wanted playing) {
+// Whether the player has gone on to another song.
+bool IsOver(const Wanted& song) {
+    const auto state = CurrentState();
+    return state->media->title != song.title || state->media->artist != song.artist;
+}
+// `get` asks one question. Between two of them it looks whether anybody still wants to know: the next song waits for this.
+using Get = Task<HttpResult> (*)(std::wstring path);
+Task<HttpResult> GetFromLrclib(std::wstring path) { co_return co_await HttpGet(L"lrclib.net", std::move(path)); }
+Task<Answer> AskAll(Wanted playing, Get get) {
     Answer answer;
     for (const Question& question : Questions(playing, Cleaned(playing))) {
-        HttpResult reply = co_await HttpGet(L"lrclib.net", question.path);
-        if (!reply.IsDefinitive() && !co_await Pause(400)) reply = co_await HttpGet(L"lrclib.net", question.path);
+        if ((answer.over = IsOver(playing))) break;
+        HttpResult reply = co_await get(question.path);
+        if (!reply.IsDefinitive() && !IsOver(playing) && !co_await Pause(400)) reply = co_await get(question.path);
         answer.heard = reply.IsDefinitive();
         if (!answer.heard) break;
         if (reply.status == 200) Consider(reply.body, question.wanted, question.exact, answer.lyrics, question.sure);
@@ -151,5 +161,6 @@ Task<Answer> AskLrclib(Wanted playing) {
     }
     co_return answer;
 }
+Task<Answer> AskLrclib(Wanted playing) { return AskAll(std::move(playing), GetFromLrclib); }
 
 }  // namespace Lyrics

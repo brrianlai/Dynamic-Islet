@@ -25,10 +25,10 @@ namespace IdleStripLayout {
 // section is added on the LEFT of the normal pill: [clock | divider] then the
 // usual cover ... spectrum. MeasureMediaPill (sizer) and DrawMusicIsland (painter)
 // both read these so they cannot drift apart. With the option off the section
-// is 0 wide.
+// is 0 wide, and on the way there or back something in between.
 namespace MediaPillLayout {
     constexpr float kBaseWidth = 150.0f;    // no clock: the cover at one end, the waveform at the other
-    constexpr float kClockedWidth = 88.0f;  // beside the clock the two sit close together
+    constexpr float kClockedWidth = 96.0f;  // beside the clock the two sit close together
     constexpr float kTextLeft = 48.0f;      // the cover, before the lyrics or the title
     constexpr float kTextRight = 52.0f;     // the waveform, after them
     constexpr float kClockPadLeft = 14.0f;  // left edge -> clock text

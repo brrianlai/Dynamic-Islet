@@ -49,24 +49,34 @@ const struct OutputActivity : PassingAlert {
     void Dismiss() const override { Send(QuickDismissed{.output = true}); }
 } g_outputActivity;
 
-// Battery, Bluetooth and USB.
+// Battery, Bluetooth, USB, Do Not Disturb and airplane mode.
 const struct StatusActivity : PassingAlert {
     StatusActivity() : PassingAlert(IslandKind::Status, 50) {}
     static StatusKind Kind(const AppState& state) { return state.alerts->status.kind; }
-    bool Pressing(const AppState& state) const override { return !IsDevice(Kind(state)); }   // the battery
+    bool Pressing(const AppState& state) const override { return IsBattery(Kind(state)); }
+    static bool Wanted(StatusKind kind, const Settings& settings) {
+        switch (kind) {
+            case StatusKind::Bluetooth: return settings.bluetoothAlerts;
+            case StatusKind::Usb: return settings.usbAlerts;
+            case StatusKind::DoNotDisturb: return settings.dndAlerts;
+            case StatusKind::Airplane: return settings.airplaneAlerts;
+            default: return settings.batteryAlerts;
+        }
+    }
     bool Showing(const AppState& state, const Settings& settings, double now) const override {
         const StatusKind kind = Kind(state);
-        return (kind == StatusKind::Bluetooth ? settings.bluetoothAlerts : kind == StatusKind::Usb ? settings.usbAlerts : settings.batteryAlerts) &&
-               (IsLow(kind) || !InTheWay()) && Up(state.alerts->status, now);
+        return Wanted(kind, settings) && (IsLow(kind) || !InTheWay()) && Up(state.alerts->status, now);
     }
     D2D1_SIZE_F Size(const PillContext& c, bool) const override {
         if (IsLow(Kind(c.state))) return {330.0f, 80.0f};
+        if (IsMode(Kind(c.state))) return {210.0f, 42.0f};
         return {IsDevice(Kind(c.state)) ? IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->status.detail) : 250.0f, 42.0f};
     }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
         c.renderer.alerts_.DrawStatusPill(c.state, rect);
     }
     double Item(const AppState& state) const override { return state.alerts->status.changedAt; }
+    bool Pops(const AppState& state) const override { return !IsMode(Kind(state)) || state.alerts->status.on; }   // a mode only when it turns on
     bool MadeWay(const AppState& state, double now) const override { return InTheWay() && !IsLow(Kind(state)) && Up(state.alerts->status, now); }
     void Dismiss() const override { Send(QuickDismissed{.status = true}); }
     bool Clickable(const AppState& state) const override { return IsLow(Kind(state)); }
@@ -94,7 +104,7 @@ const struct NotificationActivity : PassingAlert {
     bool OnClick(const AppState& state, const Settings&, bool beside) const override {
         if (beside) return false;
         const NotificationSnapshot& from = state.alerts->notification;
-        // Not on g_slowWork: a player that doesn't answer would hold it up, with the notification gone already.
+        // Not on g_slowWork: another program that doesn't answer would hold it up, with the notification gone already.
         Tasks::Run([](std::wstring id, std::wstring app) -> Task<> {
             OpenNotificationApp(id, app);
             co_return;

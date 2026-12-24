@@ -34,21 +34,14 @@ struct StopwatchState {
     bool Active() const { return running || banked.count() > 0; }
 };
 
-enum class Repeat { Never, Daily, Weekdays, Weekly, Monthly };   // saved as numbers: new ones go at the end
-
 struct Reminder {
     int64_t id = 0;
     int64_t dueUnix = 0;         // UTC seconds
     std::wstring message;
     bool firing = false;         // on the island now, or waiting its turn; not saved
     double tickedAt = 0.0;       // ticked off in the list just now: it goes in a moment, unless it is unticked
-    Repeat repeat = Repeat::Never;
-    int64_t startUnix = 0;       // what the repeats count from. A snooze moves dueUnix and leaves this alone
-    bool removed = false;        // ... and it was cleared, not done: a repeating one goes too
+    bool removed = false;        // ... and it was cleared, not done
     int clearing = 0;            // with which others (State::clearings)
-
-    bool Leaves() const { return tickedAt > 0.0 && (removed || repeat == Repeat::Never); }
-    bool ComesBack() const { return tickedAt > 0.0 && !removed && repeat != Repeat::Never; }   // at its next time
 };
 
 // What waits for a tap on the island: a reminder that is due, or a timer that ran out.
@@ -101,7 +94,7 @@ struct TimerScrubbed { ToolMs length{0}; };   // the dial: what is left, or the 
 struct TimerCancelled {};
 struct StopwatchToggled {};
 struct StopwatchLapped {};              // a lap while it runs, a reset while it is stopped
-struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; Repeat repeat = Repeat::Never; };   // id 0: a new one
+struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; };   // id 0: a new one
 struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
 struct RemindersBroughtBack {};         // what was cleared last, one or all of them, while it is still there

@@ -30,4 +30,5 @@ namespace Springs {
     constexpr Spring kPop{0.40f, 0.56f};       // an icon that arrives
     constexpr Spring kSlide{0.40f, 0.90f};     // pages, words and rows that move aside
     constexpr Spring kLyrics{0.50f, 0.90f};    // lines and songs
+    constexpr Spring kGrow{0.44f, 0.74f};      // the island itself as it gets larger, and what moves along with that
 }

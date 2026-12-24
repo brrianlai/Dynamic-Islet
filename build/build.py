@@ -7,7 +7,8 @@
     python build/build.py --test     build and run the unit tests in tests/ (--quick: only those that need no screen,
                                      --x86: as 32-bit programs)
     python build/build.py --shots    draw the pictures in tests/shots again, after a change that is meant to show
-    python build/build.py --readmes  draw the readmes' pictures in docs/images again (the moving ones need ffmpeg)
+    python build/build.py --readmes  draw the readmes' pictures in docs/images again (the moving ones need ffmpeg).
+                                     Names after it (--readmes tabs weather-pages) draw only those
     python build/build.py --fuzz 60  feed the lyrics and weather parsers made-up input, for 60 seconds each
 
 Windhawk needs one source file, so the sources are plain text pieces that are
@@ -178,7 +179,7 @@ TESTS = {
     "tests/shots_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/shots_test.cpp": 8, "tests/loop_test.cpp": 15, "tests/clicks_test.cpp": 7}
+PARTS = {"tests/shots_test.cpp": 8, "tests/loop_test.cpp": 20, "tests/clicks_test.cpp": 7}
 
 def quick_tests():
     """Those that need no desktop, no graphics device and none of this PC's fonts."""
@@ -299,12 +300,22 @@ def run_fuzzers(seconds):
         return all(list(pool.map(run, FUZZ)))
 
 
-def draw_readmes():
-    """The readmes' pictures, and the moving ones from their frames."""
+def readme_pictures():
+    """The names of the readmes' pictures, still and moving, as tests/shots_test.cpp lists them."""
+    text = read("tests/shots_test.cpp")
+    stills = text.split("kReadmePictures[] = {", 1)[1].split("};", 1)[0]
+    return set(re.findall(r'", L"([\w-]+)"\}', stills)) | set(re.findall(r'\{Film\w+, L"([\w-]+)"\}', text))
+
+
+def draw_readmes(names=()):
+    """The readmes' pictures, and the moving ones from their frames. `names`: only these, or all without any."""
+    if unknown := sorted(set(names) - readme_pictures()):
+        print(f"No such picture: {', '.join(unknown)}. There are: {', '.join(sorted(readme_pictures()))}.")
+        return False
     films = os.path.join(tempfile.gettempdir(), "island-films")
     shutil.rmtree(films, ignore_errors=True)
     PARTS["tests/shots_test.cpp"] = 22   # the last fourteen are only for the readmes
-    return run_tests(["tests/shots_test.cpp"], ["--readmes"]) and join_films(films)
+    return run_tests(["tests/shots_test.cpp"], ["--readmes", *([f"--only={','.join(names)}"] if names else [])]) and join_films(films)
 
 
 def join_films(films):
@@ -325,7 +336,7 @@ def main():
     ap.add_argument("--quick", action="store_true", help="with --test: only the tests that need no screen")
     ap.add_argument("--x86", action="store_true", help="with --test: as 32-bit programs")
     ap.add_argument("--shots", action="store_true", help="draw the pictures in tests/shots again")
-    ap.add_argument("--readmes", action="store_true", help="draw the readmes' pictures in docs/images again")
+    ap.add_argument("--readmes", nargs="*", metavar="NAME", help="draw the readmes' pictures in docs/images again: those named, or all")
     ap.add_argument("--fuzz", type=int, metavar="SECONDS", help="fuzz the parsers that read from the internet")
     args = ap.parse_args()
 
@@ -334,8 +345,8 @@ def main():
         return 0 if run_tests(quick_tests() if args.quick else None, x86=args.x86) and sources_ok else 1
     if args.shots:
         return 0 if run_tests(["tests/shots_test.cpp"], ["--write"]) else 1
-    if args.readmes:
-        return 0 if draw_readmes() else 1
+    if args.readmes is not None:
+        return 0 if draw_readmes(args.readmes) else 1
     if args.fuzz:
         return 0 if run_fuzzers(args.fuzz) else 1
 

@@ -2,11 +2,7 @@
 
 A small island at the top or bottom of your screen that shows the time, the weather, and what's playing. Hover over it for music controls, your calendar, the forecast, timers, and more.
 
-![A message, a song with its lyrics, and the weather](../docs/images/island.webp)
-
-<!-- For Windhawk:
 ![A message, a song with its lyrics, and the weather](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/island.webp)
--->
 
 This is a fork of [Dynamic Island for Windows](https://windhawk.net/mods/dynamic-island-for-windows) by Himanshu and contributors.
 
@@ -20,23 +16,11 @@ This is a fork of [Dynamic Island for Windows](https://windhawk.net/mods/dynamic
 
 | Clock, weather, and battery | Rain on the way |
 | :---: | :---: |
-| ![The collapsed island with the time, the temperature, and the battery](../docs/images/closed-clock.png) | ![The collapsed island with a note that rain is coming](../docs/images/closed-rain.png) |
-
-<!-- For Windhawk:
-| Clock, weather, and battery | Rain on the way |
-| :---: | :---: |
 | ![The collapsed island with the time, the temperature, and the battery](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-clock.png) | ![The collapsed island with a note that rain is coming](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-rain.png) |
--->
 
-| Lyrics | Music and a timer |
-| :---: | :---: |
-| ![The collapsed island with a line of the lyrics](../docs/images/closed-lyrics.webp) | ![The collapsed island with music and a timer beside it](../docs/images/closed-timer.webp) |
-
-<!-- For Windhawk:
 | Lyrics | Music and a timer |
 | :---: | :---: |
 | ![The collapsed island with a line of the lyrics](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-lyrics.webp) | ![The collapsed island with music and a timer beside it](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-timer.webp) |
--->
 
 ### Expanded
 
@@ -57,31 +41,19 @@ Click the expanded island first, then use these keys:
 | Page Up and Page Down | Switch tabs |
 | Esc | Goes back, then returns the keyboard to your other apps |
 
-![Going through the player with the Tab key, the arrow keys, and Space](../docs/images/keyboard.webp)
-
-<!-- For Windhawk:
 ![Going through the player with the Tab key, the arrow keys, and Space](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/keyboard.webp)
--->
 
 ## Tabs
 
 Scroll or swipe over the expanded island to switch tabs. The dots on its right edge show which one you're on.
 
-![Switching between the tabs](../docs/images/tabs.webp)
-
-<!-- For Windhawk:
 ![Switching between the tabs](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/tabs.webp)
--->
 
 ### Clock
 
 The time and date, with up to three other time zones.
 
-![The clock tab with the time in Tokyo and London](../docs/images/clock.png)
-
-<!-- For Windhawk:
 ![The clock tab with the time in Tokyo and London](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/clock.png)
--->
 
 ### Media
 
@@ -91,78 +63,45 @@ Play, pause, skip, seek, shuffle, repeat, change the volume, or switch sound out
 - Hover over the app icon on the album art to switch to another app.
 - If the song has lyrics, open them with the button in the player. If they're synced, you can click a line to jump to it in players that support seeking.
 
-![The player, with its lyrics opening and closing](../docs/images/media.webp)
-
-<!-- For Windhawk:
 ![The player, with its lyrics opening and closing](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/media.webp)
--->
 
 ### Calendar
 
 The current month, with your upcoming reminders next to it.
 
-![The calendar with reminders](../docs/images/calendar.png)
-
-<!-- For Windhawk:
 ![The calendar with reminders](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/calendar.png)
--->
 
 ### Weather
 
-Current conditions and the forecast for the next few hours. Separate pages cover precipitation, wind, UV, humidity, visibility, and pressure.
+Current conditions and the forecast for the next few hours. Separate pages cover precipitation, wind, UV, humidity, visibility, and pressure. If the forecast can't be reached, the last one stays for up to 12 hours and shows how old it is.
 
-![Going through the weather pages](../docs/images/weather-pages.webp)
-
-<!-- For Windhawk:
 ![Going through the weather pages](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/weather-pages.webp)
--->
 
 ### Quick toggles
 
 Wi-Fi, Bluetooth, microphone, and sound, with sliders for brightness and volume.
 
-![Turning off Wi-Fi, muting the sound, and changing the brightness](../docs/images/quick-toggles.webp)
-
-<!-- For Windhawk:
 ![Turning off Wi-Fi, muting the sound, and changing the brightness](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/quick-toggles.webp)
--->
 
 ### Control centre
 
 A timer, a stopwatch, and reminders, plus shortcuts for screenshots and Calculator.
 
-- Reminders can repeat daily, on weekdays, weekly, or monthly.
 - Checked off a reminder by accident? Click its circle again within a few seconds to undo it.
 
 | Control centre | Timer |
 | :---: | :---: |
-| ![The control centre with a running timer](../docs/images/control-centre.png) | ![Setting, starting, pausing, and cancelling a timer](../docs/images/timer.webp) |
-
-<!-- For Windhawk:
-| Control centre | Timer |
-| :---: | :---: |
 | ![The control centre with a running timer](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/control-centre.png) | ![Setting, starting, pausing, and cancelling a timer](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/timer.webp) |
--->
 
-| Stopwatch | Reminders |
-| :---: | :---: |
-| ![Running the stopwatch and adding laps](../docs/images/stopwatch.webp) | ![The list of reminders](../docs/images/reminders.png) |
-
-<!-- For Windhawk:
 | Stopwatch | Reminders |
 | :---: | :---: |
 | ![Running the stopwatch and adding laps](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/stopwatch.webp) | ![The list of reminders](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/reminders.png) |
--->
 
 ### System
 
-CPU, GPU, memory, disk, and network usage, plus the battery if your PC has one.
+CPU, GPU, memory, disk, and network usage, plus the battery if your PC has one. The bars turn orange, then red, under heavy load.
 
-![Going through the system pages](../docs/images/system-pages.webp)
-
-<!-- For Windhawk:
 ![Going through the system pages](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/system-pages.webp)
--->
 
 ## Alerts
 
@@ -170,13 +109,9 @@ CPU, GPU, memory, disk, and network usage, plus the battery if your PC has one.
 - **Reminders and timers**: these stay on screen until you respond.
 - **Battery**: low, charging, fully charged, and low power mode.
 - **Devices**: a new sound output, or a Bluetooth or USB device connecting.
-- **Caps Lock**: on or off.
+- **Caps Lock, Do Not Disturb, and airplane mode**: when one turns on or off.
 
-![Alerts arriving one after another](../docs/images/alerts.webp)
-
-<!-- For Windhawk:
 ![Alerts arriving one after another](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/alerts.webp)
--->
 
 To dismiss an alert, drag it to the edge of the screen. You can turn off any type except reminders and timers, and choose how long the rest stay on screen.
 

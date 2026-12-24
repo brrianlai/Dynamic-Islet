@@ -75,51 +75,10 @@ Outcome Apply(State& s, StopwatchLapped&&, const ToolTime& now) {
     return {.changed = true};
 }
 
-// The first time after `after` in a series that began at `start`, at the same time of day. The 31st is the last day of a
-// shorter month.
-int64_t NextTime(int64_t start, Repeat repeat, int64_t after) {
-    if (repeat == Repeat::Never) return start;
-    const SYSTEMTIME first = LocalFromUnix(start);
-    const auto at = [&](SYSTEMTIME day) {
-        day.wHour = first.wHour;
-        day.wMinute = first.wMinute;
-        day.wSecond = first.wSecond;
-        day.wMilliseconds = 0;
-        return UnixFromLocal(day);
-    };
-    if (repeat == Repeat::Monthly) {
-        const SYSTEMTIME from = LocalFromUnix(std::max(start, after));
-        for (int month = from.wYear * 12 + from.wMonth - 1;; ++month) {
-            SYSTEMTIME day = first;
-            day.wYear = static_cast<WORD>(month / 12);
-            day.wMonth = static_cast<WORD>(month % 12 + 1);
-            day.wDay = static_cast<WORD>(std::min<int>(first.wDay, GetDaysInMonth(day.wYear, day.wMonth)));
-            if (const int64_t t = at(day); t > after) return t;
-        }
-    }
-    const int step = repeat == Repeat::Weekly ? 7 : 1;
-    // Near `after` in one go, then day by day.
-    int days = static_cast<int>(std::max<int64_t>(0, (after - start) / 86400 / step - 1)) * step;
-    for (;; days += step) {
-        const SYSTEMTIME day = AddDays(first, days);
-        if (repeat == Repeat::Weekdays && IsWeekend(day.wDayOfWeek)) continue;
-        if (const int64_t t = at(day); t > after) return t;
-    }
-}
-int64_t TimeAfterThis(const Reminder& r, int64_t now) { return NextTime(r.startUnix, r.repeat, std::max(now, r.dueUnix)); }
-
-// Done with it: a repeating one waits for its next time. False: it goes.
-bool StaysWhenDone(Reminder& r, int64_t now) {
-    if (r.removed || r.repeat == Repeat::Never) return false;
-    r.dueUnix = TimeAfterThis(r, now);
-    r.firing = false;
-    r.tickedAt = 0.0;
-    return true;
-}
 // The ones ticked off are saved as done right away, though they can still be unticked.
-SaveReminders ToSave(const State& s, const ToolTime& now) {
+SaveReminders ToSave(const State& s) {
     std::vector<Reminder> list = s.reminders;
-    std::erase_if(list, [&](Reminder& r) { return r.tickedAt > 0.0 && !StaysWhenDone(r, now.unix); });
+    std::erase_if(list, [](const Reminder& r) { return r.tickedAt > 0.0; });
     return {std::move(list)};
 }
 
@@ -127,15 +86,8 @@ Outcome Apply(State& s, ReminderSaved&& e, const ToolTime& now) {
     auto it = std::find_if(s.reminders.begin(), s.reminders.end(), [&](const Reminder& r) { return r.id == e.id; });
     if (it == s.reminders.end()) it = s.reminders.insert(it, {.id = s.nextId++});
     it->message = std::move(e.message);
-    // The form counts in minutes. With the same time and repeat, the series carries on as it was.
-    const bool moved = !it->firing && it->dueUnix / 60 != e.dueUnix / 60;   // on the island right now: it stays there
-    if (moved || it->repeat != e.repeat) {
-        it->repeat = e.repeat;
-        if (moved) it->dueUnix = e.dueUnix;
-        it->startUnix = it->dueUnix;
-        if (!it->firing) it->dueUnix = NextTime(it->startUnix, it->repeat, it->startUnix - 1);
-    }
-    return {.changed = true, .effects = {ToSave(s, now)}};
+    if (!it->firing) it->dueUnix = e.dueUnix;   // on the island right now: it stays there
+    return {.changed = true, .effects = {ToSave(s)}};
 }
 
 // They are saved as gone at once, and stay in the list for a moment like the ones ticked off. One that is on the island now
@@ -153,13 +105,13 @@ bool Remove(State& s, const ToolTime& now, const auto& which) {
 }
 Outcome Apply(State& s, ReminderDeleted&& e, const ToolTime& now) {
     if (!Remove(s, now, [&](const Reminder& r) { return r.id == e.id; })) return {};
-    return {.changed = true, .effects = {ToSave(s, now)}};
+    return {.changed = true, .effects = {ToSave(s)}};
 }
 
 // All that are coming up.
 Outcome Apply(State& s, RemindersCleared&&, const ToolTime& now) {
     if (!Remove(s, now, [](const Reminder&) { return true; })) return {};
-    return {.changed = true, .effects = {ToSave(s, now)}};
+    return {.changed = true, .effects = {ToSave(s)}};
 }
 Outcome Apply(State& s, RemindersBroughtBack&&, const ToolTime& now) {
     int last = 0;
@@ -168,7 +120,7 @@ Outcome Apply(State& s, RemindersBroughtBack&&, const ToolTime& now) {
     for (Reminder& r : s.reminders) {
         if (r.removed && r.clearing == last) r.removed = false, r.tickedAt = 0.0;
     }
-    return {.changed = true, .effects = {ToSave(s, now)}};
+    return {.changed = true, .effects = {ToSave(s)}};
 }
 
 // TimePassed takes it from there. One that is on the island now is answered there.
@@ -178,7 +130,7 @@ Outcome Apply(State& s, ReminderTicked&& e, const ToolTime& now) {
         r.tickedAt = r.tickedAt > 0.0 ? 0.0 : now.seconds;
         r.removed = false;
     }
-    return {.changed = true, .effects = {ToSave(s, now)}};
+    return {.changed = true, .effects = {ToSave(s)}};
 }
 
 // A timer that is up goes in front of the reminders, because it rings until it is stopped; the rest wait their turn.
@@ -212,12 +164,12 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
         if (e.snooze) {
             it->dueUnix = now.unix + e.snoozeMin * 60;
             it->firing = false;
-        } else if (!StaysWhenDone(*it, now.unix)) {
+        } else {
             s.reminders.erase(it);
         }
     }
     Outcome out{.changed = true, .effects = {Hush{}}};
-    if (!a.timer) out.effects.push_back(ToSave(s, now));
+    if (!a.timer) out.effects.push_back(ToSave(s));
     return out;
 }
 
@@ -240,7 +192,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
     if (e.reminders) {
         const double ticked = s.LastTick();
         const bool done = ticked > 0.0 && now.seconds - ticked >= kTickSec;
-        if (done) std::erase_if(s.reminders, [&](Reminder& r) { return r.tickedAt > 0.0 && !StaysWhenDone(r, now.unix); });
+        if (done) std::erase_if(s.reminders, [](const Reminder& r) { return r.tickedAt > 0.0; });
         bool due = false;
         for (Reminder& r : s.reminders) {
             if (r.firing || r.tickedAt > 0.0 || r.dueUnix > now.unix) continue;
@@ -248,7 +200,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
             QueueAlert(s, {.reminderId = r.id, .title = L"Reminder", .message = r.message.empty() ? L"Reminder" : r.message}, now);
             due = true;
         }
-        if (done) out.effects.push_back(ToSave(s, now));
+        if (done) out.effects.push_back(ToSave(s));
         const bool rings = std::any_of(out.effects.begin(), out.effects.end(), [](const Effect& effect) { return std::holds_alternative<Ring>(effect); });
         if (due && !rings) out.effects.push_back(Ring{.timer = false});   // two at once would cut each other off
     }
@@ -264,8 +216,8 @@ Outcome Apply(State& s, RemindersLoaded&& e, const ToolTime&) {
 
 // Reminder storage
 //
-// One line per reminder: id, due time and message, with tabs in between. A repeating one also has how often, and the time
-// it counts from.
+// One line per reminder: id, due time and message, with tabs in between. Reminders could repeat once, and
+// such a line has two more numbers, which are left out.
 std::wstring Escape(const std::wstring& s) {
     std::wstring out;
     for (wchar_t c : s) {
@@ -302,14 +254,8 @@ std::vector<Reminder> RemindersFrom(const std::wstring& text) {
         Reminder r;
         r.id = _wtoi64(line.substr(0, a).c_str());
         r.dueUnix = _wtoi64(line.substr(a + 1, b - a - 1).c_str());
-        const size_t c = line.find(L'\t', b + 1), d = c == std::wstring::npos ? c : line.find(L'\t', c + 1);
+        const size_t c = line.find(L'\t', b + 1);
         r.message = Unescape(line.substr(b + 1, c == std::wstring::npos ? c : c - b - 1));
-        if (d != std::wstring::npos) {
-            const int repeat = _wtoi(line.substr(c + 1, d - c - 1).c_str());
-            if (repeat > 0 && repeat <= static_cast<int>(Repeat::Monthly)) r.repeat = static_cast<Repeat>(repeat);
-            r.startUnix = _wtoi64(line.substr(d + 1).c_str());
-            if (r.startUnix <= 0 || r.startUnix > r.dueUnix) r.startUnix = r.dueUnix;
-        }
         if (r.id <= 0 || r.dueUnix <= 0 || r.dueUnix > kYear3000) continue;
         list.push_back(std::move(r));
     }
@@ -319,7 +265,6 @@ std::wstring TextOf(const std::vector<Reminder>& reminders) {
     std::wstring text;
     for (const Reminder& r : reminders) {
         text += std::to_wstring(r.id) + L"\t" + std::to_wstring(r.dueUnix) + L"\t" + Escape(r.message);
-        if (r.repeat != Repeat::Never) text += std::format(L"\t{}\t{}", static_cast<int>(r.repeat), r.startUnix);
         text += L"\n";
     }
     return text;

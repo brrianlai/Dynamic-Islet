@@ -56,8 +56,8 @@ void Renderer::PlaceCover(MusicFrame& m, const Settings& settings) {
     } else {
         cover_.artBadgeAlpha_ = 0.0f;
     }
-    // Without the clock its section is 0 wide.
-    if (settings.mediaPillClock && idleTextFormat_) m.clock = media_.MeasureMediaPill(settings);
+    // Without the clock its section is 0 wide. Beside an alert there is only room for the cover and the waveform.
+    if (!m.beside && idleTextFormat_) m.clock = media_.MeasureMediaPill(settings);
     const D2D1_RECT_F& rect = m.rect;
     const float left = rect.left + m.clock.sectionWidth + kPillCoverPadX, top = rect.top + kPillCoverPadY;
     m.pillCover = D2D1::RectF(left, top, left + kPillCoverSize, top + kPillCoverSize);
@@ -153,7 +153,7 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
 
     D2D1_RECT_F waveRect = D2D1::RectF(m.rect.right - 42.0f, cy - 10.0f,
                                        m.rect.right - 14.0f, cy + 10.0f);
-    wave_.Draw(state.media->playing.Shown(), cover_.Colours(), waveRect);
+    wave_.Draw(state.media->playing.Shown(), cover_.Colours(), waveRect, true);
 
     const float ringLeft = waveRect.left;
 
@@ -181,12 +181,13 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
         SYSTEMTIME local = {};
         GetLocalTime(&local);
         const std::wstring clockText = CollapsedTime(local, settings);
-        const float clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft;
+        // It comes in from the left behind the cover that makes way for it, and is seen once there is room for it.
+        const float seen = SmoothStep01(m.clock.shown * 2.0f - 1.0f), clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft - 0.35f * (m.clock.fullWidth - m.clock.sectionWidth);
         IslandUI::PillText(IslandUiFor(settings, 1.0f), clockText, D2D1::RectF(clockLeft, m.rect.top, clockLeft + m.clock.clockWidth, m.rect.bottom),
-                           SystemColor::A(SystemColor::kLabel, 0.96f));
+                           SystemColor::A(SystemColor::kLabel, 0.96f * seen));
 
         if (ID2D1SolidColorBrush* divider =
-                AcquireBrush(SystemColor::kSeparator)) {
+                AcquireBrush(SystemColor::A(SystemColor::kSeparator, seen))) {
             const float divX = clockLeft + m.clock.clockWidth + MediaPillLayout::kSlotGap;
             const float divW = MediaPillLayout::kDividerWidth, divH = Journey::kPillHeight * 0.5f - MediaPillLayout::kDividerInsetY;
             target_->FillRoundedRectangle(

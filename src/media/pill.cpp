@@ -3,7 +3,9 @@ namespace Media {
 
 struct MediaPillMetrics {
     float clockWidth = 0.0f;
-    float sectionWidth = 0.0f;   // clock + divider block on the left
+    float shown = 0.0f;          // 0..1, how much of that block there is: it comes and goes with the setting
+    float fullWidth = 0.0f;      // clock + divider block on the left, all of it
+    float sectionWidth = 0.0f;   // and as wide as it is now
 };
 
 // Collapsed-pill lyrics

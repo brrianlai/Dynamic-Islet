@@ -26,9 +26,11 @@ struct OutputSnapshot {
     double expiresAt = 0.0;
 };
 
-// Battery, Bluetooth and USB alerts.
-enum class StatusKind : uint8_t { BatteryLow, LowPower, Charging, Charged, Bluetooth, Usb };
+// Battery, Bluetooth, USB, Do Not Disturb and airplane mode alerts.
+enum class StatusKind : uint8_t { BatteryLow, LowPower, Charging, Charged, Bluetooth, Usb, DoNotDisturb, Airplane };
 constexpr bool IsDevice(StatusKind kind) { return kind == StatusKind::Bluetooth || kind == StatusKind::Usb; }
+constexpr bool IsMode(StatusKind kind) { return kind == StatusKind::DoNotDisturb || kind == StatusKind::Airplane; }   // what Windows turns on or off
+constexpr bool IsBattery(StatusKind kind) { return !IsDevice(kind) && !IsMode(kind); }
 // The large ones: what is left in the battery and what to do about it.
 constexpr bool IsLow(StatusKind kind) { return kind == StatusKind::BatteryLow || kind == StatusKind::LowPower; }
 struct StatusSnapshot {
@@ -38,6 +40,7 @@ struct StatusSnapshot {
     int percent = 0;              // the battery's charge, -1 without one
     double changedAt = 0.0;
     double expiresAt = 0.0;
+    bool on = false;              // a mode: turned on, or off
 };
 
 inline std::wstring BatteryTitle(int percent) { return std::format(L"{}% Battery", percent); }   // of the large ones
@@ -104,7 +107,7 @@ struct AlertsDismissed {};          // whatever is up, and the notifications tha
 
 struct CapsLockPressed { bool on = false; };
 struct OutputChanged { std::wstring name; };
-struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; };
+struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; bool on = false; };
 struct AlertTimesSet { Times times; };   // for the alerts from now on
 struct BatteryRead { Battery battery; };
 using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, CapsLockPressed, OutputChanged, StatusRaised, AlertTimesSet, BatteryRead>;

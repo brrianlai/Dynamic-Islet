@@ -27,6 +27,7 @@ struct State {
     int64_t positionTicks = 0;
     int64_t endTicks = 0;
     int64_t lastUpdatedTicks = 0;
+    double rate = 1.0;             // how fast it plays: 2 is twice as fast
     // Shuffle and repeat, when the player offers them (Spotify does; most browsers don't).
     bool shuffleSupported = false;
     bool repeatSupported = false;

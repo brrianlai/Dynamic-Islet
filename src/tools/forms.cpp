@@ -25,7 +25,6 @@ std::wstring DescribeDue(int64_t unix, const Settings& settings) {
 std::wstring DescribeDueShort(int64_t unix, const Settings& settings) {
     return EarlierDay(AddDays(Today(), 1), LocalFromUnix(unix)) ? DescribeDay(LocalFromUnix(unix)) : DescribeDue(unix, settings);
 }
-constexpr const wchar_t* kRepeatNames[] = {L"Never", L"Daily", L"Weekdays", L"Weekly", L"Monthly"};   // as in Repeat
 
 // A number of one or two digits, with a place for each. While it is typed into, the next key either fills a place or shows
 // that the number is complete.
@@ -77,10 +76,7 @@ struct ToolForm {
     bool carried = false;        // the keys came here by themselves, when the number before was complete
     bool unsent = false;         // a new reminder that is neither saved nor given up
     int offered = -1;            // the time of day it came with, in minutes, or -1
-    std::optional<SYSTEMTIME> series;            // of a repeating reminder that is being changed: when it began
-    Repeat seriesRepeat = Repeat::Never;
     bool dayPicked = false;      // by hand. Until then it is the next one on which the time is still to come
-    Repeat repeat = Repeat::Never;
     bool use12 = false, pm = false;
     double refusedAt = -10.0;    // Enter was pressed with nothing to start or save: the fields shake
     SYSTEMTIME picking{};        // the day the date picker is on; its month is the one shown
@@ -121,25 +117,24 @@ struct ToolForm {
     }
     int MinuteOfDay() const { return HourOfDay() * 60 + std::min(minutes.Value(), 59); }
     bool AsOffered() const { return !dayPicked && MinuteOfDay() == offered; }
-    bool Begun() const { return !message.text.empty() || repeat != Repeat::Never || !AsOffered(); }
+    bool Begun() const { return !message.text.empty() || !AsOffered(); }
     void SetDue(int64_t unix) {
         day = LocalFromUnix(unix);
         dayPicked = false;
         SetTimeOfDay(day.wHour, day.wMinute);
     }
-    // The next day on which that time is still to come, and that the repeat includes. `series`: when the one that is being
-    // changed began, for its weekday or its day of the month.
-    static SYSTEMTIME DayFor(int hour, int minute, Repeat repeat, int64_t now, const std::optional<SYSTEMTIME>& series = {}) {
-        SYSTEMTIME at = series ? *series : LocalFromUnix(now);
+    // The next day on which that time is still to come.
+    static SYSTEMTIME DayFor(int hour, int minute, int64_t now) {
+        SYSTEMTIME at = LocalFromUnix(now);
         at.wHour = static_cast<WORD>(hour);
         at.wMinute = static_cast<WORD>(minute);
         at.wSecond = at.wMilliseconds = 0;
-        return LocalFromUnix(NextTime(UnixFromLocal(at), series || repeat == Repeat::Weekdays ? repeat : Repeat::Daily, now));
+        return UnixFromLocal(at) > now ? at : AddDays(at, 1);
     }
     // Until a day is picked by hand it goes along with the time. Halfway through a number that isn't known yet.
     void Settle() {
-        if (series && repeat != seriesRepeat) series.reset(), dayPicked = true;   // another repeat begins on the day it shows
-        if (ForReminder() && !dayPicked && !Waiting()) day = DayFor(HourOfDay(), std::min(minutes.Value(), 59), repeat, UnixNowSeconds(), series);
+        if (!ForReminder() || dayPicked || Waiting()) return;
+        day = DayFor(HourOfDay(), std::min(minutes.Value(), 59), UnixNowSeconds());
     }
     // The clock was changed to 12 or 24 hours: the same time, the other way.
     void UseClock(bool twelve) {
@@ -212,7 +207,6 @@ void FocusNextField(int by) {
         for (int k = 0; k < kSoonCount; ++k) order.push_back(kSoonFirst + k);
         for (int k = 0; k < kDayCount; ++k) order.push_back(kDayRow + k);
         order.push_back(kDayLabel);
-        order.push_back(kRepeat);
     } else {
         order.push_back(kFieldSeconds);
     }
@@ -252,11 +246,6 @@ void OpenReminderForm(int64_t id, const Settings& settings) {
         g_form.message.Set(r.message);
         g_form.SetDue(r.dueUnix);
         g_form.dayPicked = !SameDay(g_form.day, Today());   // its day was picked, once
-        g_form.repeat = g_form.seriesRepeat = r.repeat;
-        if (r.repeat != Repeat::Never) {
-            g_form.series = LocalFromUnix(r.startUnix ? r.startUnix : r.dueUnix);
-            g_form.dayPicked = false;
-        }
     }
     FocusField(ToolHit::kFieldMessage);
 }
@@ -282,7 +271,7 @@ void SubmitForm() {
     if (!g_form.ForReminder()) {
         StartTimer(g_form.Length(), g_form.message.text);
     } else {
-        Do(ReminderSaved{g_form.reminderId, g_form.Due(), g_form.message.text, g_form.repeat});
+        Do(ReminderSaved{g_form.reminderId, g_form.Due(), g_form.message.text});
     }
     CloseForm();
 }
@@ -301,7 +290,6 @@ void PickDay(const SYSTEMTIME& day) {
 }
 // The reminder form's shortcuts: in 15 minutes, in an hour.
 void PickSoon(int which) {
-    g_form.series.reset();
     g_form.SetDue(UnixNowSeconds() + (which == 0 ? 15 : 60) * 60);   // the minute that the clock will show then
 }
 // The arrow keys on the row of days: they pick the one beside it. Past the last one that is in the calendar's place.
@@ -317,14 +305,6 @@ void StepDay(int by) {
     int k = 0;
     while (k < kDayCount && !SameDay(to, AddDays(today, k))) ++k;
     FocusField(k < kDayCount ? kDayRow + k : kDayLabel);
-}
-MenuItems RepeatItems() {
-    MenuItems items;
-    for (int i = 0; i < static_cast<int>(std::size(kRepeatNames)); ++i) {
-        const Repeat repeat = static_cast<Repeat>(i);
-        items.push_back({.label = kRepeatNames[i], .run = [repeat] { g_form.repeat = repeat; }, .checked = g_form.repeat == repeat});
-    }
-    return items;
 }
 void OpenDatePicker() {
     g_form.Tidy();
@@ -402,10 +382,6 @@ void WriteClipboardText(const std::wstring& text) {
 void SwapHalf() {
     g_form.pm = !g_form.pm;
     g_form.typedAt = NowSeconds();
-}
-void StepRepeat(int by) {
-    const int count = static_cast<int>(std::size(kRepeatNames));
-    g_form.repeat = static_cast<Repeat>((static_cast<int>(g_form.repeat) + by + count) % count);
 }
 
 void RunToolHit(int id, const Settings& settings);
@@ -540,16 +516,11 @@ void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
     if (number && NumberKey(key, ctrl)) return;
     if (half && key == VK_BACK) return TakeBack();
     if (half && key == VK_LEFT) return void(StepNumber(-1));
-    if (!f && !number && (key == VK_RETURN || key == VK_SPACE)) {
-        std::optional<MenuGoesUnder> place;   // for what it repeats
-        if (const HitRegion* at = RegionOf(g_store.hits.regions, {HitKind::Tool, g_form.focus})) place.emplace(*at);
-        return RunToolHit(g_form.focus, *CurrentSettings());
-    }
+    if (!f && !number && (key == VK_RETURN || key == VK_SPACE)) return RunToolHit(g_form.focus, *CurrentSettings());
     if (key == VK_UP || key == VK_DOWN || (!f && !half && (key == VK_LEFT || key == VK_RIGHT))) {
         const int by = key == VK_UP || key == VK_RIGHT ? 1 : -1;
         if (OnDays(g_form.focus)) StepDay(by);
         else if (half) SwapHalf();
-        else if (g_form.focus == ToolHit::kRepeat) StepRepeat(by);
         else g_form.Nudge(by);
         return;
     }
@@ -641,7 +612,7 @@ MenuItems LiveToolItems(LiveTool tool) {
     return items;
 }
 
-// On a reminder: clears that one, or brings it back. On the card that leads to them, or elsewhere on their page: all of them.
+// On a reminder: changes or clears that one, or brings it back. On the card that leads to them, or elsewhere on their page: all of them.
 MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
     if (!IslandLooksOpen(settings)) return {};
     const std::vector<Reminder> list = UpcomingReminders(Latest());
@@ -654,8 +625,15 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
         else if (id >= ToolHit::kUpcoming && id < ToolHit::kUpcoming + ToolHit::kUpcomingCount) row = id - ToolHit::kUpcoming;
     }
     if (row >= 0 && row < static_cast<int>(list.size()) && !list[row].firing) {
-        if (list[row].removed) return {{.label = L"Undo", .run = [which = list[row].id] { Do(ReminderTicked{which}); }}};
-        return {{.label = L"Clear reminder", .run = [which = list[row].id] { Do(ReminderDeleted{which}); }}};
+        if (list[row].tickedAt > 0.0) return {{.label = L"Undo", .run = [which = list[row].id] { Do(ReminderTicked{which}); }}};
+        MenuItems items = {{.label = L"Edit reminder", .run = [which = list[row].id] {
+            GoToTab(Tab::Control);
+            OpenReminderForm(which, *CurrentSettings());
+            g_store.view.clickExpanded = true;
+            g_store.view.openUntil = NowSeconds() + 5.0;   // the pointer is still where the menu was
+        }}};
+        items.push_back({.label = L"Clear reminder", .run = [which = list[row].id] { Do(ReminderDeleted{which}); }});
+        return items;
     }
     const bool card = tab == Tab::Control && g_ui.page == ToolPage::kGrid && id == ToolHit::kReminders;
     if (!(page || card)) return {};
@@ -694,9 +672,6 @@ void RunToolHit(int id, const Settings& settings) {
     else if (id == kAmPm) SwapHalf();
     else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
     else if (id == kReminderNew) OpenReminderForm(0, settings);
-    else if (id == kRepeat) {
-        OpenMenu(MenuPlace(), RepeatItems);
-    }
     else if (in(kUpcoming, kUpcomingCount)) {
         g_ui.page = ToolPage::kReminders;
         GoToTab(Tab::Control);

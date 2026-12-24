@@ -100,6 +100,20 @@ Task<T> Answered(winrt::Windows::Foundation::IAsyncOperation<T> asked) {
     else co_return T{};
 }
 
+// The same, but it waits `ms` at most, and an answer that takes longer is none: a player that hangs never answers.
+template <class T>
+Task<T> AnsweredWithin(winrt::Windows::Foundation::IAsyncOperation<T> asked, int ms) {
+    using winrt::Windows::Foundation::AsyncStatus;
+    if (asked) {
+        const auto done = std::make_shared<winrt::handle>(CreateEventW(nullptr, TRUE, FALSE, nullptr));   // the answer may come when nobody waits any more
+        asked.Completed([done](const auto&, AsyncStatus) { SetEvent(done->get()); });
+        if (co_await winrt::resume_on_signal(done->get(), std::chrono::milliseconds(ms))) co_return asked.GetResults();
+        asked.Cancel();
+    }
+    if constexpr (std::is_base_of_v<winrt::Windows::Foundation::IUnknown, T>) co_return T{nullptr};
+    else co_return T{};
+}
+
 // Waits without holding a thread. True if the mod is being unloaded: time to give up.
 Task<bool> Pause(int ms) {
     if (!Tasks::Stopping() && ms > 0) co_await winrt::resume_on_signal(Tasks::stopped.get(), std::chrono::milliseconds(ms));
@@ -115,6 +129,7 @@ class Signal {
     }
     void Set() { SetEvent(event_.get()); }
     void Clear() { ResetEvent(event_.get()); }
+    HANDLE Handle() const { return event_.get(); }   // for Windows to set
     static constexpr int kForGood = 0;
     // True if it was set, false when the time ran out.
     Task<bool> Wait(int ms = kForGood) {

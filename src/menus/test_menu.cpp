@@ -16,6 +16,10 @@ MenuItems TestAlertItems() {
     };
     add(L"Caps Lock on", settings->capsLock, [] { PostEvent(Alerts::CapsLockPressed{true}); });
     add(L"Caps Lock off", settings->capsLock, [] { PostEvent(Alerts::CapsLockPressed{false}); });
+    add(L"Do Not Disturb on", settings->dndAlerts, [] { Alerts::ShowMode(StatusKind::DoNotDisturb, true); });
+    add(L"Do Not Disturb off", settings->dndAlerts, [] { Alerts::ShowMode(StatusKind::DoNotDisturb, false); });
+    add(L"Airplane mode on", settings->airplaneAlerts, [] { Alerts::ShowMode(StatusKind::Airplane, true); });
+    add(L"Airplane mode off", settings->airplaneAlerts, [] { Alerts::ShowMode(StatusKind::Airplane, false); });
     items.push_back(MenuLine());
     add(L"Low battery", settings->batteryAlerts, [] { Alerts::ShowLowBattery(20); });
     add(L"Very low battery", settings->batteryAlerts, [] { Alerts::ShowLowBattery(10); });

@@ -62,8 +62,9 @@ class ScrollingText {
     // it over. A title that hasn't been on screen for a moment starts from its beginning again.
     float TitleTrips(const std::wstring& text, double now) {
         IDWriteTextFormat* format = canvas_.mediaTitleFormat_.Get();
-        if (text != titleScroll_.text || format != titleScroll_.format || now - titleScroll_.drawnAt > 0.5) {
-            titleScroll_ = TitleScroll{text, format, now, now, 0.0f};
+        const bool here = titleScroll_.seen.Here(0.5);   // while it rests no frames are drawn
+        if (text != titleScroll_.text || format != titleScroll_.format || !here) {
+            titleScroll_ = {.text = text, .format = format, .startedAt = now, .seen = titleScroll_.seen};
             ComPtr<IDWriteTextLayout> layout;
             DWRITE_TEXT_METRICS m{};
             if (format && SUCCEEDED(canvas_.dwriteFactory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format,
@@ -72,15 +73,21 @@ class ScrollingText {
             }
             titleScroll_.trip = m.widthIncludingTrailingWhitespace + kMarqueeGap;
         }
-        titleScroll_.drawnAt = now;
         return MarqueeTravel(now - titleScroll_.startedAt, kTitleSpeed) / titleScroll_.trip;
+    }
+    // Asks for the next picture of a text that goes round: none while it rests at its start, and few, as it is slow.
+    static void KeepScrolling(double startedAt, double now) {
+        if (ReduceMotion()) return;
+        if (now - startedAt < kMarqueeHold) DrawAgainAt(startedAt + kMarqueeHold);
+        else KeepAnimatingGently();
     }
     static constexpr float kMarqueeGap = 40.0f;   // between the end of a scrolling text and its start coming round
     struct TitleScroll {
         std::wstring text;
         IDWriteTextFormat* format = nullptr;
-        double startedAt = 0.0, drawnAt = -10.0;
+        double startedAt = 0.0;
         float trip = kMarqueeGap;   // px from one start to the next, at the player's size
+        Presence seen;
     } titleScroll_;
 
     // Soft black edges for scrolling text on the island (0..1 strength each side).
@@ -169,7 +176,7 @@ class ScrollingText {
             const float cutLeft = Clamp(std::min(cache.offset, width - cache.offset) / (10.0f * look.px), 0.0f, 1.0f);
             const float cutRight = Clamp((end - (rect.right - rect.left)) / edge, 0.0f, 1.0f);
             DrawMarqueeEdges(rect, rect.top, rect.bottom, std::max(cache.moved * look.scrolls, cutLeft), std::max(look.scrolls, cutRight), edge);
-            if (!ReduceMotion()) KeepAnimating();  // keep scrolling even while nothing else animates
+            if (look.mode != Marquee::Frozen) KeepScrolling(look.mode == Marquee::Title ? titleScroll_.startedAt : cache.startedAt, now);
         }
         canvas_.target_->PopAxisAlignedClip();
     }

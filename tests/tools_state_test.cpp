@@ -171,59 +171,13 @@ int64_t At(int year, int month, int day, int hour, int minute = 0) {
     t.wHour = static_cast<WORD>(hour), t.wMinute = static_cast<WORD>(minute);
     return UnixFromLocal(t);
 }
-void RepeatsLandOnTheRightDay() {
-    using Tools::Repeat;
-    const int64_t friday = At(2026, 12, 18, 9);
-    CHECK(Tools::NextTime(friday, Repeat::Daily, friday) == At(2026, 12, 19, 9));
-    CHECK(Tools::NextTime(friday, Repeat::Weekdays, friday) == At(2026, 12, 21, 9));
-    CHECK(Tools::NextTime(friday, Repeat::Weekly, friday) == At(2026, 12, 25, 9));
-    CHECK(Tools::NextTime(friday, Repeat::Monthly, friday) == At(2027, 1, 18, 9));
-    // The PC was off for a while: on to the next one still to come, at the same time of day in summer too.
-    CHECK(Tools::NextTime(friday, Repeat::Daily, At(2027, 7, 10, 12)) == At(2027, 7, 11, 9));
-    CHECK(Tools::NextTime(friday, Repeat::Weekly, At(2036, 1, 1, 0)) == At(2036, 1, 4, 9));
-    // The 31st is the last day of a shorter month, and the 31st again after it.
-    const int64_t last = At(2027, 1, 31, 8);
-    CHECK(Tools::NextTime(last, Repeat::Monthly, last) == At(2027, 2, 28, 8));
-    CHECK(Tools::NextTime(last, Repeat::Monthly, At(2027, 2, 28, 8)) == At(2027, 3, 31, 8));
-}
-void ARepeatingReminderComesBack() {
-    Bench b;
-    b.now.unix = At(2026, 12, 18, 8);
-    b.Send(Tools::ReminderSaved{0, At(2026, 12, 18, 9), L"pills", Tools::Repeat::Daily});
-    CHECK(Rang(b.Wait(3600), false));
-    b.Send(Tools::AlertAnswered{true, 10});                       // a snooze doesn't move the ones after it
-    CHECK(b.S().reminders[0].dueUnix == b.now.unix + 600);
-    CHECK(Rang(b.Wait(600), false));
-    CHECK(Saved(b.Send(Tools::AlertAnswered{false, 10})));
-    CHECK(b.S().reminders.size() == 1 && b.S().reminders[0].dueUnix == At(2026, 12, 19, 9) && !b.S().reminders[0].firing);
-    b.Send(Tools::ReminderTicked{1});                             // done early: the next one is the day after
-    b.Wait(static_cast<int>(Tools::kTickSec) + 1);
-    CHECK(b.S().reminders.size() == 1 && b.S().reminders[0].dueUnix == At(2026, 12, 20, 9) && b.S().reminders[0].tickedAt == 0.0);
-    b.Send(Tools::ReminderSaved{1, At(2026, 12, 20, 9), L"other", Tools::Repeat::Never});
-    b.Send(Tools::ReminderTicked{1});
-    b.Wait(static_cast<int>(Tools::kTickSec) + 1);
-    CHECK(b.S().reminders.empty());
-}
-void ChangingTheWordsKeepsTheSeries() {
-    Bench b;
-    b.now.unix = At(2027, 2, 20, 8);
-    b.Send(Tools::RemindersLoaded{{{.id = 1, .dueUnix = At(2027, 2, 28, 8), .message = L"rent", .repeat = Tools::Repeat::Monthly, .startUnix = At(2027, 1, 31, 8)}}});
-    b.Send(Tools::ReminderSaved{1, At(2027, 2, 28, 8), L"the rent", Tools::Repeat::Monthly});
-    CHECK(b.S().reminders[0].message == L"the rent" && b.S().reminders[0].startUnix == At(2027, 1, 31, 8));
-    // Weekdays from a Saturday start on the Monday.
-    b.Send(Tools::ReminderSaved{0, At(2027, 2, 27, 8), L"work", Tools::Repeat::Weekdays});
-    CHECK(b.S().reminders[1].dueUnix == At(2027, 3, 1, 8));
-}
-void RepeatsAreSaved() {
-    std::vector<Tools::Reminder> list(2);
-    list[0] = {.id = 1, .dueUnix = 1767225600, .message = L"a\tb", .repeat = Tools::Repeat::Weekly, .startUnix = 1767000000};
-    list[1] = {.id = 2, .dueUnix = 1767225600, .message = L"once"};
-    const std::vector<Tools::Reminder> back = Tools::RemindersFrom(Tools::TextOf(list));
-    CHECK(back.size() == 2 && back[0].message == L"a\tb" && back[0].repeat == Tools::Repeat::Weekly && back[0].startUnix == 1767000000);
-    CHECK(back[1].message == L"once" && back[1].repeat == Tools::Repeat::Never);
+void RemindersAreSaved() {
+    const std::vector<Tools::Reminder> back = Tools::RemindersFrom(Tools::TextOf({{.id = 1, .dueUnix = 1767225600, .message = L"a\tb"}, {.id = 2, .dueUnix = 1767225600, .message = L"once"}}));
+    CHECK(back.size() == 2 && back[0].message == L"a\tb" && back[1].message == L"once" && back[1].dueUnix == 1767225600);
     CHECK(Tools::RemindersFrom(L"3\t99999999999999\tbroken\n").empty());   // no such date
-    const std::vector<Tools::Reminder> odd = Tools::RemindersFrom(L"3\t1767225600\tx\t99\t5\n");
-    CHECK(odd.size() == 1 && odd[0].message == L"x" && odd[0].repeat == Tools::Repeat::Never);
+    // One that used to repeat is there once, when it was due next, and is saved like the others.
+    const std::vector<Tools::Reminder> old = Tools::RemindersFrom(L"3\t1767225600\tbins\t3\t1767000000\n");
+    CHECK(old.size() == 1 && old[0].message == L"bins" && old[0].dueUnix == 1767225600 && Tools::TextOf(old) == L"3\t1767225600\tbins\n");
 }
 // Several ticked off in a row leave together, so no row moves under the pointer. They are saved as done at once.
 void TickedOnesLeaveTogether() {
@@ -244,7 +198,7 @@ void TickedOnesLeaveTogether() {
 // the last thing that was done: the one that was cleared, or all of them. Once more goes back another step.
 void ClearedOnesCanComeBack() {
     Bench b;
-    for (const wchar_t* text : {L"a", L"b", L"c"}) b.Send(Tools::ReminderSaved{0, b.now.unix + 9000, text, Tools::Repeat::Daily});
+    for (const wchar_t* text : {L"a", L"b", L"c"}) b.Send(Tools::ReminderSaved{0, b.now.unix + 9000, text});
     const Outcome one = b.Send(Tools::ReminderDeleted{2});
     CHECK(Saved(one) && Asked<Tools::SaveReminders>(one)->list.size() == 2 && b.S().reminders.size() == 3 && b.S().reminders[1].removed);
     const Outcome all = b.Send(Tools::RemindersCleared{});
@@ -268,10 +222,7 @@ void ClearedOnesCanComeBack() {
 }
 
 int main() {
-    RepeatsLandOnTheRightDay();
-    ARepeatingReminderComesBack();
-    ChangingTheWordsKeepsTheSeries();
-    RepeatsAreSaved();
+    RemindersAreSaved();
     TickedOnesLeaveTogether();
     ClearedOnesCanComeBack();
     OldRemindersStillLoad();

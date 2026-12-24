@@ -39,15 +39,27 @@ size_t NumberEnd(const std::wstring& s) {
     while (digit(i) || (i < s.size() && (s[i] == L',' || s[i] == L'.') && digit(i + 1))) ++i;
     return i;
 }
-// `t` of the way from one number to another, with as many decimals as that one and without a sign. Empty if either isn't
-// a number.
+// `t` of the way from one number to another, without a sign. Decimals count by themselves, from .00 if there were none, and
+// come and go one by one: "9" on its way to "0.57" is "7.1" and "2.43", and never "2.99". Empty if either isn't a number.
 std::wstring Counted(const std::wstring& from, const std::wstring& to, float t) {
-    const size_t fromEnd = NumberEnd(from), toEnd = NumberEnd(to);
-    if (!fromEnd || !toEnd) return {};
-    const auto read = [](std::wstring s) { return std::erase(s, L','), std::wcstod(s.c_str(), nullptr); };
-    const double a = read(from.substr(0, fromEnd)), b = read(to.substr(0, toEnd)), value = a + (b - a) * t;
-    const size_t point = to.substr(0, toEnd).find(L'.');
-    const int decimals = point == std::wstring::npos ? 0 : static_cast<int>(toEnd - point - 1);
+    struct Number { double value = 0.0; int decimals = 0; };
+    const auto read = [](std::wstring s) -> std::optional<Number> {
+        s.resize(NumberEnd(s));
+        if (s.empty()) return {};
+        std::erase(s, L',');
+        const size_t point = s.find(L'.');
+        return Number{std::wcstod(s.c_str(), nullptr), point == s.npos ? 0 : static_cast<int>(s.size() - point - 1)};
+    };
+    const auto a = read(from), b = read(to);
+    if (!a || !b) return {};
+    t = std::clamp(t, 0.0f, 1.0f);
+    const int decimals = static_cast<int>(std::lround(std::lerp(static_cast<float>(a->decimals), static_cast<float>(b->decimals), t)));
+    double value = std::lerp(a->value, b->value, static_cast<double>(t));
+    if (a->decimals + b->decimals > 0 && a->value >= 0.0 && b->value >= 0.0) {
+        const double whole = std::round(std::lerp(std::floor(a->value), std::floor(b->value), static_cast<double>(t))), steps = std::pow(10.0, decimals);
+        const double part = std::lerp(a->value - std::floor(a->value), b->value - std::floor(b->value), static_cast<double>(t));
+        value = whole + std::floor(part * steps + 1e-6) / steps;   // cut off rather than rounded, or .97 would add one to the whole
+    }
     std::wstring out = std::format(L"{:.{}f}", std::fabs(value) < 0.5 * std::pow(10.0, -decimals) ? 0.0 : value, decimals);
     const size_t whole = std::min(out.find(L'.'), out.size());
     if (whole > (out[0] == L'-' ? 4u : 3u)) out.insert(whole - 3, L",");
@@ -70,7 +82,8 @@ struct UnitPlace {
     }
     // `end`: where it belongs. `lengthIn(sec)`: how long the number will be that much later.
     template <class LengthIn>
-    void Step(float end, const LengthIn& lengthIn) {
+    void Step(float end, const LengthIn& lengthIn, float soonest = 0.07f) {
+        soonest_ = soonest;
         if (std::exchange(fresh_, false) && !(same_ && std::fabs(end - at_) < 0.1f)) {
             goneFrom_ = Comes();
             before_ = at_;
@@ -89,13 +102,17 @@ struct UnitPlace {
     }
     float At() const { return at_; }
     float Before() const { return before_; }
+    // How long after the change the new one starts to come, in seconds.
+    float StartsAfter() const { return std::max(clearAt_, soonest_); }
     // How much there is to see of the new one, and of the one before.
-    float Comes() const { return SmoothStep01((MotionSince(since_, g_frame.now) - std::max(clearAt_, 0.07f)) / 0.18f); }
+    float Comes() const { return SmoothStep01((MotionSince(since_, g_frame.now) - StartsAfter()) / 0.18f); }
     float Goes() const { return goneFrom_ * (1.0f - SmoothStep01(MotionSince(since_, g_frame.now) / kGoes)); }
+    // How long it has been coming.
+    float ComingFor() const { return std::max(0.0f, MotionSince(since_, g_frame.now) - StartsAfter()); }
 
    private:
     static constexpr float kLooks = 0.5f;   // a number counts for a little less
-    float at_ = 0.0f, clearAt_ = 0.0f, goneFrom_ = 1.0f;   // seconds after since_
+    float at_ = 0.0f, clearAt_ = 0.0f, soonest_ = 0.07f, goneFrom_ = 1.0f;   // the second and third in seconds after since_
     float before_ = 0.0f;
     double since_ = -10.0;
     bool fresh_ = false, same_ = false;
@@ -107,6 +124,56 @@ float WaitsForUnit(float mix, bool longer, float seconds) {
     const float waits = longer ? UnitPlace::kGoes / seconds : 0.0f;
     return std::max(0.0f, (mix - waits) / (1.0f - waits));
 }
+
+// The decimals of a large number that counts to one with others: "9" to "0.57". As part of the number they would come and go
+// digit by digit, which looks jumpy. So only the whole number counts. The decimals before fade where they were, and the
+// new ones come up where they belong and count from .00.
+struct Decimals {
+    static std::wstring Whole(const std::wstring& s) { return s.substr(0, std::min(s.find(L'.'), NumberEnd(s))); }
+    static std::wstring Part(const std::wstring& s) {
+        const size_t end = NumberEnd(s), point = std::min(s.find(L'.'), end);
+        return s.substr(point, end - point);
+    }
+    void Changes() { fresh_ = true; }
+    // `counts`: the number is on its way. `wholeAt(sec)`: the whole number that much later. Says whether they are on their own.
+    template <class Width, class WholeAt>
+    bool Step(const std::wstring& from, const std::wstring& to, bool counts, const Width& width, const WholeAt& wholeAt) {
+        const float place = width(to.substr(0, NumberEnd(to))) - width(Part(to));
+        if (std::exchange(fresh_, false)) {
+            before_ = Part(from), after_ = Part(to);
+            apart_ = counts && NumberEnd(from) && NumberEnd(to) &&
+                     (before_.size() != after_.size() || (!after_.empty() && Whole(from).size() != Whole(to).size()));
+            if (apart_) place_.Changes();
+        }
+        apart_ = apart_ && (counts || place_.Comes() < 1.0f || (!after_.empty() && place_.ComingFor() < kCounts));
+        if (apart_) KeepAnimating();
+        if (apart_) place_.Step(place, [&](float sec) { return width(wholeAt(sec)); }, UnitPlace::kGoes);   // the unit before may have been there
+        else place_.Put(place);
+        return apart_;
+    }
+    bool Apart() const { return apart_; }
+    // The new ones as they are now. Empty until there is something to see of them.
+    std::wstring Now() const {
+        if (after_.empty() || place_.Comes() <= 0.0f) return {};
+        const float left = 1.0f - std::min(1.0f, place_.ComingFor() / kCounts);
+        return Counted(L"0" + std::wstring(1, L'.') + std::wstring(after_.size() - 1, L'0'), L"0" + after_, 1.0f - left * left).substr(1);
+    }
+    const std::wstring& Before() const { return before_; }
+    const UnitPlace& Place() const { return place_; }
+    // How long the whole number and its decimals are, `sec` from the change on.
+    template <class Width>
+    float LengthAt(float sec, float whole, const Width& width) const {
+        if (sec < UnitPlace::kGoes && !before_.empty()) whole = std::max(whole, place_.Before() + width(before_));
+        if (sec >= place_.StartsAfter() && !after_.empty()) whole = std::max(whole, place_.At() + width(after_));
+        return whole;
+    }
+
+   private:
+    static constexpr float kCounts = 0.34f;   // seconds
+    UnitPlace place_;
+    std::wstring before_, after_;
+    bool fresh_ = false, apart_ = false;
+};
 
 // Where a point of a graph is, 0..1. The first and the last stay at its ends.
 float PlaceOf(size_t step, float shift) {

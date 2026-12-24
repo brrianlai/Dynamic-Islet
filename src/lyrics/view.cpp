@@ -42,7 +42,7 @@ struct LyricsListLook {
 // fades out and drifts up while the new content fades in and rises into place.
 struct LyricsSwap {
     std::wstring key;
-    int curKind = -1;  // last frame: 0 list, 1 message
+    int curKind = -1;  // last frame: 0 list, 1 message, 2 spinner
     std::wstring curMsg;
     D2D1_COLOR_F curMsgColor{};
     D2D1_RECT_F curMsgRect{};
@@ -53,7 +53,10 @@ struct LyricsSwap {
     D2D1_RECT_F prevMsgRect{};
     LyricList prevList;
     LyricsListLook prevLook;
-    double at = -10.0;
+    float spinner = 0.0f, prevSpinner = 0.0f;   // how much of it there was, 0..1
+    D2D1_RECT_F spinnerRect{};
+    // Since when each of them comes or goes. Lyrics may be found before what the spinner took over from has gone.
+    double at = -10.0, prevAt = -10.0, spinnerAt = -10.0;
 };
 
 // Every lyrics surface: the lyrics pane and the collapsed-pill line, plus their
@@ -343,15 +346,16 @@ class View {
         float swapDy = 0.0f;
         const float swapIn = BeginLyricsSwap(lyricsPaneSwap_, lyricsPane_, ui, swapKey, now, !fresh, swapDy);
         const RenderCore::Fade swapFade(core_, swapIn);
-        const Transformed swapMoved(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, swapDy));
-        if (loading || none) {
-            const std::wstring text = loading ? std::wstring(L"Loading lyrics")
-                                      : std::wstring(state.lyrics->instrumental && matched ? L"Instrumental" : L"Lyrics not available");
-            const D2D1_COLOR_F color = loading ? IslandUI::White(kShimmerBaseAlpha) : SystemColor::kSecondaryLabel;
-            if (loading) DrawShimmerText(ui, text, 15, msg, now);
-            else IslandUI::Text(ui, text, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, msg, color, DWRITE_TEXT_ALIGNMENT_CENTER);
-            NoteLyricsMessage(lyricsPaneSwap_, text, color, msg);
-            if (loading) KeepAnimating();
+        const Transformed swapMoved(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, loading ? 0.0f : swapDy));   // the spinner grows in place
+        if (loading && !ReduceMotion()) {
+            DrawSpinner(msg, 1.0f, swapIn, now);
+            lyricsPaneSwap_.curKind = 2;
+            lyricsPaneSwap_.spinnerRect = msg;
+            lyricsPaneSwap_.spinner = swapIn;
+        } else if (loading || none) {   // a spinner that stands still would look stuck, so then it is said in words
+            const std::wstring text = loading ? L"Loading lyrics" : state.lyrics->instrumental && matched ? L"Instrumental" : L"Lyrics not available";
+            IslandUI::Text(ui, text, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, msg, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
+            NoteLyricsMessage(lyricsPaneSwap_, text, SystemColor::kSecondaryLabel, msg);
         } else {
             const ListType type{1.0f, LyricsPaneLayout::kLinePx, LyricsPaneLayout::kArtLeft, LyricsPaneLayout::kLineTop, 12.0f};
             DrawLyricList(lyricsPane_, state, zone, settings, now, type, !fresh);
@@ -496,7 +500,7 @@ class View {
             cycle = line.width + ScrollingText::kMarqueeGap;
             scrolled = core_.titles_.TitleTrips(line.text, now) * cycle;
             x = area.left - std::fmod(scrolled, cycle);
-            if (!ReduceMotion()) KeepAnimating();
+            core_.titles_.KeepScrolling(core_.titles_.titleScroll_.startedAt, now);
         } else if (over > 0.0f && index >= 0) {
             // On a spring, which evens out the letters' steps and any correction of the position.
             scrolled = Clamp(collapsedLyricPan_.To(CollapsedPan(state, index, posMs, room, over, wipe), 0.6f), 0.0f, over);
@@ -507,6 +511,7 @@ class View {
         line.seen = change.newSeen * (line.isTitle ? 0.90f : 0.97f);
         const float opacity = alpha * line.seen;
         DrawPillLine(line, x, y, px, wipe >= 0.0f ? opacity * 0.38f : opacity);
+        if (wipe >= 0.0f && wipe < line.width && state.media->playing.Shown()) KeepAnimatingGently();   // the light needs more pictures than the waveform
         if (wipe > 0.0f) {
             constexpr float kEdge = 14.0f;
             if (ID2D1Brush* b = WipeAt(x + EdgeAt(0.0f, line.width, wipe, kEdge), y, kEdge, opacity)) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b);
@@ -532,14 +537,20 @@ class View {
         dy = 0.0f;
         if (key != sw.key) {
             if (!snap && !sw.key.empty() && sw.curKind >= 0) {
-                sw.prevKind = sw.curKind;
-                if (sw.curKind == 0) {
-                    sw.prevList = list;
-                    sw.prevLook = sw.curLook;
+                if (sw.curKind == 2) {
+                    sw.prevSpinner = sw.spinner;
+                    sw.spinnerAt = now;
                 } else {
-                    sw.prevMsg = sw.curMsg;
-                    sw.prevMsgColor = sw.curMsgColor;
-                    sw.prevMsgRect = sw.curMsgRect;
+                    sw.prevKind = sw.curKind;
+                    sw.prevAt = now;
+                    if (sw.curKind == 0) {
+                        sw.prevList = list;
+                        sw.prevLook = sw.curLook;
+                    } else {
+                        sw.prevMsg = sw.curMsg;
+                        sw.prevMsgColor = sw.curMsgColor;
+                        sw.prevMsgRect = sw.curMsgRect;
+                    }
                 }
                 sw.at = now;
             } else {
@@ -552,11 +563,13 @@ class View {
         if (el < 0.0f || el >= 0.9f) {
             if (sw.prevKind == 0) sw.prevList = LyricList{};
             sw.prevKind = -1;
+            sw.prevSpinner = 0.0f;
             return 1.0f;
         }
         KeepAnimating();
-        const float outA = 1.0f - SmoothStep01(el / 0.26f);
-        const float outDy = Shift(-8.0f) * SmoothStep01(el / 0.36f);
+        const auto left = [now](double since) { return 1.0f - SmoothStep01(MotionSince(since, now) / 0.26f); };
+        const float outA = left(sw.prevAt);
+        const float outDy = Shift(-8.0f) * SmoothStep01(MotionSince(sw.prevAt, now) / 0.36f);
         if (outA > 0.0f) {
             if (sw.prevKind == 0) {
                 DrawFrozenLyricsList(sw.prevList, sw.prevLook, outA, outDy);
@@ -569,54 +582,21 @@ class View {
                 IslandUI::Text(ui, sw.prevMsg, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, r, c, DWRITE_TEXT_ALIGNMENT_CENTER);
             }
         }
+        if (const float much = sw.prevSpinner * left(sw.spinnerAt); much > 0.0f) DrawSpinner(sw.spinnerRect, much, much, now);
         dy = 12.0f * (1.0f - SpringCurve(std::max(0.0f, el - 0.08f), 0.55f, 1.0f));
         return SmoothStep01((el - 0.10f) / 0.35f);
     }
 
-    // "Loading lyrics": dim text with a soft glow sweeping left to right across it,
-    // the glow's edges fading like the sing-along wipe. One sweep every 2.2 s.
-    static constexpr float kShimmerBaseAlpha = 0.38f;
-    void DrawShimmerText(IslandUI::Ui& ui, const std::wstring& text, float px, D2D1_RECT_F rect, double now) {
-        IDWriteTextFormat* f = ui.Font(px, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        if (!f || !core_.dwriteFactory_ || text.empty()) return;
-        const float w = rect.right - rect.left, h = rect.bottom - rect.top;
-        if (w <= 0.0f || h <= 0.0f) return;
-        if (!shimmerLayout_ || shimmerText_ != text || shimmerFormat_ != f || shimmerW_ != w || shimmerH_ != h) {
-            shimmerLayout_.Reset();
-            if (FAILED(core_.dwriteFactory_->CreateTextLayout(text.c_str(), UINT32(text.size()), f, w, h, &shimmerLayout_)) ||
-                !shimmerLayout_) return;
-            shimmerLayout_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            shimmerLayout_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            shimmerLayout_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            DWRITE_TEXT_METRICS tm{};
-            shimmerLayout_->GetMetrics(&tm);
-            shimmerTextLeft_ = tm.left;
-            shimmerTextW_ = tm.width;
-            shimmerText_ = text;
-            shimmerFormat_ = f;
-            shimmerW_ = w;
-            shimmerH_ = h;
-        }
-        const D2D1_POINT_2F origin = D2D1::Point2F(rect.left, rect.top);
-        if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::White(kShimmerBaseAlpha))) {
-            TextCache::DrawLayout(core_.target_.Get(), origin, shimmerLayout_.Get(), b);
-        }
-        constexpr double kSweep = 1.5, kPeriod = 2.2;
-        const float u = SmoothStep01(static_cast<float>(std::fmod(now, kPeriod) / kSweep));
-        if (u < 1.0f) {
-            const float band = 46.0f;
-            const float x0 = rect.left + shimmerTextLeft_ - band;
-            const float cx = x0 + (shimmerTextW_ + 2.0f * band) * u;
-            const D2D1_GRADIENT_STOP stops[3] = {{0.0f, IslandUI::White(0.0f)},
-                                                 {0.5f, IslandUI::White(1.0f)},
-                                                 {1.0f, IslandUI::White(0.0f)}};
-            if (ID2D1LinearGradientBrush* g = core_.UseLinearGradient(shimmerGrad_, stops, 3,
-                    D2D1::Point2F(cx - band, rect.top), D2D1::Point2F(cx + band, rect.top))) {
-                g->SetOpacity(0.62f);  // base + glow peaks near full white
-                TextCache::DrawLayout(core_.target_.Get(), origin, shimmerLayout_.Get(), g);
-                g->SetOpacity(1.0f);
-            }
-        }
+    // Fluent's progress ring: an arc that grows to half the circle and shrinks again while it goes round. It goes by the
+    // clock alone, so it turns on evenly while it comes and goes. `much`: how much of it there is, 0..1.
+    void DrawSpinner(D2D1_RECT_F rect, float alpha, float much, double now) {
+        constexpr double kRound = 2.0;
+        constexpr float kRadius = 11.0f, kStroke = 3.0f, kTurns = 2.5f, kLongest = 0.5f, kShortest = 0.04f;
+        const float t = static_cast<float>(std::fmod(now, kRound) / kRound);
+        const float head = kLongest * SmoothStep01(t * 2.0f), tail = kLongest * SmoothStep01(t * 2.0f - 1.0f);
+        const float size = 0.7f + 0.3f * much;
+        core_.DrawArc(D2D1::Point2F((rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f), kRadius * size, kStroke * size,
+                      kTurns * t + tail, head - tail + kShortest, IslandUI::White(Ink::kPrimary * alpha));
         KeepAnimating();
     }
 
@@ -653,11 +633,6 @@ class View {
         core_.target_->PopAxisAlignedClip();
     }
 
-    ComPtr<IDWriteTextLayout> shimmerLayout_;
-    std::wstring shimmerText_;
-    IDWriteTextFormat* shimmerFormat_ = nullptr;
-    float shimmerW_ = 0.0f, shimmerH_ = 0.0f, shimmerTextLeft_ = 0.0f, shimmerTextW_ = 0.0f;
-    RenderCore::LinearGradientSlot shimmerGrad_;
     Animated lyricsBtnHover_, lyricsBtnPress_;
     ComPtr<ID2D1PathGeometry> glyphQuote_;   // the lyrics button
     LyricsSwap lyricsPaneSwap_;
