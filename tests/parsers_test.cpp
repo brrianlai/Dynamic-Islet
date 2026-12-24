@@ -20,6 +20,20 @@ void TheClosestSongWins() {
     CHECK(pick && pick.synced && pick.lines.size() == 2);
     CHECK(pick.lines[0].timeMs == 1500 && pick.lines[0].text == L"first" && pick.lines[1].timeMs == 12345);
 }
+// Another song of the same name can be just as long. No lyrics are better than somebody else's.
+void SomebodyElsesSongIsNotIt() {
+    const char* theirs = R"([{"trackName": "Night Bus", "artistName": "Other People feat. A Drummer", "duration": 199, "syncedLyrics": "[00:01.00] theirs"}])";
+    CHECK(!Pick(theirs));
+    CHECK(!Pick(R"([{"trackName": "Night Bus", "artistName": "Other People", "duration": 200, "syncedLyrics": "[00:01.00] theirs"}])"));
+    CHECK(Pick(theirs, L"Night Bus", L"Other People"));   // who sings along with them doesn't matter
+    CHECK(!Pick(theirs, L"Night Bus", L""));              // nobody knows whose it is
+    // A title with the artist in it is enough. Otherwise there is nothing to ask.
+    const auto asked = [](const wchar_t* title) { return Lyrics::Questions({title, L"", L"", 199}, Lyrics::Cleaned({title, L"", L"", 199})); };
+    const auto questions = asked(L"Other People - Night Bus");
+    CHECK(questions.size() == 2 && questions[0].exact && questions[1].sure);
+    for (const Lyrics::Question& question : questions) CHECK(question.wanted.artist == L"Other People" && question.wanted.title == L"Night Bus");
+    CHECK(asked(L"Night Bus").empty());
+}
 void NamesInsideTextAreText() {
     // Looking for "syncedLyrics":" in the raw answer used to find it inside other text too.
     const Lyrics::Found pick = Pick(R"({"trackName": "Night Bus", "artistName": "The Band", "duration": 200,
@@ -231,6 +245,7 @@ int main() {
     AnotherLengthHasOtherTimes();
     AnInstrumentalSaysSo();
     TheClosestSongWins();
+    SomebodyElsesSongIsNotIt();
     NamesInsideTextAreText();
     EveryCharacterSurvives();
     WordsAreTimed();

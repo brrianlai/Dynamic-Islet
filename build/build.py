@@ -7,6 +7,7 @@
     python build/build.py --test     build and run the unit tests in tests/ (--quick: only those that need no screen,
                                      --x86: as 32-bit programs)
     python build/build.py --shots    draw the pictures in tests/shots again, after a change that is meant to show
+    python build/build.py --readmes  draw the readmes' pictures in docs/images again (the moving ones need ffmpeg)
     python build/build.py --fuzz 60  feed the lyrics and weather parsers made-up input, for 60 seconds each
 
 Windhawk needs one source file, so the sources are plain text pieces that are
@@ -19,6 +20,7 @@ import concurrent.futures
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -297,6 +299,23 @@ def run_fuzzers(seconds):
         return all(list(pool.map(run, FUZZ)))
 
 
+def draw_readmes():
+    """The readmes' pictures, and the moving ones from their frames."""
+    films = os.path.join(tempfile.gettempdir(), "island-films")
+    shutil.rmtree(films, ignore_errors=True)
+    PARTS["tests/shots_test.cpp"] = 22   # the last fourteen are only for the readmes
+    return run_tests(["tests/shots_test.cpp"], ["--readmes"]) and join_films(films)
+
+
+def join_films(films):
+    if not shutil.which("ffmpeg"):
+        print("ffmpeg isn't installed, so the moving pictures stay as they were.")
+        return True
+    joining = [subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-framerate", "50", "-i", os.path.join(films, name, "%04d.png"), "-c:v", "libwebp_anim",
+                                 "-quality", "80", "-loop", "0", os.path.join(ROOT, "docs", "images", f"{name}.webp")]) for name in os.listdir(films)]
+    return not any([film.wait() for film in joining])
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--testing", action="store_true", help="also write the test build, with a menu that sets off each alert")
@@ -306,6 +325,7 @@ def main():
     ap.add_argument("--quick", action="store_true", help="with --test: only the tests that need no screen")
     ap.add_argument("--x86", action="store_true", help="with --test: as 32-bit programs")
     ap.add_argument("--shots", action="store_true", help="draw the pictures in tests/shots again")
+    ap.add_argument("--readmes", action="store_true", help="draw the readmes' pictures in docs/images again")
     ap.add_argument("--fuzz", type=int, metavar="SECONDS", help="fuzz the parsers that read from the internet")
     args = ap.parse_args()
 
@@ -314,6 +334,8 @@ def main():
         return 0 if run_tests(quick_tests() if args.quick else None, x86=args.x86) and sources_ok else 1
     if args.shots:
         return 0 if run_tests(["tests/shots_test.cpp"], ["--write"]) else 1
+    if args.readmes:
+        return 0 if draw_readmes() else 1
     if args.fuzz:
         return 0 if run_fuzzers(args.fuzz) else 1
 

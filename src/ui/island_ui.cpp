@@ -73,7 +73,7 @@ struct Ui {
     struct Ramp { uint32_t rgb = 0; Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush; };
     std::vector<Ramp> fades;   // a colour to clear, for text that is too long
     ID2D1RenderTarget* fadeTarget = nullptr;
-    struct Format { int key = 0; Microsoft::WRL::ComPtr<IDWriteTextFormat> f; };
+    struct Format { int key = 0; Microsoft::WRL::ComPtr<IDWriteTextFormat> f; std::optional<float> capHeight; };
     std::vector<Format> formats;   // by size and weight
     std::wstring builtFamily;
 
@@ -200,6 +200,39 @@ inline float BaselineFromMiddle(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
     DWRITE_LINE_METRICS m{};
     UINT32 lines = 0;
     return layout && SUCCEEDED(layout->GetLineMetrics(&m, 1, &lines)) ? m.baseline - m.height * 0.5f : 0.0f;
+}
+
+// The height of its figures and capitals.
+inline float CapHeight(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
+    IDWriteTextFormat* f = ui.Font(px, weight);
+    const auto known = std::ranges::find_if(ui.formats, [&](const Ui::Format& format) { return format.f.Get() == f; });
+    if (!f || known == ui.formats.end()) return 0.0f;
+    if (known->capHeight) return *known->capHeight;
+    known->capHeight = 0.7f * f->GetFontSize();   // about what most fonts have
+    Microsoft::WRL::ComPtr<IDWriteFontCollection> fonts;
+    Microsoft::WRL::ComPtr<IDWriteFontFamily> family;
+    Microsoft::WRL::ComPtr<IDWriteFont> font;
+    std::wstring name(f->GetFontFamilyNameLength() + 1, L'\0');
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    if (SUCCEEDED(f->GetFontFamilyName(name.data(), static_cast<UINT32>(name.size()))) && SUCCEEDED(f->GetFontCollection(&fonts)) && fonts &&
+        SUCCEEDED(fonts->FindFamilyName(name.c_str(), &index, &exists)) && exists && SUCCEEDED(fonts->GetFontFamily(index, &family)) &&
+        SUCCEEDED(family->GetFirstMatchingFont(weight, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &font))) {
+        DWRITE_FONT_METRICS m{};
+        font->GetMetrics(&m);
+        if (m.designUnitsPerEm && m.capHeight) known->capHeight = f->GetFontSize() * m.capHeight / m.designUnitsPerEm;
+    }
+    return *known->capHeight;
+}
+// How far below the middle of a line its figures sit: the line leaves more room above them than below.
+inline float FiguresBelowMiddle(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
+    return BaselineFromMiddle(ui, px, weight) - CapHeight(ui, px, weight) * 0.5f;
+}
+// The time, the temperature, and the charge on the closed island, whose figures are in the middle of it.
+inline void PillText(Ui& ui, const std::wstring& s, D2D1_RECT_F box, D2D1_COLOR_F color) {
+    const float low = FiguresBelowMiddle(ui, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    box.top -= low, box.bottom -= low;
+    Text(ui, s, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, color, DWRITE_TEXT_ALIGNMENT_CENTER);
 }
 
 // The name of a device in a pill with an icon at its left: in the middle of the room beside the icon. The pill is as

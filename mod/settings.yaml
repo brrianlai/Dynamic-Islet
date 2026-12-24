@@ -36,7 +36,7 @@
       - '2.0': 200%
   - Font: ""                        #> fontFamily
     $name: Font
-    $description: Leave empty for Segoe UI Variable, which picks its Small, Text or Display cut to suit each size. A font named here is used at every size.
+    $description: Leave empty for Segoe UI Variable, which picks its Small, Text, or Display cut to suit each size. A font named here is used at every size.
   - TabOrder: clock, media, calendar, weather, toggles, control, system  #> by hand
     $name: Tab order
     $description: The expanded island's tabs, first to last. Any you leave out keep their usual place at the end.
@@ -174,7 +174,7 @@
     $description: A new song starts with its title, then the current line.
   - Button: true                    #> lyricsButton
     $name: Show lyrics button in the player
-    $description: Opens the lyrics beside the player.
+    $description: Opens the lyrics beside the player, for songs that have them.
   - SingAlong: true                 #> karaokeLyrics
     $name: Show sing-along highlight
     $description: The current line fills in word by word as it's sung, when the lyrics have word timing.
@@ -321,7 +321,7 @@
 - Alerts:
   - QuickTime: '3.5'                #> quickAlertSec 1..30
     $name: Quick alerts stay for
-    $description: Caps Lock, audio output, Bluetooth, USB, charging, and charged.
+    $description: Caps Lock, sound output, Bluetooth, USB, charging, and charged.
     $options:
       - '2.0': 2 seconds
       - '2.5': 2.5 seconds
@@ -346,10 +346,13 @@
     $description: Needs Settings > Privacy & security > Notifications > "Let apps access your notifications".
   - RespectDnD: true                #> notificationRespectDnD
     $name: Quiet during Do Not Disturb
+  - InFullScreen: true              #> alertsInFullscreen
+    $name: Show alerts in full screen
+    $description: Reminders, timers, and battery alerts. Others don't show there. Reminders and timers make their sound either way.
   - CapsLock: true                  #> capsLock
     $name: Show Caps Lock
   - OutputChange: true              #> outputPill
-    $name: Show audio output changes
+    $name: Show sound output changes
     $description: A brief pill with the new device's name when the default output switches.
   - Battery: true                   #> batteryAlerts
     $name: Show battery alerts

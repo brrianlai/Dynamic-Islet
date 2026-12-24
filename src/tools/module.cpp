@@ -8,7 +8,7 @@ const struct ToolAlertActivity : ActivityProvider {
     D2D1_SIZE_F Size(const PillContext&, bool) const override { return {380.0f, 64.0f}; }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.tools_.live_.DrawToolAlert(*c.state.tools, rect, c.now); }
     double Item(const AppState& state) const override { return state.tools->alertShownAt; }
-    bool OverFullScreen(bool) const override { return true; }
+    bool OverFullScreen(const Settings& settings) const override { return settings.alertsInFullscreen; }
 } g_toolAlertActivity;
 
 // Seconds until the time on the small pill reads differently; never while it is paused.

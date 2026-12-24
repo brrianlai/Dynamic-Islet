@@ -154,6 +154,11 @@ class IslandLoop {
             if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
             return true;
         }
+        // Woken for something that doesn't show over a full-screen app: the window doesn't come up even for a moment.
+        if (away_ == Away::FullScreen && !ShowsOverWhatIsInFront()) {
+            g_store.view.autoHiddenParked = true;
+            return true;
+        }
         g_store.view.autoHiddenParked = false;
         // Back on screen: un-hidden by hand, or woken while parked (an alert, the hotkey, full screen ending). The rest
         // of the pass decides whether it stays.
@@ -168,6 +173,14 @@ class IslandLoop {
             springs_.Bloom();   // from nothing, instead of jumping to its size
         }
         return false;
+    }
+    bool ShowsOverWhatIsInFront() const {
+        const IslandStore::View& view = g_store.view;
+        return DecideShowing({.fullscreen = view.isFullscreen.load(),
+                              .appHidden = view.foregroundAppHidden,
+                              .revealed = view.fullscreenOverrideVisible.load(),
+                              .pinned = view.pinnedExpanded.load(),
+                              .alert = ProviderFor(ChooseActivities(*state_, *settings_, now_).front()).OverFullScreen(*settings_)}) == Showing::Yes;
     }
     void GoAway(Away how) {
         away_ = how;
@@ -459,7 +472,7 @@ class IslandLoop {
                                        .appHidden = g_store.view.foregroundAppHidden,
                                        .revealed = g_store.view.fullscreenOverrideVisible.load(std::memory_order_relaxed),
                                        .pinned = scene.pinned,
-                                       .alert = scene.provider->OverFullScreen(fullscreen_),
+                                       .alert = scene.provider->OverFullScreen(*settings_),
                                        .newTrack = scene.newTrack});
         if (scene.showing == Showing::Suppressed) {
             scene.main.width = scene.main.height = 0.0f;

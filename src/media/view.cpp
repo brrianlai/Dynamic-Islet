@@ -63,11 +63,19 @@ class View : public Lyrics::View {
     }
 
     // Eased 0..1 mix between the player and the lyrics pane. Always 0 when the setting is off.
-    float UpdateLyricsPaneMix(const Settings& settings, bool lyricsSource, float height) {
-        // A browser took over while the lyrics view was open: back to the player.
-        if (!lyricsSource && g_ui.lyricsOpen) {
-            g_ui.lyricsOpen = false;
+    float UpdateLyricsPaneMix(const AppState& state, const Settings& settings, float height) {
+        // Back to the player when a browser took over, or there turn out to be no lyrics. One that has nothing to show for
+        // long goes as well: LRCLIB can take minutes not to answer.
+        if (g_ui.lyricsOpen) {
+            const double now = g_frame.now;
+            const bool waits = height >= 52.0f && !Lyrics::HasLyrics(state);
+            if (!waits) lyricsAwaited_.reset();
+            else if (!lyricsAwaited_ || lyricsAwaited_->title != state.media->title) lyricsAwaited_ = {state.media->title, now};
+            const bool tooLong = lyricsAwaited_ && now - lyricsAwaited_->since >= kLyricsPatience;
+            if (lyricsAwaited_) DrawAgainAt(lyricsAwaited_->since + kLyricsPatience);
+            if (!state.media->FromMusicPlayer() || Lyrics::NoLyricsFor(state) || tooLong) g_ui.lyricsOpen = false;
         }
+        if (!g_ui.lyricsOpen) lyricsAwaited_.reset();
         // Option off: the feature is fully inert, and the saved choice is cleared.
         if (!settings.lyricsButton) {
             if (g_ui.lyricsOpen) {
@@ -604,9 +612,14 @@ class View : public Lyrics::View {
             }
             if (settings.lyricsButton) {
                 const D2D1_POINT_2F at{rect.right - kBtnInsetRight - kBtnRadius, y};
-                const bool music = media.FromMusicPlayer();
-                DrawLyricsButton(at, mix, music);
-                if (music && live) core_.AddHit(HitKind::LyricsButton, 0, Around(at, kBtnRadius + kBtnHitPad), 0, Ring(at, MediaLayout::kSmallHaloRadius));
+                // Only for a song that has them. While they are looked for it stays as it was, or it would come and go with
+                // every song.
+                if (media.FromMusicPlayer()) Lyrics::LyricsOnScreen(state, now);
+                if (Lyrics::HasLyrics(state)) songHasLyrics_ = true;
+                else if (Lyrics::NoLyricsFor(state)) songHasLyrics_ = false;
+                const bool there = media.FromMusicPlayer() && songHasLyrics_;
+                DrawLyricsButton(at, mix, there);
+                if (there && live) core_.AddHit(HitKind::LyricsButton, 0, Around(at, kBtnRadius + kBtnHitPad), 0, Ring(at, MediaLayout::kSmallHaloRadius));
             }
         }
         constexpr float kReach = kBtnRadius + kBtnHitPad;
@@ -621,6 +634,11 @@ class View : public Lyrics::View {
     SliderGlide scrubShown_;        // the timeline glides to a click, a skip or a new song
     float scrubLast_ = 0.0f;        // the position it was at, to notice a jump
     bool scrubHeld_ = false;
+    // The lyrics.
+    static constexpr double kLyricsPatience = 12.0;   // seconds that the pane stays open with nothing to show
+    struct Awaited { std::wstring title; double since = 0.0; };
+    std::optional<Awaited> lyricsAwaited_;
+    bool songHasLyrics_ = true;     // as far as is known
     Times times_, timesBefore_;
     double timesSwapAt_ = -10.0;    // the change they were last kept for
     Presence timesSeen_;

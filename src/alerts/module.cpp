@@ -9,9 +9,11 @@ class PassingAlert : public ActivityProvider {
    public:
     using ActivityProvider::ActivityProvider;
     bool Active(const AppState& state, const Settings& settings, double now) const final {
-        return !IslandKeys::active && Showing(state, settings, now);
+        return !IslandKeys::active && (Pressing(state) || !BehindFullScreen()) && Showing(state, settings, now);
     }
-    bool OverFullScreen(bool) const override { return true; }
+    bool OverFullScreen(const Settings& settings) const override { return settings.alertsInFullscreen; }
+    // Worth coming up for over a full-screen app. The others don't even take the place of one that is.
+    virtual bool Pressing(const AppState&) const { return false; }
     bool Passing() const override { return true; }
     virtual bool Showing(const AppState& state, const Settings& settings, double now) const = 0;
 
@@ -51,6 +53,7 @@ const struct OutputActivity : PassingAlert {
 const struct StatusActivity : PassingAlert {
     StatusActivity() : PassingAlert(IslandKind::Status, 50) {}
     static StatusKind Kind(const AppState& state) { return state.alerts->status.kind; }
+    bool Pressing(const AppState& state) const override { return !IsDevice(Kind(state)); }   // the battery
     bool Showing(const AppState& state, const Settings& settings, double now) const override {
         const StatusKind kind = Kind(state);
         return (kind == StatusKind::Bluetooth ? settings.bluetoothAlerts : kind == StatusKind::Usb ? settings.usbAlerts : settings.batteryAlerts) &&

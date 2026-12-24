@@ -50,10 +50,9 @@ std::optional<int> Score(const SharedJson::Json& song, const Found& lyrics, cons
     if (!exact) {
         const auto compare = [&](const char* name, const std::wstring& with) { return CompareNames(SharedJson::FromUtf8(song.Str(name)), with); };
         const Alike title = compare("trackName", wanted.title);
-        const Alike artist = wanted.artist.empty() ? Alike::Partly : compare("artistName", wanted.artist);
+        const Alike artist = compare("artistName", wanted.artist);   // No if the player gives none
         const bool same = title == Alike::Same && artist == Alike::Same;
-        if (title == Alike::No || (!same && (sure || (apart && *apart > 10)))) return {};
-        if (artist == Alike::No && !(apart && *apart <= 3)) return {};    // somebody else's, unless it is as long
+        if (title == Alike::No || artist == Alike::No || (!same && (sure || (apart && *apart > 10)))) return {};
         score += static_cast<int>(title) * 30 + static_cast<int>(artist) * 20;
     }
     if (apart) score += *apart <= 2 ? 40 : *apart <= 5 ? 25 : *apart <= 10 ? 5 : 0;
@@ -112,7 +111,7 @@ struct Question {
 };
 
 // What to ask, in this order until there are lyrics with times: the song as the player calls it, then with a clean name,
-// then a search, and one without the artist, who may be spelled differently. A title with a dash may have the artist in
+// then a search, and one by the title alone, whose answers still have to be by that artist. A title with a dash may have the artist in
 // it, or it may just have a dash: then only the very names count.
 std::vector<Question> Questions(const Wanted& playing, const Wanted& clean) {
     const auto get = [](const Wanted& song, bool album) {
@@ -121,12 +120,16 @@ std::vector<Question> Questions(const Wanted& playing, const Wanted& clean) {
         if (song.seconds > 0) path += std::format(L"&duration={}", song.seconds);
         return Question{std::move(path), song, true};
     };
-    std::vector<Question> questions = {get(playing, true)};
-    if (clean.title != playing.title || clean.artist != playing.artist) questions.push_back(get(clean, false));
+    std::vector<Question> questions;
+    const bool known = !clean.artist.empty();   // without an artist LRCLIB gives an error, and any song of that name would do
+    if (known) questions.push_back(get(playing, true));
+    if (known && (clean.title != playing.title || clean.artist != playing.artist)) questions.push_back(get(clean, false));
     const auto both = InTitle(clean);
     if (both) questions.push_back(get(*both, false));
-    questions.push_back({L"/api/search?q=" + UrlEncode(clean.title + L" " + clean.artist), clean});
-    questions.push_back({L"/api/search?track_name=" + UrlEncode(clean.title), clean});
+    if (known) {
+        questions.push_back({L"/api/search?q=" + UrlEncode(clean.title + L" " + clean.artist), clean});
+        questions.push_back({L"/api/search?track_name=" + UrlEncode(clean.title), clean});
+    }
     if (both) questions.push_back({L"/api/search?q=" + UrlEncode(both->title + L" " + both->artist), *both, false, true});
     return questions;
 }

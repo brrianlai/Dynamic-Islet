@@ -2,14 +2,14 @@
 // one in tests/shots (see build/build.py --test). After a change that is meant to show: build/build.py --shots.
 // The pictures hold for one version of Windows and its fonts, so small differences are let through.
 int g_failures = 0;
-bool g_write = false;
+bool g_write = false, g_readmes = false;
 ComPtr<IWICImagingFactory> g_wic;
 Renderer* g_renderer = nullptr;
 Settings g_shown;
 AppState g_state;
 Weather::Snapshot& Reading() { return g_state.weather.Edit(); }
 double g_now = 1000.0;
-constexpr float kSize = 1.5f;
+float g_size = 1.5f;   // twice that for the readmes
 
 // The timer, stopwatch and reminders are in the state the clicks change.
 Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
@@ -81,8 +81,28 @@ size_t Different(const Picture& a, const Picture& b) {
 }
 
 std::function<void()> g_eachFrame;   // to hold a running time still
+// The pictures in the readmes: what each is called here, and in docs/images.
+constexpr std::pair<const char*, const wchar_t*> kReadmePictures[] = {
+    {"readme_closed_clock", L"closed-clock"},
+    {"readme_clock", L"clock"},
+    {"readme_control", L"control-centre"},
+    {"readme_reminders", L"reminders"},
+    {"pill_clock_rain_soon", L"closed-rain"},
+    {"readme_calendar", L"calendar"},
+};
+const auto* ReadmePicture(const char* name) {
+    const auto found = std::ranges::find(kReadmePictures, std::string_view(name), [](const auto& picture) { return std::string_view(picture.first); });
+    return found == std::end(kReadmePictures) ? nullptr : found;
+}
 // Writes what is on screen, or holds it against the picture there is.
 void Compare(const char* name) {
+    if (g_readmes) {
+        const auto* wanted = ReadmePicture(name);
+        if (!wanted || Save(std::format(L"docs\\images\\{}.png", wanted->second), Capture())) return;
+        ++g_failures;
+        std::printf("  couldn't write %s\n", name);
+        return;
+    }
     const Picture now = Capture();
     const std::wstring file(name, name + strlen(name)), path = L"tests\\shots\\" + file + L".png";
     if (g_write) {
@@ -103,6 +123,7 @@ void Compare(const char* name) {
                 different, folder.c_str(), file.c_str());
 }
 void Shot(const char* name, const Activity& main, std::optional<Activity> side = std::nullopt, int frames = 60) {
+    if (g_readmes && name && ReadmePicture(name)) frames += 200;   // until the dots of the tabs have gone
     for (int i = 0; i < frames; ++i) {
         if (g_eachFrame) g_eachFrame();
         g_state.tools = StateStore::app.tools;
@@ -118,8 +139,8 @@ void Shot(const char* name, IslandKind kind) { Shot(name, SizeOf(kind)); }
 Activity Open(IslandKind kind = IslandKind::Idle) {
     Activity open = SizeOf(IslandKind::Idle);
     open.kind = kind;
-    open.width = 380 * kSize;
-    open.height = 184 * kSize;
+    open.width = 380 * g_size;
+    open.height = 184 * g_size;
     return open;
 }
 
@@ -130,7 +151,7 @@ void Moves(const char* name, const Activity& from, const Activity& to, std::opti
         if (g_eachFrame) g_eachFrame();
         g_state.tools = StateStore::app.tools;
         g_now += 0.0167;
-        springs.Aim({at.width, at.height}, side, kSize);
+        springs.Aim({at.width, at.height}, side, g_size);
         springs.Step(0.0167f);
         g_renderer->Render(g_state, g_shown, at, springs.Beside(), springs.Side(), springs.Size().width, springs.Size().height, false, false, g_now);
     };
@@ -146,7 +167,7 @@ void Moves(const char* name, const Activity& from, const Activity& to, std::opti
 // What every group starts from.
 void SomethingToShow() {
     const double ago = NowSeconds() - 20, later = 1e9;
-    Reading() = {.hasData = true, .temperature = 12.0f, .weatherCode = 116, .city = L"Sampletown", .lastUpdated = 1e6};
+    Reading() = {.hasData = true, .temperature = 12.0f, .weatherCode = 116, .city = L"Vancouver", .lastUpdated = 1e6};
     g_state.alerts.Edit().capsLock = {true, true, ago, ago, later};
     g_state.alerts.Edit().output = {true, L"Speakers (USB Audio)", ago, later};
     g_state.alerts.Edit().status = {true, Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", 0, ago, later};
@@ -180,8 +201,8 @@ void TheAlerts() {
     status("alert_charged", Alerts::StatusKind::Charged, L"Charged", L"100%");
     status("alert_low_power", Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
     status("alert_low_power_desktop", Alerts::StatusKind::LowPower, L"Low power mode", L"On", -1);
-    status("alert_usb", Alerts::StatusKind::Usb, L"Connected", L"Card Reader");
-    status("alert_bluetooth_short", Alerts::StatusKind::Bluetooth, L"Connected", L"Buds");
+    status("alert_usb", Alerts::StatusKind::Usb, L"Connected", L"Samsung T7");
+    status("alert_bluetooth_short", Alerts::StatusKind::Bluetooth, L"Connected", L"AirPods Pro");
     status("alert_bluetooth_long", Alerts::StatusKind::Bluetooth, L"Connected", L"Somebody's Wireless Noise Cancelling Headphones");
     g_state.alerts.Edit().output.name = L"Wireless Gaming Headset (Surround Sound Receiver)";
     Shot("alert_output_long", IslandKind::Output);
@@ -200,7 +221,7 @@ void TheAlerts() {
 }
 void AddForecast() {
     Weather::Snapshot& w = g_state.weather.Edit();
-    w.maxTempC = 15, w.minTempC = 7, w.sunriseMin = 6 * 60 + 25, w.sunsetMin = 18 * 60 + 2;
+    w.maxTempC = 15, w.minTempC = 7, w.sunriseMin = 7 * 60 + 34, w.sunsetMin = 19 * 60 + 8;   // Vancouver on March 10
     w.windKmph = 15, w.windFromDeg = 220, w.gustKmph = 28, w.precipMm = 0.0;
     w.feelsLike = 9.0f, w.uvIndex = 4, w.humidityPct = 81, w.visibilityKm = 9, w.pressureHpa = 1024;
     const double uv[6] = {5, 7, 2, 0, 0, 0}, sight[6] = {10, 6, 4, 8, 11, 10};
@@ -211,6 +232,103 @@ void AddForecast() {
                       .uvIndex = uv[i], .humidityPct = 80.0 + 4 * (i % 4), .visibilityKm = sight[i], .pressureHpa = 1023.0 - 4 * i};
     }
     w.hourCount = 6;
+}
+void ALaptop() {
+    g_state.system.Edit() = {.valid = true, .cpu = 23, .cpuGhz = 4.2f, .gpu = 61, .mem = 48, .disk = 7, .net = 12, .memUsedGB = 15.3, .memTotalGB = 32,
+                      .gpuTempC = 58, .vramUsedGB = 5.1, .vramTotalGB = 8, .diskTempC = 41, .diskReadBps = 124e6, .diskWriteBps = 0.4e6,
+                      .netDownBps = 3.2e6, .battery = 76, .charging = false, .batterySecondsLeft = 3 * 3600 + 1200,
+                      .cpuName = L"Ultra 7 356H", .gpuName = L"RTX 5070"};
+}
+// As if the system tab had been open for so long.
+void FillTheGraphs(double sec) {
+    System::Readings& now = g_state.system.Edit();
+    now.past.clear();
+    for (double ago = sec; ago >= 0.0; ago -= 1.0) {
+        const auto wave = [&](float level, float by, float every) { return std::clamp(level + by * static_cast<float>(std::sin(ago / every) + 0.5 * std::sin(ago / every * 2.7)), 0.0f, 100.0f); };
+        now.past.push_back({g_now - ago, {wave(now.cpu, 12, 4), wave(now.gpu, 20, 6), wave(now.mem, 2, 9), wave(now.disk, 9, 3),
+                                          wave(50, 40, 5) / 70.0f * static_cast<float>(now.netDownBps), static_cast<float>(now.battery)}, wave(50, 40, 5) * 5.6e6f});
+    }
+}
+void SomeDevices() {
+    AudioState& audio = g_state.audio.Edit();
+    Devices::State& devices = g_state.devices.Edit();
+    devices.wifi.reported = devices.bluetooth.reported = 1, audio.micMuted.reported = 0, devices.wifiSignal = 60;
+    devices.wifiName = L"Home network";
+    devices.bluetoothName = L"Noise Cancelling Headphones";
+    audio.outputs.list = {{L"a", L"Speakers"}, {L"b", L"Headphones (Wireless Headset)"}, {L"c", L"Monitor (Display Audio)"}, {L"d", L"Digital Output"}, {L"e", L"Living Room TV"}};
+    audio.inputs.list = {{L"m", L"Microphone (USB Audio Interface)"}, {L"n", L"Microphone (Webcam)"}};
+    audio.outputs.inUse.reported = L"a", audio.inputs.inUse.reported = L"m", audio.level.reported = 0.4f, devices.brightness.reported = 62;
+}
+// One that was open goes back among the others without a jump at the end, when its text is no longer drawn at another size.
+void TheFiguresLandSoftly() {
+    GoToTab(Tab::System);
+    for (int stat = 1; stat <= 6; ++stat) {
+        System::shown = stat;
+        Shot(nullptr, Open());
+        System::shown = 0;
+        Shot(nullptr, Open(), std::nullopt, 32);              // nearly there: from here it only creeps
+        Picture before = Capture();
+        size_t most = 0;
+        for (int i = 0; i < 30; ++i) {
+            Shot(nullptr, Open(), std::nullopt, 1);
+            Picture now = Capture();
+            most = std::max(most, Different(before, now));
+            before = std::move(now);
+        }
+        if (most > 800) ++g_failures, std::printf("  FAILED: figure %d jumps by %zu pixels as it lands\n", stat, most);
+    }
+}
+// The pill widens for the rain that is coming a little after the text has changed, which must not run into its end.
+void TheRainIsNeverCutOff() {
+    IslandSprings springs;
+    int cut = 0;
+    for (int i = 0; i < 1100; ++i) {                          // both ways, more than once
+        const Activity pill = SizeOf(IslandKind::Idle);
+        g_now += 0.02;
+        springs.Aim({pill.width, pill.height}, std::nullopt, g_size);
+        springs.Step(0.02f);
+        g_renderer->Render(g_state, g_shown, pill, springs.Beside(), springs.Side(), springs.Size().width, springs.Size().height, false, false, g_now);
+        if (i < 260 || i % 2) continue;
+        Picture now = Capture();
+        uint8_t most = 0;
+        for (UINT y = now.height / 2 - 14; y < now.height / 2 + 4; ++y) {
+            for (UINT x = now.width - 28; x < now.width - 24; ++x) most = std::max(most, now.At(x, y)[1]);   // just inside its end, past the shadow
+        }
+        cut += most > 60;
+    }
+    if (cut) ++g_failures, std::printf("  FAILED: the rain runs into the end of the pill in %d frames\n", cut);
+}
+// A number that gets wider waits for the unit that was after it: "9 km" on its way to "1,024 hPa".
+void NoNumberRunsIntoTheUnitBefore() {
+    const auto follow = [](const char* tab, int from, int to, const FigureUI::UnitPlace& unit, const std::wstring& figure) {
+        const auto digits = [&] { return std::ranges::count_if(figure, [](wchar_t c) { return c >= L'0' && c <= L'9'; }); };
+        const auto had = digits();
+        const float was = unit.At();
+        int bad = 0;
+        for (int i = 0; i < 40; ++i) {
+            Shot(nullptr, Open(), std::nullopt, 1);
+            if (unit.Goes() > 0.05f && unit.Comes() < 1.0f) bad += digits() > had || unit.Before() > was + 0.5f;
+        }
+        if (bad) ++g_failures, std::printf("  FAILED: on the %s tab the unit is in the way for %d frames, from %d to %d\n", tab, bad, from, to);
+    };
+    GoToTab(Tab::Weather);
+    Weather::mode = 0;
+    Shot(nullptr, Open());
+    for (int to = 1; to <= 6; ++to) {
+        Weather::mode = to;
+        follow("weather", to - 1, to, g_renderer->weather_.wxUnit_, g_renderer->weather_.wxFigures_[0]);
+        Shot(nullptr, Open());
+    }
+    Weather::mode = 0;
+    GoToTab(Tab::System);
+    System::shown = 1;
+    Shot(nullptr, Open());
+    for (int to = 2; to <= 6; ++to) {
+        System::shown = to;
+        follow("system", to - 1, to, g_renderer->system_.unitAt_, g_renderer->system_.figure_);
+        Shot(nullptr, Open());
+    }
+    System::shown = 0;
 }
 void TheFullTabs() {
     const Weather::Snapshot plain = g_state.weather.Edit();
@@ -237,7 +355,7 @@ void TheFullTabs() {
     g_shown.use24HourClock = false;
     Reading().city = L"San Francisco International";
     Shot("tab_weather_long_name", Open());
-    Reading().city = L"Sampletown";
+    Reading().city = L"Vancouver";
     // Picked in the settings: three tabs, in another order, and only one.
     g_shown.weatherTabs = {2, 0, 3};
     Shot("tab_weather_three_tabs", Open());
@@ -282,24 +400,12 @@ void TheFullTabs() {
     Shot("tab_weather_failed", Open());
     Reading() = plain;
 
-    g_state.system.Edit() = {.valid = true, .cpu = 23, .cpuGhz = 4.2f, .gpu = 61, .mem = 48, .disk = 7, .net = 12, .memUsedGB = 15.3, .memTotalGB = 32,
-                      .gpuTempC = 58, .vramUsedGB = 5.1, .vramTotalGB = 12, .diskTempC = 41, .diskReadBps = 124e6, .diskWriteBps = 0.4e6,
-                      .netDownBps = 3.2e6, .battery = 76, .charging = false, .batterySecondsLeft = 3 * 3600 + 1200,
-                      .cpuName = L"Ultra 7 155H", .gpuName = L"RTX 3060 Ti"};
+    ALaptop();
     GoToTab(Tab::System);
-    const auto minute = [](double sec) {   // as if the page had been open for so long
-        System::Readings& now = g_state.system.Edit();
-        now.past.clear();
-        for (double ago = sec; ago >= 0.0; ago -= 1.0) {
-            const auto wave = [&](float level, float by, float every) { return std::clamp(level + by * static_cast<float>(std::sin(ago / every) + 0.5 * std::sin(ago / every * 2.7)), 0.0f, 100.0f); };
-            now.past.push_back({g_now - ago, {wave(now.cpu, 12, 4), wave(now.gpu, 20, 6), wave(now.mem, 2, 9), wave(now.disk, 9, 3),
-                                              wave(50, 40, 5) / 70.0f * static_cast<float>(now.netDownBps), static_cast<float>(now.battery)}, wave(50, 40, 5) * 5.6e6f});
-        }
-    };
     const char* names[] = {"all", "processor", "graphics", "memory", "disk", "network", "battery"};
     for (int i = 0; i <= 6; ++i) {
         System::shown = i;
-        minute(63);
+        FillTheGraphs(63);
         if (i > 1) for (int k = 1; k <= 3; ++k) Shot(std::format("tab_system_to_{}_{}", names[i], k).c_str(), Open(), std::nullopt, 6);
         Shot(std::format("tab_system_{}", names[i]).c_str(), Open());
     }
@@ -321,15 +427,15 @@ void TheFullTabs() {
     Shot(nullptr, Open());
     System::shown = 2;
     for (int k = 1; k <= 5; ++k) Shot(std::format("tab_system_opening_{}", k).c_str(), Open(), std::nullopt, 5);
-    minute(6);
+    FillTheGraphs(6);
     Shot("tab_system_first_seconds", Open());
     System::shown = 0;
     g_state.system.Edit().battery = -1;
-    g_state.system.Edit().cpuName = L"i5-13600K";
+    g_state.system.Edit().cpuName = L"Ultra 7 270K Plus", g_state.system.Edit().gpuName = L"RTX 5070 Ti", g_state.system.Edit().vramTotalGB = 16;
     Shot(nullptr, Open());
     Shot("tab_system_desktop", Open());
     System::shown = 5;                                     // 12% becomes 26 Mbps
-    minute(63);
+    FillTheGraphs(63);
     for (int k = 1; k <= 5; ++k) Shot(std::format("tab_system_network_opening_{}", k).c_str(), Open(), std::nullopt, 5);
     System::shown = 0;
     Shot(nullptr, Open());
@@ -343,12 +449,7 @@ void TheFullTabs() {
 
     AudioState& audio = g_state.audio.Edit();
     Devices::State& devices = g_state.devices.Edit();
-    devices.wifi.reported = devices.bluetooth.reported = 1, audio.micMuted.reported = 0, devices.wifiSignal = 60;
-    devices.wifiName = L"Home network";
-    devices.bluetoothName = L"Noise Cancelling Headphones";
-    audio.outputs.list = {{L"a", L"Speakers"}, {L"b", L"Headphones (Wireless Headset)"}, {L"c", L"Monitor (Display Audio)"}, {L"d", L"Digital Output"}, {L"e", L"Living Room TV"}};
-    audio.inputs.list = {{L"m", L"Microphone (USB Audio Interface)"}, {L"n", L"Microphone (Webcam)"}};
-    audio.outputs.inUse.reported = L"a", audio.inputs.inUse.reported = L"m", audio.level.reported = 0.4f, devices.brightness.reported = 62;
+    SomeDevices();
     GoToTab(Tab::Toggles);
     Shot("tab_toggles_on", Open());
     for (const int level : {0, 25, 100}) {   // the sun's rays grow with it
@@ -369,6 +470,10 @@ void TheFullTabs() {
 
     GoToTab(Tab::Clock);
     for (int i = 0; i < 5; ++i) Shot(i < 4 ? nullptr : "tab_clock_at_rest", Open());   // the dots have gone
+    ALaptop();
+    if (!g_write && !g_readmes) TheFiguresLandSoftly();
+    AddForecast();
+    if (!g_write && !g_readmes) TheRainIsNeverCutOff(), NoNumberRunsIntoTheUnitBefore();
 }
 void TheTabs() {
     for (const auto& [tab, name] : {std::pair{Tab::Clock, "tab_clock"}, {Tab::Calendar, "tab_calendar"}, {Tab::Weather, "tab_weather"},
@@ -654,8 +759,8 @@ void TheTools() {
     page("tab_control_busy", Tools::ToolPage::kGrid);
     ToolsNow().stopwatch = {};
     Tools::ResetTimer();
-    ToolsNow().stopwatch.laps = {Tools::ToolMs(20000), Tools::ToolMs(41000), Tools::ToolMs(60000)};
-    ToolsNow().stopwatch.banked = Tools::ToolMs(83400);
+    ToolsNow().stopwatch.laps = {Tools::ToolMs(19470), Tools::ToolMs(41780), Tools::ToolMs(60640)};
+    ToolsNow().stopwatch.banked = Tools::ToolMs(83270);
     ToolsNow().stopwatch.stoppedAt = Tools::ToolClock::now();
     page("tool_stopwatch", Tools::ToolPage::kStopwatch);
     g_eachFrame = [] { ToolsNow().stopwatch.startedAt = Tools::ToolClock::now(); };
@@ -863,8 +968,609 @@ void Covers() {
     g_store.keys.on = Spot{};
 }
 
+// A picture from the colour at each point, whose x and y go from 0 to 1.
+PixelsRef Painted(D2D1_COLOR_F (*colour)(float x, float y)) {
+    constexpr int kSide = static_cast<int>(kCoverSide), kFine = 3;   // each pixel is the mean of kFine x kFine points
+    BitmapPixels p{.width = kCoverSide, .height = kCoverSide};
+    for (int y = 0; y < kSide; ++y) {
+        for (int x = 0; x < kSide; ++x) {
+            float b = 0, g = 0, r = 0;
+            for (int i = 0; i < kFine * kFine; ++i) {
+                const D2D1_COLOR_F c = colour((x + (i % kFine + 0.5f) / kFine) / kSide, (y + (i / kFine + 0.5f) / kFine) / kSide);
+                b += c.b, g += c.g, r += c.r;
+            }
+            for (float v : {b, g, r}) p.bgra.push_back(static_cast<uint8_t>(v / (kFine * kFine) * 255.0f + 0.5f));
+            p.bgra.push_back(255);
+        }
+    }
+    p.generation = ++g_artGenerationCounter;
+    p.colours = SampleCoverColours(p);
+    return PixelsRef(std::move(p));
+}
+// The cover of the made-up song in the readmes: a paper boat under a low sun.
+PixelsRef BoatCover() {
+    return Painted([](float x, float y) -> D2D1_COLOR_F {
+        struct Point { float x, y; };
+        const auto in = [&](Point a, Point b, Point c) {
+            const auto side = [&](Point p, Point q) { return (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x); };
+            const float i = side(a, b), j = side(b, c), k = side(c, a);
+            return (i >= 0 && j >= 0 && k >= 0) || (i <= 0 && j <= 0 && k <= 0);
+        };
+        const auto wave = [&](float level, float shift) { return y > level + 0.018f * std::sin(x * 18.0f + shift); };
+        if (wave(0.86f, 2.0f)) return D2D1::ColorF(0x0E4F63);
+        if (wave(0.76f, 0.0f)) return D2D1::ColorF(0x17788A);
+        if (in({0.18f, 0.60f}, {0.82f, 0.60f}, {0.68f, 0.80f}) || in({0.18f, 0.60f}, {0.68f, 0.80f}, {0.32f, 0.80f})) return D2D1::ColorF(0xF3E3CC);
+        if (in({0.50f, 0.32f}, {0.50f, 0.60f}, {0.34f, 0.60f})) return D2D1::ColorF(0xFFFAF0);
+        if (in({0.50f, 0.32f}, {0.66f, 0.60f}, {0.50f, 0.60f})) return D2D1::ColorF(0xE2CDB0);
+        if (wave(0.68f, 4.0f)) return D2D1::ColorF(0x2FA3A8);
+        if (std::hypot(x - 0.70f, y - 0.30f) < 0.15f) return D2D1::ColorF(0xFFE08A);
+        return D2D1::ColorF(0.98f, 0.45f + 0.30f * y, 0.36f + 0.10f * y);
+    });
+}
+// A chat app's icon, for the notification in the readmes. It isn't any real app's logo.
+PixelsRef ChatIcon() {
+    return Painted([](float x, float y) -> D2D1_COLOR_F {
+        const float dx = std::max(std::fabs(x - 0.5f) - 0.14f, 0.0f), dy = std::max(std::fabs(y - 0.46f) - 0.06f, 0.0f);
+        const bool bubble = std::hypot(dx, dy) < 0.14f || (x > 0.32f && x < 0.46f && y > 0.55f && y < 0.76f - (x - 0.32f) * 1.2f);
+        for (const float dot : {0.38f, 0.50f, 0.62f}) {
+            if (std::hypot(x - dot, y - 0.46f) < 0.035f) return D2D1::ColorF(0x5865F2);
+        }
+        return D2D1::ColorF(bubble ? 0xFFFFFF : 0x5865F2);
+    });
+}
+void PlayTheMadeUpSong(int64_t from = 42000, int64_t perLine = 6000, size_t most = 6) {
+    constexpr float kHeard[] = {0.55f, 0.90f, 0.70f, 0.40f, 0.62f, 0.85f, 0.50f, 0.30f, 0.58f, 0.74f, 0.42f, 0.25f};
+    for (int i = 0; i < kSpectrumBands; ++i) g_bands[i] = kHeard[i % std::size(kHeard)];
+    g_state.media.Edit() = {.available = true, .playing = {true}, .title = L"Paperboat Weather", .artist = L"Moss & Marigold", .endTicks = 2000000000, .positionTicks = 500000000};
+    g_state.media.Edit().art = BoatCover();
+    g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = g_state.media.Edit().shuffle.reported = true;
+    g_state.audio.Edit().level.reported = 0.6f;
+    std::vector<Lyrics::LyricsLine> lines;
+    for (const wchar_t* text : {L"We folded up the morning", L"And sailed it down the street", L"The rain kept perfect time", L"With the puddles at our feet",
+                                L"We waved at all the windows", L"And drifted out to sea"}) {
+        Lyrics::LyricsLine line{.timeMs = from + perLine * static_cast<int64_t>(lines.size()), .text = text};
+        const int64_t sung = perLine * 9 / 10;
+        line.endMs = line.timeMs + sung;
+        for (size_t at = 0; at < line.text.size(); at = std::min(line.text.find(L' ', at), line.text.size() - 1) + 1) {   // it fills in as it is sung
+            line.words.push_back({static_cast<uint32_t>(at), line.timeMs + sung * static_cast<int64_t>(at) / static_cast<int64_t>(line.text.size())});
+        }
+        if (lines.size() < most) lines.push_back(std::move(line));
+    }
+    if (most < 6) lines.push_back({.timeMs = from + perLine * static_cast<int64_t>(most), .text = L""});   // and then nobody sings
+    g_state.lyrics.Edit() = {.hasData = true, .synced = true, .matchedTitle = L"Paperboat Weather", .matchedArtist = L"Moss & Marigold", .lines = Lyrics::LyricsLines(std::move(lines))};
+    g_store.tabs.mediaViewActive = true;
+}
+// What only the readmes show (see kReadmePictures). The song, the band, the words, and the message are made up.
+void TheReadmes() {
+    if (!g_readmes) return;
+    g_shown.batteryInPill = PillBattery::On;
+    g_state.alerts.Edit().battery = {.percent = 76};
+    for (int i = 0; i < 3; ++i) Shot(i < 2 ? nullptr : "readme_closed_clock", IslandKind::Idle);
+    const int64_t now = UnixNowSeconds(), day = 86400, hour = 3600;
+    ToolsNow().reminders = {{1, now + day, L"Call the bank"},
+                            {.id = 2, .dueUnix = now + 2 * day - 2 * hour, .message = L"Take out the bins", .repeat = Tools::Repeat::Weekly, .startUnix = now + 2 * day - 2 * hour},
+                            {3, now + 3 * day + 7 * hour, L"Water the plants"}};
+    GoToTab(Tab::Calendar);
+    Shot("readme_calendar", Open());
+    g_shown.zones = FindZones(L"Tokyo, London");
+    GoToTab(Tab::Clock);
+    Shot("readme_clock", Open());
+    GoToTab(Tab::Control);
+    Tools::StartTimer(Tools::ToolMs(300000), L"Tea");
+    g_eachFrame = [] { ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(200900); };
+    Shot("readme_control", Open());
+    Tools::g_ui.page = Tools::ToolPage::kReminders;
+    Shot("readme_reminders", Open());
+    g_eachFrame = nullptr;
+}
+// The moving pictures in the readmes, on the island's own springs. Each frame, 50 a second, goes in the film's folder in
+// %TEMP%\island-films, and build/build.py joins them.
+class Film {
+   public:
+    // As large as an island of `width` x `height` with its shadow.
+    Film(const wchar_t* name, float width, float height) : width_(Even(width)), height_(Even(height)) {
+        wchar_t temp[MAX_PATH];
+        GetTempPathW(MAX_PATH, temp);
+        folder_ = std::wstring(temp) + L"island-films\\";
+        CreateDirectoryW(folder_.c_str(), nullptr);
+        folder_ += std::wstring(name) + L"\\";
+        CreateDirectoryW(folder_.c_str(), nullptr);
+    }
+    // What is on screen before the film starts.
+    void StartOn(const Activity& at) { for (int i = 0; i < kBefore; ++i) Step(at); }
+    static constexpr int kBefore = 250;   // long enough for the dots of the tabs to have gone
+    std::optional<Activity> side;         // the small pill beside it
+    int loop = 0;                         // its frames, for a waveform that starts over smoothly
+    bool noDots = false;                  // the dots of the tabs stay away
+    std::function<Picture(const Picture&)> dress;   // what is around the island
+    void Settle(const Activity& at) { for (int i = 0; i < 60; ++i) Step(at); }
+    void Roll(const Activity& to, int frames) {
+        for (int i = 0; i < frames; ++i) {
+            Step(to);
+            if (!Save(std::format(L"{}{:04}.png", folder_, frame_++), dress ? dress(InPlace(Capture())) : InPlace(Capture()))) ++g_failures;
+        }
+    }
+
+   private:
+    static UINT Even(float side) { return (static_cast<UINT>(side * g_size) + 48) & ~1u; }
+    void Step(const Activity& at) {
+        if (g_eachFrame) g_eachFrame();
+        g_state.tools = StateStore::app.tools;
+        g_now += 0.02;
+        for (int i = 0; i < kSpectrumBands; ++i) {         // as if music were playing
+            const float t = 0.02f * static_cast<float>(steps_), at = static_cast<float>(i);
+            const auto pace = [&](float speed) {           // whole waves in a film that starts over, so that they meet
+                const float whole = loop > 0 ? 6.2831853f / (0.02f * static_cast<float>(loop)) : 0.0f;
+                return whole > 0.0f ? std::round(speed / whole) * whole : speed;
+            };
+            const float beat = std::pow(0.5f + 0.5f * std::cos(t * pace(12.6f)), 3.0f);
+            g_bands[i] = std::clamp(0.30f + 0.24f * std::sin(t * pace(5.0f + 0.7f * at) + at * 1.9f) + 0.16f * std::sin(t * pace(9.3f) - at * 0.8f) + 0.34f * beat * (1.0f - at / 30.0f), 0.05f, 1.0f);
+        }
+        ++steps_;
+        if (Media::State& song = g_state.media.Edit(); song.available && song.playing.reported) song.positionTicks += 200000, ++song.seeks;   // it goes on
+        springs_.Aim({at.width, at.height}, side, g_size);
+        springs_.Step(0.02f);
+        g_renderer->Render(g_state, g_shown, at, springs_.Beside(), springs_.Side(), springs_.Size().width, springs_.Size().height, false, false, g_now);
+        if (noDots) g_renderer->tabs_.dotsShown_ = 0.0f, g_renderer->tabs_.dotsWokenAt_ = -10.0;
+    }
+    // The island hangs from the top, in the middle.
+    Picture InPlace(Picture island) const {
+        Picture whole{.width = width_, .height = height_};
+        whole.bgra.resize(static_cast<size_t>(width_) * height_ * 4);
+        const UINT across = std::min(island.width, width_), into = (width_ - across) / 2, from = (island.width - across) / 2;
+        for (UINT y = 0; y < std::min(island.height, height_); ++y) memcpy(whole.At(into, y), island.At(from, y), across * 4);
+        return whole;
+    }
+    UINT width_, height_;
+    std::wstring folder_;
+    int frame_ = 0, steps_ = 0;
+    IslandSprings springs_;
+};
+int g_filmed = 0;   // frames drawn, for what counts on
+void RunTheTimer() {
+    Tools::StartTimer(Tools::ToolMs(300000), L"Tea");
+    g_filmed = 0;
+    g_eachFrame = [] { ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(204900 - 20 * g_filmed++); };
+}
+// Lays `over` on `under`, whose colours are already multiplied by their alpha, at (left, top).
+void LayOver(Picture& under, const Picture& over, UINT left, UINT top) {
+    for (UINT y = 0; y < over.height && top + y < under.height; ++y) {
+        for (UINT x = 0; x < over.width && left + x < under.width; ++x) {
+            const uint8_t* from = const_cast<Picture&>(over).At(x, y);
+            uint8_t* to = under.At(left + x, top + y);
+            for (int c = 0; c < 4; ++c) to[c] = static_cast<uint8_t>(std::min(255, from[c] + to[c] * (255 - from[3]) / 255));
+        }
+    }
+}
+void FilmTheTabs() {
+    if (!g_readmes) return;
+    g_shown.zones = FindZones(L"Tokyo, London");
+    AddForecast();
+    ALaptop();
+    SomeDevices();
+    PlayTheMadeUpSong();
+    RunTheTimer();
+    constexpr Tab kInTurn[] = {Tab::Media, Tab::Calendar, Tab::Weather, Tab::Toggles, Tab::Control, Tab::System};
+    const Activity open = Open(IslandKind::Media);
+    Film film(L"tabs", 380, 184);
+    for (const Tab tab : kInTurn) GoToTab(tab), film.StartOn(open);
+    GoToTab(Tab::Clock);
+    Shot(nullptr, open);                                   // the dots are still there
+    film.Settle(open);
+    film.Roll(open, 50);
+    for (const Tab tab : kInTurn) GoToTab(tab), film.Roll(open, 65);
+    for (const Tab tab : {Tab::Control, Tab::Toggles, Tab::Weather, Tab::Calendar, Tab::Media, Tab::Clock}) GoToTab(tab), film.Roll(open, 22);   // and back, faster
+    film.Roll(open, 40);
+    g_eachFrame = nullptr;
+}
+// The first thing in the readmes: a message, a song with its words, the weather, and back to the clock.
+void FilmTheIsland() {
+    if (!g_readmes) return;
+    AddForecast();
+    g_shown.weatherRainNote = false;
+    Alerts::NotificationSnapshot& message = g_state.alerts.Edit().notification;
+    message.app = L"Discord", message.title = L"Alex", message.body = L"just sent you the photos from Saturday", message.icon = ChatIcon();
+    static int frame, singsFrom;
+    frame = 0, singsFrom = 1 << 30;
+    g_eachFrame = [] {
+        if (frame++ >= singsFrom) {
+            g_state.media.Edit().positionTicks = 405000000 + 200000LL * (frame - singsFrom);
+            ++g_state.media.Edit().seeks;
+        }
+    };
+    Film film(L"island", 380, 184);
+    film.StartOn(SizeOf(IslandKind::Idle));
+    film.Roll(SizeOf(IslandKind::Idle), 45);
+    film.Roll(SizeOf(IslandKind::Notification), 85);
+    film.Roll(SizeOf(IslandKind::Idle), 30);
+    PlayTheMadeUpSong(42000, 2500);
+    GoToTab(Tab::Media);
+    singsFrom = frame;
+    for (int i = 0; i < 110; ++i) film.Roll(SizeOf(IslandKind::Media), 1);
+    const Activity open = Open(IslandKind::Media);
+    film.Roll(open, 75);
+    Media::g_ui.lyricsOpen = true;
+    film.Roll(open, 125);
+    GoToTab(Tab::Weather);
+    film.Roll(open, 85);
+    film.Roll(SizeOf(IslandKind::Idle), 45);
+    g_eachFrame = nullptr;
+}
+// Paints into a picture of its own, with the island's text and brushes.
+template <typename Draw>
+Picture PaintedWith(UINT width, UINT height, const Draw& draw) {
+    static ComPtr<ID2D1Factory> factory;
+    static ComPtr<IDWriteFactory> dw;
+    if (!factory) D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf());
+    if (!dw) DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw.GetAddressOf()));
+    Picture picture{.width = width, .height = height};
+    picture.bgra.resize(static_cast<size_t>(width) * height * 4);
+    ComPtr<IWICBitmap> bitmap;
+    ComPtr<ID2D1RenderTarget> target;
+    if (!factory || !dw || FAILED(g_wic->CreateBitmap(width, height, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap)) ||
+        FAILED(factory->CreateWicBitmapRenderTarget(bitmap.Get(), D2D1::RenderTargetProperties(), &target))) {
+        return picture;
+    }
+    target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+    IslandUI::Ui ui;
+    ui.rt = target.Get(), ui.factory = factory.Get(), ui.dw = dw.Get(), ui.scale = g_size;
+    target->BeginDraw();
+    target->Clear(D2D1::ColorF(0, 0.0f));
+    draw(ui);
+    target->EndDraw();
+    bitmap->CopyPixels(nullptr, width * 4, static_cast<UINT>(picture.bgra.size()), picture.bgra.data());
+    return picture;
+}
+void Fade(Picture& picture, float alpha) {
+    for (uint8_t& part : picture.bgra) part = static_cast<uint8_t>(part * alpha);
+}
+// A key of the keyboard with its name on it, brighter while it is down.
+Picture KeyCap(const wchar_t* name, float down) {
+    const float width = 130.0f * g_size, height = 34.0f * g_size;
+    return PaintedWith(static_cast<UINT>(width), static_cast<UINT>(height), [&](IslandUI::Ui& ui) {
+        const float half = std::max(18.0f * g_size, IslandUI::WidthOf(ui, name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) * 0.5f + 12.0f * g_size), inset = g_size;
+        const auto box = D2D1::RoundedRect(D2D1::RectF(width * 0.5f - half, inset, width * 0.5f + half, height - inset), 8.0f * g_size, 8.0f * g_size);
+        ui.rt->FillRoundedRectangle(box, ui.Color(IslandUI::Mix(IslandUI::Rgb(0x2C2C2E), IslandUI::Rgb(0x0A84FF), down)));
+        ui.rt->DrawRoundedRectangle(box, ui.Color(IslandUI::Rgb(0x8E8E93, 0.7f)), 0.6f * g_size);
+        IslandUI::Text(ui, name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, 0.0f, width, height), IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
+    });
+}
+// Only the test build has these in its menu, and what opens a menu comes after what is built here.
+MenuItems TestAlertItems() { return {}; }
+MenuItems PretendBatteryItems() { return {}; }
+void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // nor is there a window for one
+// Somebody at the control centre: its buttons light up under a pointer that isn't shown, and clicks do what they do in the app. The timer and the
+// stopwatch keep the film's time.
+class AtTheControls {
+   public:
+    AtTheControls(const wchar_t* name, int page) : film_(name, 380, 184) {
+        GoToTab(Tab::Control);
+        Tools::g_ui.page = page;
+        g_eachFrame = [this] { KeepTime(); };
+        film_.noDots = true;
+        film_.StartOn(Open());
+    }
+    ~AtTheControls() { g_eachFrame = nullptr, g_store.pointer.hovered = g_store.pointer.pressed = Spot{}; }
+    void Wait(int frames) { film_.Roll(Open(), frames); }
+    void GoTo(int button) {
+        if (!RegionOf(g_store.hits.regions, {HitKind::Tool, button})) return ++g_failures, void(std::printf("  FAILED: there is no button %d to film\n", button));
+        g_store.pointer.hovered = Spot{HitKind::Tool, button};
+        Wait(14);
+    }
+    void Click(int button) {
+        GoTo(button);
+        g_store.pointer.pressed = Spot{HitKind::Tool, button};
+        Wait(6);
+        g_store.pointer.pressed = Spot{};
+        Tools::RunToolHit(button, g_shown);
+    }
+    void DragTimer(float from, float to, int frames) {
+        g_store.pointer.pressed = Spot{HitKind::Tool, Tools::ToolHit::kDial};
+        for (int i = 1; i <= frames; ++i) {
+            Tools::SetTimerMinutes(from + (to - from) * SmoothStep01(static_cast<float>(i) / frames));
+            Wait(1);
+        }
+        Tools::SetTimerMinutes(to);
+        g_store.pointer.pressed = Spot{};
+    }
+    void Leave() { g_store.pointer.hovered = Spot{}; }
+
+   private:
+    void KeepTime() {
+        const auto now = Tools::ToolClock::now();
+        Tools::TimerState& timer = ToolsNow().timer;
+        const bool counts = timer.phase == Tools::TimerState::Phase::Running;
+        if (counts) {
+            left_ = counted_ ? left_ - Tools::ToolMs(20) : std::chrono::duration_cast<Tools::ToolMs>(timer.endsAt - now);
+            timer.endsAt = now + left_;
+        }
+        counted_ = counts;
+        Tools::StopwatchState& watch = ToolsNow().stopwatch;
+        if (watch.running) {
+            gone_ = ran_ ? gone_ + Tools::ToolMs(20) : Tools::ToolMs(0);
+            watch.startedAt = now - gone_;
+        }
+        ran_ = watch.running;
+    }
+    Film film_;
+    Tools::ToolMs left_{0}, gone_{0};
+    bool counted_ = false, ran_ = false;
+};
+void FilmControlCentre() {
+    if (!g_readmes) return;
+    using namespace Tools::ToolHit;
+    ToolsNow().reminders = {{1, UnixNowSeconds() + 86400, L"Call the bank"}};
+    Tools::SetTimerMinutes(5.0f);
+    AtTheControls hand(L"control-centre", Tools::ToolPage::kGrid);
+    hand.Wait(25);
+    hand.Click(kTimerStart);
+    hand.Wait(70);
+    hand.Click(kSwStart);
+    hand.Wait(110);
+    hand.Click(kTimerStart);                               // it pauses
+    hand.Wait(45);
+    hand.Click(kSwStart);
+    hand.Wait(20);
+    hand.Leave();
+    hand.Wait(50);
+}
+void FilmTimer() {
+    if (!g_readmes) return;
+    using namespace Tools::ToolHit;
+    Tools::SetTimerMinutes(5.0f);
+    AtTheControls hand(L"timer", Tools::ToolPage::kTimer);
+    hand.Wait(25);
+    hand.GoTo(kDial);
+    hand.DragTimer(5.0f, 12.0f, 55);
+    hand.Wait(12);
+    hand.DragTimer(12.0f, 8.0f, 40);
+    hand.Wait(12);
+    hand.Click(kTimerStart);
+    hand.Wait(110);
+    hand.Click(kTimerStart);                               // it pauses, and goes on
+    hand.Wait(55);
+    hand.Click(kTimerStart);
+    hand.Wait(75);
+    hand.Click(kTimerReset);
+    hand.Wait(30);
+    hand.GoTo(kDial);
+    hand.DragTimer(8.0f, 5.0f, 40);
+    hand.Leave();
+    hand.Wait(25);
+}
+void FilmStopwatch() {
+    if (!g_readmes) return;
+    using namespace Tools::ToolHit;
+    AtTheControls hand(L"stopwatch", Tools::ToolPage::kStopwatch);
+    hand.Wait(25);
+    hand.Click(kSwStart);
+    hand.Wait(60);
+    hand.Click(kSwLap);
+    hand.Wait(73);
+    hand.Click(kSwLap);
+    hand.Wait(41);
+    hand.Click(kSwLap);
+    hand.Wait(35);
+    hand.Click(kSwStart);                                  // it stops
+    hand.Wait(60);
+    hand.Click(kSwLap);                                    // and starts over
+    hand.Leave();
+    hand.Wait(35);
+}
+// Through the player with the keyboard, in the order of KeyStops, with each key shown below as it is pressed.
+void FilmTheKeys() {
+    if (!g_readmes) return;
+    AddForecast();
+    PlayTheMadeUpSong();
+    g_state.media.Edit().seekSupported = true;
+    GoToTab(Tab::Media);
+    Film film(L"keyboard", 380, 184);
+    film.loop = 550, film.noDots = true;
+    const Activity open = Open(IslandKind::Media);
+    const wchar_t* name = nullptr;
+    int since = 0;
+    bool leaving = false;
+    film.dress = [&](const Picture& island) {
+        Picture whole{.width = island.width, .height = (island.height + static_cast<UINT>(40 * g_size)) & ~1u};
+        whole.bgra.resize(static_cast<size_t>(whole.width) * whole.height * 4);
+        LayOver(whole, island, 0, 0);
+        if (name) {
+            const float seen = leaving ? 1.0f - SmoothStep01(since / 15.0f) : 1.0f;
+            Picture key = KeyCap(name, leaving ? 0.0f : 1.0f - SmoothStep01((since - 8) / 8.0f));
+            for (uint8_t& part : key.bgra) part = static_cast<uint8_t>(part * seen);
+            LayOver(whole, key, (whole.width - key.width) / 2, island.height + static_cast<UINT>(2 * g_size));
+        }
+        ++since;
+        return whole;
+    };
+    const auto press = [&](const wchar_t* key, int frames, const auto& act) {
+        name = key, since = 0;
+        act();
+        film.Roll(open, frames);
+    };
+    const auto tabTo = [&](HitKind kind, int index) {
+        press(L"Tab", 32, [&] { g_store.keys.browsing = true, g_store.keys.on = Spot{kind, index}; });
+    };
+    constexpr int64_t kBegins = 500000000, kEachFrame = 200000;
+    g_state.media.Edit().positionTicks = kBegins - kEachFrame * Film::kBefore;
+    film.StartOn(open);
+    film.Roll(open, 30);
+    tabTo(HitKind::MediaArt, 0);
+    tabTo(HitKind::Scrubber, 0);
+    // Three steps on and five back: 10 seconds back in all, which the song makes up for in the 500 frames that it plays.
+    const auto skip = [&](const wchar_t* key, int64_t by) { press(key, 18, [&] { g_state.media.Edit().positionTicks += by, ++g_state.media.Edit().seeks; }); };
+    for (int i = 0; i < 3; ++i) skip(L"\u2192", 50000000);
+    film.Roll(open, 12);
+    for (int i = 0; i < 5; ++i) skip(L"\u2190", -50000000);
+    film.Roll(open, 12);
+    tabTo(HitKind::Transport, kSpeaker);
+    tabTo(HitKind::Transport, static_cast<int>(Media::Button::Shuffle));
+    tabTo(HitKind::Transport, static_cast<int>(Media::Button::Previous));
+    tabTo(HitKind::Transport, static_cast<int>(Media::Button::PlayPause));
+    press(L"Space", 50, [] { g_state.media.Edit().playing.reported = false; });
+    press(L"Space", 50, [] { g_state.media.Edit().playing.reported = true; });
+    press(L"Esc", 40, [] { g_store.keys.browsing = false; });
+    leaving = true, since = 0;
+    film.Roll(open, 20);
+    if (std::abs(g_state.media->positionTicks - kBegins) > kEachFrame) ++g_failures, std::printf("  FAILED: the keyboard's film ends at %lld\n", static_cast<long long>(g_state.media->positionTicks));
+}
+void FilmTheToggles() {
+    if (!g_readmes) return;
+    SomeDevices();
+    AudioState& audio = g_state.audio.Edit();
+    Devices::State& devices = g_state.devices.Edit();
+    GoToTab(Tab::Toggles);
+    Film film(L"quick-toggles", 380, 184);
+    film.StartOn(Open());
+    film.Roll(Open(), 45);
+    const int signal = devices.wifiSignal;
+    devices.wifi.reported = 0, devices.wifiSignal = -1;
+    film.Roll(Open(), 60);
+    audio.muted.reported = true;
+    film.Roll(Open(), 60);
+    const auto slide = [&](int from, int to) {
+        for (int i = 1; i <= 45; ++i) devices.brightness.reported = from + static_cast<int>(std::lround((to - from) * SmoothStep01(i / 45.0f))), film.Roll(Open(), 1);
+    };
+    slide(62, 25);
+    film.Roll(Open(), 45);
+    audio.muted.reported = false;                          // and all of it back, to start over
+    film.Roll(Open(), 30);
+    devices.wifi.reported = 1, devices.wifiSignal = signal;
+    slide(25, 62);
+    film.Roll(Open(), 30);
+}
+// The song goes on by itself, at the pace of the film.
+void Sing() {
+    PlayTheMadeUpSong(42000, 2500, 3);
+    g_filmed = 0;
+    g_eachFrame = [] {
+        g_state.media.Edit().positionTicks = (415000000 - 10000000) + 200000LL * std::max(0, g_filmed++ - Film::kBefore);
+        ++g_state.media.Edit().seeks;
+    };
+    GoToTab(Tab::Media);
+}
+// The player, with the lyrics opening and closing. The song goes back while they close, when all of it moves anyway.
+void FilmMedia() {
+    if (!g_readmes) return;
+    constexpr int kBefore = 70, kOpen = 230, kClosing = 24, kAfter = 90;
+    constexpr int64_t kBegins = 500000000, kEachFrame = 200000;
+    PlayTheMadeUpSong(51200, 2500);
+    GoToTab(Tab::Media);
+    const Activity open = Open(IslandKind::Media);
+    Film film(L"media", 380, 184);
+    film.loop = kBefore + kOpen + kClosing + kAfter, film.noDots = true;
+    g_state.media.Edit().positionTicks = kBegins - kEachFrame * Film::kBefore;
+    film.StartOn(open);
+    film.Roll(open, kBefore);
+    Media::g_ui.lyricsOpen = true;
+    film.Roll(open, kOpen);
+    Media::g_ui.lyricsOpen = false;
+    const int64_t from = g_state.media->positionTicks, to = kBegins - kEachFrame * kAfter;
+    for (int i = 1; i <= kClosing; ++i) {
+        g_state.media.Edit().positionTicks = from + static_cast<int64_t>(static_cast<double>(to - from) * SmoothStep01(static_cast<float>(i) / kClosing)) - kEachFrame;
+        film.Roll(open, 1);
+    }
+    film.Roll(open, kAfter);
+}
+void FilmCollapsedLyrics() {
+    if (!g_readmes) return;
+    Sing();
+    Film film(L"closed-lyrics", 330, 44);
+    film.loop = 500;
+    film.StartOn(SizeOf(IslandKind::Media));
+    for (int i = 0; i < 500; ++i) film.Roll(SizeOf(IslandKind::Media), 1);
+    g_eachFrame = nullptr;
+}
+void FilmMusicAndATimer() {
+    if (!g_readmes) return;
+    PlayTheMadeUpSong();
+    GoToTab(Tab::Media);
+    g_shown.collapsedLyrics = false;
+    Tools::StartTimer(Tools::ToolMs(300000), L"");
+    g_filmed = 0;
+    // Only the waveform starts over smoothly; the timer just has its time again.
+    g_eachFrame = [] { ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(83900 - 20 * std::max(0, g_filmed++ - Film::kBefore)); };
+    Shot(nullptr, IslandKind::Media);                      // the timer has started
+    const Activity media = SizeOf(IslandKind::Media);
+    Film film(L"closed-timer", 268, 44);
+    film.side = SizeOf(IslandKind::ToolLive, true);
+    film.side->height = media.height;
+    g_filmed = 0;
+    film.loop = 345;
+    film.StartOn(media);
+    film.Roll(media, 345);
+    g_eachFrame = nullptr;
+}
+void FilmAlerts() {
+    if (!g_readmes) return;
+    GoToTab(Tab::Clock);
+    const double ago = NowSeconds() - 20, later = 1e9;
+    Alerts::NotificationSnapshot& message = g_state.alerts.Edit().notification;
+    message.app = L"Discord", message.title = L"Alex", message.body = L"just sent you the photos from Saturday", message.icon = ChatIcon();
+    Film film(L"alerts", 380, 80);
+    film.StartOn(SizeOf(IslandKind::Idle));
+    const auto comes = [&](IslandKind kind) {
+        film.Roll(SizeOf(IslandKind::Idle), 26);
+        film.Roll(SizeOf(kind), 74);
+    };
+    const auto status = [&](Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
+        g_state.alerts.Edit().status = {true, kind, title, detail, percent, ago, later};
+    };
+    const auto tool = [&](const decltype(Tools::State::alerts)::value_type& alert) {
+        ToolsNow().alerts = {alert};
+        ToolsNow().alertShownAt = g_now;
+        comes(IslandKind::ToolAlert);
+    };
+    comes(IslandKind::Notification);
+    tool({false, 1, L"Reminder", L"Call the bank"});
+    tool({true, 0, L"Timer", L"5:00 is up"});
+    film.Roll(SizeOf(IslandKind::Idle), 26);
+    ToolsNow().alerts.clear();
+    status(Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
+    film.Roll(SizeOf(IslandKind::Status), 74);
+    status(Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
+    film.Roll(SizeOf(IslandKind::Status), 74);
+    film.Roll(SizeOf(IslandKind::Idle), 26);
+    status(Alerts::StatusKind::Charging, L"Charging", L"64%", 64);
+    film.Roll(SizeOf(IslandKind::Status), 74);
+    comes(IslandKind::Output);
+    status(Alerts::StatusKind::Bluetooth, L"Connected", L"AirPods Pro", 0);
+    comes(IslandKind::Status);
+    film.Roll(SizeOf(IslandKind::Idle), 26);
+    status(Alerts::StatusKind::Usb, L"Connected", L"Samsung T7", 0);
+    film.Roll(SizeOf(IslandKind::Status), 74);
+    comes(IslandKind::CapsLock);
+    film.Roll(SizeOf(IslandKind::Idle), 24);
+}
+void FilmTheWeather() {
+    if (!g_readmes) return;
+    AddForecast();
+    GoToTab(Tab::Weather);
+    Film film(L"weather-pages", 380, 184);
+    Weather::mode = 0;
+    film.StartOn(Open());
+    for (int i = 0; i < 7; ++i) Weather::mode = i, film.Roll(Open(), 70);
+    Weather::mode = 0;
+    film.Roll(Open(), 75);
+}
+void FilmTheSystem() {
+    if (!g_readmes) return;
+    ALaptop();
+    GoToTab(Tab::System);
+    Film film(L"system-pages", 380, 184);
+    System::shown = 0;
+    g_eachFrame = [] { FillTheGraphs(63); };
+    film.StartOn(Open());
+    for (int i = 0; i < 7; ++i) System::shown = i, film.Roll(Open(), 70);
+    System::shown = 0;
+    film.Roll(Open(), 35);
+    g_eachFrame = nullptr;
+}
+
 int main() {
     g_write = wcsstr(GetCommandLineW(), L"--write") != nullptr;
+    g_readmes = wcsstr(GetCommandLineW(), L"--readmes") != nullptr;
+    if (g_readmes) g_size *= 2.0f;
     HDESK desk = CreateDesktopW(L"IslandShots", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
     if (!desk || !SetThreadDesktop(desk)) {
         std::printf("screenshot tests skipped: no desktop to run them on\n");
@@ -879,7 +1585,7 @@ int main() {
     RegisterClassW(&wc);
     HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP,
                                   0, 0, 520, 140, nullptr, nullptr, wc.hInstance, nullptr);
-    g_shown.baseSizeScale = kSize;
+    g_shown.baseSizeScale = g_size;
     g_shown.clockFollowSystem = false;   // 12-hour, whatever this PC uses
     g_shown.dateFormat = L"dddd, MMMM d";
     g_shown.firstDayOfWeek = 0;
@@ -896,11 +1602,13 @@ int main() {
     }
     SomethingToShow();
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
-    constexpr void (*kParts[])() = {ThePills, TheAlerts, TheTabs, TheTimesIn24Hours, TheFullTabs, Music, Covers, TheTools};
+    constexpr void (*kParts[])() = {ThePills, TheAlerts, TheTabs, TheTimesIn24Hours, TheFullTabs, Music, Covers, TheTools, TheReadmes,
+                                      FilmTheTabs, FilmMedia, FilmCollapsedLyrics, FilmAlerts, FilmTheWeather, FilmTheSystem, FilmTheIsland, FilmTheToggles, FilmTheKeys, FilmMusicAndATimer,
+                                      FilmControlCentre, FilmTimer, FilmStopwatch};
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();
     }
-    std::printf(g_failures ? "%d picture(s) changed\n" : g_write ? "pictures written\n" : "all pictures look the same\n", g_failures);
+    std::printf(g_failures ? "%d picture(s) changed\n" : g_write || g_readmes ? "pictures written\n" : "all pictures look the same\n", g_failures);
     return g_failures ? 1 : 0;
 }

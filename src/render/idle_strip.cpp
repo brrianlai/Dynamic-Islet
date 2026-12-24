@@ -131,8 +131,11 @@ class IdleStrip {
    private:
     // The same face and size as in Measure.
     void Label(const Settings& settings, const std::wstring& text, D2D1_RECT_F box, float opacity) {
-        IslandUI::Text(core_.IslandUiFor(settings, 1.0f), text, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, SystemColor::A(SystemColor::kLabel, opacity),
-                       DWRITE_TEXT_ALIGNMENT_CENTER);
+        IslandUI::PillText(core_.IslandUiFor(settings, 1.0f), text, box, SystemColor::A(SystemColor::kLabel, opacity));
+    }
+    // The pill is a little behind the room it makes, so what is last in it waits until it isn't cut off by the end of it.
+    static float RoomFor(const D2D1_RECT_F& pill, float end) {
+        return SmoothStep01((pill.right - end - 0.25f * IdleStripLayout::kPadX) / (0.5f * IdleStripLayout::kPadX));
     }
     // What it is like now, and the temperature. Returns where it ends.
     float DrawWeather(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, const IdleStripMetrics& sizes, float x, float alpha, double now) {
@@ -152,7 +155,8 @@ class IdleStrip {
         DrawAgainAt(turn.until);
         const auto draw = [&](bool isRain, float seen, float dy) {
             const float width = isRain ? sizes.rainWidth : sizes.degreesWidth;
-            if (seen > 0.003f) Label(settings, isRain ? rain : degrees, D2D1::RectF(left, rect.top + dy, left + width, rect.bottom + dy), 0.96f * seen);
+            const float alpha = 0.96f * seen * RoomFor(rect, left + width);
+            if (alpha > 0.003f) Label(settings, isRain ? rain : degrees, D2D1::RectF(left, rect.top + dy, left + width, rect.bottom + dy), alpha);
         };
         draw(!turn.rain, 1.0f - turn.in, Shift(-4.0f) * turn.in);
         draw(turn.rain, turn.in, Shift(4.0f) * (1.0f - turn.in));
@@ -167,8 +171,6 @@ class IdleStrip {
         if (batteryAway_) return;
         core_.glyphs_.DrawBattery({x + kBatteryIcon * 0.5f, (rect.top + rect.bottom) * 0.5f}, kBatteryIcon, static_cast<float>(battery.percent) / 100.0f, battery.plugged,
                                   SystemColor::A(color, alpha));
-        // The pill is a little behind the room it makes, so the figure waits until it isn't cut off by the end of it.
-        const float room = SmoothStep01((rect.right - left - sizes.batteryTextWidth - 0.25f * IdleStripLayout::kPadX) / (0.5f * IdleStripLayout::kPadX));
-        Label(settings, std::format(L"{}%", battery.percent), D2D1::RectF(left, rect.top, left + sizes.batteryTextWidth, rect.bottom), 0.96f * alpha * room);
+        Label(settings, std::format(L"{}%", battery.percent), D2D1::RectF(left, rect.top, left + sizes.batteryTextWidth, rect.bottom), 0.96f * alpha * RoomFor(rect, left + sizes.batteryTextWidth));
     }
 };

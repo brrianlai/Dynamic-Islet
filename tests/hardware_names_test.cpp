@@ -25,6 +25,7 @@ int main() {
     check(L"Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz", L"i7-8700K");
     check(L"Intel(R) Core(TM) Ultra 7 155H", L"Ultra 7 155H");
     check(L"Intel(R) Core(TM) Ultra 7 135H", L"Ultra 7 135H");
+    check(L"Intel(R) Core(TM) Ultra 7 270K Plus", L"Ultra 7 270K Plus");
     check(L"AMD Ryzen 7 5800X 8-Core Processor             ", L"Ryzen 7 5800X");
     check(L"AMD Ryzen 7 7840HS w/ Radeon 780M Graphics", L"Ryzen 7 7840HS");
     check(L"Snapdragon(R) X Elite - X1E80100 - Qualcomm(R) Oryon(TM) CPU", L"Snapdragon X Elite");

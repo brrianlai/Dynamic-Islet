@@ -34,7 +34,7 @@ class ActivityProvider {
     virtual void Draw(const PillContext& c, D2D1_RECT_F rect) const = 0;
 
     virtual bool HasTabs() const { return false; }                 // opens onto the tabs
-    virtual bool OverFullScreen(bool /*fullscreen*/) const { return false; }   // an alert: the island comes up for it
+    virtual bool OverFullScreen(const Settings&) const { return false; }   // an alert: the island comes up for it over a full-screen app
     virtual bool Passing() const { return false; }                 // an alert that goes by itself: one at a time
     virtual bool Pops(const AppState&) const { return true; }   // arrives with a small bounce
     virtual bool CrossFades() const { return false; }              // fades to and from the others that do

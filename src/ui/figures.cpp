@@ -56,9 +56,10 @@ std::wstring Counted(const std::wstring& from, const std::wstring& to, float t) 
 
 // The unit after a number that counts to another. The digits come and go in jumps, so a unit that went along with them would
 // look jumpy however smoothly it moved. It doesn't move: the new one comes up where it belongs once the digits are clear of
-// that, and the one before goes where it was. Only a number that gets longer pushes that one along. Places are from the
+// that, and the one before goes where it was. A number that gets longer waits for that (WaitsForUnit). Places are from the
 // number's start.
 struct UnitPlace {
+    static constexpr float kGoes = 0.10f;   // seconds, for the one before
     // `same`: the next unit is the same one. If its place is as well, it just stays.
     void Changes(bool same = false) { fresh_ = true, same_ = same; }
     // Without a number that counts: there at once.
@@ -84,22 +85,28 @@ struct UnitPlace {
             }
         }
         at_ = end;
-        if (before_ < end) before_.To(end, 0.26f, 1.0f, 0.05f);
         if (Comes() < 1.0f) KeepAnimating();
     }
     float At() const { return at_; }
     float Before() const { return before_; }
     // How much there is to see of the new one, and of the one before.
     float Comes() const { return SmoothStep01((MotionSince(since_, g_frame.now) - std::max(clearAt_, 0.07f)) / 0.18f); }
-    float Goes() const { return goneFrom_ * (1.0f - SmoothStep01(MotionSince(since_, g_frame.now) / 0.10f)); }
+    float Goes() const { return goneFrom_ * (1.0f - SmoothStep01(MotionSince(since_, g_frame.now) / kGoes)); }
 
    private:
     static constexpr float kLooks = 0.5f;   // a number counts for a little less
     float at_ = 0.0f, clearAt_ = 0.0f, goneFrom_ = 1.0f;   // seconds after since_
-    Animated before_;
+    float before_ = 0.0f;
     double since_ = -10.0;
     bool fresh_ = false, same_ = false;
 };
+
+// How far along a number is, `mix` of the way through a change that takes `seconds`. One that gets longer starts when the unit
+// before it has gone, since its digits go there.
+float WaitsForUnit(float mix, bool longer, float seconds) {
+    const float waits = longer ? UnitPlace::kGoes / seconds : 0.0f;
+    return std::max(0.0f, (mix - waits) / (1.0f - waits));
+}
 
 // Where a point of a graph is, 0..1. The first and the last stay at its ends.
 float PlaceOf(size_t step, float shift) {
@@ -182,7 +189,12 @@ D2D1_RECT_F DrawSwitch(Ui& ui, float right, float middle, int segments, float se
         if (pointed > 0.003f) light(static_cast<float>(i), Fill::kHover * pointed);
     }
     light(selected, 0.22f);
-    for (int i = 0; i < segments; ++i) icon(i, D2D1::Point2F(l + S(segW * (static_cast<float>(i) + 0.5f)), middle));
+    // The one that is on is bright, and so is one that is pointed at. It goes from one to the next along with the light.
+    constexpr float kOff = 0.60f;
+    for (int i = 0; i < segments; ++i) {
+        const float on = SmoothStep01(1.0f - std::fabs(selected - static_cast<float>(i)));
+        icon(i, D2D1::Point2F(l + S(segW * (static_cast<float>(i) + 0.5f)), middle), kOff + (1.0f - kOff) * std::max(on, std::clamp(static_cast<float>(hover(i)), 0.0f, 1.0f)));
+    }
     return all;
 }
 

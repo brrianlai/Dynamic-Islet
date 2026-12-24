@@ -64,12 +64,12 @@ int LyricLineAt(const LyricsLines& lines, int64_t posMs) {
     return lo - 1;
 }
 
-// Synced lyrics for the song that is playing, not for the one before it.
-bool HasSyncedLyrics(const AppState& state) {
+// Lyrics for the song that is playing, not for the one before it.
+bool HasLyrics(const AppState& state) {
     const State& lyrics = *state.lyrics;
-    return lyrics.hasData && lyrics.synced && !lyrics.lines.empty() && lyrics.matchedTitle == state.media->title &&
-           lyrics.matchedArtist == state.media->artist;
+    return lyrics.hasData && !lyrics.lines.empty() && lyrics.matchedTitle == state.media->title && lyrics.matchedArtist == state.media->artist;
 }
+bool HasSyncedLyrics(const AppState& state) { return state.lyrics->synced && HasLyrics(state); }
 
 Signal g_lyricsWake;   // lyrics came up on screen, for another song, or the settings changed
 

@@ -12,6 +12,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 | `python build/build.py --check` | compiles and links it for x86, x64 and ARM64, and checks the rules below |
 | `python build/build.py --test` | runs the tests in `tests/`. With `--quick`, only those that need no screen, and with `--x86` as 32-bit programs |
 | `python build/build.py --shots` | draws the pictures in `tests/shots` again, after a change that is meant to show |
+| `python build/build.py --readmes` | draws the pictures in `docs/images` again, for the readmes. The animation needs ffmpeg |
 | `python build/build.py --fuzz 60` | feeds the lyrics and weather parsers made-up input, 60 seconds each |
 
 `mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`.

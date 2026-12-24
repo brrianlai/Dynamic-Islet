@@ -29,7 +29,7 @@ void Renderer::DrawMusicIsland(const AppState& state, D2D1_RECT_F rect, const Se
     m.mask = GetShapeGeometry(rect, ContentIslandRadius(m.height));
     hitsEnabled_ = m.height > MediaLayout::kExpandedMinHeight;
     // 0 = normal player, 1 = lyrics pane open (always 0 unless the Lyrics button setting is on).
-    m.player.lyricsPaneMix = media_.UpdateLyricsPaneMix(settings, state.media->FromMusicPlayer(), m.height);
+    m.player.lyricsPaneMix = media_.UpdateLyricsPaneMix(state, settings, m.height);
     PlaceCover(m, settings);
     PlaceTitle(m, state, settings, now);
     DrawOpenMusic(m, state, settings, now);
@@ -182,9 +182,8 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
         GetLocalTime(&local);
         const std::wstring clockText = CollapsedTime(local, settings);
         const float clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft;
-        IslandUI::Text(IslandUiFor(settings, 1.0f), clockText, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-                       D2D1::RectF(clockLeft, m.rect.top, clockLeft + m.clock.clockWidth, m.rect.bottom),
-                       SystemColor::A(SystemColor::kLabel, 0.96f), DWRITE_TEXT_ALIGNMENT_CENTER);
+        IslandUI::PillText(IslandUiFor(settings, 1.0f), clockText, D2D1::RectF(clockLeft, m.rect.top, clockLeft + m.clock.clockWidth, m.rect.bottom),
+                           SystemColor::A(SystemColor::kLabel, 0.96f));
 
         if (ID2D1SolidColorBrush* divider =
                 AcquireBrush(SystemColor::kSeparator)) {

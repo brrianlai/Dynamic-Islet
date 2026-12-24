@@ -63,7 +63,7 @@ struct CacheEntry {
 
 // The file, in UTF-8. Each line has "start <tab> end <tab> words <tab> text", where the words are "start:character,...".
 // Without times it is the text alone.
-//   DIWLC 2
+//   DIWLC 3
 //   saved=1767225600
 //   status=found
 //   synced=1
@@ -76,7 +76,7 @@ struct CacheEntry {
 //   1000   2500   1000:0,1500:4   one two
 namespace CacheFile {
 
-constexpr std::string_view kFirstLine = "DIWLC 2";   // of another version: looked up again
+constexpr std::string_view kFirstLine = "DIWLC 3";   // of another version: looked up again
 
 std::string Write(const CacheEntry& entry, const std::wstring& title, const std::wstring& artist) {
     const auto oneLine = [](std::wstring text) {

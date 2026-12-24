@@ -884,6 +884,71 @@ void TheLyricsHaveTheirOwnControls() {
     OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, pixel(3));
     CHECK(StateStore::app.media->shuffle.Shown() != shuffled);
 }
+// The button is there for songs that have lyrics, and the pane never stays open with nothing to show.
+void NobodyIsLeftWithoutLyrics() {
+    AppState state;
+    Media::State& song = state.media.Edit();
+    song.available = song.shuffleSupported = true;
+    song.artist = L"Someone", song.sourceAppUserModelId = L"player", song.endTicks = 2000000000;
+    g_store.tabs.mediaViewActive = true;
+    GoToTab(Tab::Media);
+    const Settings before = g_testSettings;
+    g_testSettings.collapsedLyrics = false;
+    const Activity open = ActivityForKind(IslandKind::Media, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    enum Found { Looking, Yes, No };
+    const auto play = [&](const wchar_t* title, Found found) {
+        state.media.Edit().title = title;
+        Lyrics::State& lyrics = state.lyrics.Edit() = {.hasData = found == Yes, .synced = true, .fetching = found == Looking, .matchedTitle = title, .matchedArtist = L"Someone"};
+        if (found == Yes) lyrics.lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{0, L"A line"}});
+    };
+    const auto wait = [&](double seconds) { for (const double until = g_testNow + seconds; g_testNow < until;) Draw(state, open, std::nullopt); };
+    const auto button = [&] { return RegionOf(g_store.hits.regions, {HitKind::LyricsButton, 0}) != nullptr; };
+    play(L"One", Yes);
+    wait(1.0);
+    CHECK(button());
+    play(L"Two", Looking);                                 // it doesn't come and go with every song
+    wait(1.0);
+    CHECK(button());
+    play(L"Two", No);
+    wait(1.0);
+    CHECK(!button());
+    play(L"Three", Looking);
+    wait(1.0);
+    CHECK(!button());
+    // It is looked for all the same, or the button would never be back.
+    Lyrics::g_lyricsShownAt = 0.0;
+    wait(0.1);
+    CHECK(Lyrics::g_lyricsShownAt > 0.0);
+    play(L"Three", Yes);
+    wait(1.0);
+    CHECK(button());
+
+    Media::g_ui.lyricsOpen = true;
+    wait(1.0);
+    CHECK(Media::g_ui.lyricsOpen);
+    play(L"Four", Looking);
+    wait(2.0);
+    CHECK(Media::g_ui.lyricsOpen);                         // they may be about to come
+    play(L"Four", No);
+    wait(1.0);
+    CHECK(!Media::g_ui.lyricsOpen && !button());
+    // An answer that doesn't come.
+    play(L"Five", Yes);
+    Media::g_ui.lyricsOpen = true;
+    wait(1.0);
+    play(L"Six", Looking);
+    wait(8.0);
+    CHECK(Media::g_ui.lyricsOpen);
+    wait(5.0);
+    CHECK(!Media::g_ui.lyricsOpen);
+    // Nor is there one to click on for what isn't music.
+    play(L"Seven", Yes);
+    state.media.Edit().shuffleSupported = false;
+    wait(1.0);
+    CHECK(!button());
+    Media::g_ui.lyricsOpen = false;
+    g_testSettings = before;
+}
 // Lyrics without times stay at the top, and that is where they fade out from when the song changes: not from where the
 // ones before had scrolled to.
 void PlainLyricsLeaveFromTheTop() {
@@ -1983,6 +2048,7 @@ void TheTabsAndControls() {
     UsbDevicesHaveOnePill();
     ATabStaysPutWhileTheIslandOpens();
     TheLyricsHaveTheirOwnControls();
+    NobodyIsLeftWithoutLyrics();
     PlainLyricsLeaveFromTheTop();
     TheWheelLeavesTheCalendar();
     AJumpSkipsTheTabsBetween();

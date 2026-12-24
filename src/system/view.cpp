@@ -21,7 +21,7 @@ class View {
         const int count = StatCount(st);
         const bool here = seen_.Here();
         Choose(shown > count ? 0 : shown.Value(), here, now);
-        const float open = Clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, 0.42f, 1.0f, 0.001f), 0.0f, 1.0f);
+        const float open = Clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, 0.42f, 1.0f, 0.0005f), 0.0f, 1.0f);
         const float mix = before_ > 0 ? Clamp(MotionSince(swapAt_, now) / kChangeSec, 0.0f, 1.0f) : 1.0f;
         if (mix < 1.0f) KeepAnimating();
 
@@ -45,10 +45,10 @@ class View {
         selected_.To(static_cast<float>(tab_), Springs::kPick);
         const D2D1_RECT_F sw = FigureUI::DrawSwitch(ui, kRight, 36.0f, count + 1, selected_,
             [&](int i) { return PointerMotion::Hover(hover_[i], g_store.pointer.Hovered(HitKind::Stat) == i); },
-            [&](int i, D2D1_POINT_2F at) {
+            [&](int i, D2D1_POINT_2F at, float ink) {
                 const float size = 16.0f * (1.0f - PointerMotion::kSink * PointerMotion::Press(press_[i], g_store.pointer.Pressed(HitKind::Stat) == i));
-                if (i == kBattery + 1) core_.glyphs_.DrawBattery(at, size + 2.0f, static_cast<float>(st.battery) / 100.0f, st.plugged, IslandUI::White(1.0f));
-                else core_.glyphs_.DrawIcon(kIcons[i], at, size, IslandUI::White(1.0f));
+                if (i == kBattery + 1) core_.glyphs_.DrawBattery(at, size + 2.0f, static_cast<float>(st.battery) / 100.0f, st.plugged, IslandUI::White(ink));
+                else core_.glyphs_.DrawIcon(kIcons[i], at, size, IslandUI::White(ink));
             });
         for (int i = 0; i <= count; ++i) {
             const Box segment = Cell(sw, count + 1, 1, i);
@@ -218,6 +218,9 @@ class View {
         return out;
     }
 
+    FigureUI::UnitPlace unitAt_;
+    std::wstring figure_, figureFrom_;  // as it was drawn last, and when it changed
+
    private:
     // One of them opening from its place among the others, or taking over from another. All of it from 0 to 1.
     struct Opening {
@@ -268,15 +271,26 @@ class View {
         DrawOpenGraph(ui, st, o, count, now);
     }
 
+    // The font has a cut of its own for small text, with wider gaps, so scaling alone would jump as it lands. Both cuts are
+    // drawn to one width on the way, and the one gives way to the other.
     void DrawName(IslandUI::Ui& ui, const Opening& o, float room) {
-        At({Between(o.cell.left, kLeft, o.grown), Between(o.cell.top + kNameAt, 36.0f, o.grown)}, Between(11.5f / 15.0f, 1.0f, o.grown), [&] {
-            const auto name = [&](const Stat& of, float alpha) {
-                IslandUI::Text(ui, of.name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, -10.0f, room, 10.0f),
-                               SystemColor::A(IslandUI::Mix(of.color, IslandUI::White(1.0f), SmoothStep01(o.grown)), alpha * o.seen));
+        constexpr float kSmallPx = 11.5f, kLargePx = 15.0f;
+        const float px = Between(kSmallPx, kLargePx, o.grown);
+        const D2D1_POINT_2F spot{Between(o.cell.left, kLeft, o.grown), Between(o.cell.top + kNameAt, 36.0f, o.grown)};
+        const auto name = [&](const Stat& of, float alpha) {
+            const auto widthAt = [&](float size, float most) { return std::max(1.0f, std::min(most, IslandUI::WidthOf(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD))); };
+            const float small = widthAt(kSmallPx, o.cell.W()), large = widthAt(kLargePx, room), width = Between(small, large, o.grown);
+            const auto cut = [&](float size, float own, float most, float strength) {
+                if (strength <= 0.003f) return;
+                const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(width / own, px / size) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
+                IslandUI::Text(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, -10.0f, most, 10.0f),
+                               SystemColor::A(IslandUI::Mix(of.color, IslandUI::White(1.0f), SmoothStep01(o.grown)), alpha * strength * o.seen));
             };
-            if (o.old) name(*o.old, o.leaving);
-            name(o.s, o.arriving);
-        });
+            cut(kSmallPx, small, o.cell.W(), std::min(1.0f, 2.0f * (1.0f - o.grown)));
+            cut(kLargePx, large, room, std::min(1.0f, 2.0f * o.grown));
+        };
+        if (o.old) name(*o.old, o.leaving);
+        name(o.s, o.arriving);
     }
 
     // The figure, and what goes with it: the sign and the unit. Returns where that ends.
@@ -285,8 +299,10 @@ class View {
         const auto signOf = [](const std::wstring& text) { return text.substr(FigureUI::NumberEnd(text)); };
         const auto width = [&](const std::wstring& text) { return IslandUI::WidthOf(ui, text, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true); };
         const std::wstring last = goal.substr(0, FigureUI::NumberEnd(goal)), sign = signOf(goal);
+        const bool longer = o.old && width(last) > width(figureFrom_.substr(0, FigureUI::NumberEnd(figureFrom_))) + 1.0f;
+        const auto movedAt = [&](float mix) { return Opening::MovedAt(FigureUI::WaitsForUnit(mix, longer, kChangeSec)); };
         std::wstring counted;   // the figure on its way, if it counts
-        if (o.old && !o.still) counted = FigureUI::Counted(figureFrom_, goal, o.moved);
+        if (o.old && !o.still) counted = FigureUI::Counted(figureFrom_, goal, movedAt(o.mix));
         else if (!o.old && o.grown < 1.0f && o.s.value != goal) counted = FigureUI::Counted(o.s.value, goal, o.grown);
         const std::wstring digits = counted.empty() ? last : counted;
         figure_ = digits + sign;
@@ -294,7 +310,7 @@ class View {
         const float length = width(digits);
         if (std::exchange(unitTurns_, false) && o.old) unitAt_.Changes(sign == signOf(o.old->large) && o.s.unit == o.old->unit);
         if (o.still) unitAt_.Put(width(last));
-        else if (o.old || unitAt_.Comes() < 1.0f) unitAt_.Step(width(last), [&](float sec) { return counted.empty() ? length : width(FigureUI::Counted(figureFrom_, goal, Opening::MovedAt(o.mix + sec / kChangeSec))); });
+        else if (o.old || unitAt_.Comes() < 1.0f) unitAt_.Step(width(last), [&](float sec) { return counted.empty() ? length : width(FigureUI::Counted(figureFrom_, goal, movedAt(o.mix + sec / kChangeSec))); });
         else unitAt_.Put(length);
 
         constexpr float kUnitPx = 22.0f;
@@ -387,11 +403,9 @@ class View {
     int stat_ = 1, before_ = 0;         // the one that is open or was last, and the one it took over from
     double swapAt_ = -10.0;
     Animated open_, selected_, netTop_;
-    FigureUI::UnitPlace unitAt_;
     bool unitTurns_ = false;   // another one was picked, with a figure and unit of its own
     Animated hover_[kCells + kStats], press_[kCells + kStats];
     Animated fill_[kStats];             // carried on from where they were, so the bars slide to their new places as the tab opens
-    std::wstring figure_, figureFrom_;  // as it was drawn last, and when it changed
     FigureUI::GraphShape graph_, graphFrom_;
 };
 

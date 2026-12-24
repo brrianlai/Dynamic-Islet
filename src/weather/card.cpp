@@ -129,7 +129,7 @@ class CardPainter {
         if (changing_) DrawNow(c_.prevMode, leaving_);
         DrawNow(c_.mode, arriving_);
 
-        for (size_t i = 0; i < hours_.size(); ++i) hourCounts_[i] = Counts(i + 1, HourFigure(hours_[i], c_.mode));
+        for (size_t i = 0; i < hours_.size(); ++i) hourCounts_[i] = Counts(i + 1, HourFigure(hours_[i], c_.mode), moved_);
         if (changing_) DrawHours(c_.prevMode, leaving_);
         DrawHours(c_.mode, arriving_);
         DrawEvents();
@@ -156,17 +156,17 @@ class CardPainter {
         static constexpr std::pair<Id, float> kGlyphs[kModes] = {{Id::CloudSunPlain, 15.6f}, {Id::Drop, 12.3f}, {Id::Wind, 12.0f}, {Id::SunMax, 15.2f},
                                                                  {Id::Humidity, 14.0f}, {Id::Eye, 15.6f}, {Id::Gauge, 13.6f}};
         const auto modeAt = [&](int i) { return c_.tabs[static_cast<size_t>(i)]; };
-        c_.switchRect = DrawSwitch(ui_, right_, top_ + S(10.5f), segments, c_.selPos, [&](int i) { return c_.hover[modeAt(i)]; }, [&](int i, D2D1_POINT_2F at) {
+        c_.switchRect = DrawSwitch(ui_, right_, top_ + S(10.5f), segments, c_.selPos, [&](int i) { return c_.hover[modeAt(i)]; }, [&](int i, D2D1_POINT_2F at, float ink) {
             const auto& [glyph, box] = kGlyphs[modeAt(i)];
-            const D2D1_COLOR_F white = White(1);   // the switch's glyphs are plain white
+            const D2D1_COLOR_F white = White(ink);   // the switch's glyphs are plain white
             const float half = S(box * kSwitchHeight / 24.0f) * 0.5f * (1.0f - PointerMotion::kSink * c_.press[modeAt(i)]);
             SymbolById(ui_, Around(at, half, half), Symbol(glyph), 1.0f, &white);
         });
     }
 
     // On a change of mode a number counts to the next one in its place. Without one there, or without motion, it fades.
-    bool Counts(size_t place, const std::wstring& to) {
-        c_.figures[place] = changing_ && !ReduceMotion() ? Counted(c_.figuresFrom[place], to, moved_) : std::wstring();
+    bool Counts(size_t place, const std::wstring& to, float moved) {
+        c_.figures[place] = changing_ && !ReduceMotion() ? Counted(c_.figuresFrom[place], to, moved) : std::wstring();
         if (!c_.figures[place].empty()) return true;
         c_.figures[place] = to;
         return false;
@@ -177,10 +177,12 @@ class CardPainter {
     }
     void StepLargeNumber() {
         const std::wstring& goal = c_.mode > 0 ? v_.details[c_.mode - 1].value : v_.temp;
-        valueCounts_ = Counts(0, goal);
         const float length = LengthOf(goal);
+        const bool longer = length > LengthOf(c_.figuresFrom[0]) + 1.0f;
+        const auto movedAt = [&](float mix) { return MovedAt(WaitsForUnit(mix, longer, kChangeSec)); };
+        valueCounts_ = Counts(0, goal, movedAt(c_.mix));
         if (changing_ && !valueCounts_) c_.unit->Put(length);
-        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figuresFrom[0], goal, MovedAt(c_.mix + sec / kChangeSec))) : length; });
+        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figuresFrom[0], goal, movedAt(c_.mix + sec / kChangeSec))) : length; });
         glides_ = valueCounts_ || (!changing_ && c_.unit->Comes() < 1.0f);
     }
 

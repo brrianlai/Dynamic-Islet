@@ -56,6 +56,33 @@ void AlertsWaitWhileTyping() {
     CHECK((ChooseActivities(Busy(), AllOn(), kNow) == Kinds{IslandKind::Media}));
     IslandKeys::active = false;
 }
+// Over a full-screen app only the battery, reminders, and timers come up, and those can be turned off.
+void FewShowInFullScreen() {
+    AppState s = Busy();
+    Settings on = AllOn();
+    on.usbAlerts = true;
+    const auto first = [&](const Settings& settings) { return ChooseActivities(s, settings, kNow).front(); };
+    g_store.view.isFullscreen = true;
+    for (const Alerts::StatusKind kind : {Alerts::StatusKind::BatteryLow, Alerts::StatusKind::LowPower, Alerts::StatusKind::Charging, Alerts::StatusKind::Charged}) {
+        s.alerts.Edit().status.kind = kind;
+        CHECK(first(on) == IslandKind::Status);               // Caps Lock and the sound output don't get in its way
+    }
+    for (const Alerts::StatusKind kind : {Alerts::StatusKind::Bluetooth, Alerts::StatusKind::Usb}) {
+        s.alerts.Edit().status.kind = kind;
+        CHECK(first(on) == IslandKind::Media);                // nor does the notification show
+    }
+    g_store.view.fullscreenOverrideVisible = true;            // brought up with the shortcut, it shows them all
+    CHECK(first(on) == IslandKind::CapsLock);
+    g_store.view.fullscreenOverrideVisible = false;
+    g_store.view.isFullscreen = false;
+    CHECK(first(on) == IslandKind::CapsLock);
+    for (const bool wanted : {true, false}) {
+        on.alertsInFullscreen = wanted;
+        CHECK(ProviderFor(IslandKind::ToolAlert).OverFullScreen(on) == wanted);
+        CHECK(ProviderFor(IslandKind::Status).OverFullScreen(on) == wanted);
+        CHECK(!ProviderFor(IslandKind::Media).OverFullScreen(on));
+    }
+}
 void SettingsAndTimeTakeThemOff() {
     CHECK((ChooseActivities(Busy(), AllOn(), kNow + 2.0) == Kinds{IslandKind::Media}));
     Settings off = AllOn();
@@ -187,6 +214,7 @@ int main() {
     EveryKindIsRegisteredOnce();
     TheMostPressingComesFirst();
     AlertsWaitWhileTyping();
+    FewShowInFullScreen();
     SettingsAndTimeTakeThemOff();
     ASkippedSongStaysInThePill();
     ANewSongShowsItsTitle();

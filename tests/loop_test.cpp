@@ -359,8 +359,23 @@ void AnAlertComesUpOverAFullScreenApp() {
     LookAgain(kFrontWindow);
     CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));   // it makes way
     SetWindowPos(game.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    Change([](Settings& s) { s.capsLock = s.batteryAlerts = true; });
+    // Not for this one, not even for a moment: Windows would tell of its window being shown.
+    static int s_shown;
+    s_shown = 0;
+    const HWINEVENTHOOK watch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, [](HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
+        s_shown += window == g_hwnd && object == OBJID_WINDOW;
+    }, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
     PostEvent(Alerts::CapsLockPressed{true});
+    const auto tell = [] { for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m); };
+    CHECK(!Within(0.4, [&] { return tell(), IsWindowVisible(g_hwnd); }));
+    CHECK(s_shown == 0);
+    PostEvent(Alerts::StatusRaised{Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
     CHECK(Within(0.6, [&] { return IsWindowVisible(g_hwnd) && !InFrontOfTheIsland(game.window); }));
+    tell();
+    CHECK(s_shown > 0);
+    UnhookWinEvent(watch);
+    Change([](Settings& s) { s.batteryAlerts = false; });
     g_pretendFront = nullptr;
 }
 

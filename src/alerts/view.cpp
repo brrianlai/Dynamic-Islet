@@ -256,9 +256,10 @@ class View {
 
         // The charge grows from one size to the other as a picture, or its figures would twitch.
         const float zoom = come.from ? come.At(kPillTextPx / kText, 1.0f) : 1.0f;
+        const float lift = come.from ? (1.0f - part) * IslandUI::FiguresBelowMiddle(ui, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD) : 0.0f;   // as on the closed island
         {
             const Transformed zoomed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, {text, middle.y}));
-            IslandUI::Text(ui, s.detail, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({text, middle.y}, width * 0.5f + 4.0f, 10.0f),
+            IslandUI::Text(ui, s.detail, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({text, middle.y - lift}, width * 0.5f + 4.0f, 10.0f),
                            SystemColor::A(come.from ? IslandUI::Mix(IslandUI::White(0.96f), SystemColor::kGreen, part) : SystemColor::kGreen, seen),
                            DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
         }
@@ -300,8 +301,7 @@ class View {
                 core_.glyphs_.DrawBattery(at, come.At(kPillBattery, kLargeBattery), static_cast<float>(come.from->percent) / 100.0f, come.from->plugged,
                                           SystemColor::A(come.from->color, 1.0f - large));
             }
-            if (gone > 0.003f) IslandUI::Text(ui, std::format(L"{}%", come.from->percent), kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({text, rest.y}, 24.0f, 10.0f),
-                                              IslandUI::White(0.96f * gone), DWRITE_TEXT_ALIGNMENT_CENTER);
+            if (gone > 0.003f) IslandUI::PillText(ui, std::format(L"{}%", come.from->percent), Around({text, rest.y}, 24.0f, 10.0f), IslandUI::White(0.96f * gone));
         }
         if (large <= 0.003f) return;
         const float zoom = come.from ? come.At(kPillBattery / kLargeBattery, 1.0f) : come.Swell();
