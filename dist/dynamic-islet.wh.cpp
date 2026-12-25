@@ -1,7 +1,7 @@
 // ==WindhawkMod==
 // @id              dynamic-islet
 // @name            Dynamic Islet
-// @description     A dynamic island for Windows: music, lyrics, weather, reminders, timers, and alerts at the top or bottom of the screen.
+// @description     A dynamic island for Windows: music, lyrics, weather, reminders, timers, and alerts at the edge of your screen.
 // @version         0.9.0
 // @author          Brian
 // @homepage        https://github.com/brrianlai/dynamic-islet
@@ -15,7 +15,7 @@
 /*
 # Dynamic Islet
 
-A small island at the top or bottom of your screen that shows the time, the weather, and what's playing. Hover over it for music controls, your calendar, the forecast, timers, and more.
+A small island at the edge of your screen that shows the time, the weather, and what's playing. Hover over it for music controls, your calendar, the forecast, timers, and more.
 
 ![A message, a song with its lyrics, and the weather](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/island.webp)
 

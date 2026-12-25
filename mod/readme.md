@@ -1,6 +1,6 @@
 # Dynamic Islet
 
-A small island at the top or bottom of your screen that shows the time, the weather, and what's playing. Hover over it for music controls, your calendar, the forecast, timers, and more.
+A small island at the edge of your screen that shows the time, the weather, and what's playing. Hover over it for music controls, your calendar, the forecast, timers, and more.
 
 ![A message, a song with its lyrics, and the weather](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/island.webp)
 
