@@ -13,7 +13,7 @@ Menu Opened(float x, float y) {
     menu.Open(Sample(), {x, y}, kScreen, 1.0f, Wide);
     return menu;
 }
-D2D1_POINT_2F Row(const Menu& menu, int level, int row) { return menu.RowBox(menu.Panels()[size_t(level)], row).Centre(); }
+D2D1_POINT_2F Row(const Menu& menu, int level, int row) { return menu.RowBox(menu.Panels()[size_t(level)], row).Center(); }
 int Open(const Menu& menu) {
     return static_cast<int>(std::count_if(menu.Panels().begin(), menu.Panels().end(), [](const MenuPanel& p) { return !p.leaving; }));
 }
@@ -113,7 +113,7 @@ void TheKeysGoEverywhere() {
     menu.Key(VK_DOWN);
     CHECK(menu.Panels()[0].hot == 0);
     menu.Key(VK_DOWN);
-    CHECK(menu.Panels()[0].hot == 3);   // past the grey row and the rule
+    CHECK(menu.Panels()[0].hot == 3);   // past the gray row and the rule
     menu.Key(VK_RIGHT);
     CHECK(Open(menu) == 2 && menu.Panels()[1].hot == 1);
     menu.Key(VK_DOWN);

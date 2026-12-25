@@ -5,7 +5,7 @@ using SessionManager = winrt::Windows::Media::Control::GlobalSystemMediaTranspor
 using Session = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSession;
 using SessionStatus = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 
-// A session may be gone by the time it is asked. Then it is none, and plays nothing. While its app closes there may be no error
+// A session may be gone by the time it is asked. Then it is none, and plays nothing. While its app closes, there may be no error
 // either, but nothing where the answer should be: using that would crash.
 std::wstring IdOf(const Session& session) {
     try {

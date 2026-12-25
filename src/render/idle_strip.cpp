@@ -20,20 +20,21 @@ class IdleStrip {
         const SYSTEMTIME local = LocalTimeNow();
         const std::wstring clock = CollapsedTime(local, settings);
         metrics.clockWidth =
-            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_);
+            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_, settings.secondsCollapsed);
 
         // Not before it has loaded, and not once it is old: then it goes until there is a new one.
+        if (state.weather->hasData) reading_ = state.weather;   // what leaves stays what it was
         const bool weather = settings.weather && settings.weatherInPill && state.weather->hasData && now - state.weather->lastUpdated < kOldSec;
-        metrics.weatherShown = state.weather->hasData ? weatherSlot_.Room(weather) : weatherSlot_.Gone();
+        metrics.weatherShown = reading_->hasData ? weatherSlot_.Room(weather) : weatherSlot_.Gone();
         if (metrics.weatherShown > 0.0f) {
             // Mirrors the label IdleStrip::Draw builds, so the reserved slot matches what gets drawn.
             // The current weather icon (as wide as two digits) and the temperature.
-            const std::wstring label = Weather::Degrees(*state.weather, settings.weatherFeelsLike);
+            const std::wstring label = Weather::Degrees(*reading_, settings.weatherFeelsLike);
             metrics.weatherIconWidth = core_.MeasureTextWidthCached(L"88", fmt, core_.idleWeatherIconWidthCache_) * 1.15f;
             metrics.weatherTempWidth = core_.MeasureTextWidthCached(WidestDigitForm(label), fmt, core_.idleWeatherWidthCache_);
             metrics.weatherWidth = metrics.weatherIconWidth + IdleStripLayout::kIconGap + metrics.weatherTempWidth;
         }
-        // Beside it the rain that is coming. While that leaves it stays as it was.
+        // Beside it the rain that is coming. While that leaves, it stays as it was.
         const std::wstring rain = weather ? weather_.RainAlertLabel(*state.weather, settings, now) : std::wstring();
         if (!rain.empty() && rain != rain_) {
             rainBefore_ = rainSlot_.shown > 0.0f ? rain_ : std::wstring();
@@ -45,8 +46,8 @@ class IdleStrip {
         if (metrics.rainShown > 0.0f) metrics.rainWidth = rainWidth_ = core_.MeasureTextWidthCached(WidestDigitForm(rain_), fmt, core_.idleRainWidthCache_);
 
         float total = IdleStripLayout::kPadX * 2.0f + metrics.clockWidth;
-        total += (IdleStripLayout::kGap + metrics.weatherWidth) * weatherSlot_.Takes(metrics.weatherShown) +
-                 (IdleStripLayout::kGap + metrics.rainWidth) * rainSlot_.Takes(metrics.rainShown);
+        total += (IdleStripLayout::kGap + metrics.weatherWidth) * weatherSlot_.Takes() +
+                 (IdleStripLayout::kGap + metrics.rainWidth) * rainSlot_.Takes();
 
         const Alerts::Battery& battery = state.alerts->battery;
         const bool wanted = settings.batteryInPill == PillBattery::On || (settings.batteryInPill == PillBattery::Charging && battery.plugged);
@@ -54,7 +55,7 @@ class IdleStrip {
         if (metrics.batteryShown > 0.0f) {
             metrics.batteryTextWidth = core_.MeasureTextWidthCached(WidestDigitForm(std::format(L"{}%", battery.percent)), fmt, core_.idleBatteryWidthCache_);
             metrics.batteryWidth = kBatteryIcon + IdleStripLayout::kIconGap + metrics.batteryTextWidth;
-            total += (IdleStripLayout::kGap + metrics.batteryWidth) * batterySlot_.Takes(metrics.batteryShown);
+            total += (IdleStripLayout::kGap + metrics.batteryWidth) * batterySlot_.Takes();
         }
 
         // The date, on either side of the clock, if all of it fits beside what else there is.
@@ -71,7 +72,7 @@ class IdleStrip {
         const bool fits = !date_.empty() && total + date <= IdleStripLayout::kMaxWidth;
         for (int side = 0; side < 2; ++side) {
             metrics.dateShown[side] = dateSlots_[side].Room(fits && settings.dateInPill == (side == 0 ? PillDate::Before : PillDate::After));
-            total += date * dateSlots_[side].Takes(metrics.dateShown[side]);
+            total += date * dateSlots_[side].Takes();
         }
 
         total = std::ceil(total / IdleStripLayout::kWidthQuantum) * IdleStripLayout::kWidthQuantum;
@@ -112,7 +113,7 @@ class IdleStrip {
         float x = rect.left + IdleStripLayout::kPadX + std::max(0.0f, rect.right - rect.left - 2.0f * IdleStripLayout::kPadX - width) * 0.5f;
 
         left_ = x - (rect.left + rect.right) * 0.5f;
-        // The date fades in like what follows. Before the clock it is the start of the pill that has to be out of its way. As it goes, the
+        // The date fades in like what follows. Before the clock, it is the start of the pill that has to be out of its way. As it goes, the
         // clock and the pill's end come closer to each other. It gives way to the one by half, so the other doesn't cut it off before it has faded.
         const auto gives = [&](int side) { return 0.5f * date * std::max(0.0f, 1.0f - sizes.dateShown[side]); };
         x += date * sizes.dateShown[0];
@@ -123,19 +124,19 @@ class IdleStrip {
         const D2D1_RECT_F clockBox = D2D1::RectF(x - 20.0f, rect.top, x + sizes.clockWidth + 20.0f, rect.bottom);
         const float since = MotionSince(clockAt_, now), in = FadeIn(since, Fades::kFollow), out = FadeOut(since, Fades::kOut);
         if (in < 1.0f) KeepAnimating();
-        if (out > 0.003f) Label(settings, clockBefore_, clockBox, Ink::kPill * out);
-        Label(settings, clock, clockBox, Ink::kPill * in);
+        if (out > 0.003f) Label(settings, clockBefore_, clockBox, Ink::kPill * out, settings.secondsCollapsed);
+        Label(settings, clock, clockBox, Ink::kPill * in, settings.secondsCollapsed);
         x += sizes.clockWidth;
         if (sizes.dateShown[1] > 0.0f) {
             const float right = x + date - gives(1);
             DrawDate(rect, settings, sizes.dateWidth, right - sizes.dateWidth, dateSlots_[1].Seen(DateFits(rect, right, sizes.dateShown[1])), now);
             x += date * sizes.dateShown[1];
         }
-        // Each fades in once the pill has widened for it, and out while it narrows.
+        // Each fades in once the pill has widened for it.
         if (sizes.weatherShown > 0.0f) {
             const float left = x + IdleStripLayout::kGap;
             const float seen = weatherSlot_.Seen(RoomFor(rect, left + sizes.weatherWidth));
-            if (seen > 0.003f) DrawWeather(state, rect, settings, sizes, left, seen);
+            if (seen > 0.003f) DrawWeather(rect, settings, sizes, left, seen);
             x += (IdleStripLayout::kGap + sizes.weatherWidth) * sizes.weatherShown;
             if (weatherSlot_.wanted) DrawAgainAt(state.weather->lastUpdated + kOldSec);
         }
@@ -160,40 +161,11 @@ class IdleStrip {
     double clockAt_ = -10.0;
     Presence clockSeen_;
     Animated clockRoom_{0.0f, kForever}, rainRoom_{0.0f, kForever}, dateRoom_{0.0f, kForever};
-    // The date, the weather, the rain or the battery, as it comes and goes. The pill makes room first, and only then does it fade in: all of it
-    // at once, and not in the instant that the end of the pill passes it.
-    struct Slot {
-        Animated room, seen;
-        bool wanted = false;
-        float Room(bool wants) {   // 0..1
-            wanted = wants;
-            if (ReduceMotion()) room = wants ? 1.0f : 0.0f;
-            // On the springs that the pill itself grows and shrinks on, so they move as one.
-            const float much = std::max(0.0f, wants ? room.To(1.0f, Springs::kGrow, 0.0005f) : room.To(0.0f, Springs::kShrink, 0.0005f));
-            return !wants && much <= 0.0f ? Gone() : much;   // also when nobody saw it go
-        }
-        // How much the pill is to be sized for: all of it from the start, but only what is left of one that goes.
-        float Takes(float much) const { return wanted ? 1.0f : much; }
-        float Gone() {
-            wanted = false;
-            room = seen = 0.0f;
-            here = false;
-            return shown = 0.0f;
-        }
-        // `fits`: how far the pill has room for it, 0..1. Once it has come it stays, also while the pill is behind a text that
-        // got longer.
-        float Seen(float fits) {
-            const bool on = wanted && (fits > 0.0f || seen.goal > 0.0f);
-            const float in = SmoothStep01(seen.Ramp(on ? 1.0f : 0.0f, wanted ? Fades::kSlowIn.sec : Fades::kIn.sec));
-            here = wanted && (here || std::min(in, fits) >= 1.0f);
-            return shown = here ? in : std::min(in, fits);
-        }
-        float shown = 0.0f;
-        bool here = false;
-    } weatherSlot_, rainSlot_, batterySlot_, dateSlots_[2];   // the date's: before the clock, and after it
+    PillSlot weatherSlot_, rainSlot_, batterySlot_, dateSlots_[2];   // the date's: before the clock, and after it
+    Part<Weather::State> reading_;     // the weather as shown
     std::wstring date_, dateBefore_;   // as shown, and before it was another day or format
     double dateAt_ = -10.0;
-    Animated dateWhite_;   // its colour: 0 gray .. 1 white
+    Animated dateWhite_;   // its color: 0 gray .. 1 white
     std::wstring rain_, rainBefore_;   // the rain that is coming, as the pill says it: "Rain 3 PM", and before it was another hour
     float rainWidth_ = 0.0f, rainBeforeWidth_ = 0.0f;
     double rainAt_ = -10.0;
@@ -206,8 +178,8 @@ class IdleStrip {
     Weather::View& weather_;
 
     // The same face and size as in Measure.
-    void Label(const Settings& settings, const std::wstring& text, D2D1_RECT_F box, float opacity) {
-        IslandUI::PillText(core_.IslandUiFor(settings, 1.0f), text, box, SystemColor::A(SystemColor::kLabel, opacity));
+    void Label(const Settings& settings, const std::wstring& text, D2D1_RECT_F box, float opacity, bool ticks = false) {
+        IslandUI::PillText(core_.IslandUiFor(settings, 1.0f), text, box, SystemColor::A(SystemColor::kLabel, opacity), ticks);
     }
     // Gray unless the settings say otherwise, so that the time beside it stands out. Another one fades in over the one before, as the clock's does.
     void DrawDate(const D2D1_RECT_F& rect, const Settings& settings, float width, float x, float alpha, double now) {
@@ -226,11 +198,11 @@ class IdleStrip {
     // It is wide, and has something on both sides. So it is also gone by the time that half of its room is.
     static float DateFits(const D2D1_RECT_F& pill, float end, float room) { return std::min(RoomFor(pill, end), SmoothStep01((room - 0.5f) / 0.45f)); }
     // What it is like now, and the temperature.
-    void DrawWeather(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, const IdleStripMetrics& sizes, float x, float alpha) {
-        const std::wstring degrees = Weather::Degrees(*state.weather, settings.weatherFeelsLike);
+    void DrawWeather(const D2D1_RECT_F& rect, const Settings& settings, const IdleStripMetrics& sizes, float x, float alpha) {
+        const std::wstring degrees = Weather::Degrees(*reading_, settings.weatherFeelsLike);
         const float icon = sizes.weatherIconWidth, y = (rect.top + rect.bottom) * 0.5f, left = x + icon + IdleStripLayout::kIconGap;
         const RenderCore::Fade fade(core_, alpha);
-        weather_.DrawSymbol(D2D1::RectF(x, y - icon * 0.5f, x + icon, y + icon * 0.5f), Weather::LookFor(*state.weather), settings);
+        weather_.DrawSymbol(D2D1::RectF(x, y - icon * 0.5f, x + icon, y + icon * 0.5f), Weather::LookFor(*reading_), settings);
         Label(settings, degrees, D2D1::RectF(left, rect.top, left + sizes.weatherTempWidth, rect.bottom), Ink::kPill);
     }
     // When it is another hour, the one text gives way to the other.

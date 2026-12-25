@@ -4,7 +4,6 @@ HMONITOR PrimaryMonitor() { return MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRI
 
 // @testing
 std::optional<POINT> g_pretendPointer;   // the tests have a desktop, but no mouse on it. Window thread
-std::optional<DWORD> g_pretendInput;       // when a key or the mouse was last used: whoever runs the tests may be typing
 // Parts of the primary one that count as screens, from 1 on: most PCs that run the tests have one.
 struct Pretended { RECT work; float scale = 1.0f; };
 std::vector<Pretended> g_pretendScreens;

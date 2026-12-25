@@ -51,7 +51,7 @@ bool KeyPressed(UINT msg, WPARAM key, bool again, const Settings& settings) {
         return true;
     }
     if (!IslandKeys::active) return false;
-    // Under an alert the form isn't to be seen: what is typed still goes there, and nothing is saved, closed or moved.
+    // Under an alert, the form isn't to be seen: what is typed still goes there, and nothing is saved, closed or moved.
     if (g_onIsland.Covered() && msg != WM_CHAR && key != VK_BACK) return true;
     if (msg != WM_CHAR) g_store.keys.held = again;
     const bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0, shift = GetKeyState(VK_SHIFT) < 0;   // Ctrl with Alt is AltGr, which types characters

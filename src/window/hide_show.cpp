@@ -8,15 +8,14 @@ void ApplyHideShowHotkey() {
         g_hotkeyRegistered = RegisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY, settings->hideShowModifiers, settings->hideShowVk);
         if (!g_hotkeyRegistered) Wh_Log(L"Failed to register hide/show hotkey (error %lu).", GetLastError());
     }
-    // Without the shortcut there would be no way back.
+    // Without the shortcut, there would be no way back.
     if (!g_hotkeyRegistered && std::exchange(g_store.view.manuallyHidden, false)) PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
 }
 
-// Over a full-screen app it brings the island in front, or lets it go again.
+// Over a full-screen app, it brings the island in front, or lets it go again.
 void HideOrShow() {
     IslandStore::View& view = g_store.view;
-    const bool hidden = view.isFullscreen ? !view.fullscreenOverrideVisible
-                                          : view.manuallyHidden || view.autoHiddenParked || !IsWindowVisible(g_hwnd);
+    const bool hidden = !IsWindowVisible(g_hwnd) || (view.isFullscreen ? !view.fullscreenOverrideVisible : view.manuallyHidden || view.autoHiddenParked);
     view.fullscreenOverrideVisible = view.isFullscreen && hidden;
     view.manuallyHidden = !view.isFullscreen && !hidden;
     if (hidden || view.isFullscreen) view.autoHiddenParked = false;

@@ -19,7 +19,9 @@ A small island at the top or bottom of your screen that shows the time, the weat
 
 ![A message, a song with its lyrics, and the weather](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/island.webp)
 
-This is a fork of [Dynamic Island for Windows](https://windhawk.net/mods/dynamic-island-for-windows) by Himanshu and contributors, rewritten around everyday tools. It adds reminders, a stopwatch, other time zones, and Wi-Fi and Bluetooth switches, and leaves out the file tray, clipboard history, transfers, song recognition, and themes.
+Based on [Dynamic Island for Windows](https://windhawk.net/mods/dynamic-island-for-windows), Dynamic Islet has a redesigned interface, new animations, and a largely rewritten codebase. It also adds quick toggles, a control center, and keyboard navigation.
+
+Requires Windows 11.
 
 ## Features
 
@@ -27,20 +29,16 @@ This is a fork of [Dynamic Island for Windows](https://windhawk.net/mods/dynamic
 
 - **Music**: album art, a live waveform, and the song title or current lyric.
 - **Weather**: the temperature next to the clock, and a note when rain or snow is on the way.
-- **Date and battery**: both are off by default.
+- **Date and battery**: shown beside the clock. Both are off by default.
 - **Timers**: a running timer or stopwatch gets its own small pill next to the island. Hover to open it.
-
-The island grows to fit whatever you turn on:
 
 ![The date, the weather, a rain note, and the battery appearing beside the clock one by one](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-everything.webp)
 
-| Clock, weather, and battery | Rain on the way |
-| :---: | :---: |
+|                                                                     Clock, weather, and battery                                                                      |                                                                   Rain on the way                                                                   |
+| :------------------------------------------------------------------------------------------------------------------------------------------------------------------: | :-------------------------------------------------------------------------------------------------------------------------------------------------: |
 | ![The collapsed island with the time, the temperature, and the battery](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-clock.png) | ![The collapsed island with a note that rain is coming](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-rain.png) |
 
-| Lyrics | Music and a timer |
-| :---: | :---: |
-| ![The collapsed island with a line of the lyrics](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-lyrics.webp) | ![The collapsed island with music and a timer beside it](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-timer.webp) |
+![The collapsed island with lyrics, and a timer appearing and disappearing beside it](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-music.webp)
 
 ### Expanded
 
@@ -53,13 +51,13 @@ The island grows to fit whatever you turn on:
 
 Click the expanded island first, then use these keys:
 
-| Key | What it does |
-| :--- | :--- |
-| Tab and Shift + Tab | Move to the next or previous button |
-| Arrow keys | Adjust the selected slider, or move between buttons |
-| Space or Enter | Press the selected button |
-| Page Up and Page Down | Switch tabs |
-| Esc | Go back |
+| Key                   | What it does                                        |
+| :-------------------- | :-------------------------------------------------- |
+| Tab and Shift + Tab   | Move to the next or previous button                 |
+| Arrow keys            | Adjust the selected slider, or move between buttons |
+| Space or Enter        | Press the selected button                           |
+| Page Up and Page Down | Switch tabs                                         |
+| Esc                   | Go back                                             |
 
 ![Going through the player with the Tab key, the arrow keys, and Space](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/keyboard.webp)
 
@@ -69,13 +67,13 @@ Click the expanded island first, then use these keys:
 
 ### Clock
 
-The time and date, with up to three other time zones.
+The time and date, along with up to three other time zones.
 
 ![The clock tab with the time in Tokyo and London](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/clock.png)
 
 ### Media
 
-Play, pause, skip, seek, shuffle, repeat, change the volume, or switch sound outputs.
+Play, pause, skip, and seek, turn on shuffle or repeat, change the volume, and switch audio outputs.
 
 - Click the album art to open the app that's playing.
 - Hover over the app icon on the album art to switch to another app.
@@ -85,51 +83,51 @@ Play, pause, skip, seek, shuffle, repeat, change the volume, or switch sound out
 
 ### Calendar
 
-The current month, with your upcoming reminders next to it.
+A monthly calendar alongside your upcoming reminders.
 
 ![The calendar with reminders](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/calendar.png)
 
 ### Weather
 
-Current conditions and the forecast for the next few hours. Separate pages cover precipitation, wind, UV, humidity, visibility, and pressure.
+Current conditions, the forecast for the next few hours, precipitation, wind, UV, humidity, visibility, and pressure.
 
 ![Going through the weather pages](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/weather-pages.webp)
 
 ### Quick toggles
 
-Wi-Fi, Bluetooth, microphone, and sound, with sliders for brightness and volume.
+Turn Wi-Fi, Bluetooth, your microphone, and sound on or off, and adjust brightness and volume.
 
 ![Turning off Wi-Fi, muting the sound, and changing the brightness](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/quick-toggles.webp)
 
-### Control centre
+### Control center
 
-A timer, a stopwatch, and reminders, plus shortcuts for screenshots and Calculator.
+Run a timer or the stopwatch, and set reminders. There are also shortcuts for screenshots and Calculator.
 
-| Control centre | Timer |
-| :---: | :---: |
-| ![The control centre with a running timer](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/control-centre.png) | ![Setting, starting, pausing, and cancelling a timer](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/timer.webp) |
+|                                                              Control center                                                               |                                                                    Timer                                                                    |
+| :---------------------------------------------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------------------------------------------------------: |
+| ![The control center with a running timer](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/control-center.png) | ![Setting, starting, pausing, and canceling a timer](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/timer.webp) |
 
-| Stopwatch | Reminders |
-| :---: | :---: |
+|                                                              Stopwatch                                                              |                                                     Reminders                                                      |
+| :---------------------------------------------------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------------------------------: |
 | ![Running the stopwatch and adding laps](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/stopwatch.webp) | ![The list of reminders](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/reminders.png) |
 
 ### System
 
-CPU, GPU, memory, disk, and network usage, and battery.
+Monitor CPU, GPU, memory, disk, and network usage, and battery.
 
 ![Going through the system pages](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/system-pages.webp)
 
 ## Alerts
 
-- **Windows notifications**: click one to open its app.
-- **Reminders and timers**: these stay on screen until you respond.
+- **Windows notifications**: click to open its app.
+- **Reminders and timers**: these stay on screen until answered.
 - **Battery**: low, charging, fully charged, and low power mode.
-- **Devices**: a new sound output, or a Bluetooth or USB device connecting.
-- **Caps Lock, Do Not Disturb, and airplane mode**: when one turns on or off.
+- **Devices**: a new audio output, or a Bluetooth or USB device connecting.
+- **Caps Lock, Do Not Disturb, and airplane mode alerts**
 
 ![Alerts arriving one after another](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/alerts.webp)
 
-To dismiss an alert, drag it to the edge of the screen. You can turn off any type except reminders and timers, and choose how long the rest stay on screen.
+Drag an alert to the edge of the screen to dismiss it. Alerts (besides reminders and timers) can be turned off, and alert duration can be changed.
 
 **To see Windows notifications**, go to **Settings > Privacy & security > Notifications** in Windows and turn on **Let apps access your notifications**.
 
@@ -137,31 +135,36 @@ To dismiss an alert, drag it to the edge of the screen. You can turn off any typ
 
 ## Customization
 
-You can change these in the mod's settings:
+These can be changed in the mod's settings:
 
-- **Position and size**: top or bottom of the screen, centred or in a corner, on any monitor.
-- **Tabs**: reorder them, or turn off the ones you don't use. Reminders don't go off while the control centre is off.
+- **Position and size**: top or bottom of the screen, centered or in a corner, on any monitor.
+- **Tabs**: reorder them or turn off unused ones. Reminders don't go off while the control center is off.
 - **Collapsed island**: show or hide the date, weather, battery, seconds, lyrics, and song title.
-- **Music and lyrics**: ignore certain apps, expand the player when the song changes, or adjust the lyrics' timing.
-- **Weather**: set your city, choose actual or "feels like" temperatures, and pick which pages to show.
-- **Timers and reminders**: choose their sounds, volume, and snooze length.
-- **Formats**: 12 or 24-hour time, the date formats, the first day of the week, and metric or imperial units.
-- **Appearance**: font, animation speed, and frame rate.
+- **Music and lyrics**: ignore certain apps, expand the player when the song changes, and adjust lyric timing.
+- **Weather**: set your city, choose actual or "feels like" temperatures, and pick which weather pages to show.
+- **Timers and reminders**: choose their sounds, volume, and snooze duration.
+- **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.
+- **Appearance**: font, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
 - **Hiding**: hide the island in full screen, in certain apps, or with a keyboard shortcut.
+- **When idle**: dim the island, hide it, or both, after a period of inactivity.
+
+![The island dimming and then hiding while music plays, and coming back](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/idle.webp)
 
 ## Privacy
 
-There's no telemetry. The island connects to two online services, which can see your IP address:
+Dynamic Islet doesn't collect telemetry. The island connects to two online services, which can see your IP address:
 
-| Service | What's sent | When | How to turn it off |
-| :--- | :--- | :--- | :--- |
-| wttr.in | Your city, if you've set one. Otherwise, it estimates your location from your IP address. | About every 15 minutes | Turn off **Show weather** |
-| lrclib.net | The song's title, artist, album, and length | When it needs lyrics for a song | Under **Lyrics**, turn off **Show on collapsed island** and **Show lyrics button in the player** |
+| Service    | What's sent                                                                               | When                            | How to turn it off                                                                               |
+| :--------- | :---------------------------------------------------------------------------------------- | :------------------------------ | :----------------------------------------------------------------------------------------------- |
+| wttr.in    | Your city, if one is set. Otherwise, it estimates your location from your IP address. | About every 15 minutes          | Turn off **Show weather**                                                                        |
+| lrclib.net | The song's title, artist, album, and length                                               | When it needs lyrics for a song | Under **Lyrics**, turn off **Show on collapsed island** and **Show lyrics button in the player** |
+
+To block both connections, turn on **Block network access** under **Privacy**.
 
 ## Credits
 
-- The original mod is by Himanshu ([devcode90](https://github.com/devcode90)), MIT licence, plus other contributors.
-- Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons), MIT licence, copyright (c) Microsoft Corporation.
+- Original mod by Himanshu ([devcode90](https://github.com/devcode90)) and contributors, MIT license.
+- Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons), MIT license, copyright (c) Microsoft Corporation.
 - Weather is from [wttr.in](https://wttr.in), and lyrics are from [LRCLIB](https://lrclib.net).
 */
 // ==/WindhawkModReadme==
@@ -172,15 +175,15 @@ There's no telemetry. The island connects to two online services, which can see 
   - Position: top-center
     $name: Position
     $options:
-      - top-center: Top centre
+      - top-center: Top center
       - top-left: Top left
       - top-right: Top right
-      - bottom-center: Bottom centre
+      - bottom-center: Bottom center
       - bottom-left: Bottom left
       - bottom-right: Bottom right
   - Monitor: primary
     $name: Monitor
-    $description: Uses the primary monitor if the chosen one isn't connected. You can also pick one by name in the island's right-click menu.
+    $description: Uses the primary monitor if the chosen one isn't connected. One can also be picked by name in the island's right-click menu.
     $options:
       - primary: Primary monitor
       - follow: Follow the mouse
@@ -221,6 +224,11 @@ There's no telemetry. The island connects to two online services, which can see 
       - '1.0': Default
       - '1.2': Faster
   $name: Island
+- Privacy:
+  - BlockNetwork: false
+    $name: Block network access
+    $description: Turns off weather and lyrics, whatever their own settings are.
+  $name: Privacy
 - Behavior:
   - Expand: hover
     $name: Expand
@@ -232,24 +240,57 @@ There's no telemetry. The island connects to two online services, which can see 
   - HiddenApps: [""]
     $name: Hide while these apps are focused
     $description: The app's exe name, like chrome.exe.
+  - DimWhenIdle: '0'
+    $name: Dim when idle
+    $description: After a period without mouse or keyboard use.
+    $options:
+      - '0': Never
+      - '15': After 15 seconds
+      - '30': After 30 seconds
+      - '60': After 1 minute
+      - '120': After 2 minutes
+      - '300': After 5 minutes
+      - '600': After 10 minutes
+      - '1800': After 30 minutes
+  - DimOpacity: '0.5'
+    $name: Dim opacity
+    $description: Lower is fainter.
+    $options:
+      - '0.2': 20%
+      - '0.35': 35%
+      - '0.5': 50%
+      - '0.65': 65%
+      - '0.8': 80%
+  - HideWhenIdle: '0'
+    $name: Hide when idle
+    $description: Alerts still show.
+    $options:
+      - '0': Never
+      - '15': After 15 seconds
+      - '30': After 30 seconds
+      - '60': After 1 minute
+      - '120': After 2 minutes
+      - '300': After 5 minutes
+      - '600': After 10 minutes
+      - '1800': After 30 minutes
   - Hotkey: "off"
     $name: Hide/show shortcut
-    $description: Hides or shows the island, together with the key below.
+    $description: Press these together with the shortcut key below.
     $options:
       - "off": "Off"
-      - ctrl_alt: Ctrl + Alt
-      - ctrl_shift: Ctrl + Shift
-      - alt_shift: Alt + Shift
-      - win_alt: Win + Alt
-      - ctrl_alt_shift: Ctrl + Alt + Shift
+      - ctrl_alt: Ctrl + Alt + key
+      - ctrl_shift: Ctrl + Shift + key
+      - alt_shift: Alt + Shift + key
+      - win_alt: Win + Alt + key
+      - ctrl_alt_shift: Ctrl + Alt + Shift + key
   - HotkeyKey: D
-    $name: Shortcut key
-    $description: A-Z, 0-9, Space, or F1-F12.
-  $name: Behaviour
+    $name: Hide/show shortcut key
+    $description: For example, D for Ctrl + Alt + D. It can be A-Z, 0-9, Space, or F1-F12. Windows already uses Win + Alt + D.
+  $name: Behavior
 - Tabs:
   - Order: clock, media, calendar, weather, toggles, control, system
     $name: Tab order
-    $description: First to last. Any you leave out go at the end.
+    $description: First to last. Any left out go at the end.
   - Remember: '2'
     $name: Remember the open tab
     $description: After that, the island opens on the player while there is music, or else the clock.
@@ -265,7 +306,7 @@ There's no telemetry. The island connects to two online services, which can see 
     $name: Show quick toggles
     $description: Wi-Fi, Bluetooth, microphone, and sound, with sliders for brightness and volume.
   - Control: true
-    $name: Show control centre
+    $name: Show control center
     $description: A timer, a stopwatch, reminders, screenshots, and Calculator. Reminders don't go off while this is off.
   - System: true
     $name: Show system
@@ -288,9 +329,9 @@ There's no telemetry. The island connects to two online services, which can see 
     $name: Date format
     $description: Leave empty for a short one, like Thu, Dec 24. Supports yyyy, MM, M, dd, d, MMM, MMMM, ddd, and dddd.
   - DateColor: gray
-    $name: Date colour
+    $name: Date color
     $options:
-      - gray: Grey
+      - gray: Gray
       - white: White
   - Battery: "off"
     $name: Show battery
@@ -302,7 +343,7 @@ There's no telemetry. The island connects to two online services, which can see 
   $name: Collapsed island
 - Clock:
   - Format: system
-    $name: 12 or 24-hour clock
+    $name: 12- or 24-hour clock
     $description: For every time on the island.
     $options:
       - system: Follow Windows
@@ -368,6 +409,7 @@ There's no telemetry. The island connects to two online services, which can see 
 - Lyrics:
   - InPill: true
     $name: Show on collapsed island
+    $description: From lrclib.net, which gets the song's title, artist, album, and length.
   - Button: true
     $name: Show lyrics button in the player
   - SingAlong: true
@@ -411,7 +453,7 @@ There's no telemetry. The island connects to two online services, which can see 
       - feels: Feels like
   - Tabs: conditions, precipitation, wind, uv, humidity, visibility, pressure
     $name: Weather pages
-    $description: First to last. Any you leave out don't show.
+    $description: First to last. Any left out don't show.
   $name: Weather
 - Timers:
   - SnoozeMin: '5'
@@ -489,7 +531,7 @@ There's no telemetry. The island connects to two online services, which can see 
 - Alerts:
   - QuickTime: '3.5'
     $name: Quick alerts stay for
-    $description: Caps Lock, Do Not Disturb, airplane mode, sound output, Bluetooth, USB, charging, and charged.
+    $description: Caps Lock, Do Not Disturb, airplane mode, audio output, Bluetooth, USB, charging, and charged.
     $options:
       - '2.0': 2 seconds
       - '2.5': 2.5 seconds
@@ -500,7 +542,7 @@ There's no telemetry. The island connects to two online services, which can see 
       - '8.0': 8 seconds
   - ReadingTime: '6.0'
     $name: Alerts to read stay for
-    $description: Notifications, low battery, and low power mode. Timers and reminders wait for you.
+    $description: Notifications, low battery, and low power mode. Timers and reminders wait for an answer.
     $options:
       - '4.0': 4 seconds
       - '5.0': 5 seconds
@@ -525,7 +567,7 @@ There's no telemetry. The island connects to two online services, which can see 
   - AirplaneMode: true
     $name: Show airplane mode
   - OutputChange: true
-    $name: Show sound output changes
+    $name: Show audio output changes
   - Battery: true
     $name: Show battery alerts
     $description: Low battery, charging, charged, and low power mode.
@@ -574,14 +616,18 @@ There's no telemetry. The island connects to two online services, which can see 
 //   wttr.in/?format=j1 or wttr.in/<city>?format=j1, every 15 minutes while Weather is on (sooner after a failure).
 //   lrclib.net/api/get?track_name&artist_name[&album_name&duration], once per new track while a lyrics view is on;
 //   lrclib.net/api/search?q=... or ?track_name=... only when the exact lookup misses. Answers go to the on-disk cache.
+//   Privacy > Block network access stops both, in HttpGet, which every request goes through, and ends a request that is still out.
+//   A failed weather request is tried again later and keeps the last answer until it is too old; a failed lyrics request is tried
+//   again after 4 s, up to every 60 s.
 //
 // Hooks and input.
 //   WH_MOUSE_LL, only while the pointer is over the expanded island: forwards the wheel, because some mouse drivers send
 //     it to the focused window instead.
 //   Raw Input for Caps Lock (while Show Caps Lock is on) and Previous/Next (while the media player is on, for the way a
-//     new song slides). The Caps Lock state shown comes from GetKeyState. After a click on the open island any other key
+//     new song slides). The Caps Lock state shown comes from GetKeyState. After a click on the open island, any other key
 //     says that somebody types elsewhere, and Tab, Space, and Page Up and Down are no longer the island's. Which key it was
 //     is neither kept nor passed on.
+//   GetLastInputInfo, for Dim when idle and Hide when idle: when a key or the mouse was last used, not which or where.
 //   SetWinEventHook (out of context) for foreground changes, used by Hide in full screen and the hidden-apps list.
 //   Media controls go through each player's GlobalSystemMediaTransportControlsSession; no keys are simulated.
 //
@@ -599,7 +645,7 @@ There's no telemetry. The island connects to two online services, which can see 
 //   Brightness: WMI (ROOT\WMI, WmiMonitorBrightnessMethods) for a laptop panel, else DDC/CI (dxva2) for the
 //     island's monitor. Set only when the slider is dragged, read when the tab opens; both in the background.
 //   Power notifications (plugged in, percent left, battery saver, energy saver) plus a 20 s check, for the
-//     battery alerts. Without a battery only low power mode can show one.
+//     battery alerts. Without a battery, only low power mode can show one.
 //   A DeviceWatcher on paired Bluetooth devices (classic and LE), watching System.Devices.Aep.IsConnected,
 //     and one on USB devices as they are plugged in.
 //   HKLM\SYSTEM\CurrentControlSet\Control\RadioManagement\SystemRadioState is read, never written, to tell when
@@ -971,7 +1017,7 @@ bool SameDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
 bool EarlierDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
 	return std::tie(a.wYear, a.wMonth, a.wDay) < std::tie(b.wYear, b.wMonth, b.wDay);
 }
-// Weekends are grey in the calendars. 0 = Sunday.
+// Weekends are gray in the calendars. 0 = Sunday.
 bool IsWeekend(int weekday) { return weekday == 0 || weekday == 6; }
 
 int GetDaysInMonth(int year, int month) {
@@ -1031,7 +1077,7 @@ std::wstring_view Trimmed(std::wstring_view text, std::wstring_view also = {}) {
 	return text;
 }
 // @source src/weather/conditions.cpp
-// Weather maths with no Windows or mod dependencies: where the sun is (NOAA solar position equations), and what
+// Weather math with no Windows or mod dependencies: where the sun is (NOAA solar position equations), and what
 // the weather code and measurements add up to (scene, intensity, gales and freezing).
 namespace IslandWeather {
 
@@ -1246,9 +1292,9 @@ struct Look {
 }  // namespace IslandWeather
 // @source src/weather/symbols.cpp
 // Weather glyphs from Microsoft's Fluent UI System Icons (MIT, copyright Microsoft Corporation),
-// split into colour layers: clouds and moons white, the sun and lightning yellow, rain blue. Path data
+// split into color layers: clouds and moons white, the sun and lightning yellow, rain blue. Path data
 // is in the icons' 24-unit grid scaled by 3, with y pointing up. A layer can be cut to a band of y
-// (lo, hi), which is how the rain streaks of one outline are coloured apart from its cloud.
+// (lo, hi), which is how the rain streaks of one outline are colored apart from its cloud.
 namespace WeatherSymbols {
 enum Role : uint8_t { kWhite, kYellow, kBlue };
 struct Layer { Role role; const char* d; float lo = -1e9f, hi = 1e9f; };
@@ -1477,7 +1523,7 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 
 // Text that moves
 //
-// Direct2D puts each line of text on whole pixels. At rest that keeps it sharp, but at the end of a movement one line after
+// Direct2D puts each line of text on whole pixels. At rest, that keeps it sharp, but at the end of a movement one line after
 // another would hop to its next pixel, some of them back again. So text in motion isn't put on pixels. What moves it says how
 // far it still has to go (Ahead), and it keeps the distance from where it is told to be that it will have there: so it arrives
 // on its pixel. Where nobody can say, it glides the last bit when it has come to rest. Plain logic (tests/clicks_test.cpp), with one of these for each picture that is
@@ -1502,7 +1548,7 @@ class Resting {
 		const float step = here ? y - at->y : 0.0f;
 		const bool moves = here ? std::fabs(step) > kStill * dt_ : moved_;
 		moves_ |= here && moves;
-		// Once it has a pixel to go to it stays with that one while it still creeps along a little.
+		// Once it has a pixel to go to, it stays with that one while it still creeps along a little.
 		if (!here || moves || step == 0.0f || std::fabs(at->pixel - y) > 0.75f) at->pixel = PixelFor(y);
 		const float goal = moves ? 0.0f : at->pixel - y;
 		if (!here) at->aside = goal;
@@ -1592,7 +1638,7 @@ inline void Draw(ID2D1RenderTarget* rt, IDWriteFactory* dw, std::wstring_view s,
 // @source src/ui/tokens.cpp
 // Named values: what the views fill, tint and move with. Views use these instead of numbers of their own.
 
-// White over the island's black, by what it is for. Over it they are Apple's greys for a dark surface.
+// White over the island's black, by what it is for. Over it, they are Apple's grays for a dark surface.
 namespace Fill {
 	constexpr float kCard = 0.11f;      // Gray 6: cards, chips, fields, arrows, the weather switch
 	constexpr float kButton = 0.173f;   // Gray 5: round buttons and tiles, slider tracks
@@ -1676,13 +1722,15 @@ namespace Fades {
 	constexpr FadeTime kDim{0.40f};            // a line that has been sung
 	constexpr FadeTime kRow{0.35f};            // reminders that are done
 	constexpr FadeTime kHint{0.80f, 0.60f};    // a hint that was loud calms down
+	constexpr FadeTime kIdle{1.20f};           // the whole island, once nobody is there
+	constexpr FadeTime kBack{0.20f};           // and when they are back
 }
 // @source src/ui/svg_path.cpp
 // Outlines as path data (M, L, Q, C and Z), read and turned into shapes. The icons and the weather symbols are kept as such.
 struct SvgCmd { char op; float v[6]; };
 struct SvgPath {
 	std::vector<SvgCmd> cmds;
-	float cx = 0.0f, cy = 0.0f;   // centre of the bounds; the glyph is drawn about it
+	float cx = 0.0f, cy = 0.0f;   // center of the bounds; the glyph is drawn about it
 };
 SvgPath ParseSvgPath(const char* d) {
 	SvgPath path;
@@ -1741,7 +1789,7 @@ ComPtr<ID2D1PathGeometry> BuildSvg(ID2D1Factory* factory, std::span<const SvgCmd
 	return geom;
 }
 // @source src/ui/island_ui.cpp
-// IslandUI: the drawing toolkit every card shares: fonts, text, colours, spacing and the weather glyphs. Pure black,
+// IslandUI: the drawing toolkit every card shares: fonts, text, colors, spacing and the weather glyphs. Pure black,
 // nothing boxed, everything clear of the rounded corners.
 
 // Shared spacing for the expanded cards (media, calendar, weather), in
@@ -1760,7 +1808,7 @@ namespace LyricsMotion {
 	constexpr float kDamping = Springs::kLyrics.damping;
 }
 
-// Apple's system colours for a dark surface, as they are since June 2025 (the island is always black). The greys that things
+// Apple's system colors for a dark surface, as they are since June 2025 (the island is always black). The grays that things
 // are filled with are in tokens.cpp.
 namespace SystemColor {
 	inline D2D1_COLOR_F A(D2D1_COLOR_F c, float a) { c.a *= a; return c; }   // scale alpha
@@ -1813,11 +1861,11 @@ struct Ui {
 	float size = 1.0f;     // the Size setting, for the cut only
 	float scale = 1.0f;
 	float opacity = 1.0f;
-	Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;   // one brush, recoloured per draw
+	Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;   // one brush, recolored per draw
 	Microsoft::WRL::ComPtr<ID2D1StrokeStyle> round;
 	ID2D1RenderTarget* brushTarget = nullptr;
 	struct Ramp { uint32_t rgb = 0; Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush; };
-	std::vector<Ramp> fades;   // a colour to clear, for text that is too long
+	std::vector<Ramp> fades;   // a color to clear, for text that is too long
 	ID2D1RenderTarget* fadeTarget = nullptr;
 	struct Format { std::array<int, 3> key{}; Microsoft::WRL::ComPtr<IDWriteTextFormat> f; std::optional<float> capHeight; };
 	std::vector<Format> formats;   // by size, the size its cut is for, and weight
@@ -1979,11 +2027,12 @@ inline float CapHeight(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
 inline float FiguresBelowMiddle(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
 	return BaselineFromMiddle(ui, px, weight) - CapHeight(ui, px, weight) * 0.5f;
 }
-// The time, the temperature, and the charge on the closed island, whose figures are in the middle of it.
-inline void PillText(Ui& ui, const std::wstring& s, D2D1_RECT_F box, D2D1_COLOR_F color) {
+// The time, the temperature, and the charge on the closed island, whose figures are in the middle of it. `ticks`: it changes
+// every second, and its digits are all as wide, so that it stays in place.
+inline void PillText(Ui& ui, const std::wstring& s, D2D1_RECT_F box, D2D1_COLOR_F color, bool ticks = false) {
 	const float low = FiguresBelowMiddle(ui, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
 	box.top -= low, box.bottom -= low;
-	Text(ui, s, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, color, DWRITE_TEXT_ALIGNMENT_CENTER);
+	Text(ui, s, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, color, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, ticks);
 }
 
 // The name of a device in a pill with an icon at its left: in the middle of the room beside the icon. The pill is as
@@ -2080,7 +2129,7 @@ inline D2D1_SIZE_F SymbolSize(int which, float box) {
 	const float k = box / 80.0f;
 	return D2D1::SizeF((sym.x1 - sym.x0) * k, (sym.y1 - sym.y0) * k);
 }
-// Draws it in the middle of `box`. `tint`, if given, paints every layer that colour. False when there is no such symbol.
+// Draws it in the middle of `box`. `tint`, if given, paints every layer that color. False when there is no such symbol.
 inline bool SymbolById(Ui& ui, D2D1_RECT_F box, int which, float alpha = 1.0f, const D2D1_COLOR_F* tint = nullptr) {
 	if (which < 0 || !ui.rt || !ui.factory) return false;
 	constexpr int kCount = static_cast<int>(WeatherSymbols::Id::Count);
@@ -2272,7 +2321,7 @@ namespace MediaLayout {
 	constexpr float kSmallHaloRadius = 18.0f;   // behind the smaller ones: volume, shuffle, repeat, lyrics
 	constexpr float kPressedHalo = 0.17f;       // how light it is while pressed
 	// Extra slack around each button so the round targets are comfortable to
-	// hit. Kept small enough that neighbours never overlap:
+	// hit. Kept small enough that neighbors never overlap:
 	// prev spans -82..-38, play -28..+28, shuffle -126..-90.
 	constexpr float kControlHitPad = 6.0f;
 	// Shuffle (left of back) and repeat (right of next): small bare glyphs.
@@ -2297,7 +2346,7 @@ namespace MediaLayout {
 	//
 	// The playing app's icon sits on the cover's bottom-right corner. With 2+ sources, hovering it opens
 	// a row of their icons beside it, where the artist is.
-	constexpr float kBadgeInsetX = 13.5f;       // badge centre from the cover's right and bottom edges
+	constexpr float kBadgeInsetX = 13.5f;       // badge center from the cover's right and bottom edges
 	constexpr float kBadgeInsetY = 12.5f;
 	constexpr float kBadgeRadius = 9.5f;
 	constexpr float kBadgeHit = 28.0f;          // its corner of the cover, this large
@@ -2312,8 +2361,8 @@ namespace MediaLayout {
 		return slots <= 0 ? 0.0f
 						  : kDockPad * 2.0f + slots * kDockSlot + (slots - 1) * kDockGap;
 	}
-	// A slot's centre, from the row's left edge.
-	constexpr float DockSlotCentre(float slot) {
+	// A slot's center, from the row's left edge.
+	constexpr float DockSlotCenter(float slot) {
 		return kDockPad + slot * (kDockSlot + kDockGap) + kDockSlot * 0.5f;
 	}
 }
@@ -2571,7 +2620,7 @@ struct Box : D2D1_RECT_F {
 
 	constexpr float W() const { return right - left; }
 	constexpr float H() const { return bottom - top; }
-	constexpr D2D1_POINT_2F Centre() const { return {(left + right) * 0.5f, (top + bottom) * 0.5f}; }
+	constexpr D2D1_POINT_2F Center() const { return {(left + right) * 0.5f, (top + bottom) * 0.5f}; }
 
 	// The strip along one edge, leaving this box as it is.
 	constexpr Box Left(float w) const { return {left, top, left + w, bottom}; }
@@ -2585,7 +2634,7 @@ struct Box : D2D1_RECT_F {
 	constexpr Box Moved(float x, float y) const { return {left + x, top + y, right + x, bottom + y}; }
 	// One of this size in the middle.
 	constexpr Box Middle(float w, float h) const {
-		const D2D1_POINT_2F c = Centre();
+		const D2D1_POINT_2F c = Center();
 		return {c.x - w * 0.5f, c.y - h * 0.5f, c.x + w * 0.5f, c.y + h * 0.5f};
 	}
 	constexpr Box Scaled(float by) const { return Middle(W() * by, H() * by); }
@@ -2649,6 +2698,7 @@ struct HitRegion {
 	float l = 0, t = 0, r = 0, b = 0;
 	D2D1_RECT_F outline{};     // what it looks like, for the light on it while the keys are there
 	float radius = 0.0f;
+	int page = 0;              // the page that it is on (Canvas::OnPage)
 	int partOf = -1;           // the index of the one of its kind that it lies on: a reminder's circle. Tab goes there right after that
 	bool outOfSight = false;   // scrolled away in a list, or under the volume slider: only the keys get there, and bring it back
 };
@@ -2839,12 +2889,16 @@ struct SettingValues {
 	std::wstring fontFamily = L"";   // Island.Font
 	int frameRateCap = 0;   // Island.FrameRate
 	float motionSpeed = 1.0f;   // Island.AnimationSpeed
+	bool blockNetwork = false;   // Privacy.BlockNetwork
 	bool expandOnHover = true;   // Behavior.Expand
 	bool autoHideFullscreen = true;   // Behavior.HideInFullscreen
+	int idleDimSec = 0;   // Behavior.DimWhenIdle
+	float idleOpacity = 0.5f;   // Behavior.DimOpacity
+	int idleHideSec = 0;   // Behavior.HideWhenIdle
 	int hideShowModifiers = 0;   // Behavior.Hotkey
 	int rememberTabMin = 2;   // Tabs.Remember
 	bool quickToggles = true;   // Tabs.Toggles
-	bool controlCentre = true;   // Tabs.Control
+	bool controlCenter = true;   // Tabs.Control
 	bool systemTab = true;   // Tabs.System
 	std::wstring systemGpu = L"";   // Tabs.Gpu
 	bool mediaPillClock = false;   // Collapsed.Clock
@@ -3111,8 +3165,8 @@ struct SetSoundDevice { bool input = false; std::wstring id; };
 // @source src/core/pixels.cpp
 // Pictures
 
-// What a cover gives the waveform and the badge behind an icon: its most vivid colour and another one of it.
-struct CoverColours {
+// What a cover gives the waveform and the badge behind an icon: its most vivid color and another one of it.
+struct CoverColors {
 	D2D1_COLOR_F accent = D2D1::ColorF(0x4cc9f0);
 	D2D1_COLOR_F accent2 = D2D1::ColorF(0x9b8cff);
 };
@@ -3122,7 +3176,7 @@ struct BitmapPixels {
 	UINT width = 0;
 	UINT height = 0;
 	uint64_t generation = 0;
-	CoverColours colours;   // of a cover only
+	CoverColors colors;   // of a cover only
 };
 
 // Half as wide and high, each pixel the average of four. (An odd last row or column is left out.)
@@ -3378,6 +3432,7 @@ struct State {
 	// The island is open: notifications and a low battery wait until it has closed.
 	bool held = false;
 	std::optional<StatusSnapshot> lowBattery;   // waiting
+	bool dndUntold = false;   // Do Not Disturb came on without its alert being seen
 	bool yields = false;   // what waited is pointed at: the island is wanted back, so the rest waits again
 	Battery battery;
 };
@@ -3395,9 +3450,10 @@ struct AlertsDismissed {};          // whatever is up, and the notifications tha
 struct CapsLockPressed { bool on = false; };
 struct OutputChanged { std::wstring name; };
 struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; bool on = false; };
+struct DoNotDisturbBlocked { bool seen = false; };   // it came on, but a full-screen app is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };   // for the alerts from now on
 struct BatteryRead { Battery battery; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, CapsLockPressed, OutputChanged, StatusRaised, AlertTimesSet, BatteryRead>;
+using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }  // namespace Alerts
 // @source src/system/state.cpp
@@ -3425,7 +3481,7 @@ struct Readings {
 	std::wstring cpuName, gpuName;            // "i5-13600K", "RTX 3060 Ti"
 	std::vector<Past> past;                    // the last minute, as long as the page was open; this one is the last
 };
-// Without a battery there is one less.
+// Without a battery, there is one less.
 constexpr int StatCount(const Readings& r) { return r.battery >= 0 ? kStats : kStats - 1; }
 
 // What the page shows: 0 all of them, then one each, in the order above.
@@ -3528,8 +3584,8 @@ struct State {
 struct TimerStarted { ToolMs duration{0}; std::wstring message; };
 struct TimerToggled {};                 // start, pause or resume
 struct TimerExtended { ToolMs more{0}; };
-struct TimerScrubbed { ToolMs length{0}; std::optional<std::wstring> message; };   // what is left, or the length to start with. Without a message it keeps its name
-struct TimerCancelled {};
+struct TimerScrubbed { ToolMs length{0}; std::optional<std::wstring> message; };   // what is left, or the length to start with. Without a message, it keeps its name
+struct TimerCanceled {};
 struct StopwatchToggled {};
 struct StopwatchLapped {};              // a lap while it runs, a reset while it is stopped
 struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; };   // id 0: a new one
@@ -3541,7 +3597,7 @@ struct AlertAnswered { bool snooze = false; int snoozeMin = 0; };
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };   // from the storage
 
-using Action = std::variant<TimerStarted, TimerToggled, TimerExtended, TimerScrubbed, TimerCancelled, StopwatchToggled, StopwatchLapped,
+using Action = std::variant<TimerStarted, TimerToggled, TimerExtended, TimerScrubbed, TimerCanceled, StopwatchToggled, StopwatchLapped,
 							   ReminderSaved, ReminderDeleted, RemindersCleared, RemindersBroughtBack, ReminderTicked, AlertAnswered, TimePassed,
 							   RemindersLoaded>;
 // An action, with the moment it happened: the rules need more than one clock.
@@ -3678,7 +3734,7 @@ struct Failed { unsigned revision = 0; };
 struct Awake {};                           // back from sleep
 using Event = std::variant<Reset, Fetched, Failed, Awake>;
 
-// How long to wait after so many failures. After sleep the network takes a few seconds, so that starts sooner. Otherwise
+// How long to wait after so many failures. After sleep, the network takes a few seconds, so that starts sooner. Otherwise,
 // it asks less often each time: wttr.in is a free community service, and asking too much is one of the reasons it stops
 // answering.
 int RetryMs(size_t failures, bool awake) {
@@ -3707,7 +3763,7 @@ std::vector<int> ParseTabs(std::wstring_view text) {
 
 // module.cpp
 void Start();
-void SettingsChanged();   // the city, the unit, or whether there is weather at all
+void SettingsChanged();   // another city or unit, or the weather was turned on
 void Woke();              // the PC was asleep
 void InSight();           // the full-screen app is gone
 void Refresh();           // asks for the weather now
@@ -3745,7 +3801,7 @@ namespace IdleStripLayout {
 // Layout for the collapsed media pill when the optional clock is shown. A clock
 // section is added on the LEFT of the normal pill: [clock | divider] then the
 // usual cover ... spectrum. MeasureMediaPill (sizer) and DrawMusicIsland (painter)
-// both read these so they cannot drift apart. With the option off the section
+// both read these so they cannot drift apart. With the option off, the section
 // is 0 wide, and on the way there or back something in between.
 namespace MediaPillLayout {
 	constexpr float kBaseWidth = 150.0f;    // no clock: the cover at one end, the waveform at the other
@@ -3898,7 +3954,7 @@ struct SpringFloat {
 	}
 };
 
-// A spring that carries its own target (the window's island size springs); same maths.
+// A spring that carries its own target (the window's island size springs); same math.
 struct SpringValue {
 	float value = 0.0f;
 	float velocity = 0.0f;
@@ -3961,7 +4017,7 @@ struct Presence {
 };
 
 // A value on a spring that looks after itself: To() moves it by this frame's time and asks for another frame while it
-// is on its way. If its view was not on screen it is simply there. Assigning a value puts it there at once, and the
+// is on its way. If its view was not on screen, it is simply there. Assigning a value puts it there at once, and the
 // next To() moves on from it.
 struct Animated : SpringFloat {
 	Presence seen;
@@ -4053,7 +4109,7 @@ struct HoverReveal {
 	Animated open{0.0f, kAway};
 	double hotAt = -10.0, pointedAt = kForever;
 
-	// `pointed`: the pointer is on what opens it. After `rest` seconds there it is hot too, so that passing over it opens nothing.
+	// `pointed`: the pointer is on what opens it. After `rest` seconds there, it is hot too, so that passing over it opens nothing.
 	float Step(bool hot, bool pointed = false, double rest = 0.0) {
 		const bool closing = g_frame.now - hotAt < 0.45;
 		if (!pointed) pointedAt = kForever;
@@ -4645,7 +4701,7 @@ Outcome Apply(AppState& app, OutputsListed&& e, double now) {
 	return {.changed = true};
 }
 
-// While the slider is held it leads: echoes of its own earlier steps would pull it back.
+// While the slider is held, it leads: echoes of its own earlier steps would pull it back.
 Outcome Apply(AppState& app, VolumeReported&& e, double now) {
 	AudioState& audio = app.audio.Edit();
 	bool changed = audio.muted.Report(e.muted, now, kVolumePatience);
@@ -5005,6 +5061,10 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
 }
 
 Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
+	if (e.kind == Alerts::StatusKind::DoNotDisturb && app.alerts->dndUntold) {
+		app.alerts.Edit().dndUntold = false;
+		if (!e.on) return {};   // nobody was told that it was on
+	}
 	Alerts::State& alerts = app.alerts.Edit();
 	if (IsBattery(e.kind)) alerts.lowBattery.reset();   // there is something newer to say about it
 	if (alerts.held && IsLow(e.kind)) {
@@ -5020,6 +5080,14 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
 					 .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick), .on = e.on};
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
+}
+
+// It doesn't come up late, once the app is gone.
+Outcome Apply(AppState& app, Alerts::DoNotDisturbBlocked&& e, double) {
+	Alerts::State& alerts = app.alerts.Edit();
+	alerts.status.active = false;
+	alerts.dndUntold = !e.seen;
+	return {.changed = true};
 }
 
 Outcome Apply(AppState& app, Alerts::AlertTimesSet&& e, double) {
@@ -5300,7 +5368,7 @@ Outcome Apply(State& s, TimerScrubbed&& e, const ToolTime& now) {
 	return {.changed = true};
 }
 
-Outcome Apply(State& s, TimerCancelled&&, const ToolTime&) {
+Outcome Apply(State& s, TimerCanceled&&, const ToolTime&) {
 	s.timer.phase = TimerState::Phase::Idle;
 	return {.changed = true};
 }
@@ -5578,7 +5646,7 @@ void PostEvent(StateEvent event) {
 		first = StateStore::events.empty();
 		StateStore::events.push_back(std::move(event));
 	}
-	// One message wakes the window thread for the whole batch. Before the window exists there is
+	// One message wakes the window thread for the whole batch. Before the window exists, there is
 	// nobody to wake: its loop looks here on its first pass.
 	if (HWND hwnd = first ? g_hwnd.load() : nullptr) PostMessageW(hwnd, WM_APP_STATE_EVENTS, 0, 0);
 }
@@ -5633,7 +5701,7 @@ void ApplyAll(std::vector<StateEvent> batch) {
 
 	if (total.newTrack) {
 		const auto settings = CurrentSettings();
-		// Music starting from nothing, or a song the island opens by itself to show, brings the player up. Otherwise
+		// Music starting from nothing, or a song the island opens by itself to show, brings the player up. Otherwise,
 		// the island stays on the tab it was left on.
 		if (!g_store.view.pinnedExpanded.load() && (!hadMedia || settings->mediaAutoExpand)) ShowPlayerTab();
 		if (settings->mediaAutoExpand) total.wake = Wake::Pop;
@@ -6276,7 +6344,16 @@ class StayClosed {
 	bool alert_ = false, wasOpen_ = false;
 };
 // @source src/island/visibility.cpp
-// Whether the island shows over a full-screen app, or one from the list of apps it hides for.
+// How the island is while nobody uses the mouse or keyboard.
+enum class UserIdle { No, Dimmed, Hidden };
+
+// `seconds`: since the last input. The other two are the settings, 0 for never. Due at the same time, hiding wins.
+UserIdle IdleAfter(double seconds, int dimSec, int hideSec) {
+	if (hideSec > 0 && seconds >= hideSec) return UserIdle::Hidden;
+	return dimSec > 0 && seconds >= dimSec ? UserIdle::Dimmed : UserIdle::No;
+}
+
+// Whether the island shows: over a full-screen app, or one from the list of apps it hides for, and while nobody is there.
 struct ScreenFacts {
 	bool fullscreen = false;   // one of those is in front
 	bool appHidden = false;    // it is on the list, so alerts stay away as well
@@ -6284,17 +6361,22 @@ struct ScreenFacts {
 	bool pinned = false;
 	bool alert = false;
 	bool newTrack = false;     // only a song that changed: not worth interrupting for
+	bool byHand = false;       // hidden with the shortcut or the menu: alerts wait as well
+	bool idle = false;         // nobody has been there for so long that it hides
+	bool covered = false;      // any alert is up, also one that doesn't show over a full-screen app
 };
 enum class Showing { Yes, Suppressed };
 
 Showing DecideShowing(const ScreenFacts& f) {
+	if (f.byHand) return Showing::Suppressed;
+	if (f.idle && !f.covered) return Showing::Suppressed;
 	if (!f.fullscreen || f.revealed || f.pinned) return Showing::Yes;
 	return f.alert && !f.appHidden && !f.newTrack ? Showing::Yes : Showing::Suppressed;
 }
 // @source src/island/springs.cpp
 // The timer's or stopwatch's small pill. `rest`: its height, but for what it still has of the pill it was before.
-// `centred`: 0 level with the end of the main pill that stays put .. 1 in its middle.
-struct SidePill { float width = 0.0f, height = 0.0f, rest = 0.0f, centred = 0.0f; };
+// `centered`: 0 level with the end of the main pill that stays put .. 1 in its middle.
+struct SidePill { float width = 0.0f, height = 0.0f, rest = 0.0f, centered = 0.0f; };
 
 // The island's size, and the small pill beside it. Growing is a touch bouncy, so it blooms open; shrinking settles
 // without going past, so the pill never dips below its resting size.
@@ -6305,7 +6387,7 @@ class IslandSprings {
 		width_.target = main.width;
 		height_.target = main.height;
 		// Closing, the small pill waits for the main one to be nearly down before it comes out again.
-		// Opening it goes at once, or the main one would give way to it first and then come back.
+		// Opening, it goes at once, or the main one would give way to it first and then come back.
 		opening_ = main.height >= kClosedMost * scale;
 		sideMost_ = kPillHeight * scale;
 		const bool wasWanted = std::exchange(sideWanted_, side && !opening_ && height_.value < kClosedMost * scale);
@@ -6319,8 +6401,8 @@ class IslandSprings {
 				behind_.velocity = taller ? -height_.velocity : 0.0f;
 			}
 		}
-		// Beside a taller alert it is in the middle. An island that opens has it at the end that stays put.
-		centred_.target = !opening_ && main.height > sideMost_ + 0.5f ? 1.0f : 0.0f;
+		// Beside a taller alert, it is in the middle. An island that opens has it at the end that stays put.
+		centered_.target = !opening_ && main.height > sideMost_ + 0.5f ? 1.0f : 0.0f;
 		if (sideWanted_) {
 			// It turns into the next thing from the size it has.
 			if (side_ && out_.value > 0.0f) {
@@ -6340,7 +6422,7 @@ class IslandSprings {
 	bool Step(float dt) {
 		dt = std::clamp(dt, 0.0f, 0.050f) * MotionSpeed();   // real time: a fast frame must not step the springs further
 		if (ReduceMotion()) {
-			for (SpringValue* s : {&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centred_, &asideX_, &asideY_}) s->Reset(s->target);
+			for (SpringValue* s : {&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centered_, &asideX_, &asideY_}) s->Reset(s->target);
 		}
 		for (SpringValue* s : {&width_, &height_}) {
 			const bool growing = s->target > s->value;
@@ -6349,7 +6431,7 @@ class IslandSprings {
 		}
 		for (SpringValue* s : {&moreW_, &moreH_}) s->StepSpring(dt, 0.40f, 0.94f);
 		behind_.StepSpring(dt, Springs::kShrink.response, Springs::kShrink.damping);
-		centred_.StepSpring(dt, Springs::kShrink.response, 1.0f);
+		centered_.StepSpring(dt, Springs::kShrink.response, 1.0f);
 		drop_.StepSpring(dt, Springs::kPush.response, Springs::kPush.damping);
 		for (SpringValue* s : {&asideX_, &asideY_}) {
 			s->StepSpring(dt, Springs::kMove.response, Springs::kMove.damping);
@@ -6366,7 +6448,7 @@ class IslandSprings {
 			D2D1_SIZE_F rest = side_->Rest();
 			if (ProviderFor(side_->kind).place == Place::Beside) {
 				// As tall as the main pill, on the same spring, so the two grow and shrink together, but no taller than
-				// music. While the island is open it stops at the height it had, and slides in behind.
+				// music. While the island is open, it stops at the height it had, and slides in behind.
 				rest.height = sideHeight_ = std::min(sideWanted_ ? height_.value + behind_.value : std::min(height_.value, sideHeight_), sideMost_);
 			}
 			side_->rest = rest;
@@ -6394,7 +6476,7 @@ class IslandSprings {
 		height_.Reset(0.0f);
 		out_.Reset(0.0f);
 	}
-	bool Moving() const { return Moving(width_, 0.01f) || Moving(height_, 0.01f) || Moving(moreW_, 0.01f) || Moving(moreH_, 0.01f) || Moving(drop_, 0.01f) || Moving(behind_, 0.01f) || Moving(centred_, 0.001f) || Moving(asideX_, 0.01f) || Moving(asideY_, 0.01f) || out_.value != out_.target; }
+	bool Moving() const { return Moving(width_, 0.01f) || Moving(height_, 0.01f) || Moving(moreW_, 0.01f) || Moving(moreH_, 0.01f) || Moving(drop_, 0.01f) || Moving(behind_, 0.01f) || Moving(centered_, 0.001f) || Moving(asideX_, 0.01f) || Moving(asideY_, 0.01f) || out_.value != out_.target; }
 	bool Gone() const { return width_.value < 0.5f && height_.value < 0.5f && std::fabs(width_.velocity) < 0.5f && std::fabs(height_.velocity) < 0.5f; }
 	D2D1_SIZE_F Size() const { return {width_.value, height_.value}; }
 	float Drop() const { return drop_.value; }                        // how far the push has it from its place, down
@@ -6403,7 +6485,7 @@ class IslandSprings {
 	// The timer's or stopwatch's pill, also while it is hidden: its time on the way to it or from it needs a place to aim at.
 	SidePill LivePill() const {
 		const bool there = side_ && ProviderFor(side_->kind).place == Place::Beside;
-		return there ? SidePill{side_->width, side_->height, side_->Rest().height, centred_.value} : SidePill{sideWidth_, sideHeight_, sideHeight_, centred_.value};
+		return there ? SidePill{side_->width, side_->height, side_->Rest().height, centered_.value} : SidePill{sideWidth_, sideHeight_, sideHeight_, centered_.value};
 	}
 
    private:
@@ -6415,7 +6497,7 @@ class IslandSprings {
 	bool sideWanted_ = false;
 	float sideWidth_ = 0.0f, sideHeight_ = 0.0f, sideMost_ = kPillHeight;
 	SpringValue behind_;    // how much taller the small pill is than the main one, while that still closes: less than 0
-	SpringValue centred_;   // as in SidePill
+	SpringValue centered_;   // as in SidePill
 };
 // @source src/island/frame_clock.cpp
 // When the loop has something to do, and when it draws.
@@ -6520,7 +6602,7 @@ void GoToTab(Tab tab) {
 	g_store.tabs.playerChosen = tab == Tab::Media && Media::g_ui.idle;
 	g_store.tabs.current = static_cast<int>(tab);
 }
-// The island goes there by itself. While it is open it stays on what is being looked at, or typed into, and opens on the
+// The island goes there by itself. While it is open, it stays on what is being looked at, or typed into, and opens on the
 // player the next time.
 void ShowPlayerTab() {
 	if (g_store.view.open) {
@@ -6582,7 +6664,7 @@ void LoadLastTab(const Settings& settings) {
 	g_store.tabs.current = tab >= 0 && tab < kTabCount ? tab : first;
 }
 
-// The island is open and no alert covers it. Otherwise nobody would see the tabs turn.
+// The island is open and no alert covers it. Otherwise, nobody would see the tabs turn.
 bool TabsInSight() { return g_store.view.open && !g_onIsland.Covered(); }
 
 // Moves the dashboard one tab (+1 = next, -1 = previous). Clamped at both ends:
@@ -6603,7 +6685,7 @@ void StepIdleTab(int direction, bool passing = false) {
 	if (next < 0 || next >= static_cast<int>(tabs.size())) {
 		return;
 	}
-	g_store.keys.on = Spot{};   // its button stays behind
+	g_store.keys.on = Spot{};   // its button goes with the page
 	GoToTab(tabs[next]);
 }
 // @source src/ui/time_format.cpp
@@ -6658,7 +6740,7 @@ bool Uses12Hours(const Settings& settings) {
 	return !(settings.clockFollowSystem ? Shows24Hours(SystemTimePattern(false)) : settings.use24HourClock);
 }
 
-// Formats the time honouring the 12h/24h override and the seconds toggle.
+// Formats the time honoring the 12h/24h override and the seconds toggle.
 // Windows' own locale formatting is used unless the user forced a mode, so the
 // default keeps regional conventions (separators, AM/PM placement) intact.
 std::wstring FormatIslandTimeRaw(const SYSTEMTIME& local, bool followSystem, bool use24Hour,
@@ -6912,16 +6994,16 @@ std::wstring TrimmedSetting(const std::wstring& text) {
 	return std::wstring(Trimmed(text, L"\"'"));
 }
 // @source src/util/color.cpp
-// How bright a colour is to the eye, from 0 to 1 (WCAG's relative luminance).
+// How bright a color is to the eye, from 0 to 1 (WCAG's relative luminance).
 float Luminance(D2D1_COLOR_F c) {
 	const auto linear = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
 	return 0.2126f * linear(c.r) + 0.7152f * linear(c.g) + 0.0722f * linear(c.b);
 }
 
-// A cover's colour, light enough to be seen on the dark island: at least 3 to 1, as WCAG asks for graphics. It keeps its
-// hue; a dull one gets some more colour, and one that is nearly white loses a little of its light.
-D2D1_COLOR_F ReadableOn(D2D1_COLOR_F colour, D2D1_COLOR_F background) {
-	const float most = std::max({colour.r, colour.g, colour.b}), least = std::min({colour.r, colour.g, colour.b}), range = most - least;
+// A cover's color, light enough to be seen on the dark island: at least 3 to 1, as WCAG asks for graphics. It keeps its
+// hue; a dull one gets some more color, and one that is nearly white loses a little of its light.
+D2D1_COLOR_F ReadableOn(D2D1_COLOR_F color, D2D1_COLOR_F background) {
+	const float most = std::max({color.r, color.g, color.b}), least = std::min({color.r, color.g, color.b}), range = most - least;
 	float light = (most + least) / 2.0f;
 	float vivid = range <= 0.0f ? 0.0f : range / (1.0f - std::abs(2.0f * light - 1.0f));   // as in HSL
 	if (vivid > 0.01f) vivid = std::max(vivid, 0.35f);
@@ -6931,7 +7013,7 @@ D2D1_COLOR_F ReadableOn(D2D1_COLOR_F colour, D2D1_COLOR_F background) {
 	const auto at = [&](float channel) { return range <= 0.0f ? 0.0f : 2.0f * (channel - least) / range - 1.0f; };
 	const auto lit = [&](float l) {
 		const float reach = vivid * std::min(l, 1.0f - l);
-		return D2D1_COLOR_F{l + reach * at(colour.r), l + reach * at(colour.g), l + reach * at(colour.b), colour.a};
+		return D2D1_COLOR_F{l + reach * at(color.r), l + reach * at(color.g), l + reach * at(color.b), color.a};
 	};
 	const float wanted = 3.0f * (Luminance(background) + 0.05f) - 0.05f;
 	while (light < 0.95f && Luminance(lit(light)) < wanted) light += 0.02f;
@@ -7130,6 +7212,21 @@ int GetMonitorRefreshRate(HMONITOR monitor) {
 	const int rate = known && mode.dmDisplayFrequency > 1 ? static_cast<int>(mode.dmDisplayFrequency) : GetDeviceCaps(wil::GetDC(nullptr).get(), VREFRESH);
 	return rate > 1 ? rate : 60;
 }
+// @source src/platform/last_input.cpp
+// When a key or the mouse was last used.
+
+
+// In GetTickCount's milliseconds.
+DWORD LastInputTick() {
+	LASTINPUTINFO last = {.cbSize = sizeof(last)};
+	GetLastInputInfo(&last);
+	return last.dwTime;
+}
+double SecondsSinceInput() {
+	const DWORD last = LastInputTick();
+	double seconds = std::max(0, static_cast<int>(GetTickCount() - last)) / 1000.0;   // the tick count starts over after 49 days
+	return seconds;
+}
 // @source src/platform/foreground.cpp
 // What is in front, and whether the island makes way for it.
 
@@ -7222,12 +7319,16 @@ void ReadSettingValues(const Source& from, SettingValues& s) {
 	s.fontFamily = from.Text(L"Island.Font");
 	s.frameRateCap = Among<int>(from.Text(L"Island.FrameRate"), {{L"monitor", 0}}, 0);
 	s.motionSpeed = Among<float>(from.Text(L"Island.AnimationSpeed"), {}, 1.0f, 0.7f, 1.2f);
+	s.blockNetwork = from.Number(L"Privacy.BlockNetwork") != 0;
 	s.expandOnHover = OneOf(from.Text(L"Behavior.Expand"), {L"hover"}, L"hover");
 	s.autoHideFullscreen = from.Number(L"Behavior.HideInFullscreen") != 0;
+	s.idleDimSec = Among<int>(from.Text(L"Behavior.DimWhenIdle"), {}, 0, 0, 3600);
+	s.idleOpacity = Among<float>(from.Text(L"Behavior.DimOpacity"), {}, 0.5f, 0.2f, 0.8f);
+	s.idleHideSec = Among<int>(from.Text(L"Behavior.HideWhenIdle"), {}, 0, 0, 3600);
 	s.hideShowModifiers = Among<int>(from.Text(L"Behavior.Hotkey"), {{L"off", 0}, {L"ctrl_alt", MOD_CONTROL|MOD_ALT}, {L"ctrl_shift", MOD_CONTROL|MOD_SHIFT}, {L"alt_shift", MOD_ALT|MOD_SHIFT}, {L"win_alt", MOD_WIN|MOD_ALT}, {L"ctrl_alt_shift", MOD_CONTROL|MOD_ALT|MOD_SHIFT}}, 0);
 	s.rememberTabMin = Among<int>(from.Text(L"Tabs.Remember"), {{L"always", -1}}, 2, 0, 1440);
 	s.quickToggles = from.Number(L"Tabs.Toggles") != 0;
-	s.controlCentre = from.Number(L"Tabs.Control") != 0;
+	s.controlCenter = from.Number(L"Tabs.Control") != 0;
 	s.systemTab = from.Number(L"Tabs.System") != 0;
 	s.systemGpu = from.Text(L"Tabs.Gpu");
 	s.mediaPillClock = from.Number(L"Collapsed.Clock") != 0;
@@ -7373,6 +7474,156 @@ std::vector<ZoneChoice> FindZones(const std::wstring& typed) {
 	}
 	return zones;
 }
+// @source src/net/http.cpp
+// HTTP
+//
+// HTTP GET that distinguishes "the server answered" from "the transport failed".
+struct HttpResult {
+	bool ok = false;     // headers received AND the body was read to the end
+	DWORD status = 0;    // HTTP status, valid only when ok
+	std::string body;
+
+	// A real answer: lyrics (200 with a body) or "no such track" (404). Anything
+	// else (timeout, 429, 5xx, empty 200) is a failure that must never be cached.
+	bool IsDefinitive() const {
+		return ok && ((status == 200 && !body.empty()) || status == 404);
+	}
+};
+
+// One request. WinHTTP answers each call on a thread of its own, through Answered; a call is awaited with Do.
+class HttpRequest {
+   public:
+	// `handle` is closed by Close. False with the network blocked, or if the mod is being unloaded: then nothing is asked any more.
+	// It looks while CancelAll has to wait, so a request that begins just then either sees that or is ended.
+	explicit HttpRequest(HINTERNET handle) : handle_(handle) {
+		DWORD_PTR context = reinterpret_cast<DWORD_PTR>(this);
+		WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context));
+		std::lock_guard lock(mutex);
+		all.insert(this);
+		ok_ = !Tasks::Stopping() && !CurrentSettings()->blockNetwork;
+	}
+	HttpRequest(const HttpRequest&) = delete;
+	explicit operator bool() const { return ok_; }
+
+	// Starts a WinHTTP call and carries on when it has finished. False if it failed.
+	template <class Start>
+	auto Do(DWORD until, Start start) {
+		struct Call {
+			HttpRequest& request;
+			Start start;
+			bool await_ready() const noexcept { return false; }
+			bool await_suspend(std::coroutine_handle<> next) {
+				request.next_ = next;
+				if (!start()) {
+					request.ok_ = false;
+					return false;
+				}
+				// The answer can come before the call that asked for it returns. Then there is nothing to wait for, and it
+				// mustn't look as if there were: closing would carry on from here a second time.
+				At asking = At::Asking;
+				return request.at_.compare_exchange_strong(asking, At::Waiting);
+			}
+			bool await_resume() const noexcept { return request.ok_; }
+		};
+		until_ = until;
+		at_ = At::Asking;
+		return Call{*this, std::move(start)};
+	}
+	// To be awaited before this goes: until then WinHTTP still knows about it.
+	Task<> Close() {
+		{
+			std::lock_guard lock(mutex);
+			all.erase(this);
+		}
+		CloseHandleOnce();
+		co_await winrt::resume_on_signal(closed_.get());
+	}
+	static void CALLBACK Answered(HINTERNET, DWORD_PTR context, DWORD status, void*, DWORD length) {
+		auto* self = reinterpret_cast<HttpRequest*>(context);
+		if (!self) return;
+		const bool closing = status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING, failed = closing || status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR;
+		if (status == self->until_ || failed) {
+			self->length = length;
+			if (failed) self->ok_ = false;
+			if (self->at_.exchange(At::Answered) == At::Waiting) self->next_.resume();
+		}
+		if (closing) SetEvent(self->closed_.get());   // always the last word
+	}
+	// Once the network is blocked, and for unloading: a server that is slow to answer must not hold it up.
+	static void CancelAll() {
+		std::lock_guard lock(mutex);
+		while (!all.empty()) all.extract(all.begin()).value()->CloseHandleOnce();
+	}
+	DWORD length = 0;   // what the last call read
+
+   private:
+	void CloseHandleOnce() {
+		if (HINTERNET handle = handle_.exchange(nullptr)) WinHttpCloseHandle(handle);
+	}
+	static inline std::recursive_mutex mutex;   // for `all`. Closing can call back at once, on the same thread
+	static inline std::set<HttpRequest*> all;
+	enum class At { Asking, Waiting, Answered };
+	std::atomic<HINTERNET> handle_;
+	winrt::handle closed_{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+	std::coroutine_handle<> next_;
+	std::atomic<At> at_{At::Answered};
+	std::atomic<DWORD> until_ = 0;
+	std::atomic<bool> ok_ = false;
+};
+
+constexpr wchar_t kUserAgent[] = L"DynamicIslet/" WH_MOD_VERSION;
+
+// Windows keeps the connection for the next request to the same server, though each has a session of its own.
+// `secure`: only the tests' own server does without. The only way out to the network, so "Block network access" ends here.
+Task<HttpResult> HttpGet(std::wstring host, std::wstring path, INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT, bool secure = true) {
+	HttpResult result;
+	const unique_internet session(WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
+											  WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
+	if (!session) co_return result;
+	// Resolve, connect, send, receive (ms), so a dead network can't hold a request forever.
+	WinHttpSetTimeouts(session.get(), 8000, 8000, 10000, 15000);
+	DWORD packed = WINHTTP_DECOMPRESSION_FLAG_ALL;   // Windows asks for it, and unpacks it
+	WinHttpSetOption(session.get(), WINHTTP_OPTION_DECOMPRESSION, &packed, sizeof(packed));
+	WinHttpSetStatusCallback(session.get(), HttpRequest::Answered, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0);
+	const unique_internet connection(WinHttpConnect(session.get(), host.c_str(), port, 0));
+	HINTERNET request = connection ? WinHttpOpenRequest(connection.get(), L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+														WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0) : nullptr;
+	if (request) {
+		HttpRequest call(request);
+		bool ok = call && co_await call.Do(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, [&] {
+			return WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, reinterpret_cast<DWORD_PTR>(&call));
+		});
+		ok = ok && co_await call.Do(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE, [&] { return WinHttpReceiveResponse(request, nullptr); });
+		DWORD status = 0, statusSize = sizeof(status);
+		ok = ok && WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
+									   &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
+		std::vector<char> buffer(16 * 1024);
+		while (ok) {
+			ok = co_await call.Do(WINHTTP_CALLBACK_STATUS_READ_COMPLETE, [&] {
+				return WinHttpReadData(request, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr);
+			});
+			if (!ok || call.length == 0) break;
+			result.body.append(buffer.data(), call.length);
+			if (result.body.size() > 4u * 1024u * 1024u) ok = false;   // sanity cap
+		}
+		result.ok = ok;
+		result.status = ok ? status : 0;
+		co_await call.Close();
+	}
+	co_await winrt::resume_background();   // off WinHTTP's thread
+	co_return result;
+}
+
+// Text as a part of an address.
+std::wstring UrlEncode(const std::wstring& text) {
+	std::wstring out;
+	for (const unsigned char c : SharedJson::ToUtf8(text)) {
+		const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || strchr("-_.~", c);
+		if (plain && c) out.push_back(c);
+		else out += std::format(L"%{:02X}", c);
+	}
+	return out;
+}
 // @source src/core/settings_load.cpp
 // Reads Windhawk's settings, and tells everyone what has changed.
 
@@ -7436,9 +7687,15 @@ void PickShowOn(const std::wstring& picked) {
 	RequestFrame();
 }
 
+// Without the network, there is no weather and there are no lyrics, as if both were turned off. HttpRequest asks for nothing then either.
+void ApplyNetworkBlock(Settings& settings) {
+	if (settings.blockNetwork) settings.weather = settings.collapsedLyrics = settings.lyricsButton = false;
+}
+
 Settings ReadSettings() {
 	Settings read;
 	ReadSettingValues(WindhawkSettings{}, read);
+	ApplyNetworkBlock(read);
 	read.fontFamily = TrimmedSetting(read.fontFamily);
 	if (read.hideShowModifiers) read.hideShowModifiers |= MOD_NOREPEAT;
 	read.hideShowVk = HotkeyKey(GetStringSettingCopy(L"Behavior.HotkeyKey"), 'D');
@@ -7449,6 +7706,25 @@ Settings ReadSettings() {
 	read.hiddenApps = ReadHiddenApps();
 	read.showOn = ReadShowOn(read.targetMonitor);
 	return read;
+}
+
+// Tells those who go by a setting that it is another one now.
+void TellWhatChanged(const Settings& before, const Settings& now) {
+	const auto changed = [&](auto... setting) { return ((now.*setting != before.*setting) || ...); };
+
+	if (now.blockNetwork) HttpRequest::CancelAll();   // what was asked before
+	LookAgain(kEverything);
+	RequestFrame();
+	PostEvent(Alerts::AlertTimesSet{{now.quickAlertSec, now.readingAlertSec}});
+	if (!now.notificationBanners) PostEvent(Alerts::NotificationsCleared{});
+	// Turned off, the last reading stays, to fade out with. Turned on, it begins anew.
+	if (now.weather && changed(&Settings::weather, &Settings::weatherCity, &Settings::weatherFahrenheit)) Weather::SettingsChanged();
+	if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
+	if (changed(&Settings::capsLock, &Settings::media)) NotifyInputThreadSettingChanged();
+	g_notificationsWake.Set();
+	Lyrics::g_lyricsWake.Set();
+	// Posted: a hot key can only be changed on its window's thread.
+	if (g_hwnd && changed(&Settings::hideShowModifiers, &Settings::hideShowVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
 }
 
 // At the start, before there is a window, and on Windhawk's thread after each change.
@@ -7466,19 +7742,7 @@ void LoadSettings() {
 		std::lock_guard lock(g_settingsMutex);
 		before = std::exchange(g_publishedSettings, now);
 	}
-	const auto changed = [&](auto... setting) { return ((*now.*setting != *before.*setting) || ...); };
-
-	LookAgain(kEverything);
-	RequestFrame();
-	PostEvent(Alerts::AlertTimesSet{{now->quickAlertSec, now->readingAlertSec}});
-	if (!now->notificationBanners) PostEvent(Alerts::NotificationsCleared{});
-	if (changed(&Settings::weather, &Settings::weatherCity, &Settings::weatherFahrenheit)) Weather::SettingsChanged();
-	if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
-	if (changed(&Settings::capsLock, &Settings::media)) NotifyInputThreadSettingChanged();
-	g_notificationsWake.Set();
-	Lyrics::g_lyricsWake.Set();
-	// Posted: a hot key can only be changed on its window's thread.
-	if (g_hwnd && changed(&Settings::hideShowModifiers, &Settings::hideShowVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
+	TellWhatChanged(*before, *now);
 }
 // @source src/platform/snipping_tool.cpp
 // Snipping Tool detection
@@ -7497,7 +7761,7 @@ bool ScreenClipUiActive() {
 std::atomic<bool> g_clipUiActive{false};
 std::atomic<bool> g_foregroundHooked{false};
 
-// While the Snipping Tool overlay is foreground the island must not raise or
+// While the Snipping Tool overlay is foreground, the island must not raise or
 // show itself.
 bool ClipUiActiveCached() {
 	if (g_foregroundHooked.load(std::memory_order_relaxed)) return g_clipUiActive.load(std::memory_order_relaxed);
@@ -7626,7 +7890,7 @@ StageLayout ComputeStageLayout(const Settings& settings, float pillW, float pill
 	} else if (AtRight(settings.position)) {
 		s.origin.x = work.right - 16 + static_cast<int>(kRenderPadX) - s.width;
 		s.pillLeft = static_cast<float>(s.width) - kRenderPadX - pillW;
-	} else {  // centred
+	} else {  // centered
 		s.origin.x = work.left + (workW - s.width) / 2;
 		s.pillLeft = (static_cast<float>(s.width) - pillW) * 0.5f;
 	}
@@ -7654,9 +7918,9 @@ struct PairLayout {
 };
 constexpr float kPairGap = 12.0f;   // content px
 float PairWidth(float mainW, float sideW, float present, float gap) { return mainW + std::max(present, 0.0f) * (gap + sideW); }
-// `sideH`: how tall the small one is at rest. Until then it can be a little more or less, `extra`, about the same middle.
+// `sideH`: how tall the small one is at rest. Until then, it can be a little more or less, `extra`, about the same middle.
 PairLayout LayOutPair(float left, float top, float mainW, float mainH, float sideW, float sideH, float present, float gap,
-					  float centred, bool growsUp, float maxRadius, float extra = 0.0f) {
+					  float centered, bool growsUp, float maxRadius, float extra = 0.0f) {
 	PairLayout p;
 	p.total = PairWidth(mainW, sideW, present, gap);
 	p.main = D2D1::RectF(left, top, left + mainW, top + mainH);
@@ -7664,8 +7928,8 @@ PairLayout LayOutPair(float left, float top, float mainW, float mainH, float sid
 	// with the main pill's end, it would fill that corner in and make it look square.
 	const float deeper = std::max(0.0f, std::min(mainH * 0.5f, maxRadius) - std::min((sideH + extra) * 0.5f, maxRadius));
 	const float right = left + p.total - deeper * std::clamp(1.0f - present, 0.0f, 1.0f);
-	// Centred on the main pill, or level with the end of it that stays put while it opens, or on its way between the two.
-	const float y = top + (mainH - sideH) * std::lerp(growsUp ? 1.0f : 0.0f, 0.5f, centred) - extra * 0.5f;
+	// Centered on the main pill, or level with the end of it that stays put while it opens, or on its way between the two.
+	const float y = top + (mainH - sideH) * std::lerp(growsUp ? 1.0f : 0.0f, 0.5f, centered) - extra * 0.5f;
 	p.side = D2D1::RectF(std::max(left, right - sideW), y, right, y + sideH + extra);
 	return p;
 }
@@ -7681,7 +7945,7 @@ void RaiseIsland(HWND hwnd, const RECT& pill = {}) {
 // Windows' own surfaces belong above the island: Start, its menus, the taskbar. So does one that won't say what it is.
 bool BelongsAbove(HWND hwnd) {
 	static constexpr const wchar_t* kKinds[] = {
-		L"Windows.UI.Core.CoreWindow",          // Start, search, the notification centre
+		L"Windows.UI.Core.CoreWindow",          // Start, search, the notification center
 		L"Xaml_WindowedPopupClass",             // what opens from them
 		L"Shell_TrayWnd",                       // the taskbar
 		L"Shell_SecondaryTrayWnd",              // on the other screens
@@ -7725,12 +7989,12 @@ void SetClickThrough(HWND hwnd, bool through) {
 	SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
 	SetWindowPos(hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
 }
-// @source src/platform/cover_colours.cpp
-// The colours of a cover
+// @source src/platform/cover_colors.cpp
+// The colors of a cover
 //
-// Pixels are counted in a grid of 16 steps of red, green and blue, the vivid ones for more. Among the three fullest cells
+// Pixels are counted in a grid of 16 steps of red, green and blue, the vivid ones for more. Among the three fullest cells,
 // the most vivid wins, so a large beige background doesn't beat a smaller bright figure.
-namespace CoverColourCells {
+namespace CoverColorCells {
 
 struct Cell {
 	uint32_t weight = 0, r = 0, g = 0, b = 0, saturation = 0;   // sums, each pixel by its weight
@@ -7756,15 +8020,15 @@ Grid Count(const BitmapPixels& pixels) {
 	for (size_t i = 0; i + 3 < pixels.bgra.size(); i += 4) {
 		const uint32_t b = pixels.bgra[i], g = pixels.bgra[i + 1], r = pixels.bgra[i + 2], a = pixels.bgra[i + 3];
 		const uint32_t saturation = std::max({r, g, b}) - std::min({r, g, b}), brightness = (54 * r + 183 * g + 19 * b) / 256;
-		// Clear pixels, near black, near white and near grey ones say nothing.
+		// Clear pixels, near black, near white and near gray ones say nothing.
 		if (a < 32 || brightness < 36 || brightness > 220 || saturation < 28) continue;
 		const uint32_t weight = 1 + saturation / 32;
 		grid[At(int(r / kSteps), int(g / kSteps), int(b / kSteps))].Add({weight, r * weight, g * weight, b * weight, saturation * weight});
 	}
 	return grid;
 }
-// A colour on the edge between cells is split among them, so the ones around it count as well.
-Cell WithNeighbours(const Grid& grid, size_t index) {
+// A color on the edge between cells is split among them, so the ones around it count as well.
+Cell WithNeighbors(const Grid& grid, size_t index) {
 	const int at = static_cast<int>(index), r = at / (kSteps * kSteps), g = at / kSteps % kSteps, b = at % kSteps;
 	Cell sum;
 	for (int i = std::max(r - 1, 0); i <= std::min(r + 1, kSteps - 1); ++i)
@@ -7773,11 +8037,11 @@ Cell WithNeighbours(const Grid& grid, size_t index) {
 	return sum;
 }
 
-}  // namespace CoverColourCells
+}  // namespace CoverColorCells
 
 // A cover without any, such as a black and white one, keeps the usual two.
-CoverColours SampleCoverColours(const BitmapPixels& pixels) {
-	using namespace CoverColourCells;
+CoverColors SampleCoverColors(const BitmapPixels& pixels) {
+	using namespace CoverColorCells;
 	const Grid grid = Count(pixels);
 	std::vector<size_t> fullest;
 	for (size_t i = 0; i < grid.size(); ++i) if (grid[i].weight > 0) fullest.push_back(i);
@@ -7788,7 +8052,7 @@ CoverColours SampleCoverColours(const BitmapPixels& pixels) {
 	fullest.resize(top);
 	const size_t best = *std::max_element(fullest.begin(), fullest.end(),
 										  [&](size_t a, size_t b) { return grid[a].Vividness() < grid[b].Vividness(); });
-	const D2D1_COLOR_F first = WithNeighbours(grid, best).Average();
+	const D2D1_COLOR_F first = WithNeighbors(grid, best).Average();
 
 	// The waveform runs to a second one: another of the three if it is clearly different, or a lighter shade.
 	D2D1_COLOR_F second = {first.r + (1.0f - first.r) * 0.45f, first.g + (1.0f - first.g) * 0.45f, first.b + (1.0f - first.b) * 0.45f, 1.0f};
@@ -7860,7 +8124,7 @@ PixelsRef IconPixels(HICON icon) {
 	return PixelsRef(std::move(pixels));
 }
 
-// A bitmap of the shell's. Some are premultiplied already, and some aren't: those have a colour that is stronger than its
+// A bitmap of the shell's. Some are premultiplied already, and some aren't: those have a color that is stronger than its
 // alpha somewhere. One without any transparency has nothing there at all.
 PixelsRef BitmapPixelsOf(HBITMAP bitmap) {
 	BITMAP is = {};
@@ -7895,7 +8159,7 @@ Task<std::vector<uint8_t>> ReadWinRtStreamBytes(winrt::Windows::Storage::Streams
 // @source src/platform/app_icons.cpp
 // The icons of apps and running programs. Only on threads that use COM.
 
-// Whether a program has an icon at all. Without one Windows gives a blank window for it.
+// Whether a program has an icon at all. Without one, Windows gives a blank window for it.
 bool HasIcon(const std::wstring& path) { return !path.empty() && ExtractIconExW(path.c_str(), -1, nullptr, nullptr, 0) > 0; }
 // The program's own icon, large enough to stay sharp.
 PixelsRef ProgramIcon(const std::wstring& path) {
@@ -8149,7 +8413,7 @@ namespace Media {
 PixelsRef DecodeCover(const std::vector<uint8_t>& bytes) {
 	BitmapPixels pixels;
 	if (!DecodeImage(bytes, kCoverSide, &pixels)) return {};
-	pixels.colours = SampleCoverColours(pixels);
+	pixels.colors = SampleCoverColors(pixels);
 	return PixelsRef(std::move(pixels));
 }
 
@@ -8230,7 +8494,7 @@ using SessionManager = winrt::Windows::Media::Control::GlobalSystemMediaTranspor
 using Session = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSession;
 using SessionStatus = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 
-// A session may be gone by the time it is asked. Then it is none, and plays nothing. While its app closes there may be no error
+// A session may be gone by the time it is asked. Then it is none, and plays nothing. While its app closes, there may be no error
 // either, but nothing where the answer should be: using that would crash.
 std::wstring IdOf(const Session& session) {
 	try {
@@ -8449,7 +8713,7 @@ class PlayerLooks {
 };
 
 // The site a song plays on, from the titles of a browser's windows. The one that names the song knows, then the one that
-// was `seen` playing last. Without either it is a guess.
+// was `seen` playing last. Without either, it is a guess.
 std::wstring SiteOf(const std::vector<MediaWindow>& windows, const std::wstring& song, HWND seen) {
 	std::wstring badge;
 	if (const auto named = std::ranges::find_if(windows, [&](const MediaWindow& w) { return NamesSong(w, song); }); named != windows.end()) {
@@ -8687,7 +8951,7 @@ typedef NTSTATUS(NTAPI* PFN_NtQueryWnfStateData)(
 );
 
 constexpr ULONG64 kWnfQuietHoursActiveProfileChanged = 0xD83063EA3BF1C75ULL;
-// A notification was sent, and the ones in the notification centre changed.
+// A notification was sent, and the ones in the notification center changed.
 constexpr ULONG64 kWnfToastPublished = 0xD83063EA3BD0035ULL, kWnfNotifications = 0xD83063EA3BC1035ULL;
 std::atomic<bool> g_toastEvents{false};   // Windows says when one arrives
 
@@ -9189,155 +9453,6 @@ class Spectrum {
 	float rate_ = 0.0f, range_ = 0.04f;
 	Bands bands_{};
 };
-// @source src/net/http.cpp
-// HTTP
-//
-// HTTP GET that distinguishes "the server answered" from "the transport failed".
-struct HttpResult {
-	bool ok = false;     // headers received AND the body was read to the end
-	DWORD status = 0;    // HTTP status, valid only when ok
-	std::string body;
-
-	// A real answer: lyrics (200 with a body) or "no such track" (404). Anything
-	// else (timeout, 429, 5xx, empty 200) is a failure that must never be cached.
-	bool IsDefinitive() const {
-		return ok && ((status == 200 && !body.empty()) || status == 404);
-	}
-};
-
-// One request. WinHTTP answers each call on a thread of its own, through Answered; a call is awaited with Do.
-class HttpRequest {
-   public:
-	// `handle` is closed by Close. False if the mod is being unloaded: then nothing is asked any more.
-	explicit HttpRequest(HINTERNET handle) : handle_(handle) {
-		DWORD_PTR context = reinterpret_cast<DWORD_PTR>(this);
-		WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context));
-		std::lock_guard lock(mutex);
-		all.insert(this);
-		ok_ = !Tasks::Stopping();
-	}
-	HttpRequest(const HttpRequest&) = delete;
-	explicit operator bool() const { return ok_; }
-
-	// Starts a WinHTTP call and carries on when it has finished. False if it failed.
-	template <class Start>
-	auto Do(DWORD until, Start start) {
-		struct Call {
-			HttpRequest& request;
-			Start start;
-			bool await_ready() const noexcept { return false; }
-			bool await_suspend(std::coroutine_handle<> next) {
-				request.next_ = next;
-				if (!start()) {
-					request.ok_ = false;
-					return false;
-				}
-				// The answer can come before the call that asked for it returns. Then there is nothing to wait for, and it
-				// mustn't look as if there were: closing would carry on from here a second time.
-				At asking = At::Asking;
-				return request.at_.compare_exchange_strong(asking, At::Waiting);
-			}
-			bool await_resume() const noexcept { return request.ok_; }
-		};
-		until_ = until;
-		at_ = At::Asking;
-		return Call{*this, std::move(start)};
-	}
-	// To be awaited before this goes: until then WinHTTP still knows about it.
-	Task<> Close() {
-		{
-			std::lock_guard lock(mutex);
-			all.erase(this);
-		}
-		CloseHandleOnce();
-		co_await winrt::resume_on_signal(closed_.get());
-	}
-	static void CALLBACK Answered(HINTERNET, DWORD_PTR context, DWORD status, void*, DWORD length) {
-		auto* self = reinterpret_cast<HttpRequest*>(context);
-		if (!self) return;
-		const bool closing = status == WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING, failed = closing || status == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR;
-		if (status == self->until_ || failed) {
-			self->length = length;
-			if (failed) self->ok_ = false;
-			if (self->at_.exchange(At::Answered) == At::Waiting) self->next_.resume();
-		}
-		if (closing) SetEvent(self->closed_.get());   // always the last word
-	}
-	// For unloading: a server that is slow to answer must not hold it up.
-	static void CancelAll() {
-		std::lock_guard lock(mutex);
-		while (!all.empty()) all.extract(all.begin()).value()->CloseHandleOnce();
-	}
-	DWORD length = 0;   // what the last call read
-
-   private:
-	void CloseHandleOnce() {
-		if (HINTERNET handle = handle_.exchange(nullptr)) WinHttpCloseHandle(handle);
-	}
-	static inline std::recursive_mutex mutex;   // for `all`. Closing can call back at once, on the same thread
-	static inline std::set<HttpRequest*> all;
-	enum class At { Asking, Waiting, Answered };
-	std::atomic<HINTERNET> handle_;
-	winrt::handle closed_{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
-	std::coroutine_handle<> next_;
-	std::atomic<At> at_{At::Answered};
-	std::atomic<DWORD> until_ = 0;
-	std::atomic<bool> ok_ = false;
-};
-
-constexpr wchar_t kUserAgent[] = L"DynamicIslet/" WH_MOD_VERSION;
-
-// Windows keeps the connection for the next request to the same server, though each has a session of its own.
-// `secure`: only the tests' own server does without.
-Task<HttpResult> HttpGet(std::wstring host, std::wstring path, INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT, bool secure = true) {
-	HttpResult result;
-	const unique_internet session(WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
-											  WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
-	if (!session) co_return result;
-	// Resolve, connect, send, receive (ms), so a dead network can't hold a request forever.
-	WinHttpSetTimeouts(session.get(), 8000, 8000, 10000, 15000);
-	DWORD packed = WINHTTP_DECOMPRESSION_FLAG_ALL;   // Windows asks for it, and unpacks it
-	WinHttpSetOption(session.get(), WINHTTP_OPTION_DECOMPRESSION, &packed, sizeof(packed));
-	WinHttpSetStatusCallback(session.get(), HttpRequest::Answered, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0);
-	const unique_internet connection(WinHttpConnect(session.get(), host.c_str(), port, 0));
-	HINTERNET request = connection ? WinHttpOpenRequest(connection.get(), L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
-														WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0) : nullptr;
-	if (request) {
-		HttpRequest call(request);
-		bool ok = call && co_await call.Do(WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE, [&] {
-			return WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, reinterpret_cast<DWORD_PTR>(&call));
-		});
-		ok = ok && co_await call.Do(WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE, [&] { return WinHttpReceiveResponse(request, nullptr); });
-		DWORD status = 0, statusSize = sizeof(status);
-		ok = ok && WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
-									   &status, &statusSize, WINHTTP_NO_HEADER_INDEX);
-		std::vector<char> buffer(16 * 1024);
-		while (ok) {
-			ok = co_await call.Do(WINHTTP_CALLBACK_STATUS_READ_COMPLETE, [&] {
-				return WinHttpReadData(request, buffer.data(), static_cast<DWORD>(buffer.size()), nullptr);
-			});
-			if (!ok || call.length == 0) break;
-			result.body.append(buffer.data(), call.length);
-			if (result.body.size() > 4u * 1024u * 1024u) ok = false;   // sanity cap
-		}
-		result.ok = ok;
-		result.status = ok ? status : 0;
-		co_await call.Close();
-	}
-	co_await winrt::resume_background();   // off WinHTTP's thread
-	co_return result;
-}
-
-// Text as a part of an address.
-std::wstring UrlEncode(const std::wstring& text) {
-	std::wstring out;
-	for (const unsigned char c : SharedJson::ToUtf8(text)) {
-		const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || strchr("-_.~", c);
-		if (plain && c) out.push_back(c);
-		else out += std::format(L"%{:02X}", c);
-	}
-	return out;
-}
 // @source src/weather/wttr.cpp
 // Reads the answers of wttr.in (format=j1). They come from outside: every number has to be within reason, and every text
 // is cut to a length before it gets to the screen.
@@ -9395,7 +9510,7 @@ Snapshot::Hour ReadHour(const Json& from, int minutes) {
 }
 
 // How far the place's clock is from UTC, in minutes, which wttr.in doesn't say. It does say when the sun rises there, by
-// that clock; when it rises by UTC is maths. The two may disagree by some minutes, and clocks go by quarters of an hour.
+// that clock; when it rises by UTC is math. The two may disagree by some minutes, and clocks go by quarters of an hour.
 int ZoneOf(int sunriseMin, double lat, double lon, double nowUtc) {
 	const IslandWeather::Sun sun = IslandWeather::SolarPosition(lat, lon, nowUtc);
 	int zone = static_cast<int>(std::lround((sunriseMin - sun.sunriseUtcMin) / 15.0)) * 15;
@@ -9551,7 +9666,7 @@ std::vector<LyricsLine> ParseSyncedLyrics(const std::wstring& text) {
 // `text`, `start_ms`, `end_ms` and maybe `words`, a list of items with a `text` and `start_ms` of their own.
 namespace LyricsFile {
 
-// It comes from the internet, so there is an end to what it can ask for. Without its words a line still has its own time.
+// It comes from the internet, so there is an end to what it can ask for. Without its words, a line still has its own time.
 constexpr size_t kMostLines = 5000, kMostWordsInALine = 300, kMostWords = 40000;
 constexpr size_t kLongestLine = 1000, kLongestWord = 80;   // letters, for lines whose words are placed
 constexpr int64_t kLatest = 24LL * 60 * 60 * 1000;
@@ -9772,12 +9887,12 @@ struct CacheEntry {
 		constexpr int64_t kDay = 24 * 3600, kKept = 90 * kDay;
 		return savedAt <= 0 || savedAt > now + kDay || now - savedAt > kKept;
 	}
-	// Without times they are good enough to show, but somebody may have added the times since.
+	// Without times, they are good enough to show, but somebody may have added the times since.
 	bool WorthAskingAgain(int64_t now) const { return !synced && now - savedAt > 3 * 24 * 3600; }
 };
 
 // The file, in UTF-8. Each line has "start <tab> end <tab> words <tab> text", where the words are "start:character,...".
-// Without times it is the text alone.
+// Without times, it is the text alone.
 //   DIWLC 3
 //   saved=1767225600
 //   synced=1
@@ -10400,7 +10515,7 @@ bool IsOver(const Wanted& song) {
 	const auto state = CurrentState();
 	return state->media->title != song.title || state->media->artist != song.artist;
 }
-// `get` asks one question. Between two of them it looks whether anybody still wants to know: the next song waits for this.
+// `get` asks one question. Between two of them, it looks whether anybody still wants to know: the next song waits for this.
 using Get = Task<HttpResult> (*)(std::wstring path);
 Task<HttpResult> GetFromLrclib(std::wstring path) { co_return co_await HttpGet(L"lrclib.net", std::move(path)); }
 Task<Answer> AskAll(Wanted playing, Get get) {
@@ -10953,7 +11068,7 @@ void PausePlayer() {
 
 // Window thread. Shows the new position at once.
 void SeekTicks(int64_t position) { Send(Seeked{position, static_cast<int64_t>(GetTickCount64())}); }
-// A click on one of the player's buttons. For a browser video the outer two jump back or forward 10 seconds instead.
+// A click on one of the player's buttons. For a browser video, the outer two jump back or forward 10 seconds instead.
 void Press(Button button) {
 	const auto state = CurrentState();
 	const State& media = *state->media;
@@ -11194,9 +11309,9 @@ namespace Media {
 
 double g_sleepAt = 0.0;             // NowSeconds() to pause at; 0 = off
 
-// Pauses a moment before the song that is playing ends, so nothing of the next one is heard. If it was skipped it is about the
+// Pauses a moment before the song that is playing ends, so nothing of the next one is heard. If it was skipped, it is about the
 // one that plays then. Should the next song begin all the same (the player fades one into the other, or doesn't say how far it
-// is) it pauses that. Without music for a while it is off, so that it never meets a song that is started later. Plain logic
+// is) it pauses that. Without music for a while, it is off, so that it never meets a song that is started later. Plain logic
 // (tests/tools_test.cpp).
 class SongEnd {
    public:
@@ -11222,7 +11337,7 @@ class SongEnd {
 		const bool back = here && !another && media.seeks == seeks_ && left <= kAtEnd && LeftOf(media, tick) > left + 5.0;
 		// One song fades into the next some seconds early.
 		if (another ? left <= kFading && tick - skippedAt_ > kMomentMs : playing_ && end_ > 0 && left <= kAtEnd && (!playing || back)) endedAt_ = tick;
-		// Between two songs there may be nothing for a moment.
+		// Between two songs, there may be nothing for a moment.
 		if (endedAt_ > 0) {
 			if (tick - endedAt_ > kMomentMs) return Clear(), false;
 			if (playing && (another || back || !playing_)) return Clear(), true;
@@ -11631,7 +11746,7 @@ struct MediaPillMetrics {
 
 // Collapsed-pill lyrics
 //
-// Width of the collapsed media pill while it carries a lyric line and no clock (content px). With the clock it takes
+// Width of the collapsed media pill while it carries a lyric line and no clock (content px). With the clock, it takes
 // the expanded island's width instead.
 constexpr float kCollapsedLyricsWidth = 320.0f;
 
@@ -11646,7 +11761,7 @@ double PillTitleEnds(const AppState& state, const Settings& settings, float over
 }
 
 // What the collapsed pill says between the cover and the waveform. A new song shows its title for a moment, then the
-// lyrics if there are any. Otherwise the title leaves too, unless the settings keep it. A title that runs `overflow`
+// lyrics if there are any. Otherwise, the title leaves too, unless the settings keep it. A title that runs `overflow`
 // px past its room stays until it has scrolled by, within reason, and so does one whose lyrics are being looked up.
 enum class PillText { None, Title, Lyrics };
 PillText PillTextNow(const AppState& state, const Settings& settings, float overflow, double now) {
@@ -11765,7 +11880,7 @@ class SungLine {
 
 	// The same with some weight to it. Each word is sung at its own speed, and the edge would jump from one speed to the
 	// next. The average over a moment around now, its middle counting most, speeds up and slows down on the way instead,
-	// and still arrives with the voice. It is taken at fixed times, so that it moves evenly from frame to frame. Towards the
+	// and still arrives with the voice. It is taken at fixed times, so that it moves evenly from frame to frame. Toward the
 	// end of the line the moment gets shorter: the last word has to be full when it is over, as the next line may follow at once.
 	double Gliding(int64_t ms) const {
 		constexpr int64_t kLongest = 240, kStep = 20;
@@ -11873,6 +11988,54 @@ struct Journey {
 		else if (at.Step(here, g_frame.dt, Springs::kFly.response, Springs::kFly.damping)) KeepAnimating();
 		return at;
 	}
+};
+
+// What is on the island while all of it goes away, or comes back. It leaves with the island instead of being cut off by it: it keeps
+// the size it was laid out for, shrinks a touch, and has faded by the time the island is half as large. Coming back, it is the reverse.
+class Vanish {
+   public:
+	// `pill`: its size now. `rest`: that of what it shows. `there`: it was on screen in the last frame.
+	void Step(D2D1_SIZE_F pill, D2D1_SIZE_F rest, bool hiding, bool there) {
+		const bool turned = std::exchange(hiding_, hiding) != hiding;
+		if (hiding) {
+			if (turned) held_ = laid_;
+			seen_ = std::min(seen_.value, Room(pill));   // what comes up behind an alert that leaves stays away
+		} else {
+			if (turned || !there) held_ = rest;
+			else if (held_ && !Same(*held_, rest, 0.0f)) held_.reset();   // it opens, say
+			const float room = Room(pill);
+			if (room >= 1.0f && (turned || !there)) held_.reset();   // nothing to come back from
+			if (there) seen_.Ramp(std::max(seen_.value, room), Fades::kGone.sec);
+			else seen_ = room;
+			if (held_ && seen_ >= 1.0f && Same(*held_, pill, 0.5f)) held_.reset();
+		}
+		laid_ = held_.value_or(pill);
+	}
+	// Something else has taken its place.
+	void Reset() {
+		held_.reset();
+		seen_ = 1.0f;
+		hiding_ = false;
+	}
+	bool Whole() const { return !held_ && seen_ >= 1.0f; }
+	bool Held() const { return held_.has_value(); }
+	D2D1_SIZE_F Laid() const { return laid_; }   // the size to lay it out for
+	float Alpha() const { return SmoothStep01(seen_); }
+	float Zoom() const { return std::lerp(kSmallest, 1.0f, Alpha()); }
+
+   private:
+	static constexpr float kGoneBy = 0.5f, kSmallest = 0.90f;
+	static bool Same(D2D1_SIZE_F a, D2D1_SIZE_F b, float by) { return std::fabs(a.width - b.width) <= by && std::fabs(a.height - b.height) <= by; }
+	// How much the pill has room for, 0..1.
+	float Room(D2D1_SIZE_F pill) const {
+		if (!held_) return 1.0f;
+		const float part = std::min(pill.width / std::max(1.0f, held_->width), pill.height / std::max(1.0f, held_->height));
+		return std::clamp((part - kGoneBy) / (1.0f - kGoneBy), 0.0f, 1.0f);
+	}
+	std::optional<D2D1_SIZE_F> held_;
+	D2D1_SIZE_F laid_{};
+	Animated seen_{1.0f, kForever};   // at an even pace
+	bool hiding_ = false;
 };
 
 // The title between the pill and the player. `by` is how much of it makes the trip, 0..1: it doesn't when the pill shows
@@ -11998,11 +12161,13 @@ bool Paint(const CompositionDrawingSurface& surface, F&& draw) {
 // the graphics device is lost.
 struct Stage : Window {
 	SpriteVisual picture{nullptr};
+	float opacity = 1.0f;   // where it is, or is going to
 
 	bool Attach(HWND hwnd) {
 		if (picture) return true;
 		if (!Window::Attach(hwnd)) return false;
 		picture = compositor.CreateSpriteVisual();
+		picture.Opacity(opacity);
 		root.Children().InsertAtTop(picture);
 		return true;
 	}
@@ -12012,6 +12177,16 @@ struct Stage : Window {
 		if (!interop || FAILED(interop->CreateCompositionSurfaceForSwapChain(swapChain, winrt::put_abi(surface)))) return false;
 		picture.Brush(BrushOf(surface));
 		return true;
+	}
+	// All of it, from as faint as it is just now, along the same curve as SmoothStep01. In no time, it is there at once.
+	void FadeTo(float to, FadeTime time) {
+		if (std::exchange(opacity, to) == to || !picture) return;
+		picture.StopAnimation(L"Opacity");
+		if (time.sec <= 0.0f) return picture.Opacity(to);
+		const auto fade = compositor.CreateScalarKeyFrameAnimation();
+		fade.InsertKeyFrame(1.0f, to, compositor.CreateCubicBezierEasingFunction({1.0f / 3.0f, 0.0f}, {2.0f / 3.0f, 1.0f}));
+		fade.Duration(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<float>(time.sec / MotionSpeed())));
+		picture.StartAnimation(L"Opacity", fade);
 	}
 	void Size(int w, int h) { picture.Size({static_cast<float>(w), static_cast<float>(h)}); }
 	void Detach() {
@@ -12354,7 +12529,7 @@ inline constexpr const char* kMic =
 
 // Where the eye finds an icon's middle, in grid units from the top left, and how much to resize it. The grid's own
 // middle is right for a plain square or circle. The stopwatch's buttons make its dial sit
-// low, and the bell hangs a little high. A chevron looks centred when it sits a little towards its point.
+// low, and the bell hangs a little high. A chevron looks centered when it sits a little toward its point.
 struct Fit { float x = 12.0f, y = 12.0f, scale = 1.0f; };
 inline Fit FitOf(const char* icon) {
 	if (icon == kStopwatch || icon == kStopwatchSmall || icon == kStopwatchPaused) return {12.1f, 12.6f, 1.0f};
@@ -12494,22 +12669,16 @@ class Fonts {
 	TextWidthCache idleWeatherIconWidthCache_;
 
 	float MeasureTextWidthCached(const std::wstring& text, IDWriteTextFormat* fmt,
-								 TextWidthCache& cache) {
+								 TextWidthCache& cache, bool tabular = false) {
 		if (cache.valid && cache.key == text) {
 			return cache.width;
 		}
 
 		float width = 0.0f;
-		if (fmt && dwriteFactory_ && !text.empty()) {
-			ComPtr<IDWriteTextLayout> layout;
-			if (SUCCEEDED(dwriteFactory_->CreateTextLayout(
-					text.c_str(), static_cast<UINT32>(text.size()), fmt,
-					TextCache::kNoEnd, IdleStripLayout::kHeight, &layout)) &&
-				layout) {
-				DWRITE_TEXT_METRICS tm = {};
-				if (SUCCEEDED(layout->GetMetrics(&tm))) {
-					width = std::max(tm.width, tm.widthIncludingTrailingWhitespace);
-				}
+		if (IDWriteTextLayout* layout = TextCache::Get(dwriteFactory_.Get(), text, fmt, TextCache::kNoEnd, IdleStripLayout::kHeight, tabular)) {
+			DWRITE_TEXT_METRICS tm = {};
+			if (SUCCEEDED(layout->GetMetrics(&tm))) {
+				width = std::max(tm.width, tm.widthIncludingTrailingWhitespace);
 			}
 		}
 
@@ -12522,7 +12691,7 @@ class Fonts {
 	float lastFontScale_ = 0.0f, lastFontSize_ = 0.0f;   // with the monitor's scaling, and without
 	std::wstring lastFontFamily_;
 	// Ascent and cap height of the face a format resolves to, as fractions of the
-	// em, so text can be centred on its capitals whatever font is in use.
+	// em, so text can be centered on its capitals whatever font is in use.
 	struct CapMetrics { float ascent = 0.92f, cap = 0.70f; };
 	CapMetrics CapMetricsFor(IDWriteTextFormat* format) {
 		CapMetrics m;
@@ -12770,7 +12939,7 @@ class Canvas : public GpuSurface, public Fonts {
 		layerPoolUsed_ = 0;
 	}
 
-	// Returns a brush that is unique for the rest of this frame. Colour and opacity are
+	// Returns a brush that is unique for the rest of this frame. Color and opacity are
 	// reset, so a previous user's SetOpacity() can never leak into the next one.
 	ID2D1SolidColorBrush* AcquireBrush(const D2D1_COLOR_F& color) {
 		if (brushPoolUsed_ >= brushPool_.size()) {
@@ -12984,16 +13153,44 @@ class Canvas : public GpuSurface, public Fonts {
 		target_->GetTransform(&m);
 		return D2D1::Point2F(x * m._11 + y * m._21 + m._31, x * m._12 + y * m._22 + m._32);
 	}
+	// A page that may give way to another, as it is in this frame. What is drawn on it moves and fades with it by itself; the light of the
+	// keys is drawn after all of them, and goes by this. 0 is what is on none.
+	struct Page { int id = 0; D2D1::Matrix3x2F place = D2D1::Matrix3x2F::Identity(); float alpha = 1.0f; };
+	std::vector<Page> framePages_{1};
+	int page_ = 0;   // the one that is being drawn
+	const Page* PageOf(int id) const {
+		const auto page = std::ranges::find(framePages_, id, &Page::id);
+		return page == framePages_.end() ? nullptr : &*page;
+	}
+	// While one of these is alive, what is drawn is on that page, which can be one inside another. `alpha`: how much there is to see of it.
+	class OnPage {
+	   public:
+		OnPage(Canvas& canvas, int number, float alpha = 1.0f) : canvas_(canvas), outer_(canvas.page_) {
+			const Page* outer = canvas.PageOf(outer_);
+			Page page{.id = outer_ * kMostPages + number + 1, .alpha = alpha * (outer ? outer->alpha : 1.0f)};
+			canvas.target_->GetTransform(&page.place);
+			canvas.framePages_.push_back(page);
+			canvas.page_ = page.id;
+		}
+		~OnPage() { canvas_.page_ = outer_; }
+		OnPage(const OnPage&) = delete;
+		OnPage& operator=(const OnPage&) = delete;
+
+	   private:
+		static constexpr int kMostPages = 100;
+		Canvas& canvas_;
+		int outer_;
+	};
 	// The shape of a button, for the light that the keys put on it. Without one: a circle in a square area, which has some room around the button,
 	// and else the area with round corners.
-	struct Outline { D2D1_RECT_F box; float radius; };
+	struct Outline { D2D1_RECT_F box; float radius; int page = 0; };   // `page`: as in HitRegion
 	static Outline Round(D2D1_POINT_2F c, float r) { return {D2D1::RectF(c.x - r, c.y - r, c.x + r, c.y + r), r}; }
 	static Outline Pill(const Box& box) { return {box, std::min(box.W(), box.H()) * 0.5f}; }
 	// For what fills all the room it has, like a card: the light covers that and no more.
 	static Outline Whole(const Box& box, float r) { return {box.Inset(KeyLight::kReach, KeyLight::kReach), std::max(0.0f, r - KeyLight::kReach)}; }
 	Outline InClient(const Outline& o) const {
 		const D2D1_POINT_2F from = ToClient(o.box.left, o.box.top), to = ToClient(o.box.right, o.box.bottom);
-		return {{from.x, from.y, to.x, to.y}, o.radius * (o.box.right > o.box.left ? (to.x - from.x) / (o.box.right - o.box.left) : 1.0f)};
+		return {{from.x, from.y, to.x, to.y}, o.radius * (o.box.right > o.box.left ? (to.x - from.x) / (o.box.right - o.box.left) : 1.0f), page_};
 	}
 	// A form's button that the keys are on. (Elsewhere that is one of the click areas.)
 	void KeysAreOn(const Outline& outline) {
@@ -13020,11 +13217,13 @@ class Canvas : public GpuSurface, public Fonts {
 		const Outline shape = InClient(*outline);
 		r.outline = shape.box;
 		r.radius = shape.radius;
+		r.page = shape.page;
 		return &frameHits_.emplace_back(r);
 	}
 	void BeginHits() {
 		frameHits_.clear();
 		frameKeys_.reset();
+		framePages_.assign(1, {});
 		frameScrubValid_ = false;
 		hitsEnabled_ = true;
 	}
@@ -13037,7 +13236,7 @@ class Canvas : public GpuSurface, public Fonts {
 
 	// Corner radius for the island mask in *content* space: the coordinate
 	// system DrawMusicIsland and DrawIdleDashboard are handed, which DrawPill scales
-	// by the scale afterwards, so these radii must not be.
+	// by the scale afterward, so these radii must not be.
 	static constexpr float kMaxRadius = 44.0f;
 	float ContentIslandRadius(float contentHeight) const {
 		return std::min(contentHeight * 0.5f, kMaxRadius);
@@ -13080,7 +13279,7 @@ class Glyphs {
    public:
 	explicit Glyphs(Canvas& canvas) : canvas_(canvas) {}
 
-	// A glyph from a Fluent icon in its 24-unit grid (y up, as svg2glyph writes it), centred on the grid's centre
+	// A glyph from a Fluent icon in its 24-unit grid (y up, as svg2glyph writes it), centered on the grid's center
 	// rather than its own bounds, so pieces of one icon (a speaker's body and its waves) line up when drawn apart.
 	ComPtr<ID2D1PathGeometry> BuildGridGlyph(const char* d, float pxPerUnit) {
 		const SvgPath path = ParseSvgPath(d);
@@ -13122,7 +13321,7 @@ class Glyphs {
 	}
 	std::unordered_map<const char*, ComPtr<ID2D1PathGeometry>> icons_;
 
-	// Centred on its bounds and scaled, then nudged right by dx: a triangle's mass sits left of its middle.
+	// Centered on its bounds and scaled, then nudged right by dx: a triangle's mass sits left of its middle.
 	ComPtr<ID2D1PathGeometry> BuildSvgGlyph(const char* d, float scale, float dx) {
 		const SvgPath path = ParseSvgPath(d);
 		return EmitSvgGlyph(path.cmds.data(), path.cmds.size(), path.cx, path.cy, scale, dx);
@@ -13131,7 +13330,7 @@ class Glyphs {
 		return BuildSvg(canvas_.d2dFactory_.Get(), std::span(cmds, count), cx, cy, scale, dx);
 	}
 
-	// Fills a transport glyph centred on `center`, shrunk by `sf`.
+	// Fills a transport glyph centered on `center`, shrunk by `sf`.
 	void FillTransportGlyph(ID2D1Geometry* glyph, D2D1_POINT_2F center, float sf, float opacity, const D2D1_COLOR_F& color = IslandUI::White(1.0f)) {
 		if (!glyph || opacity <= 0.0f) return;
 		ID2D1SolidColorBrush* ink = canvas_.AcquireBrush(SystemColor::A(color, std::clamp(opacity, 0.0f, 1.0f)));
@@ -13173,7 +13372,7 @@ class ScrollingText {
 		return sw;
 	}
 
-	// Song-change text motion: the old text slides out (towards -dir) and fades, the new
+	// Song-change text motion: the old text slides out (toward -dir) and fades, the new
 	// one slides in from +dir and fades up. Returns false once the change has settled.
 	struct SongTextMotion { float outA = 0.0f, outDx = 0.0f, inA = 1.0f, inDx = 0.0f; };
 	bool SongTextMotionAt(double now, SongTextMotion& m, float distance = 10.0f) {
@@ -13192,7 +13391,7 @@ class ScrollingText {
 
 	// Marquee motion: rest 3 s at the start, ease into the glide, then keep scrolling at
 	// a steady pace for good (the text repeats seamlessly). Returns the distance
-	// travelled; the draw offset is that modulo the repeat cycle. With animations off it stays, and fades out at the end.
+	// traveled; the draw offset is that modulo the repeat cycle. With animations off, it stays, and fades out at the end.
 	static float MarqueeTravel(double sinceStart, float speed) {
 		if (ReduceMotion()) return 0.0f;
 		constexpr double kAccel = 0.45;
@@ -13305,7 +13504,7 @@ class ScrollingText {
 				const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
 				cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
 				const float at = (trips - std::floor(trips)) * cycle;
-				// Where all of it shows it stands at its start: the nearer one, its own or the one that comes round.
+				// Where all of it shows, it stands at its start: the nearer one, its own or the one that comes round.
 				if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
 				else if (at < cycle * 0.5f) cache.forward = false;
 				cache.offset = cache.forward ? cycle - (cycle - at) * look.scrolls : at * look.scrolls;
@@ -13334,7 +13533,7 @@ class ScrollingText {
 	Canvas& canvas_;
 };
 // @source src/render/cover_art.cpp
-// The cover, the app's icon on it, and the colours the island takes from it.
+// The cover, the app's icon on it, and the colors the island takes from it.
 class CoverArt {
    public:
 	explicit CoverArt(Canvas& canvas) : canvas_(canvas) {}
@@ -13342,7 +13541,7 @@ class CoverArt {
 	void StepAccent(const AppState& state) {
 		// The accent follows the album art (already contrast-corrected when the
 		// art was decoded), and falls back to a neutral cyan with nothing playing.
-		const auto [targetAccent, targetAccent2] = state.media->art ? state.media->art->colours : CoverColours{};
+		const auto [targetAccent, targetAccent2] = state.media->art ? state.media->art->colors : CoverColors{};
 
 		// They ease over to the new cover's. The first ones are simply there, so nothing fades in from the default at the start.
 		if (!accentKnown_) {
@@ -13360,7 +13559,7 @@ class CoverArt {
 			currentAccent2_.b += (targetAccent2.b - currentAccent2_.b) * k;
 			currentAccent2_.a = 1.0f;
 
-			// The fade only moves when a frame is drawn, so keep drawing until the colours arrive.
+			// The fade only moves when a frame is drawn, so keep drawing until the colors arrive.
 			auto apart = [](const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) {
 				return std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b) > 0.006f;
 			};
@@ -13644,7 +13843,7 @@ class CoverArt {
 		if (brush) canvas_.target_->FillEllipse(D2D1::Ellipse(center, radius, radius), brush.Get());
 	}
 
-	CoverColours Colours() const { return {currentAccent_, currentAccent2_}; }
+	CoverColors Colors() const { return {currentAccent_, currentAccent2_}; }
 	CoverStack badges_;                                       // the app's icon on the cover changes the same way
 	std::unordered_map<uint64_t, BadgeImage> badgeImages_;
 	Presence badgeSeen_;
@@ -13652,9 +13851,9 @@ class CoverArt {
 	std::unordered_map<uint64_t, CoverImage> coverImages_;   // the covers in covers_, by generation
 	ComPtr<ID2D1Bitmap> mediaSourceIconBitmap_;
 	uint64_t mediaSourceIconGeneration_ = 0;
-	// The accent colours, on their way from the last cover's to this one's (StepAccent).
-	D2D1_COLOR_F currentAccent_ = CoverColours{}.accent;
-	D2D1_COLOR_F currentAccent2_ = CoverColours{}.accent2;
+	// The accent colors, on their way from the last cover's to this one's (StepAccent).
+	D2D1_COLOR_F currentAccent_ = CoverColors{}.accent;
+	D2D1_COLOR_F currentAccent2_ = CoverColors{}.accent2;
 	bool         accentKnown_ = false;
 	static constexpr float kArtPausedScale = 0.86f;
 	// Cover scale, 1 playing and kArtPausedScale paused. Stepped once a frame by the shared art pass, and read by
@@ -13676,11 +13875,11 @@ class WaveBars {
 
 	// Audio bars: thin capsules that rise and fall independently with
 	// the music (one frequency band each, low to high), tinted left to right with
-	// two colours from the cover. Quiet bars shrink to round dots.
-	// Paused, the bars settle to grey dots, and the cover's colours ease back on play.
+	// two colors from the cover. Quiet bars shrink to round dots.
+	// Paused, the bars settle to gray dots, and the cover's colors ease back on play.
 	// `closed`: on the closed island.
-	void Draw(bool playing, const CoverColours& colours, D2D1_RECT_F rect, bool closed = false) {
-		const auto& [first, second] = colours;
+	void Draw(bool playing, const CoverColors& colors, D2D1_RECT_F rect, bool closed = false) {
+		const auto& [first, second] = colors;
 		const bool here = specSeen_.Here();
 		const float dt = g_frame.real;   // the music's own pace
 		const float w = rect.right - rect.left;
@@ -13732,7 +13931,7 @@ class WaveBars {
 	Canvas& canvas_;
 	static constexpr int kWaveBars = 16;
 	float waveBarLevel_[kWaveBars] = {};
-	float spectrumPlay_ = 0.0f;   // 1 playing, 0 paused; eases the bars' colour and height
+	float spectrumPlay_ = 0.0f;   // 1 playing, 0 paused; eases the bars' color and height
 	Presence     specSeen_;
 };
 // @source src/render/render_core.cpp
@@ -13748,6 +13947,49 @@ class RenderCore : public Canvas {
 	Animated pillText_;                    // 1 while a title or the lyrics are in the pill
 	bool pillSaysTitle_ = true;            // the title, and not the lyrics; kept while it fades out
 	LinearGradientSlot listFadeTop_, listFadeBottom_;      // the ends of a list that scrolls
+};
+// @source src/render/pill_slot.cpp
+// A place on the closed pill for something that comes and goes: the date, the weather, the rain, the battery, or the clock beside the
+// music. The pill makes room first, and only then does it fade in: all of it at once, and not in the instant that the end of the pill
+// passes it. Leaving, it fades in full, and halfway through that the pill closes over it.
+struct PillSlot {
+	static constexpr float kHoldsSec = 0.11f;   // before the pill closes: half of Fades::kIn
+	Animated room, seen;   // `seen` is at an even pace, and `shown` is what comes of it
+	float shown = 0.0f;
+	bool wanted = false;
+	bool here = false;   // it has come
+
+	float Room(bool wants) {   // 0..1
+		wanted = wants;
+		if (wants) hold_ = 0.0f, hold_.seen.Here();   // there as of this frame, however long the pill rests now
+		// Without motion, the pill is small from one frame to the next, so it waits for all of the fade.
+		open_ = wants || hold_.Ramp(1.0f, ReduceMotion() ? Fades::kIn.sec : kHoldsSec) < 1.0f;
+		if (ReduceMotion()) room = open_ ? 1.0f : 0.0f;
+		// On the springs that the pill itself grows and shrinks on, so they move as one.
+		const float much = std::max(0.0f, open_ ? room.To(1.0f, Springs::kGrow, 0.0005f) : room.To(0.0f, Springs::kShrink, 0.0005f));
+		return !open_ && much <= 0.0f ? Gone() : much;   // also when nobody saw it go
+	}
+	// How much the pill is to be sized for: all of it or nothing, as it moves along with the room.
+	float Takes() const { return open_ ? 1.0f : 0.0f; }
+	float Gone() {
+		wanted = open_ = here = false;
+		room = seen = 0.0f;
+		hold_ = 1.0f;
+		return shown = 0.0f;
+	}
+	// `fits`: how far the pill has room for it, 0..1, and so how far it may come. Once it has come, it stays, also while the pill is
+	// behind a text that got longer. It never goes faster than it fades, also when it is called back or sent off on its way.
+	float Seen(float fits, float comesSec = Fades::kSlowIn.sec) {
+		const float goal = !wanted ? 0.0f : here ? 1.0f : Unsmoothed(fits);
+		shown = SmoothStep01(seen.Ramp(goal, goal > seen.value ? comesSec : Fades::kIn.sec));
+		here = wanted && (here || seen.value >= 1.0f);
+		return shown;
+	}
+
+   private:
+	static float Unsmoothed(float x) { return 0.5f - std::sin(std::asin(1.0f - 2.0f * std::clamp(x, 0.0f, 1.0f)) / 3.0f); }   // SmoothStep01, backward
+	Animated hold_ = 1.0f;
+	bool open_ = false;
 };
 // @source src/render/page_turn.cpp
 // What a tab with pages of its own needs: pages that turn into each other, and lists that scroll on them.
@@ -13787,8 +14029,14 @@ struct PageTurn {
 		const bool sheet = where(way > 0.0f ? shown : before).sheet;
 		const float gone = Shift(sheet && way > 0.0f ? 0.0f : sheet ? 34.0f : -18.0f * way) * slide;
 		const float yet = (sheet && way < 0.0f ? 0.0f : sheet ? 34.0f : 26.0f * way) * (1.0f - slide);
-		DrawFaded(core, FadeOut(el, Fades::kOut), sheet ? 0.0f : gone, [&] { draw(before, false); }, sheet ? gone : 0.0f);
-		DrawFaded(core, FadeIn(el, Fades::kFollow), sheet ? 0.0f : yet, [&] { draw(shown, true); }, sheet ? yet : 0.0f);
+		const auto drawPage = [&](int number, float alpha, float away, bool live) {
+			DrawFaded(core, alpha, sheet ? 0.0f : away, [&] {
+				const RenderCore::OnPage on(core, number, alpha);
+				draw(number, live);
+			}, sheet ? away : 0.0f);
+		};
+		drawPage(before, FadeOut(el, Fades::kOut), gone, false);
+		drawPage(shown, FadeIn(el, Fades::kFollow), yet, true);
 		return true;
 	}
 };
@@ -13844,7 +14092,7 @@ namespace FigureUI {
 using namespace IslandUI;
 
 // A graph, so that one can bend into the next: how high the line and the area are at even steps from
-// left to right, in design pixels above the bottom of the band, and the line's colours from the bottom up.
+// left to right, in design pixels above the bottom of the band, and the line's colors from the bottom up.
 struct GraphShape {
 	static constexpr int kSteps = 336, kColors = 21;
 	float shift = 0.0f;   // its points sit this much of a step to the left, to stay on the same spots of a line that moves
@@ -13852,7 +14100,7 @@ struct GraphShape {
 	std::array<D2D1_COLOR_F, kColors> colors{};
 	float alpha = 0.0f, areaAlpha = 0.34f;   // alpha: 0 when there is none
 };
-// `t` of the way from one to the other, and `colored` for the colours. A graph with nothing before it rises from the bottom, and sinks when nothing
+// `t` of the way from one to the other, and `colored` for the colors. A graph with nothing before it rises from the bottom, and sinks when nothing
 // comes after it. `still`: it only fades.
 GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool still) {
 	const auto borrow = [still](GraphShape& none, const GraphShape& other) {
@@ -13989,7 +14237,7 @@ float WaitsForUnit(float mix, bool longer, float seconds) {
 	return std::max(0.0f, (mix - waits) / (1.0f - waits));
 }
 
-// The decimals of a large number that counts to one with others: "9" to "0.57". As part of the number they would come and go
+// The decimals of a large number that counts to one with others: "9" to "0.57". As part of the number, they would come and go
 // digit by digit, which looks jumpy. So only the whole number counts. The decimals before fade where they were, and the
 // new ones come up where they belong and count from .00.
 struct Decimals {
@@ -14113,8 +14361,8 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 	}
 }
 
-// A bar that unfolds into a graph of one colour, and folds up again. It is one shape all the way: the bar gets as thin as the
-// line while its colour runs on to the right, and only then bends. So the area comes to light under it as it rises.
+// A bar that unfolds into a graph of one color, and folds up again. It is one shape all the way: the bar gets as thin as the
+// line while its color runs on to the right, and only then bends. So the area comes to light under it as it rises.
 struct Unfolding {
 	static constexpr float kBar = 4.0f, kLine = 2.0f, kSoft = 110.0f;
 	float open = 1.0f;    // 0 the bar .. 1 the graph
@@ -14130,7 +14378,7 @@ struct Unfolding {
 		return t * t * (2.0f - t);
 	}
 	float Run() const { return SmoothStep01(open / 0.65f); }
-	// Where the colour ends, and over how much before that it fades. A short one stays full at its start.
+	// Where the color ends, and over how much before that it fades. A short one stays full at its start.
 	struct Fill { float end, soft; };
 	Fill Colored(float width) const {
 		const float soft = kSoft * SmoothStep01(open / 0.3f), run = Run();
@@ -14182,7 +14430,7 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 	if (const float left = u.track * (1.0f - SmoothStep01((u.Run() - 0.5f) * 2.0f)) * line; left > 0.003f) {
 		if (ID2D1SolidColorBrush* b = ui.Color(White(left))) stroke(width, b);
 	}
-	// At 0% there is no dot to start from: it comes along with the colour.
+	// At 0%, there is no dot to start from: it comes along with the color.
 	const float ink = line * std::clamp(end / Unfolding::kBar, 0.0f, 1.0f);
 	if (ink <= 0.003f) return;
 	std::array<D2D1_GRADIENT_STOP, 9> stops;
@@ -14315,7 +14563,7 @@ class CalendarView {
 		for (int day = 1; day <= month.days; ++day) {
 			const int at = month.first + day - 1, x = at % 7;
 			const Box cell = month.Cell(x, 2 + at / 7);
-			if (day == today) core_.FillCircle(cell.Centre(), std::min(month.column, month.row) * 0.5f - 0.5f, SystemColor::kRed);
+			if (day == today) core_.FillCircle(cell.Center(), std::min(month.column, month.row) * 0.5f - 0.5f, SystemColor::kRed);
 			IslandUI::Text(ui, std::to_wstring(day), kMonthDayPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, cell, day == today ? IslandUI::White(1.0f) : ink(x), DWRITE_TEXT_ALIGNMENT_CENTER);
 		}
 	}
@@ -14400,7 +14648,7 @@ inline float PrecipLevel(double mm) {
 
 constexpr float kGraphBand = 29.0f;
 
-// The graph of a mode: wind has the speed over the gusts, the others an area under a line, both coloured by height.
+// The graph of a mode: wind has the speed over the gusts, the others an area under a line, both colored by height.
 GraphShape GraphOf(const Card& v, int which) {
 	GraphShape out;
 	if (which < 2) return out;
@@ -14441,7 +14689,7 @@ GraphShape GraphOf(const Card& v, int which) {
 	return out;
 }
 
-// Draws the card in the island's open content, 380 x 184 at a scale of 1. At the left the place and a large temperature,
+// Draws the card in the island's open content, 380 x 184 at a scale of 1. At the left, the place and a large temperature,
 // at the right the switch, the weather in words and the high and low, below them the coming hours. In a mode after the
 // first, the left has its name and reading, and the right what to make of it.
 //
@@ -14498,7 +14746,7 @@ class CardPainter {
 		});
 	}
 
-	// On a change of mode a number counts to the next one in its place. Without one there, or without motion, it fades.
+	// On a change of mode, a number counts to the next one in its place. Without one there, or without motion, it fades.
 	bool Counts(const std::wstring& to, float moved) {
 		c_.figure = changing_ && !ReduceMotion() ? Counted(c_.figureFrom, to, moved) : std::wstring();
 		if (!c_.figure.empty()) return true;
@@ -14547,7 +14795,7 @@ class CardPainter {
 			figure(value, start, alpha);
 		} else {
 			if (which == c_.mode) {
-				// On its way a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
+				// On its way, a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
 				// narrower then, so it stays clear of the unit.
 				const bool apart = c_.decimals->Apart();
 				const std::wstring digits = apart ? Decimals::Whole(c_.figure) : c_.figure.substr(0, NumberEnd(c_.figure));
@@ -14589,7 +14837,7 @@ class CardPainter {
 	// "Light rain" with its symbol, over the high and low. An old reading has its age instead: that day may be over.
 	void DrawInWords(float alpha) {
 		const float from = middle_ - S(20);
-		// The age is above, where the other readings have it too. Without a high and low the words go down to their place.
+		// The age is above, where the other readings have it too. Without a high and low, the words go down to their place.
 		const bool old = !v_.age.empty();
 		const float y = old || v_.highLow.empty() ? NoteY() : top_ + S(42.5f);
 		const auto line = [&](const std::wstring& text, float x, float middle) {
@@ -14636,7 +14884,7 @@ class CardPainter {
 		Text(ui_, text, px, kBold, D2D1::RectF(at.left, rowTop_ + S(from), at.right, rowTop_ + S(to)), color, DWRITE_TEXT_ALIGNMENT_CENTER);
 	}
 	// The digits grow to the left of the last one. That glides to where it ends up, and the sign goes with it. In a mode without
-	// a number here the one before fades as it was. All of it goes on from what was on screen, also in the middle of a change.
+	// a number here, the one before fades as it was. All of it goes on from what was on screen, also in the middle of a change.
 	void DrawHourFigure(size_t i) {
 		const Column column = ColumnOf(i);
 		const std::wstring figure = FigureOf(hours_[i], c_.mode);
@@ -14677,7 +14925,7 @@ class CardPainter {
 		draw(from.sign, split, signGoes, false);
 		if (signGoes > now.signSeen) now.sign = from.sign, now.signSeen = signGoes;
 	}
-	// The symbol centred between time and temperature, together with the chance of rain if there is one.
+	// The symbol centered between time and temperature, together with the chance of rain if there is one.
 	void DrawHourWeather(const HourView& h, const Column& at, float alpha) {
 		const float box = S(25);
 		const int symbol = SymbolFor(h.look);
@@ -14722,7 +14970,7 @@ class CardPainter {
 		}
 
 		if (h.amount == L"0" || h.precipMm < 0) return InColumn(at, h.amount, 10.5f, 55, 69, SystemColor::A(SystemColor::kSecondaryLabel, alpha));
-		// A snowflake (white) or drop (blue) leads the number, the pair centred.
+		// A snowflake (white) or drop (blue) leads the number, the pair centered.
 		const int glyph = Symbol(snow ? Id::Snowflake : Id::Drop);
 		const float box = S(snow ? 11.0f : 10.0f), width = SymbolSize(glyph, box).width, gap = S(2.5f), y = rowTop_ + S(62);
 		const float x = at.middle - (width + gap + WidthOf(ui_, h.amount, 10.5f, kBold)) * 0.5f;
@@ -14731,7 +14979,7 @@ class CardPainter {
 	}
 
 	// Sunrise and sunset have a symbol where the others have their reading, and a word under it. Both only move and
-	// change size. Over a graph there is no room for the word, so there it fades.
+	// change size. Over a graph, there is no room for the word, so there it fades.
 	void DrawEvents() {
 		const auto hasWord = [](int mode) { return mode < 2; };
 		EventSpot& at = *c_.eventAt;
@@ -14754,7 +15002,7 @@ class CardPainter {
 			if (word > 0.003f) DrawEventWord(h.temp, column, at, word);
 		}
 	}
-	// On its way it is the large word made smaller. At rest it is the font's own cut for that size.
+	// On its way, it is the large word made smaller. At rest, it is the font's own cut for that size.
 	void DrawEventWord(const std::wstring& text, const Column& column, const EventSpot& at, float alpha) {
 		const float y = rowTop_ + S(at.wordY), room = (column.right - column.left) * 0.5f + S(4), px = at.wordPx;
 		const float cut = std::fabs(px - kSmallWord) < 0.03f ? kSmallWord : kWord, zoom = cut == kSmallWord ? 1.0f : px / kWord;
@@ -14879,7 +15127,7 @@ class View {
 
 	static constexpr const wchar_t* kUnknown = L"Not available";   // beside a detail's name, in place of its number
 
-	// An old reading stays, with its age, when no newer one can be had. In that time some of its forecast is still to come.
+	// An old reading stays, with its age, when no newer one can be had. In that time, some of its forecast is still to come.
 	static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
 
 	// `age`: of the reading, in seconds.
@@ -15118,7 +15366,7 @@ class View {
 	explicit View(RenderCore& core) : core_(core) {}
 	RenderCore& core_;
 	// Lock-screen style clock: the date in small semibold text over a large time,
-	// centred as one block. Laid out on the 380 x 184 card and scaled to fit.
+	// centered as one block. Laid out on the 380 x 184 card and scaled to fit.
 	void Draw(D2D1_RECT_F rect, const Settings& settings, const SYSTEMTIME& local) {
 		const float w = rect.right - rect.left, h = rect.bottom - rect.top;
 		if (w <= 1.0f || h <= 1.0f || !core_.dwriteFactory_) return;
@@ -15129,17 +15377,16 @@ class View {
 		const std::wstring timeText = ExpandedTime(local, settings);
 		const std::wstring dateText = FormatIslandDate(local, settings.dateFormat, L"dddd, MMMM d");
 
-		struct Run { ComPtr<IDWriteTextLayout> layout; float width = 0, baseline = 0, cap = 0; };
-		auto make = [&](const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight) {
+		struct Run { IDWriteTextLayout* layout = nullptr; float width = 0, baseline = 0, cap = 0; };
+		auto make = [&](const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, bool ticks = false) {
 			Run r;
 			IDWriteTextFormat* f = ui.Font(px, weight);
 			if (!f || s.empty()) return r;
 			r.cap = px * core_.CapMetricsFor(f).cap;   // cap / figure height
 			f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
 			f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-			if (FAILED(core_.dwriteFactory_->CreateTextLayout(s.c_str(), UINT32(s.size()), f, TextCache::kNoEnd, 400.0f, &r.layout)))
-				return r;
-			r.layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+			r.layout = TextCache::Get(core_.dwriteFactory_.Get(), s, f, TextCache::kNoEnd, 400.0f, ticks);
+			if (!r.layout) return r;
 			DWRITE_TEXT_METRICS tm{};
 			DWRITE_LINE_METRICS lm{};
 			UINT32 lines = 0;
@@ -15152,14 +15399,14 @@ class View {
 		float px = 80.0f;
 		Run time;
 		for (int pass = 0; pass < 2; ++pass) {
-			time = make(timeText, px, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+			time = make(timeText, px, DWRITE_FONT_WEIGHT_SEMI_BOLD, settings.secondsExpanded);   // so that it stays in place
 			if (time.width <= kMaxW || time.width <= 0.0f) break;
 			px *= kMaxW / time.width;   // seconds or a long locale format: shrink to fit
 		}
 		const float datePx = 15.0f;
 		Run date = make(dateText, datePx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
 
-		// Date and figures with a gap between, centred as one block. "Date
+		// Date and figures with a gap between, centered as one block. "Date
 		// first" puts the date on top; otherwise it
 		// sits under the time.
 		// Another time zone: "Tokyo  9:56 AM · Tomorrow, +14h", small, under the block. Several have a column each, with the
@@ -15182,16 +15429,16 @@ class View {
 		const float timeBaseline = timeCapTop + timeCap;
 		if (ID2D1SolidColorBrush* b = ui.Color(IslandUI::White(0.85f)); b && date.layout) {
 			TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F((kIslandWidth - date.width) * 0.5f, dateCapTop + dateCap - date.baseline),
-									date.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[0]);
+									date.layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[0]);
 		}
 		if (ID2D1SolidColorBrush* b = ui.Color(IslandUI::White(1.0f)); b && time.layout) {
-			TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(tx, timeBaseline - time.baseline), time.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[1]);
+			TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(tx, timeBaseline - time.baseline), time.layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[1]);
 		}
 		if (zone.layout) {
 			const float zoneCapTop = top + dateCap + gap + timeCap + zoneGap;
 			if (ID2D1SolidColorBrush* b = ui.Color(SystemColor::kSecondaryLabel)) {
 				TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F((kIslandWidth - zone.width) * 0.5f, zoneCapTop + zoneCap - zone.baseline),
-										zone.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[2]);
+										zone.layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[2]);
 			}
 		}
 		if (columns) DrawColumns(ui, others, Box{IslandSpacing::kEdge, top + dateCap + gap + timeCap + zoneGap, kIslandWidth - IslandSpacing::kEdge, top + dateCap + gap + timeCap + zoneGap + kColumns});
@@ -15226,11 +15473,11 @@ class View {
 			IslandUI::Text(ui, at.city, kSmall, DWRITE_FONT_WEIGHT_MEDIUM, cell.Top(16.0f), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
 			// The time and, quieter, how far off it is, as one in the middle.
 			const float time = IslandUI::WidthOf(ui, at.time, kTime, DWRITE_FONT_WEIGHT_SEMI_BOLD, true), off = IslandUI::WidthOf(ui, at.offset, kSmall, DWRITE_FONT_WEIGHT_MEDIUM);
-			const float left = cell.Centre().x - 0.5f * (time + (off > 0.0f ? 5.0f + off : 0.0f));
+			const float left = cell.Center().x - 0.5f * (time + (off > 0.0f ? 5.0f + off : 0.0f));
 			const Box line = cell.Bottom(17.0f);
 			IslandUI::Text(ui, at.time, kTime, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left, line.top, left + time + 1.0f, line.bottom}, IslandUI::White(0.85f), DWRITE_TEXT_ALIGNMENT_LEADING,
 						   DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
-			const float y = line.Centre().y + IslandUI::BaselineFromMiddle(ui, kTime, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, kSmall, DWRITE_FONT_WEIGHT_MEDIUM);
+			const float y = line.Center().y + IslandUI::BaselineFromMiddle(ui, kTime, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, kSmall, DWRITE_FONT_WEIGHT_MEDIUM);
 			IslandUI::Text(ui, at.offset, kSmall, DWRITE_FONT_WEIGHT_MEDIUM, Box{left + time + 5.0f, y - 8.0f, left + time + 6.0f + off, y + 8.0f}, SystemColor::kSecondaryLabel);
 		}
 	}
@@ -15324,8 +15571,8 @@ class View {
 	explicit View(RenderCore& core) : core_(core) {}
 	RenderCore& core_;
 	// The music note of a stretch nobody sings, about as tall as the letters beside it look.
-	void DrawNote(D2D1_POINT_2F centre, float fontPx, float opacity) {
-		core_.glyphs_.DrawIcon(FluentGlyphs::kMusicNote, centre, fontPx * 1.2f, IslandUI::White(opacity));
+	void DrawNote(D2D1_POINT_2F center, float fontPx, float opacity) {
+		core_.glyphs_.DrawIcon(FluentGlyphs::kMusicNote, center, fontPx * 1.2f, IslandUI::White(opacity));
 	}
 
 	static constexpr float kPlainLine = 0.85f;
@@ -15413,7 +15660,7 @@ class View {
 		else core_.target_->PopAxisAlignedClip();
 	}
 
-	// Without times they start at the top, and the wheel scrolls them. They stay there while the island is closed.
+	// Without times, they start at the top, and the wheel scrolls them. They stay there while the island is closed.
 	void ScrollPlainLines(const ListFrame& f, float bottomFade) {
 		const std::wstring track = f.state.lyrics->Song();
 		if (std::exchange(f.list.track, track) != track) g_plainScroll = {};
@@ -15687,7 +15934,7 @@ class View {
 		return ReachOf(c.layout.Get(), Sung(state, i).Gliding(posMs), static_cast<UINT32>(c.text.size()), c.width);
 	}
 	// How far a line that is too long for the pill should have moved to the left: along with the wipe (< 0: there is
-	// none), kept a little right of the centre, or else with the time.
+	// none), kept a little right of the center, or else with the time.
 	static float CollapsedPan(const AppState& state, int i, int64_t posMs, float room, float overflow, float wipe) {
 		if (wipe >= 0.0f) return std::clamp(wipe - room * 0.62f, 0.0f, overflow);
 		const int64_t startMs = state.lyrics->lines[i].timeMs, span = LyricEndMs(state, i) - startMs;
@@ -15695,7 +15942,7 @@ class View {
 		return overflow * SmoothStep01((prog - 0.12f) / 0.70f);
 	}
 
-	// The line on the closed island, in `area`. On a new one the old line rises and fades as the new one comes up from below.
+	// The line on the closed island, in `area`. On a new one, the old line rises and fades as the new one comes up from below.
 	void DrawCollapsedLyrics(const AppState& state, D2D1_RECT_F area, double now, float alpha, bool karaoke, bool title) {
 		IDWriteTextFormat* format = core_.textFormat_.Get();
 		if (!format || !core_.dwriteFactory_ || alpha <= 0.01f || area.right - area.left < 40.0f) return;
@@ -15936,7 +16183,7 @@ struct SpeakerIcon {
 		outer.To(level >= 0.5f ? 1.0f : 0.0f, Springs::kLift);
 		mute.To(muted ? 1.0f : 0.0f, Springs::kCross);   // overshoots a little: the cross pops
 	}
-	// Centred on c (the 24-unit grid's centre), `scale` px per grid unit.
+	// Centered on c (the 24-unit grid's center), `scale` px per grid unit.
 	void Draw(RenderCore& core, D2D1_POINT_2F c, float scale, float alpha, const D2D1_COLOR_F& ink = IslandUI::White(1.0f)) {
 		if (!body) body = core.glyphs_.BuildGridGlyph(kBody, 1.0f);
 		if (!waveIn) waveIn = core.glyphs_.BuildGridGlyph(kWaveInner, 1.0f);
@@ -16008,7 +16255,7 @@ namespace Media {
 class View : public Lyrics::View {
    public:
 	explicit View(RenderCore& core) : Lyrics::View(core) {}
-	// The two times beside it. On another song or source the old ones fade out as the new ones come in, with the title.
+	// The two times beside it. On another song or source, the old ones fade out as the new ones come in, with the title.
 	struct Times { std::wstring elapsed, left; };
 
 	// Collapsed media pill, with the optional clock. Returns content-space
@@ -16024,7 +16271,7 @@ class View : public Lyrics::View {
 
 		const std::wstring clock = CollapsedTime(LocalTimeNow(), settings);
 		metrics.clockWidth =
-			core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_);
+			core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_, settings.secondsCollapsed);
 
 		float section = MediaPillLayout::kClockPadLeft + metrics.clockWidth +
 						MediaPillLayout::kSlotGap + MediaPillLayout::kDividerWidth;
@@ -16035,17 +16282,12 @@ class View : public Lyrics::View {
 	}
 	// Once a frame, with the settings themselves. All that is measured and drawn in it goes by the same value.
 	void StepClock(const Settings& settings) {
-		const bool here = clockSeen_.Here();
-		if (!here || ReduceMotion()) {
-			pillClock_ = settings.mediaPillClock ? 1.0f : 0.0f;
-		} else {   // on the springs that the pill grows and shrinks on, so they move as one
-			const bool on = settings.mediaPillClock;
-			if (pillClock_.Step(on ? 1.0f : 0.0f, g_frame.dt, (on ? Springs::kGrow : Springs::kShrink).response, (on ? Springs::kGrow : Springs::kShrink).damping, 0.0005f)) KeepAnimating();
-		}
+		pillClock_.Room(settings.mediaPillClock);
 	}
 	float ClockShown(const Settings& settings) const {
-		const bool stepped = clockSeen_.frame != 0 && clockSeen_.frame + 1 >= g_frame.number;
-		return stepped ? std::max(0.0f, pillClock_.value) : settings.mediaPillClock ? 1.0f : 0.0f;
+		const Presence& seen = pillClock_.room.seen;
+		const bool stepped = seen.frame != 0 && seen.frame + 1 >= g_frame.number;
+		return stepped ? std::max(0.0f, pillClock_.room.value) : settings.mediaPillClock ? 1.0f : 0.0f;
 	}
 
 	// The most room the collapsed pill has for a title or a line of the lyrics.
@@ -16067,13 +16309,13 @@ class View : public Lyrics::View {
 		return PillTextNow(state, settings, overflow, now);
 	}
 
-	// As wide as the title needs. For lyrics it takes all its room, already while the title of a song that may have
-	// them is up. With the clock that is the open island's width, so opening only grows it downward.
+	// As wide as the title needs. For lyrics, it takes all its room, already while the title of a song that may have
+	// them is up. With the clock, that is the open island's width, so opening only grows it downward.
 	float PillWidth(const AppState& state, const Settings& settings, double now) {
 		const PillText text = PillTextAt(state, settings, now);
 		const MediaPillMetrics clock = MeasureMediaPill(settings);
 		// The pill goes ahead when the clock comes, and waits when it goes: so the cover never pushes the title out of it.
-		const float much = settings.mediaPillClock && clock.fullWidth > 0.0f ? 1.0f : clock.shown, room = RoomWith(clock, much);
+		const float much = settings.mediaPillClock && clock.fullWidth > 0.0f ? 1.0f : clock.shown > 0.0f ? pillClock_.Takes() : 0.0f, room = RoomWith(clock, much);
 		const bool lyrics = text == PillText::Lyrics ||
 							(text == PillText::Title && settings.collapsedLyrics &&
 							 (Lyrics::HasSyncedLyrics(state) || (state.media->FromMusicPlayer() && !settings.keepPillTitle)));
@@ -16083,7 +16325,7 @@ class View : public Lyrics::View {
 		return std::lerp(without, clock.fullWidth + (text == PillText::None ? MediaPillLayout::kClockedWidth : words), much);
 	}
 
-	// Eased 0..1 mix between the player and the lyrics pane. Always 0 when the setting is off.
+	// Eased 0..1 mix between the player and the lyrics pane. With the setting off, the pane closes, and stays closed.
 	float UpdateLyricsPaneMix(const AppState& state, const Settings& settings, float height) {
 		// Back to the player when a browser took over, or there turn out to be no lyrics. One that has nothing to show for
 		// long goes as well: LRCLIB can take minutes not to answer.
@@ -16096,14 +16338,8 @@ class View : public Lyrics::View {
 			if (lyricsAwaited_) DrawAgainAt(lyricsAwaited_->since + kLyricsPatience);
 			if (!state.media->FromMusicPlayer() || Lyrics::NoLyricsFor(state) || tooLong) g_ui.lyricsOpen = false;
 		}
+		if (!settings.lyricsButton) g_ui.lyricsOpen = false;
 		if (!g_ui.lyricsOpen) lyricsAwaited_.reset();
-		// Option off: the feature is fully inert, and the saved choice is cleared.
-		if (!settings.lyricsButton) {
-			g_ui.lyricsOpen = false;
-			lyricsPaneMixLin_ = 0.0f;
-			lyricsPaneMixLin_.Forget();
-			return 0.0f;
-		}
 
 		const float target = g_ui.lyricsOpen ? 1.0f : 0.0f;
 
@@ -16121,18 +16357,18 @@ class View : public Lyrics::View {
 		return std::clamp(lyricsPaneMixLin_.To(target, Springs::kOpen), 0.0f, 1.0f);
 	}
 
-	// One round slot per source, the shown one on a soft circle. `left` is the row's left edge, `cy` its centre line.
+	// One round slot per source, the shown one on a soft circle. `left` is the row's left edge, `cy` its center line.
 	void DrawSourceDock(const AppState& state, float left, float cy, bool clickable) {
 		const int liveIdx = ActiveMediaSourceIndex(state);
 		const DockSlots slots = ComputeDockSlots(static_cast<int>(state.mediaSources->size()), liveIdx);
 		if (slots.count < 2) return;
-		const auto slotCentre = [&](float slot) { return D2D1::Point2F(left + MediaLayout::DockSlotCentre(slot), cy); };
+		const auto slotCenter = [&](float slot) { return D2D1::Point2F(left + MediaLayout::DockSlotCenter(slot), cy); };
 		if (clickable) {
 			// Click areas tile the row, with boundaries in the middle of the gaps.
 			constexpr float kHalfW = (MediaLayout::kDockSlot + MediaLayout::kDockGap) * 0.5f;
 			constexpr float kHalfH = MediaLayout::kDockHeight * 0.5f;
 			for (int i = 0; i < slots.count; ++i) {
-				const float x = slotCentre(static_cast<float>(i)).x;
+				const float x = slotCenter(static_cast<float>(i)).x;
 				core_.AddHit(HitKind::SourceSlot, i, Around(D2D1::Point2F(x, cy), kHalfW, kHalfH), 1);
 			}
 		}
@@ -16168,13 +16404,13 @@ class View : public Lyrics::View {
 		for (int i = 0; i < slots.count; ++i) {
 			const float hov = dockHover_[i] * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
 			if (hov > 0.003f) {
-				core_.FillCircle(slotCentre(static_cast<float>(i)), indR, IslandUI::White(0.08f * hov));
+				core_.FillCircle(slotCenter(static_cast<float>(i)), indR, IslandUI::White(0.08f * hov));
 			}
 		}
-		core_.FillCircle(slotCentre(dockAt), indR, IslandUI::White(Fill::kButton));
+		core_.FillCircle(slotCenter(dockAt), indR, IslandUI::White(Fill::kButton));
 
 		for (int i = 0; i < slots.count; ++i) {
-			const D2D1_POINT_2F c = slotCentre(static_cast<float>(i));
+			const D2D1_POINT_2F c = slotCenter(static_cast<float>(i));
 			const float active = std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f);
 			const float lit = std::max(active, dockHover_[i].value);
 			const float opacity = 0.45f + 0.55f * lit;  // dim when idle, full when active / hovered
@@ -16361,7 +16597,7 @@ class View : public Lyrics::View {
 
 	// The title over the artist, beside the cover. There is one of each for the player and the lyrics, and `mix` takes them
 	// from the one place to the other along with the cover. The title also makes the trip from the pill and back. Until the
-	// player is opaque it does so outside of it: `onItsWay` draws that title and nothing else.
+	// player is opaque, it does so outside of it: `onItsWay` draws that title and nothing else.
 	static constexpr float kPillTitleScale = 13.5f / 15.0f;
 	static constexpr float kQuieter = 0.92f;   // the artist and the times, beside the title
 	void DrawSongText(const AppState& state, D2D1_RECT_F rect, double now, float mix, float switcher, const TitleTrip& trip, bool drawsCover,
@@ -16374,10 +16610,10 @@ class View : public Lyrics::View {
 								   rect.left + LyricsPaneLayout::kHeaderTextLeft);
 		const float right = between(rect.right - IslandSpacing::kEdge - MediaLayout::kWaveWidth - IslandSpacing::kInlineGap,
 									rect.right - LyricsPaneLayout::kHeaderRightPad);
-		// The middle of the cover, on its way too. The pair is centred on it by its ink: title cap top to artist baseline.
+		// The middle of the cover, on its way too. The pair is centered on it by its ink: title cap top to artist baseline.
 		const float mid = between(rect.top + MediaLayout::kArtInsetY + MediaLayout::kArtSize * 0.5f,
 								  rect.top + LyricsPaneLayout::kArtTop + LyricsPaneLayout::kArtSize * 0.5f);
-		// Beside the small cover both are a pixel smaller. A title without an artist, as browsers often have, is centred on
+		// Beside the small cover, both are a pixel smaller. A title without an artist, as browsers often have, is centered on
 		// the cover, and makes room when the switcher opens under it.
 		constexpr float kTitleLine = 21.0f, kArtistLine = 20.0f;
 		const float titleScale = between(1.0f, 14.0f / 15.0f), artistScale = between(1.0f, 13.0f / 14.0f);
@@ -16418,14 +16654,14 @@ class View : public Lyrics::View {
 			draw(titleLeft, along(trip.right, right), titleY, kTitleLine, titleSize, dx, SystemColor::kLabel, along(trip.opacity, 0.96f) * alpha * titleShown, 28.0f,
 				 titleCache, {scrolls, along(1.0f / kPillTitleScale, 1.0f), leaving ? Marquee::Frozen : Marquee::Title});
 			if (onItsWay) return;
-			// The switcher opens in the artist's place. On the way from the pill the artist keeps to the title.
+			// The switcher opens in the artist's place. On the way from the pill, the artist keeps to the title.
 			if (artist.empty()) return;
 			const float artistWidth = core_.titles_.MeasureMarquee(artist, artistFmt, kArtistLine, artistCache);
 			draw(titleLeft, right, artistTop + titleY - titleHome, kArtistLine, artistScale, dx, SystemColor::kSecondaryLabel,
 				 kQuieter * (1.0f - switcher) * alpha, 24.0f, artistCache, {tooLong(artistWidth, 13.0f / 14.0f), 1.0f, leaving ? Marquee::Frozen : Marquee::Own});
 		};
 
-		// On a song change the old pair slides out and fades while the new one slides in, in the direction of the skip.
+		// On a song change, the old pair slides out and fades while the new one slides in, in the direction of the skip.
 		// One without a title has the app's name.
 		const auto app = std::ranges::find(*state.mediaSources, state.media->sourceAppUserModelId, &SourceInfo::aumid);
 		const std::wstring title = !state.media->title.empty() ? state.media->title : app != state.mediaSources->end() && !app->name.empty() ? app->name : L"Unknown";
@@ -16450,7 +16686,7 @@ class View : public Lyrics::View {
 	}
 
    private:
-	// While the volume slider is open the rest of its row fades and drifts right, out of its way.
+	// While the volume slider is open, the rest of its row fades and drifts right, out of its way.
 	struct MakesWay {
 		float away, push;
 		explicit MakesWay(float volumeOpen) : away(SmoothStep01(volumeOpen / kButtonsGone)), push(ReduceMotion() ? 0.0f : 18.0f * away) {}
@@ -16461,7 +16697,7 @@ class View : public Lyrics::View {
 		const Box art(f.expandedArtRect);
 		// Paused, it sinks back and dims a little.
 		const float size = core_.cover_.artPause_.value, radius = f.expandedArtRadius * size, dim = CoverArt::PausedArtDim(size, f.artMorph);
-		const D2D1_RECT_F shown = Around(art.Centre(), art.W() * 0.5f * size, art.H() * 0.5f * size);
+		const D2D1_RECT_F shown = Around(art.Center(), art.W() * 0.5f * size, art.H() * 0.5f * size);
 		core_.cover_.DrawAlbumArt(*state.media, shown, now, radius);
 		if (dim > 0.005f) core_.FillRound(shown, radius, IslandUI::Black(dim));
 		// The playing app's icon on its corner.
@@ -16480,8 +16716,8 @@ class View : public Lyrics::View {
 			const RenderCore::Fade fade(core_, 1.0f - f.lyricsPaneMix);
 			if (f.lyricsPaneMix < 0.999f) {
 				const float right = rect.right - IslandSpacing::kEdge;
-				core_.wave_.Draw(state.media->playing.Shown(), core_.cover_.Colours(),
-								 D2D1::RectF(right - MediaLayout::kWaveWidth, art.Centre().y - 10.0f, right, art.Centre().y + 10.0f));
+				core_.wave_.Draw(state.media->playing.Shown(), core_.cover_.Colors(),
+								 D2D1::RectF(right - MediaLayout::kWaveWidth, art.Center().y - 10.0f, right, art.Center().y + 10.0f));
 				if (canSwitch) DrawSwitcher(state, art, switcher);
 			}
 		}
@@ -16515,9 +16751,9 @@ class View : public Lyrics::View {
 			seconds = duration * progress;
 		}
 		const bool grabbed = !std::exchange(scrubHeld_, dragged) && dragged;
-		const bool leapt = !dragged && std::fabs(progress - scrubLast_) * duration > 0.7;
+		const bool leaped = !dragged && std::fabs(progress - scrubLast_) * duration > 0.7;
 		scrubLast_ = progress;
-		return scrubShown_.Ride(progress, grabbed || leapt);
+		return scrubShown_.Ride(progress, grabbed || leaped);
 	}
 	void DrawTimeline(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now, float mix, float volumeOpen) {
 		if (state.media->playing.Shown()) KeepAnimatingGently();
@@ -16568,7 +16804,7 @@ class View : public Lyrics::View {
 		times_ = std::move(shown);
 		ScrollingText::SongTextMotion change;
 		if (!core_.titles_.SongTextMotionAt(now, change) || timesBefore_.elapsed.empty()) change = {};
-		constexpr float kRoom = 52.0f;   // it can grow towards the edge, for a song of an hour or more
+		constexpr float kRoom = 52.0f;   // it can grow toward the edge, for a song of an hour or more
 		const auto draw = [&](const Times& t, float alpha) {
 			if (alpha <= 0.01f) return;
 			const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side) {
@@ -16583,7 +16819,7 @@ class View : public Lyrics::View {
 		draw(times_, change.inA);
 	}
 
-	// A button of the row. Under the volume slider only the keys get to it, and that closes the slider.
+	// A button of the row. Under the volume slider, only the keys get to it, and that closes the slider.
 	void RowHit(HitKind kind, int index, D2D1_POINT_2F c, float reach, float halo, bool covered) {
 		if (HitRegion* hit = core_.AddHit(kind, index, Around(c, reach), 0, Ring(c, halo))) hit->outOfSight = covered;
 	}
@@ -16615,7 +16851,7 @@ class View : public Lyrics::View {
 		if (media.repeatSupported && live) hit(Button::Repeat, repeat);
 	}
 
-	// Each button records its click area as it is drawn. Beside the lyrics the play buttons are next to the title: they fade
+	// Each button records its click area as it is drawn. Beside the lyrics, the play buttons are next to the title: they fade
 	// out here and in there. The speaker and the lyrics button keep their places.
 	void DrawButtonRow(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now, float mix, float volumeOpen) {
 		using namespace LyricsPaneLayout;
@@ -16640,14 +16876,15 @@ class View : public Lyrics::View {
 				DrawPlayButtons(media, {middle, y}, MediaLayout::kControlSpacing, here > 0.5f, covered, now);
 				DrawModeButtons(media, middle, y, here > 0.5f, covered);
 			}
-			if (settings.lyricsButton) {
+			{
 				const D2D1_POINT_2F at{rect.right - kBtnInsetRight - kBtnRadius, y};
-				// Only for a song that has them. While they are looked for it stays as it was, or it would come and go with
+				// Only for a song that has them. While they are looked for, it stays as it was, or it would come and go with
 				// every song.
-				if (media.FromMusicPlayer()) Lyrics::LyricsOnScreen(state, now);
+				const bool wanted = settings.lyricsButton && media.FromMusicPlayer();
+				if (wanted) Lyrics::LyricsOnScreen(state, now);
 				if (Lyrics::HasLyrics(state)) songHasLyrics_ = true;
 				else if (Lyrics::NoLyricsFor(state)) songHasLyrics_ = false;
-				const bool offered = media.FromMusicPlayer() && (songHasLyrics_ || g_ui.lyricsOpen);   // the way back from them is always there
+				const bool offered = wanted && (songHasLyrics_ || g_ui.lyricsOpen);   // the way back from them is always there
 				DrawLyricsButton(at, mix, offered);
 				if (offered) RowHit(HitKind::LyricsButton, 0, at, kBtnRadius + kBtnHitPad, MediaLayout::kSmallHaloRadius, covered);
 			}
@@ -16660,8 +16897,7 @@ class View : public Lyrics::View {
 	}
 
    public:
-	SpringFloat pillClock_;         // 1 while the closed pill has a clock, and a little past that as it arrives
-	Presence clockSeen_;
+	PillSlot pillClock_;            // the clock on the closed pill
 	// The timeline.
 	SliderGlide scrubShown_;        // the timeline glides to a click, a skip or a new song
 	float scrubLast_ = 0.0f;        // the position it was at, to notice a jump
@@ -16734,7 +16970,7 @@ class View {
 	RenderCore& core_;
 	// Notification banner in the island: the app icon as a squircle on the
 	// left, the title in semibold with how long ago it came at the right, and the message in
-	// grey underneath. Long lines fade out.
+	// gray underneath. Long lines fade out.
 	void DrawNotification(const AppState& state, D2D1_RECT_F rect) {
 		if (rect.bottom - rect.top < 48.0f || rect.right - rect.left < 120.0f) return;
 		const auto settings = CurrentSettings();
@@ -16894,15 +17130,15 @@ class View {
 			}
 		}
 
-		// Status: "On" in system green and "Off" in secondary grey cross-fade in place
+		// Status: "On" in system green and "Off" in secondary gray cross-fade in place
 		// with the same spring, so a press mid-change just turns the fade around.
 		DrawOnOff(L"Caps Lock", rect, fill, SystemColor::kGreen, in.icon, in.words);
 	}
 
 	// The name of what is on or off, beside its glyph, and which of the two it is. `on`: 0..1 while it changes.
 	void DrawOnOff(const wchar_t* name, D2D1_RECT_F rect, float on, D2D1_COLOR_F color, float nameIn, float statusIn) {
-		// Text, its capitals centred on the glyph: the layout box puts the cap
-		// centre at ascent - cap / 2 from its top.
+		// Text, its capitals centered on the glyph: the layout box puts the cap
+		// center at ascent - cap / 2 from its top.
 		const RenderCore::CapMetrics capM = core_.CapMetricsFor(core_.textFormat_.Get());
 		const float textTop = (rect.top + rect.bottom) * 0.5f - (capM.ascent - 0.5f * capM.cap) * core_.textFormat_->GetFontSize();
 		const float tx = rect.left + 44.0f;
@@ -16958,7 +17194,7 @@ class View {
 		constexpr float kText = 14.0f, kIcon = 24.0f;
 		const StatusSnapshot& s = state.alerts->status;
 		IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
-		const D2D1_POINT_2F middle = pill.Centre();
+		const D2D1_POINT_2F middle = pill.Center();
 		const float width = IslandUI::WidthOf(ui, s.detail, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
 		const float textEnd = pill.right - 16.0f - width * 0.5f, iconEnd = pill.right - 16.0f - width - 17.0f;
 		const float text = come.from ? come.At(middle.x + come.from->text, textEnd) : textEnd;
@@ -16989,7 +17225,7 @@ class View {
 	}
 
 	// A low battery: what is left and what to do about it, and the battery on a red glow. Only the ring around the fill moves.
-	// With low power mode on it is a dark battery on yellow, also when that comes on while the alert is up.
+	// With low power mode on, it is a dark battery on yellow, also when that comes on while the alert is up.
 	void DrawLowBattery(const AppState& state, D2D1_RECT_F rect, const Arrival& come) {
 		const Box pill = rect;
 		if (come.way >= 1.0f && (pill.H() < 50.0f || pill.W() < 200.0f)) return;
@@ -17000,7 +17236,7 @@ class View {
 		if (age < kFirstBeat + kBeatEvery * beats_) KeepAnimating();
 
 		const Box glow = pill.Right(23.0f + 77.0f).Left(77.0f).MiddleRow(50.0f);
-		const Box words = Box{pill.left + 30.0f, pill.Centre().y - 19.0f, glow.left - 10.0f, pill.Centre().y + 19.0f}.Moved(0.0f, come.Rise());
+		const Box words = Box{pill.left + 30.0f, pill.Center().y - 19.0f, glow.left - 10.0f, pill.Center().y + 19.0f}.Moved(0.0f, come.Rise());
 		IslandUI::Text(ui, s.title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Top(20.0f), IslandUI::White(appear));
 		const bool saver = s.kind == StatusKind::LowPower;
 		if (age < 0.05f) lowPower_ = saver ? 1.0f : 0.0f;
@@ -17014,9 +17250,9 @@ class View {
 
 		// The small battery of the closed island turns into the large one on the way.
 		const float large = come.from ? SmoothStep01((come.way - 0.15f) / 0.5f) : come.Seen();
-		const D2D1_POINT_2F rest = glow.Centre(), at = {come.from ? come.At(pill.Centre().x + come.from->icon, rest.x) : rest.x, rest.y};
+		const D2D1_POINT_2F rest = glow.Center(), at = {come.from ? come.At(pill.Center().x + come.from->icon, rest.x) : rest.x, rest.y};
 		if (come.from) {
-			const float gone = 1.0f - SmoothStep01(come.way / 0.35f), text = pill.Centre().x + come.from->text;
+			const float gone = 1.0f - SmoothStep01(come.way / 0.35f), text = pill.Center().x + come.from->text;
 			if (large < 1.0f) {
 				core_.glyphs_.DrawBattery(at, come.At(kPillBattery, kLargeBattery), static_cast<float>(come.from->percent) / 100.0f, come.from->plugged,
 										  SystemColor::A(come.from->color, 1.0f - large));
@@ -17036,7 +17272,7 @@ class View {
 		core_.FillRound(glow, glow.H() * 0.5f, IslandUI::Mix(SystemColor::A(red, 0.19f), yellow, on));
 		const Box body = glow.Middle(39.0f, 21.0f).Moved(-1.0f, 0.0f), inner = body.Inset(3.5f, 3.5f);
 		core_.FillRound(body, 6.0f, ink);
-		core_.FillRound(Box{body.right + 1.8f, body.Centre().y - 3.7f, body.right + 4.2f, body.Centre().y + 3.7f}, 1.2f, ink);
+		core_.FillRound(Box{body.right + 1.8f, body.Center().y - 3.7f, body.right + 4.2f, body.Center().y + 3.7f}, 1.2f, ink);
 		const Box fill = inner.Left(std::max(5.0f, inner.W() * std::clamp(static_cast<float>(percent) / 100.0f, 0.0f, 1.0f)));
 		core_.FillRound(fill, 2.6f, IslandUI::Mix(IslandUI::Mix(red, light, 0.42f), yellow, on));
 
@@ -17486,7 +17722,7 @@ class View {
 			});
 		for (int i = 0; i <= count; ++i) {
 			const Box segment = Cell(sw, count + 1, 1, i);
-			core_.AddHit(HitKind::Stat, i, segment.Inset(0.0f, -4.0f), 0, RenderCore::Round(segment.Centre(), segment.W() * 0.5f - 2.0f));
+			core_.AddHit(HitKind::Stat, i, segment.Inset(0.0f, -4.0f), 0, RenderCore::Round(segment.Center(), segment.W() * 0.5f - 2.0f));
 		}
 	}
 
@@ -17580,7 +17816,7 @@ class View {
 		return most;
 	}
 
-	// Where one of them is among the others. With a battery there are six, all alike; without, the first two are wider.
+	// Where one of them is among the others. With a battery, there are six, all alike; without, the first two are wider.
 	static Box CellOf(int i, int count) {
 		const bool six = count == kStats;
 		const Box row = Box{kLeft, i < (six ? 3 : 2) ? 62.0f : 115.0f, kRight, i < (six ? 3 : 2) ? 110.0f : 163.0f};
@@ -17619,10 +17855,10 @@ class View {
 		const float light = hover * (1.0f - 0.4f * press);
 		if (light > 0.003f) core_.FillRound(cell.Inset(-8.0f, -3.0f), 12.0f, IslandUI::White(Fill::kCard * light * alpha));
 		const auto name = [&](const Stat& of, float seen) {
-			if (seen > 0.003f) IslandUI::Text(ui, of.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Centre().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
+			if (seen > 0.003f) IslandUI::Text(ui, of.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
 		};
 		const auto value = [&](const Stat& of, float seen) {
-			if (seen > 0.003f) IslandUI::Text(ui, of.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Centre().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
+			if (seen > 0.003f) IslandUI::Text(ui, of.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
 											  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 		};
 		const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * SmoothStep01(known * 1.6f - 0.6f);
@@ -17634,7 +17870,7 @@ class View {
 		Bar({cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar}, s.color, level, alpha, hover);
 	}
 
-	// What was picked changed. From all of them one grows, and from one to another they change places.
+	// What was picked changed. From all of them, one grows, and from one to another they change places.
 	void Choose(int tab, bool here, double now) {
 		if (tab == tab_) return;
 		if (tab > 0 && stat_ != tab) {
@@ -17800,7 +18036,7 @@ class View {
 				large(signOf(o.old->large), unitAt_.Before(), goes);
 				unit(o.old->unit, unitAt_.Before(), goes);
 			}
-			// Among the others it can have another sign than here.
+			// Among the others, it can have another sign than here.
 			const std::wstring small = signOf(o.s.value);
 			if (small != sign) large(small, at, o.early);
 			large(sign, at, comes * (small == sign ? 1.0f : o.late));
@@ -17848,7 +18084,7 @@ class View {
 		if (of.state.empty()) return;
 		const bool above = of.state == of.above;
 		const float length = above ? IslandUI::WidthOf(ui, of.state, 12, DWRITE_FONT_WEIGHT_MEDIUM, true) : IslandUI::WidthOf(ui, of.state, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
-		core_.glyphs_.DrawBattery({-length - 14.0f, line.Centre().y - (above ? 18.0f : 0.0f)}, 19.0f, of.level, plugged, SystemColor::A(of.color, late));
+		core_.glyphs_.DrawBattery({-length - 14.0f, line.Center().y - (above ? 18.0f : 0.0f)}, 19.0f, of.level, plugged, SystemColor::A(of.color, late));
 	}
 
 	// The graph, between two lines. It unfolds from the bar. The battery has a large bar instead.
@@ -18002,7 +18238,7 @@ void PlayToolSound(const Settings& settings, bool timer) {
 
 }  // namespace Tools
 // @source src/tools/tools.cpp
-// Control centre
+// Control center
 //
 // The pages, their buttons, and what each does. All of it runs on the window thread. The state is in state.cpp, what
 // changes it in events.cpp, and the forms are in forms.cpp.
@@ -18037,7 +18273,7 @@ namespace ToolHit {
 constexpr int kTimerPresetsMin[ToolHit::kPresetCount] = {5, 15, 30};
 constexpr int kAddMin[3] = {1, 5, 10};
 
-// The control centre's pages.
+// The control center's pages.
 namespace ToolPage {
 	constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kTimerForm = 3, kReminders = 4, kReminderForm = 5,
 				  kDatePicker = 6;
@@ -18123,7 +18359,7 @@ double SecondsToNextTool(const Settings& settings) {
 	if (Latest().timer.phase == TimerState::Phase::Running) {
 		best = std::chrono::duration<double>(Latest().timer.endsAt - ToolClock::now()).count();
 	}
-	if (!settings.controlCentre) return std::max(0.0, best);   // PollTools leaves reminders alone then
+	if (!settings.controlCenter) return std::max(0.0, best);   // PollTools leaves reminders alone then
 	if (const double ticked = Latest().LastTick(); ticked > 0.0) best = std::min(best, kTickSec - (NowSeconds() - ticked));
 	const int64_t nowUnix = UnixNowSeconds();
 	for (const Reminder& r : Latest().reminders) {
@@ -18134,10 +18370,10 @@ double SecondsToNextTool(const Settings& settings) {
 
 // Rings what is due. Returns true when something new needs showing.
 bool PollTools(const Settings& settings) {
-	if (settings.controlCentre) LoadReminders();
+	if (settings.controlCenter) LoadReminders();
 	if (SecondsToNextTool(settings) > 0.0) return false;
 	const size_t waiting = Latest().alerts.size();
-	Do(TimePassed{settings.controlCentre});
+	Do(TimePassed{settings.controlCenter});
 	return Latest().alerts.size() > waiting;
 }
 
@@ -18155,7 +18391,7 @@ void NudgeTimer(int by) {   // to the next whole minute
 	const float at = TimerMinutes();
 	SetTimerMinutes(std::clamp(by > 0 ? std::floor(at + 0.02f) + 1.0f : std::ceil(at - 0.02f) - 1.0f, 1.0f, std::max(TimerDial::kMost, at)));
 }
-void ResetTimer() { Do(TimerCancelled{}); }
+void ResetTimer() { Do(TimerCanceled{}); }
 void ToggleStopwatch() { Do(StopwatchToggled{}); }
 void LapOrResetStopwatch() {
 	if (!Latest().stopwatch.running) g_ui.lapScroll = ScrollList{};
@@ -18664,7 +18900,7 @@ Task<> Follow(HKEY root = HKEY_LOCAL_MACHINE, std::wstring path = kRadios) {
 }  // namespace Alerts::AirplaneWatch
 // @source src/input/island_keys.cpp
 // The island never takes the keyboard, except while one of its text fields is being typed in, or Tab goes through its
-// buttons: then its window becomes the active one, and hands the keyboard back to the app that had it afterwards.
+// buttons: then its window becomes the active one, and hands the keyboard back to the app that had it afterward.
 namespace IslandKeys {
 Drawn<bool> active{false};
 HWND previous = nullptr;
@@ -18786,7 +19022,7 @@ struct ToolForm {
 	bool carried = false;        // the keys came here by themselves, when the number before was complete
 	bool unsent = false;         // a new reminder that is neither saved nor given up
 	int offered = -1;            // the time of day it came with, in minutes, or -1
-	bool dayPicked = false;      // by hand. Until then it is the next one on which the time is still to come
+	bool dayPicked = false;      // by hand. Until then, it is the next one on which the time is still to come
 	bool use12 = false, pm = false;
 	double refusedAt = -10.0;    // Enter was pressed with nothing to start or save: the fields shake
 	SYSTEMTIME picking{};        // the day the date picker is on; its month is the one shown
@@ -18842,7 +19078,7 @@ struct ToolForm {
 		at.wSecond = at.wMilliseconds = 0;
 		return UnixFromLocal(at) > now ? at : AddDays(at, 1);
 	}
-	// Until a day is picked by hand it goes along with the time. Halfway through a number that isn't known yet.
+	// Until a day is picked by hand, it goes along with the time. Halfway through a number that isn't known yet.
 	void Settle() {
 		if (!ForReminder() || dayPicked || Waiting()) return;
 		day = DayFor(HourOfDay(), std::min(minutes.Value(), 59), UnixNowSeconds());
@@ -19030,7 +19266,7 @@ void OpenDatePicker() {
 	g_form.Tidy();
 	g_form.picking = EarlierDay(g_form.day, Today()) ? Today() : g_form.day;
 	g_ui.page = ToolPage::kDatePicker;
-	g_form.focus = ToolHit::kDayLabel;   // where the keys go again afterwards
+	g_form.focus = ToolHit::kDayLabel;   // where the keys go again afterward
 	g_form.pickerFocus = ToolHit::kDayFirst;
 	g_form.pickingByKeys = false;
 	IslandKeys::Take();
@@ -19113,7 +19349,7 @@ void SwapHalf() {
 void RunToolHit(int id, const Settings& settings);
 
 void FormChar(wchar_t c);
-// A whole time at once: "3:30 PM", "17:05". For the timer "4:05" is minutes and seconds. Anything else changes nothing.
+// A whole time at once: "3:30 PM", "17:05". For the timer, "4:05" is minutes and seconds. Anything else changes nothing.
 void PasteTime(const std::wstring& pasted) {
 	std::vector<int> numbers;
 	for (size_t i = 0; i < pasted.size();) {
@@ -19374,7 +19610,7 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 
 // Clicks
 //
-// A tap on a control centre button or an alert's button. Runs on the window thread (it owns the window).
+// A tap on a control center button or an alert's button. Runs on the window thread (it owns the window).
 void RunToolHit(int id, const Settings& settings) {
 	using namespace ToolHit;
 	auto in = [id](int first, int count) { return id >= first && id < first + count; };
@@ -19523,7 +19759,7 @@ class View {
 			const bool present = states[i] >= 0, known = present || !devices.read;   // not known yet it isn't dimmed as if there were none
 			const float on = std::clamp<float>(on_[i], 0.0f, 1.0f);
 			const Box row = Cell(rows, 1, 3, i, 0.0f);
-			const D2D1_POINT_2F round{row.left + 21.0f, row.Centre().y};
+			const D2D1_POINT_2F round{row.left + 21.0f, row.Center().y};
 			const float lit = present ? Hover(i) + 0.4f * Press(i) : 0.0f;
 			if (lit > 0.003f) core_.FillRound(row, kRadius - kInset, IslandUI::White(Fill::kHover * lit));
 
@@ -19538,7 +19774,7 @@ class View {
 			static constexpr const wchar_t* kNames[3] = {L"Wi-Fi", L"Bluetooth", L"Microphone"};
 			// The microphone has a menu, and the arrow that says so, as far from its card's edge as the sound's.
 			const bool menu = i == kMic && present;
-			const D2D1_POINT_2F arrow{left.right - kArrowIn, row.Centre().y};
+			const D2D1_POINT_2F arrow{left.right - kArrowIn, row.Center().y};
 			const Box words{row.left + 44.0f, row.top, menu ? arrow.x - 7.0f : row.right - 6.0f, row.bottom};
 			IslandUI::Text(ui, kNames[i], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Moved(0.0f, -7.5f), IslandUI::White(known ? Ink::kPrimary : 0.45f));
 			const std::wstring status = i == kWifi ? connected(states[i], devices.wifiName) : i == kBluetooth ? connected(states[i], devices.bluetoothName)
@@ -19573,7 +19809,7 @@ class View {
 		const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f));
 		const Box says = Box{soundHead.left + name + 8.0f, soundHead.top, soundHead.right - 10.0f, soundHead.bottom}.Moved(0.0f, drop);
 		DrawStatus(ui, kSound, device(muted, audio.outputs.Name(), L"No output"), muted, says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
-		DrawChevron({sound.right - kArrowIn, soundHead.Centre().y + drop}, quiet);
+		DrawChevron({sound.right - kArrowIn, soundHead.Center().y + drop}, quiet);
 		core_.AddHit(HitKind::Toggle, kSound, output, 0, RenderCore::Whole(output, output.H() * 0.5f));
 		const float size = 1.0f - PointerMotion::kSink * Press(kMute);
 		DrawSlider(ui, kVolume, volume, loud, 0.93f - 0.54f * dim, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
@@ -19592,7 +19828,7 @@ class View {
 
 	// The icon on a slider, clear of its round end, and how far the fill reaches: at 0 it still goes all the way round the icon.
 	static constexpr float kIconIn = 14.0f;
-	static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Centre().y}; }
+	static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Center().y}; }
 	static float FillTo(const Box& track, float level) { return track.left + 2.0f * kIconIn + (track.W() - 2.0f * kIconIn) * level; }
 	// A capsule that fills from the left, with its icon at that end and the level in figures at the other, as far in. The figures
 	// are light on the empty part and dark on the fill, also when it ends in the middle of one.
@@ -19664,14 +19900,14 @@ class View {
 	static constexpr float kPxPerUnit = kIcon / 24.0f, kBluetoothPxPerUnit = 0.26f;
 
 	struct ToggleGlyph {
-		ComPtr<ID2D1Geometry> base;        // in SVG units about its centre, y down
+		ComPtr<ID2D1Geometry> base;        // in SVG units about its center, y down
 		D2D1_POINT_2F s0{}, s1{};          // the slash's ends, same space
 		float half = 0.0f, gap = 0.0f;
 		float cutT = -1.0f;                // the slash progress `cut` was made for
 		ComPtr<ID2D1PathGeometry> cut;     // base minus the slash's gap at cutT
 	};
 	ToggleGlyph glyphs_[3];
-	ComPtr<ID2D1Geometry> wifiBars_[4];   // the middle arc, the inner one, the outer one and the dot, about the whole icon's centre
+	ComPtr<ID2D1Geometry> wifiBars_[4];   // the middle arc, the inner one, the outer one and the dot, about the whole icon's center
 
 	// The arcs the signal doesn't reach are dimmed.
 	void DrawWifiBars(D2D1_POINT_2F c, int lit) {
@@ -19726,7 +19962,7 @@ class View {
 	}
 
 	// Icon i (0 Wi-Fi, 1 Bluetooth, 2 microphone) at c. As
-	// `slash` goes 0 -> 1 the slash draws across from the top left, cutting its gap
+	// `slash` goes 0 -> 1, the slash draws across from the top left, cutting its gap
 	// through the glyph as it goes.
 	void DrawToggleGlyph(int i, D2D1_POINT_2F c, float alpha, float slash, float size) {
 		const float scale = (i == 1 ? kBluetoothPxPerUnit : kPxPerUnit) * size;
@@ -19759,7 +19995,7 @@ class View {
 
 }  // namespace Devices
 // @source src/tools/tool_kit.cpp
-// What the pages of the control centre are made of: labels, times, buttons, rings and words that change. The places they
+// What the pages of the control center are made of: labels, times, buttons, rings and words that change. The places they
 // share are here too. A page keeps nothing of this itself, so a button or a time looks the same on each.
 namespace Tools {
 
@@ -19781,7 +20017,7 @@ constexpr D2D1_POINT_2F kMain{kRight - kRound, kTimeY}, kOther{kRight - 3.0f * k
 constexpr float kPageTop = 58.0f, kApart = 8.0f, kRowH = 26.0f;
 constexpr Box kLastRow = kPage.Bottom(kRowH);
 
-// How far down a line has to move for its capitals to be centred, and how tall they are.
+// How far down a line has to move for its capitals to be centered, and how tall they are.
 struct Caps { float shift = 0.0f, height = 0.0f; };
 // How big and how solid to draw what is on a round button.
 struct Pushed { float size, alpha; };
@@ -19868,7 +20104,7 @@ class ToolKit {
 		return 2.0f * std::clamp(PointerMotion::Press(press_[id], id == g_store.pointer.Pressed(HitKind::Tool)), 0.0f, 1.0f);
 	}
 
-	// One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centres the line, which leaves
+	// One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centers the line, which leaves
 	// room under it for the tail of a g, so the words end up a little off from the icon or arrow beside them.
 	void Label(IslandUI::Ui& ui, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
 			   DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false) {
@@ -19883,7 +20119,7 @@ class ToolKit {
 	}
 	// At the right of a page's title, on the same line.
 	void HeaderNote(IslandUI::Ui& ui, const std::wstring& text, DWRITE_FONT_WEIGHT weight, float room, const D2D1_COLOR_F& ink) {
-		const float y = OnLine(ui, kHeader.Centre().y, 15.0f, 12.0f);
+		const float y = OnLine(ui, kHeader.Center().y, 15.0f, 12.0f);
 		SwapLabel(ui, kSwapNote, text, 12.0f, weight, Box{kHeader.right - room, y - 10.0f, kHeader.right, y + 10.0f}, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
 	}
 	void FillPill(D2D1_RECT_F box, D2D1_COLOR_F color) {
@@ -19924,7 +20160,7 @@ class ToolKit {
 		put(text, s.In(now));
 	}
 
-	// Pointing at a round button brightens it; pressing makes it sink and dim. `fill` is its colour at rest.
+	// Pointing at a round button brightens it; pressing makes it sink and dim. `fill` is its color at rest.
 	Pushed RoundButton(int id, D2D1_POINT_2F c, float r, D2D1_COLOR_F fill, bool live, float enabled = 1.0f) {
 		const Pushed p{1.0f - 0.5f * PointerMotion::kSink * Press(id), (0.4f + 0.6f * enabled) * (1.0f - Ink::kPressed * Press(id))};
 		fill.a = std::min(1.0f, fill.a * (1.0f + 0.35f * Hover(id) * enabled)) * p.alpha;
@@ -19950,7 +20186,7 @@ class ToolKit {
 
 	// The arrow back and the page's name. The arrow's own edge is in line with what is below it.
 	void BackButton(IslandUI::Ui& ui, const wchar_t* title, bool live, int64_t order = 0, float beside = 160.0f) {   // `beside`: the room taken at the right
-		const D2D1_POINT_2F c = D2D1::Point2F(kHeader.left + 4.5f, kHeader.Centre().y);
+		const D2D1_POINT_2F c = D2D1::Point2F(kHeader.left + 4.5f, kHeader.Center().y);
 		DrawBackArrow(core_, c, Hover(ToolHit::kBack), Press(ToolHit::kBack));
 		SwapLabel(ui, kSwapTitle - drawing_, title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(kHeader.left + kBackIndent, c.y - 12.0f, kHeader.right - beside, c.y + 12.0f), IslandUI::White(1.0f),
 				  DWRITE_TEXT_ALIGNMENT_LEADING, order);
@@ -19966,7 +20202,7 @@ class ToolKit {
 		return 1.0f - Ink::kPressed * press;
 	}
 
-	// One of the three at the top. `lit`: how far it has the colour of something that is going.
+	// One of the three at the top. `lit`: how far it has the color of something that is going.
 	void DrawCard(IslandUI::Ui& ui, int id, const char* icon, const Box& card, const CardText& text, float lit, const D2D1_COLOR_F& ink, bool live) {
 		const float solid = FillCard(id, card, live);
 		const float left = card.left + 12.0f, right = card.right - 10.0f;
@@ -20065,7 +20301,7 @@ class LiveView : ToolPart {
 		const float cy = (rect.top + rect.bottom) * 0.5f;
 		const float left = rect.left + 20.0f;
 		IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
-		// Once the timer is over the pill keeps its last look while it leaves.
+		// Once the timer is over, the pill keeps its last look while it leaves.
 		const LiveTool tool = LiveToolNow(tools);
 		const bool live = tool != LiveTool::None;
 		if (live) {
@@ -20116,7 +20352,7 @@ class LiveView : ToolPart {
 		const auto on = [scale](float v, float mid) { return mid + (v - mid) * scale; };
 		const float px = BubbleSize(text), smallW = kit_.WidthOfTime(ui, text, px, true) + kit_.RaisedWidth(ui, smallTail, px);
 		OnItsWay(ui, text, smallTail, bigTail,
-				 {on(bubble.right - kBubbleRight - smallW, bubbleMid.x), on(bubble.Centre().y, bubbleMid.y), px, SystemColor::A(SystemColor::kOrange, paused ? 0.65f : 1.0f)},
+				 {on(bubble.right - kBubbleRight - smallW, bubbleMid.x), on(bubble.Center().y, bubbleMid.y), px, SystemColor::A(SystemColor::kOrange, paused ? 0.65f : 1.0f)},
 				 {on(card.left + kPage.left - 2.0f, cardMid.x), on(card.top + kTimeY, cardMid.y), kit_.BigSize(ui, text, bigTail),
 				  SystemColor::A(SystemColor::kOrange, paused ? 0.65f : 1.0f)}, way, scale, true, floor);
 	}
@@ -20224,7 +20460,7 @@ class TimerPage : ToolPart {
 		const float note = idle ? 0.0f : IslandUI::WidthOf(ui, timerNote_, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM);
 		kit_.BackButton(ui, t.message.empty() ? L"Timer" : t.message.c_str(), live, 0, note + 12.0f);
 		const float going = kit_.Mix(kMixTimer, !idle), dim = kit_.Mix(kMixPaused, paused);
-		// While the dial is dragged everything shows the minute it is on.
+		// While the dial is dragged, everything shows the minute it is on.
 		const ToolMs remaining = dial.held && dial.dragged
 			? ToolMs(std::llround(std::clamp(std::round(dial.minutes), 1.0f, dial.Most())) * 60000)
 			: t.Remaining(tnow);
@@ -20336,7 +20572,7 @@ class TimerPage : ToolPart {
 		const TimerDial& dial = g_ui.dial;
 		const float start = TimerDial::Start(at);
 		const Box ruler{kPage.left, 116.0f, kPage.right, 128.0f};
-		const float px = ruler.W() / TimerDial::kSpan, needle = ruler.Centre().x, over = std::max(kit_.Hover(ToolHit::kDial), dial.held ? 1.0f : 0.0f);
+		const float px = ruler.W() / TimerDial::kSpan, needle = ruler.Center().x, over = std::max(kit_.Hover(ToolHit::kDial), dial.held ? 1.0f : 0.0f);
 		const int from = std::max(0, static_cast<int>(std::ceil(start)));
 		const int to = static_cast<int>(std::floor(std::min(start + TimerDial::kSpan, end_)));
 		for (int m = from; m <= to; ++m) {
@@ -20388,7 +20624,7 @@ class StopwatchPage : ToolPart {
 		kit_.CardButton(ToolHit::kSwStart, card, lit, runs, live);
 	}
 	static std::wstring Laps(size_t count) { return std::format(L"{} laps", count); }   // with the one being timed, so two or more
-	// Under a minute only the seconds.
+	// Under a minute, only the seconds.
 	static std::wstring LapTime(ToolMs ms) {
 		return ms < std::chrono::minutes(1) ? std::format(L"{}.{}", ms.count() / 1000, Hundredths(ms)) : FormatDuration(ms, true);
 	}
@@ -20489,7 +20725,7 @@ class RemindersPage : ToolPart {
 	// What is coming up next, under the calendar's day. A circle ticks one off; the names lead to the reminders. Returns
 	// how far the day has to make room, 0..1.
 	float DrawUpcoming(const State& tools, D2D1_RECT_F rect, const Settings& settings, double now) {
-		const std::vector<Reminder> list = settings.controlCentre ? UpcomingReminders(tools) : std::vector<Reminder>{};
+		const std::vector<Reminder> list = settings.controlCenter ? UpcomingReminders(tools) : std::vector<Reminder>{};
 		const float room = std::clamp(packed_.To(list.empty() ? 0.0f : 1.0f, Springs::kSlide), 0.0f, 1.0f);
 		const RenderCore::CardSpace card(core_.target_.Get(), rect);
 		IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
@@ -20511,7 +20747,7 @@ class RemindersPage : ToolPart {
 			const int id = ToolHit::kUpcoming + static_cast<int>(i);
 			// Clear of the month beside it and of the others, and so is the keys' light.
 			const Box all{line.left - kBeyond, line.top, line.right, line.bottom};
-			const D2D1_POINT_2F circle{line.left + kTick, line.Centre().y};
+			const D2D1_POINT_2F circle{line.left + kTick, line.Center().y};
 			DrawRow(ui, r, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
 			core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound));
 			if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->partOf = id;
@@ -20537,7 +20773,7 @@ class RemindersPage : ToolPart {
 	// What is coming up, soonest first. A click opens one for changing; its circle ticks it off.
 	void DrawReminders(const State& tools, IslandUI::Ui& ui, double now, bool live) {
 		kit_.BackButton(ui, L"Reminders", live);
-		const D2D1_POINT_2F add{kHeader.right - 14.0f, kHeader.Centre().y};
+		const D2D1_POINT_2F add{kHeader.right - 14.0f, kHeader.Center().y};
 		const std::vector<Reminder> list = UpcomingReminders(tools);
 		const float empty = kit_.Mix(kMixNoReminders, list.empty());   // the button is in the middle then, and not up here
 		const Pushed plus = kit_.RoundButton(ToolHit::kReminderNew, add, 14.0f, SystemColor::A(SystemColor::kOrange, 0.92f * (1.0f - empty)), live && !list.empty());
@@ -20551,7 +20787,7 @@ class RemindersPage : ToolPart {
 			const Box button = Around({kMiddle, 142.0f}, (wide + 42.0f) * 0.5f, 14.0f);
 			kit_.FillPill(button, SystemColor::A(SystemColor::kOrange, 0.92f * plus.alpha * empty));
 			const D2D1_COLOR_F ink = IslandUI::Black(Ink::kOnTint * plus.alpha * empty);
-			kit_.Icon(FluentGlyphs::kAdd, {button.left + 18.0f, button.Centre().y}, 13.0f, ink);
+			kit_.Icon(FluentGlyphs::kAdd, {button.left + 18.0f, button.Center().y}, 13.0f, ink);
 			kit_.Label(ui, words, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{button.left + 28.0f, button.top, button.right, button.bottom}, ink);
 			if (live && list.empty()) core_.AddHit(HitKind::Tool, ToolHit::kReminderNew, button, 0, RenderCore::Pill(button));
 		}
@@ -20569,7 +20805,7 @@ class RemindersPage : ToolPart {
 			const int id = ToolHit::kReminderFirst + static_cast<int>(i), tickId = ToolHit::kReminderTick + static_cast<int>(i);
 			const Box box = Box{view.left, y, view.right, y + kReminderRowH}.Inset(0.0f, 1.0f);
 			const auto [tick, words] = Columns(box.Inset(kBeyond, 0.0f), {Fixed(kBackIndent), Share()});
-			const D2D1_POINT_2F circle{tick.left + 8.0f, box.Centre().y};
+			const D2D1_POINT_2F circle{tick.left + 8.0f, box.Center().y};
 			if (live) {
 				ListHit(view, id, box, RenderCore::Whole(box, kRowRound));
 				if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->partOf = id;
@@ -20611,7 +20847,7 @@ class RemindersPage : ToolPart {
 		return {on, alpha};
 	}
 
-	// The circle in front of a reminder. Done: a dot grows inside the ring while the ring takes its colour. Undone: the dot is gone at once and the ring fades
+	// The circle in front of a reminder. Done: a dot grows inside the ring while the ring takes its color. Undone: the dot is gone at once and the ring fades
 	// back. Pointing at it shows where the dot goes.
 	void DrawTick(D2D1_POINT_2F c, float r, bool done, float on, float hover, float alpha) {
 		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::Mix(IslandUI::White((0.35f + 0.15f * hover) * alpha), SystemColor::A(SystemColor::kOrange, alpha), on))) {
@@ -20755,7 +20991,7 @@ class FormView : ToolPart {
 	void FormHeader(IslandUI::Ui& ui, const wchar_t* hint, double now, bool live, bool changing = false) {
 		constexpr float kR = 14.0f;
 		// The cross is where the arrow is on other pages, and looks like it: a circle only under the pointer.
-		const D2D1_POINT_2F leave{kHeader.left + 5.0f, kHeader.Centre().y}, finish{kHeader.right - kR, leave.y};
+		const D2D1_POINT_2F leave{kHeader.left + 5.0f, kHeader.Center().y}, finish{kHeader.right - kR, leave.y};
 		const float hover = kit_.Hover(ToolHit::kBack), size = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kBack);
 		if (hover > 0.003f) core_.FillCircle(leave, kR * size, IslandUI::White(Fill::kButton * hover));
 		kit_.KeysHere(ToolHit::kBack, Around(leave, 11.0f), 11.0f, live);
@@ -20764,7 +21000,7 @@ class FormView : ToolPart {
 		Box line{kHeader.left + kBackIndent - kLinePad, kHeader.top, finish.x - kR - (changing ? 12.0f : 6.0f), kHeader.bottom};
 		if (changing) {
 			// Quiet, as it can be brought back for a moment. It turns red once the pointer or the keys are on it.
-			const D2D1_POINT_2F bin = line.CutRight(2.0f * kR, 4.0f).Centre();
+			const D2D1_POINT_2F bin = line.CutRight(2.0f * kR, 4.0f).Center();
 			const float over = kit_.Hover(ToolHit::kDelete), warns = std::max(over, kit_.Focused(ToolHit::kDelete, live)), sunk = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kDelete);
 			if (over > 0.003f) core_.FillCircle(bin, kR * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
 			kit_.KeysHere(ToolHit::kDelete, Around(bin, 11.0f), 11.0f, live);
@@ -20828,7 +21064,7 @@ class FormView : ToolPart {
 		DrawPlace(ui, places_[place + 1], second, left + width, y, width, shown(2, faintSecond));
 		return end;
 	}
-	// The orange behind the number, or AM and PM, that the keys go to. Coming from somewhere else it fades in in place.
+	// The orange behind the number, or AM and PM, that the keys go to. Coming from somewhere else, it fades in in place.
 	void NumberFocus(const std::optional<Box>& at, float aside, float radius = 9.0f) {
 		const float on = std::clamp(focusOn_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
 		if (at) {
@@ -20863,7 +21099,7 @@ class FormView : ToolPart {
 			const Box box = tile(i).Moved(aside, 0.0f);
 			const int id = ToolHit::kFieldHours + i, count = g_form.Number(id)->Value();
 			const float lit = kit_.Focused(id, live);
-			BigNumber(ui, id, box.Centre().x - width, box.top + 45.0f, live, IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), false, &box);
+			BigNumber(ui, id, box.Center().x - width, box.top + 45.0f, live, IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), false, &box);
 			const std::wstring unit = kUnits[i];
 			kit_.SwapLabel(ui, id, count == 1 ? unit.substr(0, unit.size() - 1) : unit, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{box.left, box.top + 72.0f, box.right, box.top + 90.0f},
 						   IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -20938,7 +21174,7 @@ class FormView : ToolPart {
 		};
 		// The last one is a calendar until a day has been picked there.
 		const auto calendar = [&](const D2D1_COLOR_F& color, float alpha) {
-			if (alpha > 0.003f) kit_.Icon(FluentGlyphs::kCalendar, tile(ToolHit::kDayCount).Bottom(20.0f).Moved(0.0f, -4.0f).Centre(), 16.0f, SystemColor::A(color, alpha));
+			if (alpha > 0.003f) kit_.Icon(FluentGlyphs::kCalendar, tile(ToolHit::kDayCount).Bottom(20.0f).Moved(0.0f, -4.0f).Center(), 16.0f, SystemColor::A(color, alpha));
 		};
 		for (int k = 0; k < kTiles; ++k) {
 			const bool other = k == ToolHit::kDayCount, picked = k == chosen;
@@ -20981,7 +21217,7 @@ class FormView : ToolPart {
 	void DrawDatePicker(IslandUI::Ui& ui, bool live) {
 		const SYSTEMTIME& at = g_form.picking;
 		kit_.BackButton(ui, FormatIslandDate(at, L"", at.wYear == Today().wYear ? L"MMMM" : L"MMMM yyyy").c_str(), live, at.wYear * 12 + at.wMonth, 80.0f);
-		const D2D1_POINT_2F next{kPage.right - 13.0f, kHeader.Centre().y}, back{next.x - 26.0f - kApart, next.y};
+		const D2D1_POINT_2F next{kPage.right - 13.0f, kHeader.Center().y}, back{next.x - 26.0f - kApart, next.y};
 		ArrowButton(ToolHit::kMonthBack, back, true, live, !PickerAtFirstMonth());
 		ArrowButton(ToolHit::kMonthNext, next, false, live, true);
 
@@ -21031,9 +21267,9 @@ class FormView : ToolPart {
 			const int id = ToolHit::kDayFirst + d;
 			const Box box = Cell(month, 7, weeks, lead + d - 1);
 			const bool past = EarlierDay(day, today), isToday = SameDay(day, today), chosen = SameDay(day, g_form.day);
-			if (chosen) core_.FillCircle(box.Centre(), kDayRound, SystemColor::kOrange);
-			else if (!past && kit_.Hover(id) > 0.003f) core_.FillCircle(box.Centre(), kDayRound, IslandUI::White(Fill::kLit * kit_.Hover(id)));
-			if (d == at.wDay && g_form.pickingByKeys) kit_.KeysHere(ToolHit::kDayFirst, Around(box.Centre(), kDayRound), kDayRound, live);
+			if (chosen) core_.FillCircle(box.Center(), kDayRound, SystemColor::kOrange);
+			else if (!past && kit_.Hover(id) > 0.003f) core_.FillCircle(box.Center(), kDayRound, IslandUI::White(Fill::kLit * kit_.Hover(id)));
+			if (d == at.wDay && g_form.pickingByKeys) kit_.KeysHere(ToolHit::kDayFirst, Around(box.Center(), kDayRound), kDayRound, live);
 			const D2D1_COLOR_F ink = chosen    ? IslandUI::Black(Ink::kOnTint)
 									 : past    ? SystemColor::kFaintLabel
 									 : isToday ? SystemColor::kOrange
@@ -21059,7 +21295,7 @@ class FormView : ToolPart {
 
 }  // namespace Tools
 // @source src/tools/view.cpp
-// The control centre tab: the tools at a glance, and a page for each.
+// The control center tab: the tools at a glance, and a page for each.
 namespace Tools {
 
 class View {
@@ -21073,7 +21309,7 @@ class View {
 	RemindersPage reminders_{kit_};
 	FormView forms_{kit_};
 
-	void DrawControlCentre(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
+	void DrawControlCenter(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
 		const float w = rect.right - rect.left, h = rect.bottom - rect.top;
 		if (w <= 1.0f || h <= 1.0f) return;
 		const RenderCore::CardSpace card(core_.target_.Get(), rect);
@@ -21083,6 +21319,7 @@ class View {
 		const auto draw = [&](int page, bool live) { DrawPage(page, state, ui, settings, now, live); };
 		const int page = g_ui.page;
 		if (turn_.Turning(core_, page, where, draw)) return;
+		const RenderCore::OnPage on(core_, page);
 		// While the time comes in across the page, the rest of it waits for that.
 		if (kit_.timeTravels_) DrawFaded(core_, SmoothStep01((kit_.timeWay_ - 0.50f) / 0.45f), 0.0f, [&] { draw(page, true); });
 		else draw(page, true);
@@ -21127,7 +21364,7 @@ class View {
 			// The icon and the name sit in the middle together.
 			constexpr float kIcon = 18.0f, kGap = 9.0f;
 			const Box both = card.Middle(kIcon + kGap + std::ceil(IslandUI::WidthOf(ui, app.name, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD)), 18.0f);
-			kit_.Icon(app.icon, both.Left(kIcon).Centre(), kIcon, ink);
+			kit_.Icon(app.icon, both.Left(kIcon).Center(), kIcon, ink);
 			kit_.Label(ui, app.name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{both.left + kIcon + kGap, both.top, card.right, both.bottom}, ink);
 		}
 		DrawAgainAt(NowSeconds() + ToNextSecond(tools));   // the times on it tick. From now on, not from when the frame began: that would be too early
@@ -21159,12 +21396,13 @@ class TabStrip {
 		canvas_.tabAnimating_ = tabPos_.Moving();
 		if (!canvas_.tabAnimating_) {
 			standIn_ = kNone;
+			const Canvas::OnPage page(canvas_, static_cast<int>(tabs[tabIdx]));
 			drawTab(tabs[tabIdx]);
 			return;
 		}
 		if (!tabLayer_) canvas_.target_->CreateLayer(&tabLayer_);
 		const auto draw = [&](int place) {
-			if ((place >= 0 && place < count) || place == standIn_) DrawPage(rect, static_cast<float>(place) - tabPos_, [&] { drawTab(TabAt(place)); });
+			if ((place >= 0 && place < count) || place == standIn_) DrawPage(rect, TabAt(place), static_cast<float>(place) - tabPos_, drawTab);
 		};
 		// The nearer one last, on top.
 		const int upper = static_cast<int>(std::floor(tabPos_)), nearer = tabPos_ - static_cast<float>(upper) < 0.5f ? upper : upper + 1;
@@ -21178,7 +21416,7 @@ class TabStrip {
 	// Vertical page dots on the right edge, like a widget stack: equal
 	// round dots, the current page white and the rest dim. Brightness follows
 	// the carousel spring, so mid-swipe it cross-fades between the two pages.
-	// They fade away when nothing has happened for a few seconds, and inside a page of the control centre, which has
+	// They fade away when nothing has happened for a few seconds, and inside a page of the control center, which has
 	// its own way back.
 	static bool HidesDots(const Settings& settings) {
 		const TabProvider* tab = ProviderFor(CurrentTab(settings));
@@ -21205,7 +21443,7 @@ class TabStrip {
 		if (dotsShown_.To(awake && !hide ? 1.0f : 0.0f, awake ? Springs::kChange : Springs::kRest) < 0.01f) return;
 		constexpr float kDotR = 2.25f;
 		constexpr float kPitch = 8.5f;
-		constexpr float kEdgeInset = 9.0f; // dot centre from the island edge
+		constexpr float kEdgeInset = 9.0f; // dot center from the island edge
 		const float dotX = rect.right - kEdgeInset;
 		const float startY = (rect.top + rect.bottom) * 0.5f - kPitch * (dotCount_ - 1.0f) * 0.5f;
 		const int left = standIn_ == kNone ? kNone : FindTab(tabs_, leaving_);
@@ -21260,22 +21498,23 @@ class TabStrip {
 	}
 	// `away`: how far from the middle it is, in pages; below if it is more than 0.
 	template <typename DrawFn>
-	void DrawPage(const D2D1_RECT_F& rect, float away, const DrawFn& draw) {
+	void DrawPage(const D2D1_RECT_F& rect, Tab tab, float away, const DrawFn& drawTab) {
 		const float gone = SmoothStep01(std::fabs(away));
 		const float alpha = std::pow(1.0f - gone, 1.4f);   // a little fainter half way, so two texts never mix
 		if (alpha <= 0.004f) return;
 		// Full size a little before it stops, so its letters take their last height while they still move (TextCache::CleanScale).
 		const float scale = 1.0f - (ReduceMotion() ? 0.0f : 0.035f) * std::max(0.0f, (gone - 0.02f) / 0.98f);
-		const D2D1_POINT_2F centre = {(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f};
+		const D2D1_POINT_2F center = {(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f};
 		const float down = away * Shift(34.0f);
-		const float middle = canvas_.ToClient(centre.x, centre.y).y, moved = canvas_.ToClient(centre.x, centre.y + down).y;
+		const float middle = canvas_.ToClient(center.x, center.y).y, moved = canvas_.ToClient(center.x, center.y + down).y;
 		const TextCache::Ahead rest({middle - moved / scale, 1.0f / scale}, true);
-		const Transformed placed(canvas_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale, centre) * D2D1::Matrix3x2F::Translation(0.0f, down));
+		const Transformed placed(canvas_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale, center) * D2D1::Matrix3x2F::Translation(0.0f, down));
+		const Canvas::OnPage page(canvas_, static_cast<int>(tab), alpha);
 		const bool fades = alpha < 0.995f && tabLayer_;
 		if (fades) {
 			canvas_.target_->PushLayer(D2D1::LayerParameters(rect, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), tabLayer_.Get());
 		}
-		draw();
+		drawTab(tab);
 		if (fades) canvas_.target_->PopLayer();
 	}
 	static constexpr int kNone = -100;
@@ -21312,20 +21551,21 @@ class IdleStrip {
 		const SYSTEMTIME local = LocalTimeNow();
 		const std::wstring clock = CollapsedTime(local, settings);
 		metrics.clockWidth =
-			core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_);
+			core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_, settings.secondsCollapsed);
 
 		// Not before it has loaded, and not once it is old: then it goes until there is a new one.
+		if (state.weather->hasData) reading_ = state.weather;   // what leaves stays what it was
 		const bool weather = settings.weather && settings.weatherInPill && state.weather->hasData && now - state.weather->lastUpdated < kOldSec;
-		metrics.weatherShown = state.weather->hasData ? weatherSlot_.Room(weather) : weatherSlot_.Gone();
+		metrics.weatherShown = reading_->hasData ? weatherSlot_.Room(weather) : weatherSlot_.Gone();
 		if (metrics.weatherShown > 0.0f) {
 			// Mirrors the label IdleStrip::Draw builds, so the reserved slot matches what gets drawn.
 			// The current weather icon (as wide as two digits) and the temperature.
-			const std::wstring label = Weather::Degrees(*state.weather, settings.weatherFeelsLike);
+			const std::wstring label = Weather::Degrees(*reading_, settings.weatherFeelsLike);
 			metrics.weatherIconWidth = core_.MeasureTextWidthCached(L"88", fmt, core_.idleWeatherIconWidthCache_) * 1.15f;
 			metrics.weatherTempWidth = core_.MeasureTextWidthCached(WidestDigitForm(label), fmt, core_.idleWeatherWidthCache_);
 			metrics.weatherWidth = metrics.weatherIconWidth + IdleStripLayout::kIconGap + metrics.weatherTempWidth;
 		}
-		// Beside it the rain that is coming. While that leaves it stays as it was.
+		// Beside it the rain that is coming. While that leaves, it stays as it was.
 		const std::wstring rain = weather ? weather_.RainAlertLabel(*state.weather, settings, now) : std::wstring();
 		if (!rain.empty() && rain != rain_) {
 			rainBefore_ = rainSlot_.shown > 0.0f ? rain_ : std::wstring();
@@ -21337,8 +21577,8 @@ class IdleStrip {
 		if (metrics.rainShown > 0.0f) metrics.rainWidth = rainWidth_ = core_.MeasureTextWidthCached(WidestDigitForm(rain_), fmt, core_.idleRainWidthCache_);
 
 		float total = IdleStripLayout::kPadX * 2.0f + metrics.clockWidth;
-		total += (IdleStripLayout::kGap + metrics.weatherWidth) * weatherSlot_.Takes(metrics.weatherShown) +
-				 (IdleStripLayout::kGap + metrics.rainWidth) * rainSlot_.Takes(metrics.rainShown);
+		total += (IdleStripLayout::kGap + metrics.weatherWidth) * weatherSlot_.Takes() +
+				 (IdleStripLayout::kGap + metrics.rainWidth) * rainSlot_.Takes();
 
 		const Alerts::Battery& battery = state.alerts->battery;
 		const bool wanted = settings.batteryInPill == PillBattery::On || (settings.batteryInPill == PillBattery::Charging && battery.plugged);
@@ -21346,7 +21586,7 @@ class IdleStrip {
 		if (metrics.batteryShown > 0.0f) {
 			metrics.batteryTextWidth = core_.MeasureTextWidthCached(WidestDigitForm(std::format(L"{}%", battery.percent)), fmt, core_.idleBatteryWidthCache_);
 			metrics.batteryWidth = kBatteryIcon + IdleStripLayout::kIconGap + metrics.batteryTextWidth;
-			total += (IdleStripLayout::kGap + metrics.batteryWidth) * batterySlot_.Takes(metrics.batteryShown);
+			total += (IdleStripLayout::kGap + metrics.batteryWidth) * batterySlot_.Takes();
 		}
 
 		// The date, on either side of the clock, if all of it fits beside what else there is.
@@ -21363,7 +21603,7 @@ class IdleStrip {
 		const bool fits = !date_.empty() && total + date <= IdleStripLayout::kMaxWidth;
 		for (int side = 0; side < 2; ++side) {
 			metrics.dateShown[side] = dateSlots_[side].Room(fits && settings.dateInPill == (side == 0 ? PillDate::Before : PillDate::After));
-			total += date * dateSlots_[side].Takes(metrics.dateShown[side]);
+			total += date * dateSlots_[side].Takes();
 		}
 
 		total = std::ceil(total / IdleStripLayout::kWidthQuantum) * IdleStripLayout::kWidthQuantum;
@@ -21404,7 +21644,7 @@ class IdleStrip {
 		float x = rect.left + IdleStripLayout::kPadX + std::max(0.0f, rect.right - rect.left - 2.0f * IdleStripLayout::kPadX - width) * 0.5f;
 
 		left_ = x - (rect.left + rect.right) * 0.5f;
-		// The date fades in like what follows. Before the clock it is the start of the pill that has to be out of its way. As it goes, the
+		// The date fades in like what follows. Before the clock, it is the start of the pill that has to be out of its way. As it goes, the
 		// clock and the pill's end come closer to each other. It gives way to the one by half, so the other doesn't cut it off before it has faded.
 		const auto gives = [&](int side) { return 0.5f * date * std::max(0.0f, 1.0f - sizes.dateShown[side]); };
 		x += date * sizes.dateShown[0];
@@ -21415,19 +21655,19 @@ class IdleStrip {
 		const D2D1_RECT_F clockBox = D2D1::RectF(x - 20.0f, rect.top, x + sizes.clockWidth + 20.0f, rect.bottom);
 		const float since = MotionSince(clockAt_, now), in = FadeIn(since, Fades::kFollow), out = FadeOut(since, Fades::kOut);
 		if (in < 1.0f) KeepAnimating();
-		if (out > 0.003f) Label(settings, clockBefore_, clockBox, Ink::kPill * out);
-		Label(settings, clock, clockBox, Ink::kPill * in);
+		if (out > 0.003f) Label(settings, clockBefore_, clockBox, Ink::kPill * out, settings.secondsCollapsed);
+		Label(settings, clock, clockBox, Ink::kPill * in, settings.secondsCollapsed);
 		x += sizes.clockWidth;
 		if (sizes.dateShown[1] > 0.0f) {
 			const float right = x + date - gives(1);
 			DrawDate(rect, settings, sizes.dateWidth, right - sizes.dateWidth, dateSlots_[1].Seen(DateFits(rect, right, sizes.dateShown[1])), now);
 			x += date * sizes.dateShown[1];
 		}
-		// Each fades in once the pill has widened for it, and out while it narrows.
+		// Each fades in once the pill has widened for it.
 		if (sizes.weatherShown > 0.0f) {
 			const float left = x + IdleStripLayout::kGap;
 			const float seen = weatherSlot_.Seen(RoomFor(rect, left + sizes.weatherWidth));
-			if (seen > 0.003f) DrawWeather(state, rect, settings, sizes, left, seen);
+			if (seen > 0.003f) DrawWeather(rect, settings, sizes, left, seen);
 			x += (IdleStripLayout::kGap + sizes.weatherWidth) * sizes.weatherShown;
 			if (weatherSlot_.wanted) DrawAgainAt(state.weather->lastUpdated + kOldSec);
 		}
@@ -21452,40 +21692,11 @@ class IdleStrip {
 	double clockAt_ = -10.0;
 	Presence clockSeen_;
 	Animated clockRoom_{0.0f, kForever}, rainRoom_{0.0f, kForever}, dateRoom_{0.0f, kForever};
-	// The date, the weather, the rain or the battery, as it comes and goes. The pill makes room first, and only then does it fade in: all of it
-	// at once, and not in the instant that the end of the pill passes it.
-	struct Slot {
-		Animated room, seen;
-		bool wanted = false;
-		float Room(bool wants) {   // 0..1
-			wanted = wants;
-			if (ReduceMotion()) room = wants ? 1.0f : 0.0f;
-			// On the springs that the pill itself grows and shrinks on, so they move as one.
-			const float much = std::max(0.0f, wants ? room.To(1.0f, Springs::kGrow, 0.0005f) : room.To(0.0f, Springs::kShrink, 0.0005f));
-			return !wants && much <= 0.0f ? Gone() : much;   // also when nobody saw it go
-		}
-		// How much the pill is to be sized for: all of it from the start, but only what is left of one that goes.
-		float Takes(float much) const { return wanted ? 1.0f : much; }
-		float Gone() {
-			wanted = false;
-			room = seen = 0.0f;
-			here = false;
-			return shown = 0.0f;
-		}
-		// `fits`: how far the pill has room for it, 0..1. Once it has come it stays, also while the pill is behind a text that
-		// got longer.
-		float Seen(float fits) {
-			const bool on = wanted && (fits > 0.0f || seen.goal > 0.0f);
-			const float in = SmoothStep01(seen.Ramp(on ? 1.0f : 0.0f, wanted ? Fades::kSlowIn.sec : Fades::kIn.sec));
-			here = wanted && (here || std::min(in, fits) >= 1.0f);
-			return shown = here ? in : std::min(in, fits);
-		}
-		float shown = 0.0f;
-		bool here = false;
-	} weatherSlot_, rainSlot_, batterySlot_, dateSlots_[2];   // the date's: before the clock, and after it
+	PillSlot weatherSlot_, rainSlot_, batterySlot_, dateSlots_[2];   // the date's: before the clock, and after it
+	Part<Weather::State> reading_;     // the weather as shown
 	std::wstring date_, dateBefore_;   // as shown, and before it was another day or format
 	double dateAt_ = -10.0;
-	Animated dateWhite_;   // its colour: 0 gray .. 1 white
+	Animated dateWhite_;   // its color: 0 gray .. 1 white
 	std::wstring rain_, rainBefore_;   // the rain that is coming, as the pill says it: "Rain 3 PM", and before it was another hour
 	float rainWidth_ = 0.0f, rainBeforeWidth_ = 0.0f;
 	double rainAt_ = -10.0;
@@ -21498,8 +21709,8 @@ class IdleStrip {
 	Weather::View& weather_;
 
 	// The same face and size as in Measure.
-	void Label(const Settings& settings, const std::wstring& text, D2D1_RECT_F box, float opacity) {
-		IslandUI::PillText(core_.IslandUiFor(settings, 1.0f), text, box, SystemColor::A(SystemColor::kLabel, opacity));
+	void Label(const Settings& settings, const std::wstring& text, D2D1_RECT_F box, float opacity, bool ticks = false) {
+		IslandUI::PillText(core_.IslandUiFor(settings, 1.0f), text, box, SystemColor::A(SystemColor::kLabel, opacity), ticks);
 	}
 	// Gray unless the settings say otherwise, so that the time beside it stands out. Another one fades in over the one before, as the clock's does.
 	void DrawDate(const D2D1_RECT_F& rect, const Settings& settings, float width, float x, float alpha, double now) {
@@ -21518,11 +21729,11 @@ class IdleStrip {
 	// It is wide, and has something on both sides. So it is also gone by the time that half of its room is.
 	static float DateFits(const D2D1_RECT_F& pill, float end, float room) { return std::min(RoomFor(pill, end), SmoothStep01((room - 0.5f) / 0.45f)); }
 	// What it is like now, and the temperature.
-	void DrawWeather(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, const IdleStripMetrics& sizes, float x, float alpha) {
-		const std::wstring degrees = Weather::Degrees(*state.weather, settings.weatherFeelsLike);
+	void DrawWeather(const D2D1_RECT_F& rect, const Settings& settings, const IdleStripMetrics& sizes, float x, float alpha) {
+		const std::wstring degrees = Weather::Degrees(*reading_, settings.weatherFeelsLike);
 		const float icon = sizes.weatherIconWidth, y = (rect.top + rect.bottom) * 0.5f, left = x + icon + IdleStripLayout::kIconGap;
 		const RenderCore::Fade fade(core_, alpha);
-		weather_.DrawSymbol(D2D1::RectF(x, y - icon * 0.5f, x + icon, y + icon * 0.5f), Weather::LookFor(*state.weather), settings);
+		weather_.DrawSymbol(D2D1::RectF(x, y - icon * 0.5f, x + icon, y + icon * 0.5f), Weather::LookFor(*reading_), settings);
 		Label(settings, degrees, D2D1::RectF(left, rect.top, left + sizes.weatherTempWidth, rect.bottom), Ink::kPill);
 	}
 	// When it is another hour, the one text gives way to the other.
@@ -21596,7 +21807,7 @@ class Renderer : public RenderCore {
 		return true;
 	}
 
-	// With no player the last song stays as it was, for as long as it takes to leave. The next one doesn't come from it.
+	// With no player, the last song stays as it was, for as long as it takes to leave. The next one doesn't come from it.
 	void NoteSong(const Media::State& media, double now) {
 		if (!media.available) {
 			if (playerGoneAt_ < 0.0) playerGoneAt_ = now;
@@ -21632,6 +21843,7 @@ class Renderer : public RenderCore {
 
 	std::array<Animated, 5> light_;   // where the keys' light is, in client px: left, top, right, bottom and its corners
 	Animated lightShown_;
+	Page lightPage_;          // the page that it is on, as it was in the last frame that had it
 	float lightOut_ = 0.0f;   // how much larger than at rest it is, in content px
 	float tabsAhead_ = 0.0f;   // how far down the tabs still have to go, in client px
 	float drop_ = 0.0f;   // how far down it is from its place, for the push when something arrives (IslandSprings)
@@ -21662,8 +21874,8 @@ class Renderer : public RenderCore {
 		at.top = at.stage.pillTop + drop_;
 		at.restTop = ComputeStageLayout(settings, at.width, primary.height).pillTop;
 		if (secondary) {
-			const float rest = secondary->Rest().height, centred = ProviderFor(secondary->kind).place == Place::Beside ? livePill_.centred : 1.0f;
-			at.pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, secondary->width, rest, sideOut, at.gap, centred,
+			const float rest = secondary->Rest().height, centered = ProviderFor(secondary->kind).place == Place::Beside ? livePill_.centered : 1.0f;
+			at.pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, secondary->width, rest, sideOut, at.gap, centered,
 								 AtBottom(settings.position), kMaxRadius * scale, secondary->height - rest);
 		}
 		// With its shadow and a little slack.
@@ -21686,7 +21898,7 @@ class Renderer : public RenderCore {
 		const bool settled = std::exchange(sizeWasMoving_, moving) && !moving;
 		const bool forced = g_repaintAll.exchange(false);
 		islandResizing_ = moving || hoverSpring_.velocity != 0.0f;
-		// Over a full-screen app Windows takes the picture another way. It resizes only for a moment.
+		// Over a full-screen app, Windows takes the picture another way. It resizes only for a moment.
 		const bool overFullScreen = moving && g_store.view.isFullscreen.load(std::memory_order_relaxed);
 		return !stageValid_ || at.resized || at.moved || now - lastFullPaint_ > 1.0 || forced || changed || settled || overFullScreen;
 	}
@@ -21724,7 +21936,10 @@ class Renderer : public RenderCore {
 				   const Placed& at, float scale, double now) {
 		const bool toolBeside = secondary && secondary->kind == IslandKind::ToolLive;
 		const bool travels = StepTimeTrip(state, settings, primary, secondary, at);
-		if (at.width < 2.0f || at.height < 2.0f) return;
+		if (at.width < 2.0f || at.height < 2.0f) {
+			mainLook_.wasVisible = false;
+			return;
+		}
 
 		if (at.pair) {
 			// The small one first, so it comes out from behind the main pill. It fades as it slides in, before the main
@@ -21734,7 +21949,7 @@ class Renderer : public RenderCore {
 				const float alpha = SmoothStep01((at.sideOut - 0.12f) / 0.45f);
 				const Fade fade(*this, alpha);
 				const float middle = at.restTop + 0.5f * primary.height;   // of both, or the small one is level with its end
-				const TextCache::Ahead rest(primary.height < IslandSprings::kClosedMost * SizeScale(settings) || (at.pair->main.top + at.pair->main.bottom) * 0.5f == side.Centre().y ? TextCache::Resting::Way{middle - side.Centre().y} : TextCache::Resting::Way{at.restTop - at.top});
+				const TextCache::Ahead rest(primary.height < IslandSprings::kClosedMost * SizeScale(settings) || (at.pair->main.top + at.pair->main.bottom) * 0.5f == side.Center().y ? TextCache::Resting::Way{middle - side.Center().y} : TextCache::Resting::Way{at.restTop - at.top});
 				if (alpha > 0.004f) DrawPill(state, settings, *secondary, side, scale, now, false);
 			}
 			DrawMain(state, settings, primary, at, at.pair->main, scale, now);
@@ -21742,26 +21957,27 @@ class Renderer : public RenderCore {
 			sideLook_ = {};
 			DrawMain(state, settings, primary, at, D2D1::RectF(at.left, at.top, at.left + at.width, at.top + at.height), scale, now);
 		}
-		if (travels) DrawTravellingTime(state, settings, at, toolBeside ? at.sideOut : 0.0f, scale);
-		DrawKeyLight(settings);
+		if (travels) DrawTravelingTime(state, settings, at, toolBeside ? at.sideOut : 0.0f, scale);
+		DrawKeyLight(settings, at.pair ? Box(at.pair->main) : Box{at.left, at.top, at.left + at.width, at.top + at.height}, scale);
 	}
 	// The closed pill's content is laid out about its middle and the tabs hang from its top, so each has its own way to go.
 	void DrawMain(const AppState& state, const Settings& settings, const Activity& primary, const Placed& at, const Box& pill, float scale, double now) {
 		const float grown = 0.5f * (scale * pill.H() - hoverSpring_.goal * primary.height);   // half of what it is taller than it will be, under the pointer
-		const float middle = at.restTop + 0.5f * primary.height - pill.Centre().y;
+		const float middle = at.restTop + 0.5f * primary.height - pill.Center().y;
 		tabsAhead_ = middle + grown;
 		const TextCache::Ahead rest({middle});
 		DrawPill(state, settings, primary, pill, scale, now);
 	}
 	// The light on the button that Tab has reached. It glides from one to the next, also through a form,
-	// and fades with a page that goes. While the key is held it jumps.
-	void DrawKeyLight(const Settings& settings) {
+	// and moves and fades with its page. While the key is held, it jumps. `resting`, `scale`: the pill, as DrawPill gets them.
+	void DrawKeyLight(const Settings& settings, const Box& resting, float scale) {
 		std::optional<Outline> at = frameKeys_;
 		const bool form = IslandKeys::active && Tools::OnToolForm() && CurrentTab(settings) == Tab::Control;   // that says it itself
 		if (!form) {
 			const HitRegion* region = RegionOf(frameHits_, g_store.keys.browsing ? g_store.keys.on.Value() : Spot{});
-			at = region ? std::optional(Outline{region->outline, region->radius}) : std::nullopt;
+			at = region ? std::optional(Outline{region->outline, region->radius, region->page}) : std::nullopt;
 		}
+		RideWithPage(at);
 		const float before = std::clamp<float>(lightShown_, 0.0f, 1.0f);
 		const float shown = std::clamp(lightShown_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
 		if (at) {
@@ -21778,7 +21994,34 @@ class Renderer : public RenderCore {
 		if (shown <= 0.01f) return;
 		const float out = (KeyLight::kReach + lightOut_) * SizeScale(settings);
 		const Box box = Box{light_[0], light_[1], light_[2], light_[3]}.Inset(-out, -out);
-		FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown));
+		// A page on its way out can take it past the island's edge, and so can an island that goes away.
+		ID2D1Layer* layer = lightPage_.alpha < 0.999f || !mainLook_.vanish.Whole() ? AcquireLayer() : nullptr;
+		if (layer) {
+			const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
+			const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(pill, PillRadius(pill, SizeScale(settings)));
+			target_->PushLayer(D2D1::LayerParameters(pill, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
+		}
+		FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown * lightPage_.alpha * mainLook_.vanish.Alpha()));
+		if (layer) target_->PopLayer();
+	}
+	// Moves the light as far as its page has moved since the last frame. `to`: the button it goes to, if any. When the page has gone, what
+	// is left of the light fades where it was, as faint as the page was by then.
+	void RideWithPage(const std::optional<Outline>& to) {
+		if (const Page* page = PageOf(lightPage_.id)) {
+			D2D1::Matrix3x2F by = lightPage_.place;
+			if (by.Invert()) {
+				by = by * page->place;
+				const auto ride = [&](Animated& edge, float scale, float shift) {
+					edge.value = edge.value * scale + shift;
+					edge.goal = edge.goal * scale + shift;
+				};
+				for (const size_t i : {0, 2}) ride(light_[i], by._11, by._31);
+				for (const size_t i : {1, 3}) ride(light_[i], by._22, by._32);
+				ride(light_[4], by._11, 0.0f);
+			}
+			lightPage_ = *page;
+		}
+		if (to && to->page != lightPage_.id) lightPage_ = *PageOf(to->page);
 	}
 	// The time of a timer or stopwatch goes from its small pill to its page, and back.
 	bool StepTimeTrip(const AppState& state, const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary, const Placed& at) {
@@ -21794,20 +22037,20 @@ class Renderer : public RenderCore {
 		else if (way > 0.1f || !toolBeside) travels = false;
 		return travels;
 	}
-	void DrawTravellingTime(const AppState& state, const Settings& settings, const Placed& at, float out, float scale) {
+	void DrawTravelingTime(const AppState& state, const Settings& settings, const Placed& at, float out, float scale) {
 		const float size = SizeScale(settings);
-		const PairLayout pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, livePill_.width, livePill_.rest, out, at.gap, livePill_.centred,
+		const PairLayout pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, livePill_.width, livePill_.rest, out, at.gap, livePill_.centered,
 										   AtBottom(settings.position), kMaxRadius * size, livePill_.height - livePill_.rest);
 		// As DrawPill does: the content at its own size, about the middle of the pill.
 		const auto content = [&](D2D1_RECT_F pill) {
 			const Box b(pill);
-			return Box(Around(b.Centre(), b.W() * 0.5f * scale / size, b.H() * 0.5f * scale / size));
+			return Box(Around(b.Center(), b.W() * 0.5f * scale / size, b.H() * 0.5f * scale / size));
 		};
 		const Box small = content(pair.side), main = content(pair.main);
 		// Closing, the pill gets narrower than the page. The time stays inside it.
 		Box card = CardRect(main);
 		card.left = std::max(card.left, main.left);
-		tools_.live_.DrawTimeOnItsWay(*state.tools, settings, tools_.kit_.timeWay_, size, small, small.Centre(), card, main.Centre(), pair.main.bottom);
+		tools_.live_.DrawTimeOnItsWay(*state.tools, settings, tools_.kit_.timeWay_, size, small, small.Center(), card, main.Center(), pair.main.bottom);
 	}
 
 	// Shows the picture at the screen's next refresh. Waiting for that paces the whole loop.
@@ -21839,12 +22082,13 @@ class Renderer : public RenderCore {
 	}
 
    public:
-	// Where the tabs are laid out: always at the open island's size, centred on it and hung from its top. The pill growing
+	// Where the tabs are laid out: always at the open island's size, centered on it and hung from its top. The pill growing
 	// (and springing a little past its size) only uncovers them; nothing in them moves or stretches with it.
 	static D2D1_RECT_F CardRect(D2D1_RECT_F pill) {
 		const float left = (pill.left + pill.right - MediaLayout::kExpandedWidth) * 0.5f;
 		return D2D1::RectF(left, pill.top, left + MediaLayout::kExpandedWidth, pill.top + MediaLayout::kExpandedHeight);
 	}
+	static float PillRadius(const Box& pill, float size) { return std::min({pill.H() * 0.5f, pill.W() * 0.5f, kMaxRadius * size}); }
 	static void DrawTab(Tab tab, const PillContext& c, D2D1_RECT_F rect) {
 		if (const TabProvider* provider = ProviderFor(tab)) provider->Draw(c, rect);
 	}
@@ -21860,7 +22104,7 @@ class Renderer : public RenderCore {
 	void DrawOpenMusic(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
 	void DrawClosedMusic(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
 	void DrawMusicPill(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
-	void DrawTravellingCover(const MusicFrame& m, const AppState& state, double now);
+	void DrawTravelingCover(const MusicFrame& m, const AppState& state, double now);
 
 	TextCache::Resting resting_;
 
@@ -21878,28 +22122,34 @@ class Renderer : public RenderCore {
 		double item = 0.0;                 // which of its alerts (ActivityProvider::Item)
 		bool valid = false, wasVisible = false;
 		double swapAt = -10.0;
-		float prevAlpha = 1.0f;            // how far that one had come up itself
+		float prevAlpha = 1.0f, prevZoom = 1.0f;   // how far that one had come up itself
+		bool prevHeld = false;             // it was leaving with the island (Vanish)
+		bool swapHidden = false;           // the island was going away by then, so the new one doesn't come up
 		D2D1_SIZE_F size{}, prevSize{};    // at rest; of one that was still open, as large as it was
 		float height = 0.0f, zoom = 1.0f;  // how tall it is drawn, and how much larger while the pointer is on it
+		float width = 0.0f;                // that it was laid out for, without the zoom
 		Part<Alerts::State> alerts;        // as of the last frame that showed one
 		Part<Tools::State> tools;
 		bool handover = false;             // a battery alert comes or goes, and the battery stays
 		Animated arrived;                  // how far it has come
 		std::optional<Alerts::ClosedBattery> battery;   // what it carries on from
 		std::optional<AppState> leaving;   // what the alert that is fading out is drawn from
+		Vanish vanish;                     // the main pill's
 	};
 	PillLook mainLook_, sideLook_;
 	static bool Late(const PillLook& look, IslandKind kind, const Box& content);
 	void StepLook(PillLook& look, const AppState& state, const Activity& activity, bool primaryPill, float size, double now);
 	void DrawFading(const PillContext& context, const AppState& from, IslandKind kind, const Box& content, ID2D1Geometry* shape, D2D1_SIZE_F size, float alpha,
-					float zoom);
+					float zoom, bool held = false);
+	void DrawContent(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius);
+	void DrawVanishing(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius);
 	void DrawSwap(const PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius, float since);
 	void DrawBatteryHandover(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius);
 	Animated idleMix_{0.0f, kForever};           // media surface: 1 = showing the clock strip (music idle)
 	Animated hoverSpring_{1.0f, kForever};  // animated hover scale actually drawn
 	Animated     artOuterAlpha_ = 1.0f; // shared art pass: eased opacity
 	float        sidePresent_ = 1.0f;   // how far the small pill beside the main one has come out
-	bool         islandHiding_ = false; // target size is 0 (full screen / hidden app): art shrinks with the pill
+	bool         islandHiding_ = false; // target size is 0: over a full-screen app, hidden, or on its way to another place
 	Journey      artTrip_;              // the cover's way from the small pill to the player
 	Animated     titleTrips_;           // 1 = the title comes along with it
 	Journey      timeTrip_;             // the running timer's or stopwatch's way from its small pill to its page
@@ -21910,7 +22160,7 @@ namespace PillSwap {
 // Alerts come, go and take over from one another by fading, with the music and the clock too.
 bool IsAlert(IslandKind kind) { return !ProviderFor(kind).CrossFades(); }
 bool IsBatteryAlert(IslandKind kind, const Alerts::State& alerts) { return kind == IslandKind::Status && Alerts::IsBattery(alerts.status.kind); }
-// How far the new thing has come up. With an alert it would be words over words, so there it waits for the old one to be
+// How far the new thing has come up. With an alert, it would be words over words, so there it waits for the old one to be
 // nearly gone.
 float Arrived(double swapAt, bool withAlert, double now) {
 	return FadeIn(MotionSince(swapAt, now), withAlert ? Fades::kAfter : Fades::kSlowIn);
@@ -21921,7 +22171,7 @@ std::optional<Alerts::ClosedBattery> BatteryOf(const IdleStrip& idle, const D2D1
 }
 }  // namespace PillSwap
 
-// After an alert the closed pill may still be on its way to its size, as when the weather's words change just then. What is
+// After an alert, the closed pill may still be on its way to its size, as when the weather's words change just then. What is
 // on it is laid out for that size until it gets there, or it would hop to where the smaller pill has room for it.
 bool Renderer::Late(const PillLook& look, IslandKind kind, const Box& content) {
 	return (PillSwap::IsAlert(kind) || (PillSwap::IsAlert(look.prevKind) && look.size.height <= IdleStripLayout::kHeight + 2.0f)) &&
@@ -21932,29 +22182,60 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
 	// Content that is too small to click turns this off for itself. The other pill must not inherit that.
 	hitsEnabled_ = true;
 	const Box resting(rect);
-	const Box pill = Around(resting.Centre(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
-	const float size = SizeScale(settings), radius = std::min({pill.H() * 0.5f, pill.W() * 0.5f, kMaxRadius * size});
+	const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
+	const float size = SizeScale(settings), radius = PillRadius(pill, size);
 	DrawPillSurface(pill, radius, settings);
 
 	// The content is laid out at its own size, about the middle of the pill.
-	const Transformed sized(target_.Get(), D2D1::Matrix3x2F::Scale(size, size, pill.Centre()));
-	const Box content = Around(pill.Centre(), pill.W() * 0.5f / size, pill.H() * 0.5f / size);
+	const Transformed sized(target_.Get(), D2D1::Matrix3x2F::Scale(size, size, pill.Center()));
+	const Box content = Around(pill.Center(), pill.W() * 0.5f / size, pill.H() * 0.5f / size);
 	const PillContext context{*this, state, settings, now, nullptr, !primaryPill};
 
 	PillLook& look = primaryPill ? mainLook_ : sideLook_;
 	look.zoom = scale;
 	StepLook(look, state, activity, primaryPill, size, now);
+	if (primaryPill) look.vanish.Step({content.W() / scale, content.H() / scale}, look.size, islandHiding_, look.wasVisible);
 	look.wasVisible = pill.W() > 4.0f && pill.H() > 4.0f;
+	if (look.vanish.Whole()) DrawContent(look, context, activity.kind, content, radius / size);
+	else DrawVanishing(look, context, activity.kind, content, radius / size);
+}
+
+// What the pill shows, laid out for `content`.
+void Renderer::DrawContent(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
 	look.height = content.H();
-	const float since = MotionSince(look.swapAt, now);
+	look.width = look.size.width;
+	const float since = MotionSince(look.swapAt, context.now);
 	if (look.handover) {
-		DrawBatteryHandover(look, context, activity.kind, content, radius / size);
-	} else if (since >= 0.0f && (since < 0.6f || (since < 2.0f && Late(look, activity.kind, content)))) {
-		DrawSwap(look, context, activity.kind, content, radius / size, since);
+		DrawBatteryHandover(look, context, kind, content, radius);
+	} else if (since >= 0.0f && (since < 0.6f || (since < 2.0f && Late(look, kind, content)))) {
+		DrawSwap(look, context, kind, content, radius, since);
 	} else {
 		look.leaving.reset();
-		ProviderFor(activity.kind).Draw(context, content);
+		look.width = content.W() / look.zoom;
+		ProviderFor(kind).Draw(context, content);
 	}
+}
+
+// The same while the whole island goes away or comes back, cut to the shape it has by now. What leaves can't be clicked.
+void Renderer::DrawVanishing(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
+	if (look.vanish.Alpha() <= 0.01f) return;
+	const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(content, radius);
+	ID2D1Layer* layer = shape ? AcquireLayer() : nullptr;
+	if (!layer) return;
+	const size_t clickable = frameHits_.size();
+	const bool scrubbable = frameScrubValid_;
+	target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), look.vanish.Alpha(), nullptr, D2D1_LAYER_OPTIONS_NONE), layer);
+	{
+		const float zoom = look.vanish.Zoom();
+		const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Center()));
+		const D2D1_SIZE_F laid = look.vanish.Laid();
+		const Box own = Around(content.Center(), laid.width * look.zoom * 0.5f, laid.height * look.zoom * 0.5f);
+		DrawContent(look, context, kind, own, PillRadius(own, 1.0f));
+	}
+	target_->PopLayer();
+	if (!islandHiding_) return;
+	frameHits_.resize(clickable);
+	frameScrubValid_ = scrubbable;
 }
 
 // Notices that the pill shows something else, and keeps what it needs of the old thing until that is gone.
@@ -21970,7 +22251,8 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
 	const bool changed = kind != look.kind || item != look.item;
 	if (look.valid && changed && fades && look.wasVisible) {
 		const bool comes = !IsAlert(look.kind) && IsBatteryAlert(kind, *state.alerts), goes = !IsAlert(kind) && IsBatteryAlert(look.kind, *look.alerts);
-		const bool handover = primaryPill && !ReduceMotion() && (comes || goes);
+		const bool hiding = primaryPill && islandHiding_;
+		const bool handover = primaryPill && !ReduceMotion() && !hiding && look.vanish.Whole() && (comes || goes);
 		if (handover) {
 			if (!look.handover) look.arrived = comes ? 0.0f : 1.0f;
 			look.battery = BatteryOf(idle_, look.size);
@@ -21980,8 +22262,11 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
 		const float up = Arrived(look.swapAt, IsAlert(look.kind) || IsAlert(look.prevKind), now);
 		if (handover || up > 0.02f || MotionSince(look.swapAt, now) > 0.6f) {
 			look.prevAlpha = up;
+			look.prevZoom = look.vanish.Zoom();
+			look.prevHeld = look.vanish.Held();
+			look.swapHidden = hiding;
 			look.prevKind = look.kind;
-			look.prevSize = look.size;
+			look.prevSize = {look.width, look.size.height};   // the pill may still have been closing over something
 			// Still opening or closing, it isn't laid out as it is at rest.
 			if (ProviderFor(look.kind).HasTabs() && look.height > IdleStripLayout::kHeight + 12.0f) look.prevSize.height = look.height;
 			look.swapAt = now;
@@ -21992,6 +22277,10 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
 				look.leaving->tools = look.tools;
 			}
 		}
+		if (!hiding) {   // it goes on fading from where it was, and what comes is all there
+			look.prevAlpha *= look.vanish.Alpha();
+			look.vanish.Reset();
+		}
 	} else if (changed) {
 		look.swapAt = -10.0;
 		look.handover = false;
@@ -21999,22 +22288,22 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
 	look.kind = kind;
 	look.item = item;
 	look.valid = true;
-	look.size = {activity.Rest().width / size, activity.Rest().height / size};
+	if (!primaryPill || !islandHiding_) look.size = {activity.Rest().width / size, activity.Rest().height / size};   // what leaves stays as large as it was
 	if (IsAlert(kind)) look.alerts = state.alerts, look.tools = state.tools;
 }
 
-// One thing of a swap, faded and a little smaller. With an alert each is laid out at its own size, however far the pill has
+// One thing of a swap, faded and a little smaller. With an alert, each is laid out at its own size, however far the pill has
 // got, and cut to the pill's shape. The open island grows and shrinks with the pill instead.
 void Renderer::DrawFading(const PillContext& context, const AppState& from, IslandKind kind, const Box& content, ID2D1Geometry* shape, D2D1_SIZE_F size,
-						  float alpha, float zoom) {
+						  float alpha, float zoom, bool held) {
 	ID2D1Layer* layer = AcquireLayer();
 	if (alpha <= 0.01f && !layer) return;
-	const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Centre()));
+	const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Center()));
 	if (layer) {
 		target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha, nullptr, D2D1_LAYER_OPTIONS_NONE), layer);
 	}
-	const bool ownSize = shape && (PillSwap::IsAlert(kind) || size.height <= IdleStripLayout::kHeight + 2.0f);
-	ProviderFor(kind).Draw(PillContext{*this, from, context.settings, context.now, nullptr, context.beside}, ownSize ? Around(content.Centre(), size.width * 0.5f, size.height * 0.5f) : content);
+	const bool ownSize = shape && (held || PillSwap::IsAlert(kind) || size.height <= IdleStripLayout::kHeight + 2.0f);
+	ProviderFor(kind).Draw(PillContext{*this, from, context.settings, context.now, nullptr, context.beside}, ownSize ? Around(content.Center(), size.width * 0.5f, size.height * 0.5f) : content);
 	if (layer) target_->PopLayer();
 }
 
@@ -22028,14 +22317,14 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
 	const float newAlpha = PillSwap::Arrived(look.swapAt, withAlert, context.now);
 	const size_t clickable = frameHits_.size();
 	const bool scrubbable = frameScrubValid_;
-	if (oldAlpha > 0.01f) DrawFading(context, look.leaving ? *look.leaving : context.state, look.prevKind, content, shape.Get(), grown(look.prevSize), oldAlpha, 1.0f - 0.04f * gone);
+	if (oldAlpha > 0.01f) DrawFading(context, look.leaving ? *look.leaving : context.state, look.prevKind, content, shape.Get(), grown(look.prevSize), oldAlpha, look.prevZoom * (1.0f - 0.04f * gone), look.prevHeld);
 	frameHits_.resize(clickable);   // it is on its way out
 	frameScrubValid_ = scrubbable;
-	if (newAlpha <= 0.01f) return;
+	if (newAlpha <= 0.01f || (look.swapHidden && islandHiding_)) return;
 	DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), Springs::kArrive)));
 }
 
-// Between the closed island and a battery alert the battery itself moves from the one to the other.
+// Between the closed island and a battery alert, the battery itself moves from the one to the other.
 void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
 	const bool alert = PillSwap::IsAlert(kind);
 	const float way = look.arrived.To(alert ? 1.0f : 0.0f, Springs::kSlide), closedAlpha = 1.0f - SmoothStep01(way / 0.45f);
@@ -22129,7 +22418,7 @@ void Renderer::DrawMusicIsland(const AppState& state, D2D1_RECT_F rect, const Se
 	PlaceTitle(m, state, settings, now);
 	DrawOpenMusic(m, state, settings, now);
 	DrawClosedMusic(m, state, settings, now);
-	DrawTravellingCover(m, state, now);
+	DrawTravelingCover(m, state, now);
 }
 
 // Where the cover is
@@ -22137,7 +22426,7 @@ void Renderer::DrawMusicIsland(const AppState& state, D2D1_RECT_F rect, const Se
 // One art element that morphs between the collapsed geometry (small circle
 // on the left) and the expanded geometry (64px rounded square) as the island
 // grows or shrinks, instead of cross-fading two different shapes.
-// artMorph: 0 = collapsed pill, 1 = in its place in the player (see Journey). Once the expanded layer is opaque it
+// artMorph: 0 = collapsed pill, 1 = in its place in the player (see Journey). Once the expanded layer is opaque, it
 // draws the cover itself, wherever it is on its way.
 void Renderer::PlaceCover(MusicFrame& m, const Settings& settings) {
 	// It only travels on the Media tab.
@@ -22151,7 +22440,7 @@ void Renderer::PlaceCover(MusicFrame& m, const Settings& settings) {
 	} else {
 		cover_.artBadgeAlpha_ = 0.0f;
 	}
-	// Without the clock its section is 0 wide. Beside an alert there is only room for the cover and the waveform.
+	// Without the clock, its section is 0 wide. Beside an alert, there is only room for the cover and the waveform.
 	if (!m.beside && idleTextFormat_) m.clock = media_.MeasureMediaPill(settings);
 	const D2D1_RECT_F& rect = m.rect;
 	const float left = rect.left + m.clock.sectionWidth + kPillCoverPadX, top = rect.top + kPillCoverPadY;
@@ -22176,7 +22465,7 @@ void Renderer::PlaceTitle(MusicFrame& m, const AppState& state, const Settings& 
 	m.text = m.beside ? Media::PillText::None : media_.PillTextAt(state, settings, now);
 	if (!m.onMediaTab || !textFormat_) return;
 	TitleTrip& title = m.player.title;
-	const bool comes = m.text == Media::PillText::Title && !Media::g_ui.idle && !islandHiding_;
+	const bool comes = m.text == Media::PillText::Title && !Media::g_ui.idle;
 	if (m.player.artMorph > 0.001f && !(m.player.drawsCover && m.player.artMorph == 1.0f)) titleTrips_.To(comes ? 1.0f : 0.0f, Springs::kQuick);
 	else titleTrips_ = comes ? 1.0f : 0.0f;
 	const float room = media_.PillTextRoom(settings), length = media_.PillTitleLength(state, settings);
@@ -22202,7 +22491,7 @@ void Renderer::DrawOpenMusic(const MusicFrame& m, const AppState& state, const S
 	const std::vector<Tab> activeTabs = TabList(settings);
 
 	// Same settings object as the list above, so the index can't be
-	// normalised against a tab set that no longer matches.
+	// normalized against a tab set that no longer matches.
 	int maxTabs = static_cast<int>(activeTabs.size());
 	int tabIdx = CurrentTabIndex(settings);
 	if (tabIdx >= maxTabs) tabIdx = maxTabs - 1;
@@ -22242,13 +22531,13 @@ void Renderer::DrawClosedMusic(const MusicFrame& m, const AppState& state, const
 	PopContentClip(collapsedClip);
 }
 
-// All but the cover, which DrawTravellingCover draws.
+// All but the cover, which DrawTravelingCover draws.
 void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const Settings& settings, double now) {
 	const float cy = (m.rect.top + m.rect.bottom) * 0.5f;
 
 	D2D1_RECT_F waveRect = D2D1::RectF(m.rect.right - 42.0f, cy - 10.0f,
 									   m.rect.right - 14.0f, cy + 10.0f);
-	wave_.Draw(state.media->playing.Shown(), cover_.Colours(), waveRect, true);
+	wave_.Draw(state.media->playing.Shown(), cover_.Colors(), waveRect, true);
 
 	const float ringLeft = waveRect.left;
 
@@ -22270,14 +22559,15 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
 	}
 
 	// Clock + divider on the left, same face, size and time format as the
-	// idle strip. On hover the collapsed layer fades out and the normal
+	// idle strip. On hover, the collapsed layer fades out and the normal
 	// player shows.
 	if (m.clock.sectionWidth > 0.0f) {
 		const std::wstring clockText = CollapsedTime(LocalTimeNow(), settings);
 		// It comes in from the left behind the cover that makes way for it, and is seen once there is room for it.
-		const float seen = SmoothStep01(m.clock.shown * 2.0f - 1.0f), clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft - 0.35f * (m.clock.fullWidth - m.clock.sectionWidth);
+		constexpr float kWithItsRoom = 0.11f;   // about as long as the room for it takes
+		const float seen = media_.pillClock_.Seen(SmoothStep01(m.clock.shown * 2.0f - 1.0f), kWithItsRoom), clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft - 0.35f * (m.clock.fullWidth - m.clock.sectionWidth);
 		IslandUI::PillText(IslandUiFor(settings, 1.0f), clockText, D2D1::RectF(clockLeft, m.rect.top, clockLeft + m.clock.clockWidth, m.rect.bottom),
-						   SystemColor::A(SystemColor::kLabel, 0.96f * seen));
+						   SystemColor::A(SystemColor::kLabel, 0.96f * seen), settings.secondsCollapsed);
 
 		if (ID2D1SolidColorBrush* divider =
 				AcquireBrush(SystemColor::A(SystemColor::kSeparator, seen))) {
@@ -22296,10 +22586,10 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
 //
 // Drawn once, outside both cross-fading layers, at full opacity, so the cover
 // morphs smoothly in position, size and corner radius while the island
-// resizes. Once the expanded layer is opaque it takes over (see drawsCover).
+// resizes. Once the expanded layer is opaque, it takes over (see drawsCover).
 // Alpha is eased so switching tabs can't make it pop in.
-void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, double now) {
-	// While the pill is the clock there is no cover on it: on its way there or back it fades with the way.
+void Renderer::DrawTravelingCover(const MusicFrame& m, const AppState& state, double now) {
+	// While the pill is the clock, there is no cover on it: on its way there or back it fades with the way.
 	const float clock = SmoothStep01(idleMix_);
 	const float targetAlpha = m.onMediaTab ? 1.0f - clock * (1.0f - SmoothStep01(m.player.artMorph)) : m.pillAlpha * (1.0f - clock);
 
@@ -22311,16 +22601,7 @@ void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, d
 		artOuterAlpha_.To(targetAlpha, Springs::kQuick);
 	}
 
-	// While the island is hiding, the art follows the pill: it shrinks
-	// toward the pill's centre and fades, instead of staying 32px and
-	// sticking out until the window stops painting.
-	float hideS = 1.0f;
-	if (islandHiding_) {
-		const float needW = m.clock.sectionWidth + kPillCoverPadX * 2.0f + kPillCoverSize;
-		const float curW = m.rect.right - m.rect.left;
-		hideS = SmoothStep01(std::min(m.height / kPillHeight, curW / needW));
-	}
-	// On the Media tab the cover grows into its place in the player. On any other tab it stays small, in the middle of
+	// On the Media tab, the cover grows into its place in the player. On any other tab, it stays small, in the middle of
 	// the pill's height like all else on it, however tall the pill still is.
 	const float cy = (m.rect.top + m.rect.bottom) * 0.5f;
 	const D2D1_RECT_F artBaseRect = m.onMediaTab ? m.player.expandedArtRect
@@ -22335,16 +22616,14 @@ void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, d
 	}
 	const float pauseScale = cover_.artPause_.value;
 	const float morphForDim = m.onMediaTab ? m.player.artMorph : 0.0f;
-	const Box cover = Box(artBaseRect).Scaled(pauseScale);
-	// As the island hides it goes to the middle of the pill, which is a box without a size.
-	const D2D1_RECT_F artDrawRect = hideS < 1.0f ? Between(Around(Box(m.rect).Centre(), 0.0f), cover, hideS) : cover;
-	const float artDrawRadius = artBaseRadius * pauseScale * std::min(hideS, 1.0f);
-	const float artAlphaEff = artOuterAlpha_ * hideS;
+	const D2D1_RECT_F artDrawRect = Box(artBaseRect).Scaled(pauseScale);
+	const float artDrawRadius = artBaseRadius * pauseScale;
+	const float artAlphaEff = artOuterAlpha_;
 
 	if (!m.player.drawsCover && artAlphaEff > 0.01f) {
 		// Clipped to the island's silhouette, so the cover can never poke
 		// past the pill's rounded ends while the island grows or shrinks.
-		// At rest and opaque the cover sits well inside the pill, so it needs neither.
+		// At rest and opaque, the cover sits well inside the pill, so it needs neither.
 		const bool artNeedsLayer = artAlphaEff < 0.99f || (m.mask && islandResizing_);
 		ID2D1Layer* artLayer = artNeedsLayer ? AcquireLayer() : nullptr;
 		if (artLayer) {
@@ -22392,7 +22671,7 @@ const struct IdleActivity : ActivityProvider {
 // Passing alerts
 //
 // Each one checks its own setting here; that is what keeps it off the island. While something is typed on the
-// island none of them shows, so the form stays where it is. Notifications and a low battery wait for as long as the
+// island, none of them shows, so the form stays where it is. Notifications and a low battery wait for as long as the
 // island is open (AlertsHeld); the others only tell of something that has just happened, and pass.
 namespace Alerts {
 
@@ -22471,7 +22750,7 @@ const struct StatusActivity : PassingAlert {
 	bool MadeWay(const AppState& state, double now) const override { return InTheWay() && !IsLow(Kind(state)) && Up(state.alerts->status, now); }
 	void Dismiss() const override { Send(QuickDismissed{.status = true}); }
 	bool Clickable(const AppState& state) const override { return IsLow(Kind(state)); }
-	// To Windows' settings for the battery and the energy saver. Without a battery that one is among those for power.
+	// To Windows' settings for the battery and the energy saver. Without a battery, that one is among those for power.
 	bool OnClick(const AppState& state, const Settings& settings, bool beside) const override {
 		if (beside || !Clickable(state)) return PassingAlert::OnClick(state, settings, beside);
 		const wchar_t* page = state.alerts->status.percent < 0 ? L"ms-settings:powersleep" : L"ms-settings:batterysaver";
@@ -22625,7 +22904,7 @@ const struct SystemTab : TabProvider {
 
 }  // namespace System
 // @source src/tools/module.cpp
-// The control centre tab, and the timer, stopwatch and reminders on the closed island.
+// The control center tab, and the timer, stopwatch and reminders on the closed island.
 // A reminder that is due or a timer that finished. It comes before everything else: it waits for an answer.
 namespace Tools {
 
@@ -22670,9 +22949,9 @@ const struct ToolLiveActivity : ActivityProvider {
 
 const struct ControlTab : TabProvider {
 	ControlTab() : TabProvider(Tab::Control, L"control") {}
-	bool Enabled(const Settings& settings) const override { return settings.controlCentre; }
+	bool Enabled(const Settings& settings) const override { return settings.controlCenter; }
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
-		c.renderer.tools_.DrawControlCentre(c.state, rect, c.settings, c.now);
+		c.renderer.tools_.DrawControlCenter(c.state, rect, c.settings, c.now);
 	}
 	bool HidesDots() const override { return g_ui.page != ToolPage::kGrid; }
 } g_controlTab;
@@ -23290,11 +23569,11 @@ class MenuWindow {
 		const float ink = item.enabled ? 0.95f : 0.45f;
 		Box rest = row.Inset(Menu::kTextL * s, 0.0f);
 		if (item.checked) {
-			const D2D1_POINT_2F c = rest.CutRight(Menu::kTickW * s).Right(12.0f * s).Centre();
+			const D2D1_POINT_2F c = rest.CutRight(Menu::kTickW * s).Right(12.0f * s).Center();
 			Stroke(context, {{c.x - 5.0f * s, c.y + 0.3f * s}, {c.x - 1.6f * s, c.y + 3.7f * s}, {c.x + 5.0f * s, c.y - 4.0f * s}}, 1.7f * s, ink);
 		}
 		if (!item.sub.empty()) {
-			const D2D1_POINT_2F c = rest.CutRight(Menu::kChevronW * s).Right(8.0f * s).Centre();
+			const D2D1_POINT_2F c = rest.CutRight(Menu::kChevronW * s).Right(8.0f * s).Center();
 			Stroke(context, {{c.x - 1.6f * s, c.y - 4.2f * s}, {c.x + 2.6f * s, c.y}, {c.x - 1.6f * s, c.y + 4.2f * s}}, 1.6f * s, 0.55f);
 		}
 		if (!item.detail.empty()) {
@@ -23350,15 +23629,14 @@ void ApplyHideShowHotkey() {
 		g_hotkeyRegistered = RegisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY, settings->hideShowModifiers, settings->hideShowVk);
 		if (!g_hotkeyRegistered) Wh_Log(L"Failed to register hide/show hotkey (error %lu).", GetLastError());
 	}
-	// Without the shortcut there would be no way back.
+	// Without the shortcut, there would be no way back.
 	if (!g_hotkeyRegistered && std::exchange(g_store.view.manuallyHidden, false)) PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
 }
 
-// Over a full-screen app it brings the island in front, or lets it go again.
+// Over a full-screen app, it brings the island in front, or lets it go again.
 void HideOrShow() {
 	IslandStore::View& view = g_store.view;
-	const bool hidden = view.isFullscreen ? !view.fullscreenOverrideVisible
-										  : view.manuallyHidden || view.autoHiddenParked || !IsWindowVisible(g_hwnd);
+	const bool hidden = !IsWindowVisible(g_hwnd) || (view.isFullscreen ? !view.fullscreenOverrideVisible : view.manuallyHidden || view.autoHiddenParked);
 	view.fullscreenOverrideVisible = view.isFullscreen && hidden;
 	view.manuallyHidden = !view.isFullscreen && !hidden;
 	if (hidden || view.isFullscreen) view.autoHiddenParked = false;
@@ -23497,7 +23775,7 @@ class PointerInput {
 		g_store.pointer.pressed = press_ && press_->drag == Drag::No && Same(press_->on, hit) ? on : Spot{};
 	}
 
-	// The slider's level under the pointer. On the toggles its round end is under the pointer, so it stops short of the edges.
+	// The slider's level under the pointer. On the toggles, its round end is under the pointer, so it stops short of the edges.
 	float Level(int x) const {
 		const HitRegion& on = press_->on;
 		const float end = on.kind == HitKind::Toggle ? (on.b - on.t) * 0.5f : 0.0f;
@@ -23548,7 +23826,7 @@ class PointerInput {
 	static bool Moved(const Press& press, int x, int y, const Settings& settings) {
 		return std::hypot(static_cast<float>(x - press.x), static_cast<float>(y - press.y)) >= MovedEnough(settings);
 	}
-	// Towards the edge of the screen that the island is at, from an alert that is still there.
+	// Toward the edge of the screen that the island is at, from an alert that is still there.
 	static bool FlickedAway(const Press& press, int x, int y, const Settings& settings) {
 		const int away = AtBottom(settings.position) ? y - press.y : press.y - y;
 		return static_cast<float>(away) >= MovedEnough(settings) && away > std::abs(x - press.x) && StillThere(press, press.x, *CurrentState(), settings);
@@ -23652,7 +23930,7 @@ class WheelSteps {
    public:
 	// +1 up, -1 down, or 0 while there isn't enough for a step.
 	int Take(int delta, ULONGLONG now) {
-		// After a pause or the other way round it starts anew.
+		// After a pause or the other way round, it starts anew.
 		if (now - lastAt_ > kWheelRestMs || (sum_ != 0 && (delta > 0) != (sum_ > 0))) sum_ = 0;
 		lastAt_ = now;
 		sum_ += delta;
@@ -23815,7 +24093,7 @@ void PutKeysOn(const HitRegion& to) {
 	g_store.keys.on = Spot{to.kind, to.index};
 	if (to.kind == HitKind::Tool) Tools::BringIntoSight(to.index);
 }
-// Round and round. With nowhere to come from it begins at the first, or going back at the last.
+// Round and round. With nowhere to come from, it begins at the first, or going back at the last.
 void StepKeyFocus(int by) {
 	const std::vector<HitRegion> stops = KeyStops();
 	if (stops.empty() || !KeysMoveNow()) return;
@@ -23972,7 +24250,7 @@ bool KeyPressed(UINT msg, WPARAM key, bool again, const Settings& settings) {
 		return true;
 	}
 	if (!IslandKeys::active) return false;
-	// Under an alert the form isn't to be seen: what is typed still goes there, and nothing is saved, closed or moved.
+	// Under an alert, the form isn't to be seen: what is typed still goes there, and nothing is saved, closed or moved.
 	if (g_onIsland.Covered() && msg != WM_CHAR && key != VK_BACK) return true;
 	if (msg != WM_CHAR) g_store.keys.held = again;
 	const bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0, shift = GetKeyState(VK_SHIFT) < 0;   // Ctrl with Alt is AltGr, which types characters
@@ -24088,7 +24366,7 @@ class IslandLoop {
    public:
 	explicit IslandLoop(HWND hwnd) : hwnd_(hwnd) {}
 
-	// Right after signing in the graphics may not be there yet, so it keeps trying. False once it is told to stop.
+	// Right after signing in, the graphics may not be there yet, so it keeps trying. False once it is told to stop.
 	bool Start() {
 		for (renderer_ = std::make_unique<Renderer>(); !renderer_->Initialize(hwnd_); renderer_ = std::make_unique<Renderer>()) {
 			renderer_.reset();
@@ -24112,12 +24390,13 @@ class IslandLoop {
 			look_ |= g_lookAgain.exchange(0);
 			checks_.At(kExpiry, Reducer::NextExpiry(StateStore::app));   // ApplyEvents does it
 			NoteBehind();
+			const bool idleNews = LookAtIdle();
 			if (Hidden() || !RendererWorks()) {
 				steppedAt_ = NowSeconds();
 				nextFrame_ = steppedAt_;
 				continue;
 			}
-			const bool news = LookAtPointer() || messages || look_ != 0;
+			const bool news = LookAtPointer() || messages || idleNews || look_ != 0;
 			if (!news && Resting()) {
 				steppedAt_ = now_;
 				WaitForNews(checks_.Next() - now_);
@@ -24149,6 +24428,7 @@ class IslandLoop {
 		bool open = false;       // because of the pointer
 		bool pinned = false;
 		bool newTrack = false;   // a song that just changed holds it open
+		bool pushed = false;     // something arrives
 		bool moved = false;      // looks different for a reason of its own, whatever the state says
 		Showing showing = Showing::Yes;
 
@@ -24181,12 +24461,24 @@ class IslandLoop {
 		Media::g_mediaWake.Set();
 	}
 
+	// Whether anybody is still there. True when that makes a difference. With the pointer on the open island, somebody may be reading
+	// it. What is being typed on it isn't taken away: that only dims.
+	bool LookAtIdle() {
+		const int dim = settings_->idleDimSec, hide = IslandKeys::active ? 0 : settings_->idleHideSec;
+		const bool read = g_store.view.open && hover_.Meant();
+		const UserIdle idle = !read && (dim > 0 || hide > 0) ? IdleAfter(SecondsSinceInput(), dim, hide) : UserIdle::No;
+		return std::exchange(idle_, idle) != idle;
+	}
+	bool HidesIdle() const { return idle_ == UserIdle::Hidden; }
+	// On its way out of sight, wherever the pointer is and whatever is open.
+	bool Leaves() const { return HidesIdle() || g_store.view.manuallyHidden; }
+
 	// Hiding
 	//
-	// Hidden with the hotkey, or parked while a full-screen app is in front. The window is gone then and nothing is
+	// Hidden with the hotkey, or parked while a full-screen app is in front or nobody is there. The window is gone then and nothing is
 	// drawn; the thread sleeps until a message (the hotkey, settings, an event from a worker) or the next timer. With the screen
-	// off it sleeps like that too.
-	enum class Away { No, ByHand, FullScreen };
+	// off, it sleeps like that too.
+	enum class Away { No, ByHand, FullScreen, Idle };
 
 	bool Hidden() {
 		if (g_store.view.screenOff) {
@@ -24196,19 +24488,14 @@ class IslandLoop {
 			compositor_.SetBoost(false);
 			RequestFullRepaint();
 			rangUnseen_ |= PollTimers();
-			const auto lastInput = [] {
-				LASTINPUTINFO last = {.cbSize = sizeof(last)};
-				GetLastInputInfo(&last);
-				return last.dwTime;
-			};
-			if (!inputBeforeOff_) inputBeforeOff_ = lastInput();
+			if (!inputBeforeOff_) inputBeforeOff_ = LastInputTick();
 			// Any key or a move of the mouse turns the display on, so after one it is on, even if Windows never said so.
-			if (lastInput() != *inputBeforeOff_) g_store.view.screenOff = false;
+			if (LastInputTick() != *inputBeforeOff_) g_store.view.screenOff = false;
 			else Sleep(10.0);
 			return true;
 		}
 		inputBeforeOff_.reset();
-		if (g_store.view.manuallyHidden) {
+		if (g_store.view.manuallyHidden && (away_ != Away::No || springs_.Gone())) {   // until then, it is seen to shrink away
 			// Takes precedence over full-screen parking and clears it, so coming back never finds a stale flag.
 			g_store.view.autoHiddenParked = false;
 			if (away_ != Away::ByHand) GoAway(Away::ByHand);
@@ -24234,9 +24521,24 @@ class IslandLoop {
 			if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
 			return true;
 		}
+		if (away_ == Away::Idle) {
+			if (PollTimers()) TriggerNudge(true);
+			// An app may have gone full screen or come to an end meanwhile, and what shows goes by that.
+			if (!StaysAwayIdle()) g_store.view.isFullscreen.store(ShouldSuppressForForeground(hwnd_), std::memory_order_relaxed);
+		}
+		if (away_ != Away::No) TellIfBlocked();
+		// Full screen may also end while nobody is there: the island stays away.
+		if (away_ != Away::No && StaysAwayIdle()) {
+			away_ = Away::Idle;
+			arrived_ = false;   // what came meanwhile is no news by the time somebody is back
+			Sleep(kBackSec);
+			return true;
+		}
 		// Woken for something that doesn't show over a full-screen app: the window doesn't come up even for a moment.
-		if (away_ == Away::FullScreen && !ShowsOverWhatIsInFront()) {
+		if ((away_ == Away::FullScreen || away_ == Away::Idle) && !ShowsOverWhatIsInFront()) {
+			away_ = Away::FullScreen;
 			g_store.view.autoHiddenParked = true;
+			arrived_ = false;   // nor is it news once that app is gone
 			return true;
 		}
 		g_store.view.autoHiddenParked = false;
@@ -24245,6 +24547,8 @@ class IslandLoop {
 		if (away_ != Away::No) {
 			away_ = Away::No;
 			checks_.At(kTopmost, now_);
+			LookForFullScreen();   // now, or it would go away again for an app that is gone
+			Compose::stage.FadeTo(1.0f, {});
 			SkipFrame();
 			ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
 			RequestFullRepaint();
@@ -24262,6 +24566,9 @@ class IslandLoop {
 							  .pinned = view.pinnedExpanded.load(),
 							  .alert = ProviderFor(ChooseActivities(*state_, *settings_, now_).front()).OverFullScreen(*settings_)}) == Showing::Yes;
 	}
+	static constexpr double kBackSec = 0.1;   // how often it looks whether somebody is back
+	// Only an alert brings it up then.
+	bool StaysAwayIdle() const { return HidesIdle() && ProviderFor(ChooseActivities(*state_, *settings_, now_).front()).HasTabs(); }
 	void GoAway(Away how) {
 		away_ = how;
 		g_menu.CloseNow();
@@ -24320,11 +24627,13 @@ class IslandLoop {
 		const POINT before = cursor_;
 		if (POINT at; GetCursorPos(&at)) cursor_ = at;   // else it is where it was: Windows won't say on the lock screen
 		pointerMoved_ = cursor_.x != before.x || cursor_.y != before.y;
-		const bool over = openedFrom_.Has(pillRect_, cursor_);
+		const bool over = IsOver();
 		const bool news = over != pointerOver_ || (over && pointerMoved_) || (pointerMoved_ && ShowOn::FollowsPointer(*settings_));
 		pointerOver_ = over;
 		return news;
 	}
+	// A pointer that was left where the island hides counts for nothing: an alert that comes up there would wait for it to go.
+	bool IsOver() const { return !Leaves() && openedFrom_.Has(pillRect_, cursor_); }
 	bool Resting() const {
 		return !leaving_ && changes_ == drawnChanges_ && g_animating == Motion::None && !springs_.Moving() && !hover_.Settling() &&
 			   !g_menu.Here() && now_ < std::min(checks_.Next(), g_drawAgainAt);
@@ -24344,6 +24653,7 @@ class IslandLoop {
 		LookAround();
 
 		Scene scene = Decide();
+		Dim(scene);
 		springs_.Aim({scene.main.width, scene.main.height}, scene.beside, SizeScale(*settings_));
 		const bool resizing = springs_.Step(static_cast<float>(now_ - std::exchange(steppedAt_, now_)));
 		TakeSettings(wanted_);
@@ -24361,9 +24671,11 @@ class IslandLoop {
 
 		// Parked once the island has shrunk away, so it is seen to go.
 		if (scene.showing == Showing::Suppressed && !scene.open && springs_.Gone()) {
-			g_store.view.autoHiddenParked = true;
-			GoAway(Away::FullScreen);
-			return;
+			if (!HidesIdle()) {
+				g_store.view.autoHiddenParked = true;
+				return GoAway(Away::FullScreen);
+			}
+			if (!state_->alerts->held) return GoAway(Away::Idle);   // an alert that waited for the open island to close comes up first (HoldAlerts)
 		}
 		const Pace pace = DecidePace(changed, resizing ? Motion::Full : g_animating, std::min(checks_.Next(), g_drawAgainAt),
 									 refreshRate_, cap, now_);
@@ -24396,16 +24708,9 @@ class IslandLoop {
 		if (!g_menu.Open() && checks_.Due(kFullscreen, now_)) {   // the menu itself is in front
 			checks_.At(kFullscreen, now_ + (std::exchange(frontMoving_, false) ? kSettleSec : 5.0));
 			frontSeenAt_ = now_;
-			const bool fullscreen = ShouldSuppressForForeground(hwnd_);
-			if (std::exchange(fullscreen_, fullscreen) != fullscreen) {
-				// The next app hides it again, also when the hotkey brought it up this time.
-				g_store.view.fullscreenOverrideVisible = false;
-				// DWM re-plans the surface when a full-screen app starts or stops: never trust a partial update then.
-				RequestFullRepaint();
-			}
-			g_store.view.isFullscreen.store(fullscreen, std::memory_order_relaxed);
+			LookForFullScreen();
 		}
-		// Back to the top if another always-on-top window was raised over the island. Over a full-screen app only while it
+		// Back to the top if another always-on-top window was raised over the island. Over a full-screen app, only while it
 		// shows there, for an alert or because the user wants it.
 		if (checks_.Due(kTopmost, now_)) {
 			checks_.At(kTopmost, now_ + 2.0);
@@ -24421,7 +24726,7 @@ class IslandLoop {
 			if (!g_outputFound) FollowOutput(false);   // no audio device yet, or it couldn't be asked
 		}
 	}
-	// In the middle of the top the Snipping Tool has its bar while it records. The island makes way for it, to right below it.
+	// In the middle of the top, the Snipping Tool has its bar while it records. The island makes way for it, to right below it.
 	void LookForBar() {
 		constexpr LONG kGap = 4;
 		RECT bar = {};
@@ -24453,7 +24758,7 @@ class IslandLoop {
 			settings_ = std::move(here);
 		}
 	}
-	// To another screen or position it doesn't jump: it shrinks away here as it does for a full-screen app, and grows again over
+	// To another screen or position, it doesn't jump: it shrinks away here as it does for a full-screen app, and grows again over
 	// there. Called back meanwhile, it grows again where it is.
 	void LookAtMonitor(bool changed) {
 		const HMONITOR wanted = WantedMonitor();
@@ -24490,11 +24795,12 @@ class IslandLoop {
 		StepOpen(scene);
 		StepNewTrack(scene);
 		SizeUp(scene);
+		if (scene.pushed && scene.main.height > 0.0f) Bounce();   // not on its way out of sight
 		return scene;
 	}
 	PillContext Context() const { return {*renderer_, *state_, *settings_, now_}; }
 
-	// Paused for long, the music gives the pill to the clock. While the island is open the player stays, opening on the clock
+	// Paused for long, the music gives the pill to the clock. While the island is open, the player stays, opening on the clock
 	// tab, and until it has shrunk back to the strip, so the hand-over happens at that size. Sets Media::g_ui.
 	void StepIdleMusic() {
 		const Media::State& media = *state_->media;
@@ -24506,13 +24812,41 @@ class IslandLoop {
 													 Media::g_ui.idleCollapsed, g_onIsland.Covered());
 	}
 
+	void LookForFullScreen() {
+		const bool fullscreen = ShouldSuppressForForeground(hwnd_);
+		if (std::exchange(fullscreen_, fullscreen) != fullscreen) {
+			// The next app hides it again, also when the hotkey brought it up this time.
+			g_store.view.fullscreenOverrideVisible = false;
+			// DWM re-plans the surface when a full-screen app starts or stops: never trust a partial update then.
+			RequestFullRepaint();
+		}
+		g_store.view.isFullscreen.store(fullscreen, std::memory_order_relaxed);
+	}
+
+	// What there is to show. Windows turns Do Not Disturb on for an app that goes full screen, maybe before that app has been noticed
+	// here. So an alert that is about to come up has a look first: it may not belong there.
+	std::vector<IslandKind> Choose() {
+		std::vector<IslandKind> kinds = ChooseActivities(*state_, *settings_, now_);
+		if (fullscreen_ || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
+		LookForFullScreen();
+		return fullscreen_ ? ChooseActivities(*state_, *settings_, now_) : kinds;
+	}
+
+	// Do Not Disturb is on, and its alert may not show over the app that is in front.
+	void TellIfBlocked() const {
+		const Alerts::StatusSnapshot& status = state_->alerts->status;
+		if (!BehindFullScreen() || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
+		Send(Alerts::DoNotDisturbBlocked{.seen = shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
+	}
+
 	// Which pills there are. Sets g_onIsland and whether there is a Media tab.
 	Scene ChooseScene() {
-		const std::vector<IslandKind>& kinds = g_onIsland.kinds = ChooseActivities(*state_, *settings_, now_);
+		const std::vector<IslandKind>& kinds = g_onIsland.kinds = Choose();
+		TellIfBlocked();
 		g_store.tabs.mediaViewActive = Media::HasPlayer(*state_, *settings_);
 		const ActivityProvider& shown = ProviderFor(kinds[0]);
 		g_onIsland.item = shown.Item(*state_);
-		Scene scene{.provider = &shown, .pinned = g_store.view.pinnedExpanded.load()};
+		Scene scene{.provider = &shown, .pinned = g_store.view.pinnedExpanded.load() && !Leaves()};
 		if (kinds.size() >= 2) scene.beside = ActivityForKind(kinds[1], Context(), true);
 		// Something arrives: a push. Not when an alert goes and the music is there again, and not for an open island: the news
 		// may not even show on it.
@@ -24521,20 +24855,21 @@ class IslandLoop {
 			scene.moved = true;
 			push |= shown.Pops(*state_) && !(shown.HasTabs() && !ProviderFor(before).HasTabs());
 		}
-		if (push && !(shown.HasTabs() && g_store.view.open)) Bounce();
+		scene.pushed = push && !(shown.HasTabs() && g_store.view.open);
 		return scene;
 	}
 
-	// Whether the pointer means it, or the island is held open without it. With a menu open it stays as it was, wherever the
+	// Whether the pointer means it, or the island is held open without it. With a menu open, it stays as it was, wherever the
 	// pointer goes, and with a slider in hand open until that is let go of. Sets openUntil and holdClosed.
 	void StepHover(const Scene& scene) {
 		const bool menuOpen = g_menu.Open(), wasMeant = hover_.Meant();
+		if (menuOpen && Leaves()) g_menu.Close();
 		if (pointerOver_ && !menuOpen) g_store.view.openUntil = 0.0;   // it has come: from here on it is as always
 		const double openUntil = g_store.view.openUntil;
-		heldOpen_ = now_ < openUntil;
+		heldOpen_ = now_ < openUntil && !Leaves();
 		checks_.At(kHeldOpen, heldOpen_ ? openUntil : kForever);
-		const bool over = menuOpen ? wasMeant : pointerOver_ || heldOpen_ || (wasMeant && g_pointerInput.Dragging());
-		const bool rests = hover_.Step(over, menuOpen, now_) && !wasMeant;
+		const bool over = !Leaves() && (menuOpen ? wasMeant : pointerOver_ || heldOpen_ || (wasMeant && g_pointerInput.Dragging()));
+		const bool rests = hover_.Step(over, menuOpen && !Leaves(), now_) && !wasMeant;
 		if (rests && scene.beside && scene.provider->HasTabs() && g_onIsland.IsBeside(static_cast<float>(cursor_.x - stageLeft_))) {
 			ProviderFor(scene.beside->kind).OnPointedAt(*settings_);
 		}
@@ -24558,7 +24893,7 @@ class IslandLoop {
 	// Everything the pointer sets off follows the decided hover, so it all starts together. Sets clickExpanded and what the
 	// pointer is on, when it has left.
 	void StepOpen(Scene& scene) {
-		scene.hover = hover_.Meant() || heldOpen_ || IslandKeys::active;
+		scene.hover = !Leaves() && (hover_.Meant() || heldOpen_ || IslandKeys::active);
 		if (!scene.hover) {
 			g_store.view.clickExpanded = false;
 			const HitKind on = g_store.pointer.hovered.Value().kind;
@@ -24595,6 +24930,12 @@ class IslandLoop {
 		checks_.At(kNewTrack, scene.newTrack ? until : kForever);
 	}
 
+	// All of it, but not an alert. On its way out of sight, it stays as it is.
+	void Dim(const Scene& scene) {
+		if (idle_ == UserIdle::No || !scene.provider->HasTabs()) Compose::stage.FadeTo(1.0f, Fades::kBack);
+		else if (idle_ == UserIdle::Dimmed) Compose::stage.FadeTo(settings_->idleOpacity, Fades::kIdle);
+	}
+
 	// How big the pills are at rest, and whether they show at all. The sound is captured while a waveform does.
 	void SizeUp(Scene& scene) {
 		scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !fullscreen_ && (scene.Opened() || scene.newTrack));
@@ -24608,7 +24949,10 @@ class IslandLoop {
 									   .revealed = g_store.view.fullscreenOverrideVisible.load(std::memory_order_relaxed),
 									   .pinned = scene.pinned,
 									   .alert = scene.provider->OverFullScreen(*settings_),
-									   .newTrack = scene.newTrack});
+									   .newTrack = scene.newTrack,
+									   .byHand = g_store.view.manuallyHidden,
+									   .idle = HidesIdle(),
+									   .covered = !scene.provider->HasTabs()});
 		if (scene.showing == Showing::Suppressed || leaving_) {
 			scene.main.width = scene.main.height = 0.0f;
 			scene.beside.reset();
@@ -24621,7 +24965,7 @@ class IslandLoop {
 	// rectangle says nothing about that.) The pointer may be on it now without having moved.
 	void FindPill() {
 		pillRect_ = PillRectFor(springs_.Size(), springs_.Beside(), springs_.Side());
-		pointerOver_ = openedFrom_.Has(pillRect_, cursor_);
+		pointerOver_ = IsOver();
 	}
 	// With the small one beside it, as far as that is out. Empty for a pill that is as good as gone.
 	RECT PillRectFor(const D2D1_SIZE_F& size, const std::optional<Activity>& side, float sideOut) {
@@ -24647,7 +24991,7 @@ class IslandLoop {
 	// Notifications and a low battery wait while the island is open, or typed on, and until it has been small for a
 	// moment: the pointer may only have slipped off, and would come back to a notification in place of what it left. Should
 	// it come back later, it gets the island as soon as the alert that is up has had its time. A timer that goes off meanwhile
-	// changes nothing: the island goes back to its pages. Opened by the pointer on an alert it isn't open yet. Pinned it never
+	// changes nothing: the island goes back to its pages. Opened by the pointer on an alert it isn't open yet. Pinned, it never
 	// closes, so there they show at once.
 	void HoldAlerts(const Scene& scene) {
 		const bool held = state_->alerts->held, open = scene.Opened() && !scene.pinned;
@@ -24737,6 +25081,7 @@ class IslandLoop {
 	IdleMusic idleMusic_;
 	std::optional<DWORD> inputBeforeOff_;   // while the display is off: when a key or the mouse was last used
 	Away away_ = Away::No;
+	UserIdle idle_ = UserIdle::No;
 	uint64_t drawnChanges_ = 0;   // g_changes as of the last frame drawn
 	double frontSeenAt_ = 0.0;
 	double rebuiltAt_ = -1.0;   // when the renderer was last made again
@@ -24796,13 +25141,13 @@ DWORD WINAPI RenderThreadProc(void*) {
 	ApplyHideShowHotkey();
 	ReadReduceMotion();
 
-	// Without an ordinary window Windows 11 slows the process down, and the animations with it.
+	// Without an ordinary window, Windows 11 slows the process down, and the animations with it.
 	{
 		PROCESS_POWER_THROTTLING_STATE throttling = {};
 		throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
 		throttling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED |
 								 PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
-		throttling.StateMask = 0;  // never throttle, always honour timer resolution
+		throttling.StateMask = 0;  // never throttle, always honor timer resolution
 		SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof(throttling));
 		SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 	}
@@ -24900,7 +25245,7 @@ void WhTool_ModUninit() {
 	}
 	StopThreads();
 	Wh_Log(L"Dynamic Islet unloaded.");
-	// Ends here, before Windows lets go of what is still held. By then only this thread would be left, and letting go of a
+	// Ends here, before Windows lets go of what is still held. By then, only this thread would be left, and letting go of a
 	// media session can wait for good for an answer that needs one of the others.
 	TerminateProcess(GetCurrentProcess(), 0);
 }

@@ -1,5 +1,5 @@
 // Uses the island without any plan: clicks, drags, the wheel, keys, menus, alerts, songs, weather and settings, in an order drawn
-// by lot, on the island's own loop. It must not break, and must come to rest afterwards. The compiler's checks for bad indexes and
+// by lot, on the island's own loop. It must not break, and must come to rest afterward. The compiler's checks for bad indexes and
 // arithmetic are on (CHECKED in build/build.py). --seed= gives the same order again; the moments differ a little each time.
 int g_failures = 0;
 std::string g_last[24];   // the latest things done, for when it breaks
@@ -68,7 +68,7 @@ PixelsRef Picture() {
     BitmapPixels p{.width = OneOfThese({1u, 16u, 300u}), .height = OneOfThese({1u, 16u, 200u})};
     p.bgra.assign(static_cast<size_t>(p.width) * p.height * 4, static_cast<uint8_t>(Any(0, 255)));
     p.generation = ++g_artGenerationCounter;
-    p.colours = SampleCoverColours(p);
+    p.colors = SampleCoverColors(p);
     return PixelsRef(std::move(p));
 }
 void ASong() {
@@ -155,7 +155,7 @@ void ATool() {
             case 0: Do(TimerStarted{ToolMs(OneOfThese({1, 700, 90000, 359999000})), Words()}); break;
             case 1: Do(TimerToggled{}); break;
             case 2: Do(TimerExtended{ToolMs(60000)}); break;
-            case 3: Do(TimerCancelled{}); break;
+            case 3: Do(TimerCanceled{}); break;
             case 4: Do(StopwatchToggled{}); break;
             case 5: for (int i = Any(1, 40); i > 0; --i) Do(StopwatchLapped{}); break;
             case 6: Do(ReminderSaved{0, UnixNowSeconds() + OneOfThese({-5, 0, 1, 90000, 40000000}), Words()}); break;
@@ -194,7 +194,7 @@ void ASetting() {
         Settings& s = *next;
         for (bool* on : {&s.expandOnHover, &s.clockFollowSystem, &s.use24HourClock, &s.amPmCollapsed, &s.amPmExpanded, &s.secondsCollapsed, &s.secondsExpanded, &s.mediaPillClock, &s.pillDateWhite, &s.dateFirst,
                          &s.media, &s.mediaAutoExpand, &s.keepPillTitle, &s.showTotalTime, &s.collapsedLyrics, &s.lyricsButton, &s.karaokeLyrics, &s.weather, &s.weatherInPill, &s.weatherRainNote,
-                         &s.weatherFahrenheit, &s.weatherFeelsLike, &s.quickToggles, &s.controlCentre, &s.systemTab, &s.capsLock, &s.outputPill, &s.alertsInFullscreen}) if (Chance(12)) *on = !*on;
+                         &s.weatherFahrenheit, &s.weatherFeelsLike, &s.quickToggles, &s.controlCenter, &s.systemTab, &s.capsLock, &s.outputPill, &s.alertsInFullscreen}) if (Chance(12)) *on = !*on;
         if (Chance(30)) s.position = OneOfThese({Position::TopCenter, Position::TopLeft, Position::TopRight, Position::BottomCenter, Position::BottomLeft, Position::BottomRight});
         if (Chance(20)) s.baseSizeScale = OneOfThese({0.75f, 1.0f, 2.0f});
         if (Chance(20)) s.fontFamily = OneOfThese<std::wstring>({L"", L"Georgia", L"No such font"});
@@ -208,6 +208,7 @@ void ASetting() {
         if (Chance(20)) std::swap(s.tabOrder[static_cast<size_t>(Any(0, kTabCount - 1))], s.tabOrder[static_cast<size_t>(Any(0, kTabCount - 1))]);
         if (Chance(20)) s.offsetX = Any(-3000, 3000), s.offsetY = Any(-3000, 3000);
         if (Chance(20)) s.offsetX = s.offsetY = 0;
+        if (Chance(30)) s.idleDimSec = OneOfThese({0, 15, 30}), s.idleHideSec = OneOfThese({0, 15, 30, 60}), s.idleOpacity = OneOfThese({0.2f, 0.5f, 0.8f});
         g_motionSpeed = s.motionSpeed = OneOfThese({0.7f, 1.0f, 1.5f});
         g_publishedSettings = std::move(next);
     }
@@ -290,7 +291,7 @@ void InTheMenu() {
     });
 }
 void TheIsland() {
-    const int which = Any(0, 6);
+    const int which = Any(0, 7);
     Say(std::format("island {}", which));
     OnWindow([&] {
         switch (which) {
@@ -301,6 +302,7 @@ void TheIsland() {
             case 4: System::shown = Any(0, StatCount(*CurrentState()->system)); break;
             case 5: g_store.view.manuallyHidden = Chance(30); break;
             case 6: g_menuRenderer->recreateTarget_ = Chance(10); break;   // the graphics driver starts again
+            case 7: g_pretendInput = GetTickCount() - static_cast<DWORD>(OneOfThese({0, 20000, 40000, 100000})); break;   // when somebody was last there
         }
     });
 }
@@ -384,7 +386,7 @@ int main() {
         if (IslandKeys::active) Tools::CloseForm(), IslandKeys::Lost();
         g_store.view.pinnedExpanded = g_store.view.clickExpanded = g_store.view.manuallyHidden = false;
         if (GetCapture()) ReleaseCapture();
-        Tools::Do(Tools::TimerCancelled{});
+        Tools::Do(Tools::TimerCanceled{});
         Tools::Do(Tools::RemindersCleared{});
         Tools::Do(Tools::RemindersLoaded{});
         for (int i = 0; i < 3; ++i) Tools::Do(Tools::AlertAnswered{});

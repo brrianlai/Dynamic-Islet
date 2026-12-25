@@ -30,7 +30,7 @@ void Renderer::DrawMusicIsland(const AppState& state, D2D1_RECT_F rect, const Se
     PlaceTitle(m, state, settings, now);
     DrawOpenMusic(m, state, settings, now);
     DrawClosedMusic(m, state, settings, now);
-    DrawTravellingCover(m, state, now);
+    DrawTravelingCover(m, state, now);
 }
 
 // Where the cover is
@@ -38,7 +38,7 @@ void Renderer::DrawMusicIsland(const AppState& state, D2D1_RECT_F rect, const Se
 // One art element that morphs between the collapsed geometry (small circle
 // on the left) and the expanded geometry (64px rounded square) as the island
 // grows or shrinks, instead of cross-fading two different shapes.
-// artMorph: 0 = collapsed pill, 1 = in its place in the player (see Journey). Once the expanded layer is opaque it
+// artMorph: 0 = collapsed pill, 1 = in its place in the player (see Journey). Once the expanded layer is opaque, it
 // draws the cover itself, wherever it is on its way.
 void Renderer::PlaceCover(MusicFrame& m, const Settings& settings) {
     // It only travels on the Media tab.
@@ -52,7 +52,7 @@ void Renderer::PlaceCover(MusicFrame& m, const Settings& settings) {
     } else {
         cover_.artBadgeAlpha_ = 0.0f;
     }
-    // Without the clock its section is 0 wide. Beside an alert there is only room for the cover and the waveform.
+    // Without the clock, its section is 0 wide. Beside an alert, there is only room for the cover and the waveform.
     if (!m.beside && idleTextFormat_) m.clock = media_.MeasureMediaPill(settings);
     const D2D1_RECT_F& rect = m.rect;
     const float left = rect.left + m.clock.sectionWidth + kPillCoverPadX, top = rect.top + kPillCoverPadY;
@@ -77,7 +77,7 @@ void Renderer::PlaceTitle(MusicFrame& m, const AppState& state, const Settings& 
     m.text = m.beside ? Media::PillText::None : media_.PillTextAt(state, settings, now);
     if (!m.onMediaTab || !textFormat_) return;
     TitleTrip& title = m.player.title;
-    const bool comes = m.text == Media::PillText::Title && !Media::g_ui.idle && !islandHiding_;
+    const bool comes = m.text == Media::PillText::Title && !Media::g_ui.idle;
     if (m.player.artMorph > 0.001f && !(m.player.drawsCover && m.player.artMorph == 1.0f)) titleTrips_.To(comes ? 1.0f : 0.0f, Springs::kQuick);
     else titleTrips_ = comes ? 1.0f : 0.0f;
     const float room = media_.PillTextRoom(settings), length = media_.PillTitleLength(state, settings);
@@ -103,7 +103,7 @@ void Renderer::DrawOpenMusic(const MusicFrame& m, const AppState& state, const S
     const std::vector<Tab> activeTabs = TabList(settings);
 
     // Same settings object as the list above, so the index can't be
-    // normalised against a tab set that no longer matches.
+    // normalized against a tab set that no longer matches.
     int maxTabs = static_cast<int>(activeTabs.size());
     int tabIdx = CurrentTabIndex(settings);
     if (tabIdx >= maxTabs) tabIdx = maxTabs - 1;
@@ -143,13 +143,13 @@ void Renderer::DrawClosedMusic(const MusicFrame& m, const AppState& state, const
     PopContentClip(collapsedClip);
 }
 
-// All but the cover, which DrawTravellingCover draws.
+// All but the cover, which DrawTravelingCover draws.
 void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const Settings& settings, double now) {
     const float cy = (m.rect.top + m.rect.bottom) * 0.5f;
 
     D2D1_RECT_F waveRect = D2D1::RectF(m.rect.right - 42.0f, cy - 10.0f,
                                        m.rect.right - 14.0f, cy + 10.0f);
-    wave_.Draw(state.media->playing.Shown(), cover_.Colours(), waveRect, true);
+    wave_.Draw(state.media->playing.Shown(), cover_.Colors(), waveRect, true);
 
     const float ringLeft = waveRect.left;
 
@@ -171,14 +171,15 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
     }
 
     // Clock + divider on the left, same face, size and time format as the
-    // idle strip. On hover the collapsed layer fades out and the normal
+    // idle strip. On hover, the collapsed layer fades out and the normal
     // player shows.
     if (m.clock.sectionWidth > 0.0f) {
         const std::wstring clockText = CollapsedTime(LocalTimeNow(), settings);
         // It comes in from the left behind the cover that makes way for it, and is seen once there is room for it.
-        const float seen = SmoothStep01(m.clock.shown * 2.0f - 1.0f), clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft - 0.35f * (m.clock.fullWidth - m.clock.sectionWidth);
+        constexpr float kWithItsRoom = 0.11f;   // about as long as the room for it takes
+        const float seen = media_.pillClock_.Seen(SmoothStep01(m.clock.shown * 2.0f - 1.0f), kWithItsRoom), clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft - 0.35f * (m.clock.fullWidth - m.clock.sectionWidth);
         IslandUI::PillText(IslandUiFor(settings, 1.0f), clockText, D2D1::RectF(clockLeft, m.rect.top, clockLeft + m.clock.clockWidth, m.rect.bottom),
-                           SystemColor::A(SystemColor::kLabel, 0.96f * seen));
+                           SystemColor::A(SystemColor::kLabel, 0.96f * seen), settings.secondsCollapsed);
 
         if (ID2D1SolidColorBrush* divider =
                 AcquireBrush(SystemColor::A(SystemColor::kSeparator, seen))) {
@@ -197,10 +198,10 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
 //
 // Drawn once, outside both cross-fading layers, at full opacity, so the cover
 // morphs smoothly in position, size and corner radius while the island
-// resizes. Once the expanded layer is opaque it takes over (see drawsCover).
+// resizes. Once the expanded layer is opaque, it takes over (see drawsCover).
 // Alpha is eased so switching tabs can't make it pop in.
-void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, double now) {
-    // While the pill is the clock there is no cover on it: on its way there or back it fades with the way.
+void Renderer::DrawTravelingCover(const MusicFrame& m, const AppState& state, double now) {
+    // While the pill is the clock, there is no cover on it: on its way there or back it fades with the way.
     const float clock = SmoothStep01(idleMix_);
     const float targetAlpha = m.onMediaTab ? 1.0f - clock * (1.0f - SmoothStep01(m.player.artMorph)) : m.pillAlpha * (1.0f - clock);
 
@@ -212,16 +213,7 @@ void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, d
         artOuterAlpha_.To(targetAlpha, Springs::kQuick);
     }
 
-    // While the island is hiding, the art follows the pill: it shrinks
-    // toward the pill's centre and fades, instead of staying 32px and
-    // sticking out until the window stops painting.
-    float hideS = 1.0f;
-    if (islandHiding_) {
-        const float needW = m.clock.sectionWidth + kPillCoverPadX * 2.0f + kPillCoverSize;
-        const float curW = m.rect.right - m.rect.left;
-        hideS = SmoothStep01(std::min(m.height / kPillHeight, curW / needW));
-    }
-    // On the Media tab the cover grows into its place in the player. On any other tab it stays small, in the middle of
+    // On the Media tab, the cover grows into its place in the player. On any other tab, it stays small, in the middle of
     // the pill's height like all else on it, however tall the pill still is.
     const float cy = (m.rect.top + m.rect.bottom) * 0.5f;
     const D2D1_RECT_F artBaseRect = m.onMediaTab ? m.player.expandedArtRect
@@ -236,16 +228,14 @@ void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, d
     }
     const float pauseScale = cover_.artPause_.value;
     const float morphForDim = m.onMediaTab ? m.player.artMorph : 0.0f;
-    const Box cover = Box(artBaseRect).Scaled(pauseScale);
-    // As the island hides it goes to the middle of the pill, which is a box without a size.
-    const D2D1_RECT_F artDrawRect = hideS < 1.0f ? Between(Around(Box(m.rect).Centre(), 0.0f), cover, hideS) : cover;
-    const float artDrawRadius = artBaseRadius * pauseScale * std::min(hideS, 1.0f);
-    const float artAlphaEff = artOuterAlpha_ * hideS;
+    const D2D1_RECT_F artDrawRect = Box(artBaseRect).Scaled(pauseScale);
+    const float artDrawRadius = artBaseRadius * pauseScale;
+    const float artAlphaEff = artOuterAlpha_;
 
     if (!m.player.drawsCover && artAlphaEff > 0.01f) {
         // Clipped to the island's silhouette, so the cover can never poke
         // past the pill's rounded ends while the island grows or shrinks.
-        // At rest and opaque the cover sits well inside the pill, so it needs neither.
+        // At rest and opaque, the cover sits well inside the pill, so it needs neither.
         const bool artNeedsLayer = artAlphaEff < 0.99f || (m.mask && islandResizing_);
         ID2D1Layer* artLayer = artNeedsLayer ? AcquireLayer() : nullptr;
         if (artLayer) {

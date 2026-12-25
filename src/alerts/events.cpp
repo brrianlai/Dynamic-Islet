@@ -213,6 +213,10 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
 }
 
 Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
+    if (e.kind == Alerts::StatusKind::DoNotDisturb && app.alerts->dndUntold) {
+        app.alerts.Edit().dndUntold = false;
+        if (!e.on) return {};   // nobody was told that it was on
+    }
     Alerts::State& alerts = app.alerts.Edit();
     if (IsBattery(e.kind)) alerts.lowBattery.reset();   // there is something newer to say about it
     if (alerts.held && IsLow(e.kind)) {
@@ -228,6 +232,14 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
                      .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick), .on = e.on};
     LetCoveredWait(alerts, now);
     return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
+}
+
+// It doesn't come up late, once the app is gone.
+Outcome Apply(AppState& app, Alerts::DoNotDisturbBlocked&& e, double) {
+    Alerts::State& alerts = app.alerts.Edit();
+    alerts.status.active = false;
+    alerts.dndUntold = !e.seen;
+    return {.changed = true};
 }
 
 Outcome Apply(AppState& app, Alerts::AlertTimesSet&& e, double) {

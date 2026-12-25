@@ -1,4 +1,4 @@
-// Control centre
+// Control center
 //
 // The pages, their buttons, and what each does. All of it runs on the window thread. The state is in state.cpp, what
 // changes it in events.cpp, and the forms are in forms.cpp.
@@ -33,7 +33,7 @@ namespace ToolHit {
 constexpr int kTimerPresetsMin[ToolHit::kPresetCount] = {5, 15, 30};
 constexpr int kAddMin[3] = {1, 5, 10};
 
-// The control centre's pages.
+// The control center's pages.
 namespace ToolPage {
     constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kTimerForm = 3, kReminders = 4, kReminderForm = 5,
                   kDatePicker = 6;
@@ -119,7 +119,7 @@ double SecondsToNextTool(const Settings& settings) {
     if (Latest().timer.phase == TimerState::Phase::Running) {
         best = std::chrono::duration<double>(Latest().timer.endsAt - ToolClock::now()).count();
     }
-    if (!settings.controlCentre) return std::max(0.0, best);   // PollTools leaves reminders alone then
+    if (!settings.controlCenter) return std::max(0.0, best);   // PollTools leaves reminders alone then
     if (const double ticked = Latest().LastTick(); ticked > 0.0) best = std::min(best, kTickSec - (NowSeconds() - ticked));
     const int64_t nowUnix = UnixNowSeconds();
     for (const Reminder& r : Latest().reminders) {
@@ -130,10 +130,10 @@ double SecondsToNextTool(const Settings& settings) {
 
 // Rings what is due. Returns true when something new needs showing.
 bool PollTools(const Settings& settings) {
-    if (settings.controlCentre) LoadReminders();
+    if (settings.controlCenter) LoadReminders();
     if (SecondsToNextTool(settings) > 0.0) return false;
     const size_t waiting = Latest().alerts.size();
-    Do(TimePassed{settings.controlCentre});
+    Do(TimePassed{settings.controlCenter});
     return Latest().alerts.size() > waiting;
 }
 
@@ -154,7 +154,7 @@ void NudgeTimer(int by) {   // to the next whole minute
     const float at = TimerMinutes();
     SetTimerMinutes(std::clamp(by > 0 ? std::floor(at + 0.02f) + 1.0f : std::ceil(at - 0.02f) - 1.0f, 1.0f, std::max(TimerDial::kMost, at)));
 }
-void ResetTimer() { Do(TimerCancelled{}); }
+void ResetTimer() { Do(TimerCanceled{}); }
 void ToggleStopwatch() { Do(StopwatchToggled{}); }
 void LapOrResetStopwatch() {
     if (!Latest().stopwatch.running) g_ui.lapScroll = ScrollList{};

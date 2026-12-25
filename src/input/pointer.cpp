@@ -129,7 +129,7 @@ class PointerInput {
         g_store.pointer.pressed = press_ && press_->drag == Drag::No && Same(press_->on, hit) ? on : Spot{};
     }
 
-    // The slider's level under the pointer. On the toggles its round end is under the pointer, so it stops short of the edges.
+    // The slider's level under the pointer. On the toggles, its round end is under the pointer, so it stops short of the edges.
     float Level(int x) const {
         const HitRegion& on = press_->on;
         const float end = on.kind == HitKind::Toggle ? (on.b - on.t) * 0.5f : 0.0f;
@@ -180,7 +180,7 @@ class PointerInput {
     static bool Moved(const Press& press, int x, int y, const Settings& settings) {
         return std::hypot(static_cast<float>(x - press.x), static_cast<float>(y - press.y)) >= MovedEnough(settings);
     }
-    // Towards the edge of the screen that the island is at, from an alert that is still there.
+    // Toward the edge of the screen that the island is at, from an alert that is still there.
     static bool FlickedAway(const Press& press, int x, int y, const Settings& settings) {
         const int away = AtBottom(settings.position) ? y - press.y : press.y - y;
         return static_cast<float>(away) >= MovedEnough(settings) && away > std::abs(x - press.x) && StillThere(press, press.x, *CurrentState(), settings);

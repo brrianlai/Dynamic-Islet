@@ -1,4 +1,4 @@
-// The control centre tab: the tools at a glance, and a page for each.
+// The control center tab: the tools at a glance, and a page for each.
 namespace Tools {
 
 class View {
@@ -12,7 +12,7 @@ class View {
     RemindersPage reminders_{kit_};
     FormView forms_{kit_};
 
-    void DrawControlCentre(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
+    void DrawControlCenter(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
         const float w = rect.right - rect.left, h = rect.bottom - rect.top;
         if (w <= 1.0f || h <= 1.0f) return;
         const RenderCore::CardSpace card(core_.target_.Get(), rect);
@@ -22,6 +22,7 @@ class View {
         const auto draw = [&](int page, bool live) { DrawPage(page, state, ui, settings, now, live); };
         const int page = g_ui.page;
         if (turn_.Turning(core_, page, where, draw)) return;
+        const RenderCore::OnPage on(core_, page);
         // While the time comes in across the page, the rest of it waits for that.
         if (kit_.timeTravels_) DrawFaded(core_, SmoothStep01((kit_.timeWay_ - 0.50f) / 0.45f), 0.0f, [&] { draw(page, true); });
         else draw(page, true);
@@ -66,7 +67,7 @@ class View {
             // The icon and the name sit in the middle together.
             constexpr float kIcon = 18.0f, kGap = 9.0f;
             const Box both = card.Middle(kIcon + kGap + std::ceil(IslandUI::WidthOf(ui, app.name, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD)), 18.0f);
-            kit_.Icon(app.icon, both.Left(kIcon).Centre(), kIcon, ink);
+            kit_.Icon(app.icon, both.Left(kIcon).Center(), kIcon, ink);
             kit_.Label(ui, app.name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{both.left + kIcon + kGap, both.top, card.right, both.bottom}, ink);
         }
         DrawAgainAt(NowSeconds() + ToNextSecond(tools));   // the times on it tick. From now on, not from when the frame began: that would be too early

@@ -60,9 +60,15 @@ void PickShowOn(const std::wstring& picked) {
     RequestFrame();
 }
 
+// Without the network, there is no weather and there are no lyrics, as if both were turned off. HttpRequest asks for nothing then either.
+void ApplyNetworkBlock(Settings& settings) {
+    if (settings.blockNetwork) settings.weather = settings.collapsedLyrics = settings.lyricsButton = false;
+}
+
 Settings ReadSettings() {
     Settings read;
     ReadSettingValues(WindhawkSettings{}, read);
+    ApplyNetworkBlock(read);
     read.fontFamily = TrimmedSetting(read.fontFamily);
     if (read.hideShowModifiers) read.hideShowModifiers |= MOD_NOREPEAT;
     read.hideShowVk = HotkeyKey(GetStringSettingCopy(L"Behavior.HotkeyKey"), 'D');
@@ -73,6 +79,25 @@ Settings ReadSettings() {
     read.hiddenApps = ReadHiddenApps();
     read.showOn = ReadShowOn(read.targetMonitor);
     return read;
+}
+
+// Tells those who go by a setting that it is another one now.
+void TellWhatChanged(const Settings& before, const Settings& now) {
+    const auto changed = [&](auto... setting) { return ((now.*setting != before.*setting) || ...); };
+
+    if (now.blockNetwork) HttpRequest::CancelAll();   // what was asked before
+    LookAgain(kEverything);
+    RequestFrame();
+    PostEvent(Alerts::AlertTimesSet{{now.quickAlertSec, now.readingAlertSec}});
+    if (!now.notificationBanners) PostEvent(Alerts::NotificationsCleared{});
+    // Turned off, the last reading stays, to fade out with. Turned on, it begins anew.
+    if (now.weather && changed(&Settings::weather, &Settings::weatherCity, &Settings::weatherFahrenheit)) Weather::SettingsChanged();
+    if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
+    if (changed(&Settings::capsLock, &Settings::media)) NotifyInputThreadSettingChanged();
+    g_notificationsWake.Set();
+    Lyrics::g_lyricsWake.Set();
+    // Posted: a hot key can only be changed on its window's thread.
+    if (g_hwnd && changed(&Settings::hideShowModifiers, &Settings::hideShowVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
 }
 
 // At the start, before there is a window, and on Windhawk's thread after each change.
@@ -90,17 +115,5 @@ void LoadSettings() {
         std::lock_guard lock(g_settingsMutex);
         before = std::exchange(g_publishedSettings, now);
     }
-    const auto changed = [&](auto... setting) { return ((*now.*setting != *before.*setting) || ...); };
-
-    LookAgain(kEverything);
-    RequestFrame();
-    PostEvent(Alerts::AlertTimesSet{{now->quickAlertSec, now->readingAlertSec}});
-    if (!now->notificationBanners) PostEvent(Alerts::NotificationsCleared{});
-    if (changed(&Settings::weather, &Settings::weatherCity, &Settings::weatherFahrenheit)) Weather::SettingsChanged();
-    if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
-    if (changed(&Settings::capsLock, &Settings::media)) NotifyInputThreadSettingChanged();
-    g_notificationsWake.Set();
-    Lyrics::g_lyricsWake.Set();
-    // Posted: a hot key can only be changed on its window's thread.
-    if (g_hwnd && changed(&Settings::hideShowModifiers, &Settings::hideShowVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
+    TellWhatChanged(*before, *now);
 }

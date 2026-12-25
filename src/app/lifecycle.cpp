@@ -73,7 +73,7 @@ void WhTool_ModUninit() {
     }
     StopThreads();
     Wh_Log(L"Dynamic Islet unloaded.");
-    // Ends here, before Windows lets go of what is still held. By then only this thread would be left, and letting go of a
+    // Ends here, before Windows lets go of what is still held. By then, only this thread would be left, and letting go of a
     // media session can wait for good for an answer that needs one of the others.
     TerminateProcess(GetCurrentProcess(), 0);
 }

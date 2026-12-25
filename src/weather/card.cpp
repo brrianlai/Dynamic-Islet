@@ -68,7 +68,7 @@ inline float PrecipLevel(double mm) {
 
 constexpr float kGraphBand = 29.0f;
 
-// The graph of a mode: wind has the speed over the gusts, the others an area under a line, both coloured by height.
+// The graph of a mode: wind has the speed over the gusts, the others an area under a line, both colored by height.
 GraphShape GraphOf(const Card& v, int which) {
     GraphShape out;
     if (which < 2) return out;
@@ -109,7 +109,7 @@ GraphShape GraphOf(const Card& v, int which) {
     return out;
 }
 
-// Draws the card in the island's open content, 380 x 184 at a scale of 1. At the left the place and a large temperature,
+// Draws the card in the island's open content, 380 x 184 at a scale of 1. At the left, the place and a large temperature,
 // at the right the switch, the weather in words and the high and low, below them the coming hours. In a mode after the
 // first, the left has its name and reading, and the right what to make of it.
 //
@@ -166,7 +166,7 @@ class CardPainter {
         });
     }
 
-    // On a change of mode a number counts to the next one in its place. Without one there, or without motion, it fades.
+    // On a change of mode, a number counts to the next one in its place. Without one there, or without motion, it fades.
     bool Counts(const std::wstring& to, float moved) {
         c_.figure = changing_ && !ReduceMotion() ? Counted(c_.figureFrom, to, moved) : std::wstring();
         if (!c_.figure.empty()) return true;
@@ -215,7 +215,7 @@ class CardPainter {
             figure(value, start, alpha);
         } else {
             if (which == c_.mode) {
-                // On its way a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
+                // On its way, a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
                 // narrower then, so it stays clear of the unit.
                 const bool apart = c_.decimals->Apart();
                 const std::wstring digits = apart ? Decimals::Whole(c_.figure) : c_.figure.substr(0, NumberEnd(c_.figure));
@@ -257,7 +257,7 @@ class CardPainter {
     // "Light rain" with its symbol, over the high and low. An old reading has its age instead: that day may be over.
     void DrawInWords(float alpha) {
         const float from = middle_ - S(20);
-        // The age is above, where the other readings have it too. Without a high and low the words go down to their place.
+        // The age is above, where the other readings have it too. Without a high and low, the words go down to their place.
         const bool old = !v_.age.empty();
         const float y = old || v_.highLow.empty() ? NoteY() : top_ + S(42.5f);
         const auto line = [&](const std::wstring& text, float x, float middle) {
@@ -304,7 +304,7 @@ class CardPainter {
         Text(ui_, text, px, kBold, D2D1::RectF(at.left, rowTop_ + S(from), at.right, rowTop_ + S(to)), color, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
     // The digits grow to the left of the last one. That glides to where it ends up, and the sign goes with it. In a mode without
-    // a number here the one before fades as it was. All of it goes on from what was on screen, also in the middle of a change.
+    // a number here, the one before fades as it was. All of it goes on from what was on screen, also in the middle of a change.
     void DrawHourFigure(size_t i) {
         const Column column = ColumnOf(i);
         const std::wstring figure = FigureOf(hours_[i], c_.mode);
@@ -345,7 +345,7 @@ class CardPainter {
         draw(from.sign, split, signGoes, false);
         if (signGoes > now.signSeen) now.sign = from.sign, now.signSeen = signGoes;
     }
-    // The symbol centred between time and temperature, together with the chance of rain if there is one.
+    // The symbol centered between time and temperature, together with the chance of rain if there is one.
     void DrawHourWeather(const HourView& h, const Column& at, float alpha) {
         const float box = S(25);
         const int symbol = SymbolFor(h.look);
@@ -390,7 +390,7 @@ class CardPainter {
         }
 
         if (h.amount == L"0" || h.precipMm < 0) return InColumn(at, h.amount, 10.5f, 55, 69, SystemColor::A(SystemColor::kSecondaryLabel, alpha));
-        // A snowflake (white) or drop (blue) leads the number, the pair centred.
+        // A snowflake (white) or drop (blue) leads the number, the pair centered.
         const int glyph = Symbol(snow ? Id::Snowflake : Id::Drop);
         const float box = S(snow ? 11.0f : 10.0f), width = SymbolSize(glyph, box).width, gap = S(2.5f), y = rowTop_ + S(62);
         const float x = at.middle - (width + gap + WidthOf(ui_, h.amount, 10.5f, kBold)) * 0.5f;
@@ -399,7 +399,7 @@ class CardPainter {
     }
 
     // Sunrise and sunset have a symbol where the others have their reading, and a word under it. Both only move and
-    // change size. Over a graph there is no room for the word, so there it fades.
+    // change size. Over a graph, there is no room for the word, so there it fades.
     void DrawEvents() {
         const auto hasWord = [](int mode) { return mode < 2; };
         EventSpot& at = *c_.eventAt;
@@ -422,7 +422,7 @@ class CardPainter {
             if (word > 0.003f) DrawEventWord(h.temp, column, at, word);
         }
     }
-    // On its way it is the large word made smaller. At rest it is the font's own cut for that size.
+    // On its way, it is the large word made smaller. At rest, it is the font's own cut for that size.
     void DrawEventWord(const std::wstring& text, const Column& column, const EventSpot& at, float alpha) {
         const float y = rowTop_ + S(at.wordY), room = (column.right - column.left) * 0.5f + S(4), px = at.wordPx;
         const float cut = std::fabs(px - kSmallWord) < 0.03f ? kSmallWord : kWord, zoom = cut == kSmallWord ? 1.0f : px / kWord;

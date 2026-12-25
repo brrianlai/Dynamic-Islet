@@ -17,22 +17,16 @@ class Fonts {
     TextWidthCache idleWeatherIconWidthCache_;
 
     float MeasureTextWidthCached(const std::wstring& text, IDWriteTextFormat* fmt,
-                                 TextWidthCache& cache) {
+                                 TextWidthCache& cache, bool tabular = false) {
         if (cache.valid && cache.key == text) {
             return cache.width;
         }
 
         float width = 0.0f;
-        if (fmt && dwriteFactory_ && !text.empty()) {
-            ComPtr<IDWriteTextLayout> layout;
-            if (SUCCEEDED(dwriteFactory_->CreateTextLayout(
-                    text.c_str(), static_cast<UINT32>(text.size()), fmt,
-                    TextCache::kNoEnd, IdleStripLayout::kHeight, &layout)) &&
-                layout) {
-                DWRITE_TEXT_METRICS tm = {};
-                if (SUCCEEDED(layout->GetMetrics(&tm))) {
-                    width = std::max(tm.width, tm.widthIncludingTrailingWhitespace);
-                }
+        if (IDWriteTextLayout* layout = TextCache::Get(dwriteFactory_.Get(), text, fmt, TextCache::kNoEnd, IdleStripLayout::kHeight, tabular)) {
+            DWRITE_TEXT_METRICS tm = {};
+            if (SUCCEEDED(layout->GetMetrics(&tm))) {
+                width = std::max(tm.width, tm.widthIncludingTrailingWhitespace);
             }
         }
 
@@ -45,7 +39,7 @@ class Fonts {
     float lastFontScale_ = 0.0f, lastFontSize_ = 0.0f;   // with the monitor's scaling, and without
     std::wstring lastFontFamily_;
     // Ascent and cap height of the face a format resolves to, as fractions of the
-    // em, so text can be centred on its capitals whatever font is in use.
+    // em, so text can be centered on its capitals whatever font is in use.
     struct CapMetrics { float ascent = 0.92f, cap = 0.70f; };
     CapMetrics CapMetricsFor(IDWriteTextFormat* format) {
         CapMetrics m;

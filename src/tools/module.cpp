@@ -1,4 +1,4 @@
-// The control centre tab, and the timer, stopwatch and reminders on the closed island.
+// The control center tab, and the timer, stopwatch and reminders on the closed island.
 // A reminder that is due or a timer that finished. It comes before everything else: it waits for an answer.
 namespace Tools {
 
@@ -43,9 +43,9 @@ const struct ToolLiveActivity : ActivityProvider {
 
 const struct ControlTab : TabProvider {
     ControlTab() : TabProvider(Tab::Control, L"control") {}
-    bool Enabled(const Settings& settings) const override { return settings.controlCentre; }
+    bool Enabled(const Settings& settings) const override { return settings.controlCenter; }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
-        c.renderer.tools_.DrawControlCentre(c.state, rect, c.settings, c.now);
+        c.renderer.tools_.DrawControlCenter(c.state, rect, c.settings, c.now);
     }
     bool HidesDots() const override { return g_ui.page != ToolPage::kGrid; }
 } g_controlTab;

@@ -70,7 +70,7 @@ class View {
             });
         for (int i = 0; i <= count; ++i) {
             const Box segment = Cell(sw, count + 1, 1, i);
-            core_.AddHit(HitKind::Stat, i, segment.Inset(0.0f, -4.0f), 0, RenderCore::Round(segment.Centre(), segment.W() * 0.5f - 2.0f));
+            core_.AddHit(HitKind::Stat, i, segment.Inset(0.0f, -4.0f), 0, RenderCore::Round(segment.Center(), segment.W() * 0.5f - 2.0f));
         }
     }
 
@@ -164,7 +164,7 @@ class View {
         return most;
     }
 
-    // Where one of them is among the others. With a battery there are six, all alike; without, the first two are wider.
+    // Where one of them is among the others. With a battery, there are six, all alike; without, the first two are wider.
     static Box CellOf(int i, int count) {
         const bool six = count == kStats;
         const Box row = Box{kLeft, i < (six ? 3 : 2) ? 62.0f : 115.0f, kRight, i < (six ? 3 : 2) ? 110.0f : 163.0f};
@@ -203,10 +203,10 @@ class View {
         const float light = hover * (1.0f - 0.4f * press);
         if (light > 0.003f) core_.FillRound(cell.Inset(-8.0f, -3.0f), 12.0f, IslandUI::White(Fill::kCard * light * alpha));
         const auto name = [&](const Stat& of, float seen) {
-            if (seen > 0.003f) IslandUI::Text(ui, of.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Centre().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
+            if (seen > 0.003f) IslandUI::Text(ui, of.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
         };
         const auto value = [&](const Stat& of, float seen) {
-            if (seen > 0.003f) IslandUI::Text(ui, of.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Centre().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
+            if (seen > 0.003f) IslandUI::Text(ui, of.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
                                               DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
         };
         const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * SmoothStep01(known * 1.6f - 0.6f);
@@ -218,7 +218,7 @@ class View {
         Bar({cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar}, s.color, level, alpha, hover);
     }
 
-    // What was picked changed. From all of them one grows, and from one to another they change places.
+    // What was picked changed. From all of them, one grows, and from one to another they change places.
     void Choose(int tab, bool here, double now) {
         if (tab == tab_) return;
         if (tab > 0 && stat_ != tab) {
@@ -384,7 +384,7 @@ class View {
                 large(signOf(o.old->large), unitAt_.Before(), goes);
                 unit(o.old->unit, unitAt_.Before(), goes);
             }
-            // Among the others it can have another sign than here.
+            // Among the others, it can have another sign than here.
             const std::wstring small = signOf(o.s.value);
             if (small != sign) large(small, at, o.early);
             large(sign, at, comes * (small == sign ? 1.0f : o.late));
@@ -432,7 +432,7 @@ class View {
         if (of.state.empty()) return;
         const bool above = of.state == of.above;
         const float length = above ? IslandUI::WidthOf(ui, of.state, 12, DWRITE_FONT_WEIGHT_MEDIUM, true) : IslandUI::WidthOf(ui, of.state, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
-        core_.glyphs_.DrawBattery({-length - 14.0f, line.Centre().y - (above ? 18.0f : 0.0f)}, 19.0f, of.level, plugged, SystemColor::A(of.color, late));
+        core_.glyphs_.DrawBattery({-length - 14.0f, line.Center().y - (above ? 18.0f : 0.0f)}, 19.0f, of.level, plugged, SystemColor::A(of.color, late));
     }
 
     // The graph, between two lines. It unfolds from the bar. The battery has a large bar instead.

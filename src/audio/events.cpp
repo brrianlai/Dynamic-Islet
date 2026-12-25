@@ -20,7 +20,7 @@ Outcome Apply(AppState& app, OutputsListed&& e, double now) {
     return {.changed = true};
 }
 
-// While the slider is held it leads: echoes of its own earlier steps would pull it back.
+// While the slider is held, it leads: echoes of its own earlier steps would pull it back.
 Outcome Apply(AppState& app, VolumeReported&& e, double now) {
     AudioState& audio = app.audio.Edit();
     bool changed = audio.muted.Report(e.muted, now, kVolumePatience);

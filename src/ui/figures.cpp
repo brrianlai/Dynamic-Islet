@@ -6,7 +6,7 @@ namespace FigureUI {
 using namespace IslandUI;
 
 // A graph, so that one can bend into the next: how high the line and the area are at even steps from
-// left to right, in design pixels above the bottom of the band, and the line's colours from the bottom up.
+// left to right, in design pixels above the bottom of the band, and the line's colors from the bottom up.
 struct GraphShape {
     static constexpr int kSteps = 336, kColors = 21;
     float shift = 0.0f;   // its points sit this much of a step to the left, to stay on the same spots of a line that moves
@@ -14,7 +14,7 @@ struct GraphShape {
     std::array<D2D1_COLOR_F, kColors> colors{};
     float alpha = 0.0f, areaAlpha = 0.34f;   // alpha: 0 when there is none
 };
-// `t` of the way from one to the other, and `colored` for the colours. A graph with nothing before it rises from the bottom, and sinks when nothing
+// `t` of the way from one to the other, and `colored` for the colors. A graph with nothing before it rises from the bottom, and sinks when nothing
 // comes after it. `still`: it only fades.
 GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool still) {
     const auto borrow = [still](GraphShape& none, const GraphShape& other) {
@@ -151,7 +151,7 @@ float WaitsForUnit(float mix, bool longer, float seconds) {
     return std::max(0.0f, (mix - waits) / (1.0f - waits));
 }
 
-// The decimals of a large number that counts to one with others: "9" to "0.57". As part of the number they would come and go
+// The decimals of a large number that counts to one with others: "9" to "0.57". As part of the number, they would come and go
 // digit by digit, which looks jumpy. So only the whole number counts. The decimals before fade where they were, and the
 // new ones come up where they belong and count from .00.
 struct Decimals {
@@ -275,8 +275,8 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
     }
 }
 
-// A bar that unfolds into a graph of one colour, and folds up again. It is one shape all the way: the bar gets as thin as the
-// line while its colour runs on to the right, and only then bends. So the area comes to light under it as it rises.
+// A bar that unfolds into a graph of one color, and folds up again. It is one shape all the way: the bar gets as thin as the
+// line while its color runs on to the right, and only then bends. So the area comes to light under it as it rises.
 struct Unfolding {
     static constexpr float kBar = 4.0f, kLine = 2.0f, kSoft = 110.0f;
     float open = 1.0f;    // 0 the bar .. 1 the graph
@@ -292,7 +292,7 @@ struct Unfolding {
         return t * t * (2.0f - t);
     }
     float Run() const { return SmoothStep01(open / 0.65f); }
-    // Where the colour ends, and over how much before that it fades. A short one stays full at its start.
+    // Where the color ends, and over how much before that it fades. A short one stays full at its start.
     struct Fill { float end, soft; };
     Fill Colored(float width) const {
         const float soft = kSoft * SmoothStep01(open / 0.3f), run = Run();
@@ -344,7 +344,7 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
     if (const float left = u.track * (1.0f - SmoothStep01((u.Run() - 0.5f) * 2.0f)) * line; left > 0.003f) {
         if (ID2D1SolidColorBrush* b = ui.Color(White(left))) stroke(width, b);
     }
-    // At 0% there is no dot to start from: it comes along with the colour.
+    // At 0%, there is no dot to start from: it comes along with the color.
     const float ink = line * std::clamp(end / Unfolding::kBar, 0.0f, 1.0f);
     if (ink <= 0.003f) return;
     std::array<D2D1_GRADIENT_STOP, 9> stops;

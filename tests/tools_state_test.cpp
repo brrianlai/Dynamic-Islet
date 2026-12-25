@@ -94,7 +94,7 @@ void RemindersQueueUp() {
     CHECK(Saved(b.Send(Tools::ReminderSaved{0, b.now.unix + 60, L"a"})));
     b.Send(Tools::ReminderSaved{0, b.now.unix + 60, L""});
     CHECK(b.S().reminders[0].id != b.S().reminders[1].id);
-    CHECK(!b.Wait(60, false).changed && b.S().alerts.empty());   // the control centre is off
+    CHECK(!b.Wait(60, false).changed && b.S().alerts.empty());   // the control center is off
     CHECK(Rang(b.Wait(0), false) && b.S().alerts.size() == 2 && b.S().alerts[1].message == L"Reminder");
     const int64_t first = b.S().alerts[0].reminderId, second = b.S().alerts[1].reminderId;
     b.Send(Tools::ReminderDeleted{first});

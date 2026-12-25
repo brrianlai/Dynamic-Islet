@@ -57,7 +57,7 @@ PixelsRef IconPixels(HICON icon) {
     return PixelsRef(std::move(pixels));
 }
 
-// A bitmap of the shell's. Some are premultiplied already, and some aren't: those have a colour that is stronger than its
+// A bitmap of the shell's. Some are premultiplied already, and some aren't: those have a color that is stronger than its
 // alpha somewhere. One without any transparency has nothing there at all.
 PixelsRef BitmapPixelsOf(HBITMAP bitmap) {
     BITMAP is = {};

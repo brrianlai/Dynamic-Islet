@@ -6,7 +6,7 @@ class WheelSteps {
    public:
     // +1 up, -1 down, or 0 while there isn't enough for a step.
     int Take(int delta, ULONGLONG now) {
-        // After a pause or the other way round it starts anew.
+        // After a pause or the other way round, it starts anew.
         if (now - lastAt_ > kWheelRestMs || (sum_ != 0 && (delta > 0) != (sum_ > 0))) sum_ = 0;
         lastAt_ = now;
         sum_ += delta;

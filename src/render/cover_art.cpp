@@ -1,4 +1,4 @@
-// The cover, the app's icon on it, and the colours the island takes from it.
+// The cover, the app's icon on it, and the colors the island takes from it.
 class CoverArt {
    public:
     explicit CoverArt(Canvas& canvas) : canvas_(canvas) {}
@@ -6,7 +6,7 @@ class CoverArt {
     void StepAccent(const AppState& state) {
         // The accent follows the album art (already contrast-corrected when the
         // art was decoded), and falls back to a neutral cyan with nothing playing.
-        const auto [targetAccent, targetAccent2] = state.media->art ? state.media->art->colours : CoverColours{};
+        const auto [targetAccent, targetAccent2] = state.media->art ? state.media->art->colors : CoverColors{};
 
         // They ease over to the new cover's. The first ones are simply there, so nothing fades in from the default at the start.
         if (!accentKnown_) {
@@ -24,7 +24,7 @@ class CoverArt {
             currentAccent2_.b += (targetAccent2.b - currentAccent2_.b) * k;
             currentAccent2_.a = 1.0f;
 
-            // The fade only moves when a frame is drawn, so keep drawing until the colours arrive.
+            // The fade only moves when a frame is drawn, so keep drawing until the colors arrive.
             auto apart = [](const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) {
                 return std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b) > 0.006f;
             };
@@ -308,7 +308,7 @@ class CoverArt {
         if (brush) canvas_.target_->FillEllipse(D2D1::Ellipse(center, radius, radius), brush.Get());
     }
 
-    CoverColours Colours() const { return {currentAccent_, currentAccent2_}; }
+    CoverColors Colors() const { return {currentAccent_, currentAccent2_}; }
     CoverStack badges_;                                       // the app's icon on the cover changes the same way
     std::unordered_map<uint64_t, BadgeImage> badgeImages_;
     Presence badgeSeen_;
@@ -316,9 +316,9 @@ class CoverArt {
     std::unordered_map<uint64_t, CoverImage> coverImages_;   // the covers in covers_, by generation
     ComPtr<ID2D1Bitmap> mediaSourceIconBitmap_;
     uint64_t mediaSourceIconGeneration_ = 0;
-    // The accent colours, on their way from the last cover's to this one's (StepAccent).
-    D2D1_COLOR_F currentAccent_ = CoverColours{}.accent;
-    D2D1_COLOR_F currentAccent2_ = CoverColours{}.accent2;
+    // The accent colors, on their way from the last cover's to this one's (StepAccent).
+    D2D1_COLOR_F currentAccent_ = CoverColors{}.accent;
+    D2D1_COLOR_F currentAccent2_ = CoverColors{}.accent2;
     bool         accentKnown_ = false;
     static constexpr float kArtPausedScale = 0.86f;
     // Cover scale, 1 playing and kArtPausedScale paused. Stepped once a frame by the shared art pass, and read by

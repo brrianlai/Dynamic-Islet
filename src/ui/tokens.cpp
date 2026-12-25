@@ -1,6 +1,6 @@
 // Named values: what the views fill, tint and move with. Views use these instead of numbers of their own.
 
-// White over the island's black, by what it is for. Over it they are Apple's greys for a dark surface.
+// White over the island's black, by what it is for. Over it, they are Apple's grays for a dark surface.
 namespace Fill {
     constexpr float kCard = 0.11f;      // Gray 6: cards, chips, fields, arrows, the weather switch
     constexpr float kButton = 0.173f;   // Gray 5: round buttons and tiles, slider tracks
@@ -84,4 +84,6 @@ namespace Fades {
     constexpr FadeTime kDim{0.40f};            // a line that has been sung
     constexpr FadeTime kRow{0.35f};            // reminders that are done
     constexpr FadeTime kHint{0.80f, 0.60f};    // a hint that was loud calms down
+    constexpr FadeTime kIdle{1.20f};           // the whole island, once nobody is there
+    constexpr FadeTime kBack{0.20f};           // and when they are back
 }

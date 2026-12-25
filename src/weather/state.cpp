@@ -122,7 +122,7 @@ struct Failed { unsigned revision = 0; };
 struct Awake {};                           // back from sleep
 using Event = std::variant<Reset, Fetched, Failed, Awake>;
 
-// How long to wait after so many failures. After sleep the network takes a few seconds, so that starts sooner. Otherwise
+// How long to wait after so many failures. After sleep, the network takes a few seconds, so that starts sooner. Otherwise,
 // it asks less often each time: wttr.in is a free community service, and asking too much is one of the reasons it stops
 // answering.
 int RetryMs(size_t failures, bool awake) {
@@ -151,7 +151,7 @@ std::vector<int> ParseTabs(std::wstring_view text) {
 
 // module.cpp
 void Start();
-void SettingsChanged();   // the city, the unit, or whether there is weather at all
+void SettingsChanged();   // another city or unit, or the weather was turned on
 void Woke();              // the PC was asleep
 void InSight();           // the full-screen app is gone
 void Refresh();           // asks for the weather now

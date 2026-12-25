@@ -65,7 +65,7 @@ class CalendarView {
         for (int day = 1; day <= month.days; ++day) {
             const int at = month.first + day - 1, x = at % 7;
             const Box cell = month.Cell(x, 2 + at / 7);
-            if (day == today) core_.FillCircle(cell.Centre(), std::min(month.column, month.row) * 0.5f - 0.5f, SystemColor::kRed);
+            if (day == today) core_.FillCircle(cell.Center(), std::min(month.column, month.row) * 0.5f - 0.5f, SystemColor::kRed);
             IslandUI::Text(ui, std::to_wstring(day), kMonthDayPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, cell, day == today ? IslandUI::White(1.0f) : ink(x), DWRITE_TEXT_ALIGNMENT_CENTER);
         }
     }

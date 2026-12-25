@@ -19,12 +19,13 @@ class TabStrip {
         canvas_.tabAnimating_ = tabPos_.Moving();
         if (!canvas_.tabAnimating_) {
             standIn_ = kNone;
+            const Canvas::OnPage page(canvas_, static_cast<int>(tabs[tabIdx]));
             drawTab(tabs[tabIdx]);
             return;
         }
         if (!tabLayer_) canvas_.target_->CreateLayer(&tabLayer_);
         const auto draw = [&](int place) {
-            if ((place >= 0 && place < count) || place == standIn_) DrawPage(rect, static_cast<float>(place) - tabPos_, [&] { drawTab(TabAt(place)); });
+            if ((place >= 0 && place < count) || place == standIn_) DrawPage(rect, TabAt(place), static_cast<float>(place) - tabPos_, drawTab);
         };
         // The nearer one last, on top.
         const int upper = static_cast<int>(std::floor(tabPos_)), nearer = tabPos_ - static_cast<float>(upper) < 0.5f ? upper : upper + 1;
@@ -38,7 +39,7 @@ class TabStrip {
     // Vertical page dots on the right edge, like a widget stack: equal
     // round dots, the current page white and the rest dim. Brightness follows
     // the carousel spring, so mid-swipe it cross-fades between the two pages.
-    // They fade away when nothing has happened for a few seconds, and inside a page of the control centre, which has
+    // They fade away when nothing has happened for a few seconds, and inside a page of the control center, which has
     // its own way back.
     static bool HidesDots(const Settings& settings) {
         const TabProvider* tab = ProviderFor(CurrentTab(settings));
@@ -65,7 +66,7 @@ class TabStrip {
         if (dotsShown_.To(awake && !hide ? 1.0f : 0.0f, awake ? Springs::kChange : Springs::kRest) < 0.01f) return;
         constexpr float kDotR = 2.25f;
         constexpr float kPitch = 8.5f;
-        constexpr float kEdgeInset = 9.0f; // dot centre from the island edge
+        constexpr float kEdgeInset = 9.0f; // dot center from the island edge
         const float dotX = rect.right - kEdgeInset;
         const float startY = (rect.top + rect.bottom) * 0.5f - kPitch * (dotCount_ - 1.0f) * 0.5f;
         const int left = standIn_ == kNone ? kNone : FindTab(tabs_, leaving_);
@@ -120,22 +121,23 @@ class TabStrip {
     }
     // `away`: how far from the middle it is, in pages; below if it is more than 0.
     template <typename DrawFn>
-    void DrawPage(const D2D1_RECT_F& rect, float away, const DrawFn& draw) {
+    void DrawPage(const D2D1_RECT_F& rect, Tab tab, float away, const DrawFn& drawTab) {
         const float gone = SmoothStep01(std::fabs(away));
         const float alpha = std::pow(1.0f - gone, 1.4f);   // a little fainter half way, so two texts never mix
         if (alpha <= 0.004f) return;
         // Full size a little before it stops, so its letters take their last height while they still move (TextCache::CleanScale).
         const float scale = 1.0f - (ReduceMotion() ? 0.0f : 0.035f) * std::max(0.0f, (gone - 0.02f) / 0.98f);
-        const D2D1_POINT_2F centre = {(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f};
+        const D2D1_POINT_2F center = {(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f};
         const float down = away * Shift(34.0f);
-        const float middle = canvas_.ToClient(centre.x, centre.y).y, moved = canvas_.ToClient(centre.x, centre.y + down).y;
+        const float middle = canvas_.ToClient(center.x, center.y).y, moved = canvas_.ToClient(center.x, center.y + down).y;
         const TextCache::Ahead rest({middle - moved / scale, 1.0f / scale}, true);
-        const Transformed placed(canvas_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale, centre) * D2D1::Matrix3x2F::Translation(0.0f, down));
+        const Transformed placed(canvas_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale, center) * D2D1::Matrix3x2F::Translation(0.0f, down));
+        const Canvas::OnPage page(canvas_, static_cast<int>(tab), alpha);
         const bool fades = alpha < 0.995f && tabLayer_;
         if (fades) {
             canvas_.target_->PushLayer(D2D1::LayerParameters(rect, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), tabLayer_.Get());
         }
-        draw();
+        drawTab(tab);
         if (fades) canvas_.target_->PopLayer();
     }
     static constexpr int kNone = -100;

@@ -66,15 +66,17 @@ src/util/color.cpp
 src/platform/files.cpp
 src/platform/apps.cpp
 src/platform/monitors.cpp
+src/platform/last_input.cpp
 src/platform/foreground.cpp
 src/platform/power.cpp
 generated/read_settings.cpp
 src/core/time_zones.cpp
+src/net/http.cpp
 src/core/settings_load.cpp
 src/platform/snipping_tool.cpp
 src/platform/watchers.cpp
 src/window/stage.cpp
-src/platform/cover_colours.cpp
+src/platform/cover_colors.cpp
 src/platform/images.cpp
 src/platform/app_icons.cpp
 src/media/known_players.cpp
@@ -85,7 +87,6 @@ src/media/session_task.cpp
 src/alerts/notifications.cpp
 src/alerts/open_app.cpp
 src/audio/spectrum.cpp
-src/net/http.cpp
 src/weather/wttr.cpp
 src/lyrics/parse.cpp
 src/lyrics/cache_entry.cpp
@@ -118,6 +119,7 @@ src/render/scrolling_text.cpp
 src/render/cover_art.cpp
 src/render/wave_bars.cpp
 src/render/render_core.cpp
+src/render/pill_slot.cpp
 src/render/page_turn.cpp
 src/ui/figures.cpp
 src/clock/calendar_view.cpp

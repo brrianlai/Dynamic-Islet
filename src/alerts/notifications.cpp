@@ -35,7 +35,7 @@ typedef NTSTATUS(NTAPI* PFN_NtQueryWnfStateData)(
 );
 
 constexpr ULONG64 kWnfQuietHoursActiveProfileChanged = 0xD83063EA3BF1C75ULL;
-// A notification was sent, and the ones in the notification centre changed.
+// A notification was sent, and the ones in the notification center changed.
 constexpr ULONG64 kWnfToastPublished = 0xD83063EA3BD0035ULL, kWnfNotifications = 0xD83063EA3BC1035ULL;
 std::atomic<bool> g_toastEvents{false};   // Windows says when one arrives
 

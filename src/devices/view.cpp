@@ -64,7 +64,7 @@ class View {
             const bool present = states[i] >= 0, known = present || !devices.read;   // not known yet it isn't dimmed as if there were none
             const float on = std::clamp<float>(on_[i], 0.0f, 1.0f);
             const Box row = Cell(rows, 1, 3, i, 0.0f);
-            const D2D1_POINT_2F round{row.left + 21.0f, row.Centre().y};
+            const D2D1_POINT_2F round{row.left + 21.0f, row.Center().y};
             const float lit = present ? Hover(i) + 0.4f * Press(i) : 0.0f;
             if (lit > 0.003f) core_.FillRound(row, kRadius - kInset, IslandUI::White(Fill::kHover * lit));
 
@@ -79,7 +79,7 @@ class View {
             static constexpr const wchar_t* kNames[3] = {L"Wi-Fi", L"Bluetooth", L"Microphone"};
             // The microphone has a menu, and the arrow that says so, as far from its card's edge as the sound's.
             const bool menu = i == kMic && present;
-            const D2D1_POINT_2F arrow{left.right - kArrowIn, row.Centre().y};
+            const D2D1_POINT_2F arrow{left.right - kArrowIn, row.Center().y};
             const Box words{row.left + 44.0f, row.top, menu ? arrow.x - 7.0f : row.right - 6.0f, row.bottom};
             IslandUI::Text(ui, kNames[i], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Moved(0.0f, -7.5f), IslandUI::White(known ? Ink::kPrimary : 0.45f));
             const std::wstring status = i == kWifi ? connected(states[i], devices.wifiName) : i == kBluetooth ? connected(states[i], devices.bluetoothName)
@@ -114,7 +114,7 @@ class View {
         const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f));
         const Box says = Box{soundHead.left + name + 8.0f, soundHead.top, soundHead.right - 10.0f, soundHead.bottom}.Moved(0.0f, drop);
         DrawStatus(ui, kSound, device(muted, audio.outputs.Name(), L"No output"), muted, says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
-        DrawChevron({sound.right - kArrowIn, soundHead.Centre().y + drop}, quiet);
+        DrawChevron({sound.right - kArrowIn, soundHead.Center().y + drop}, quiet);
         core_.AddHit(HitKind::Toggle, kSound, output, 0, RenderCore::Whole(output, output.H() * 0.5f));
         const float size = 1.0f - PointerMotion::kSink * Press(kMute);
         DrawSlider(ui, kVolume, volume, loud, 0.93f - 0.54f * dim, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
@@ -133,7 +133,7 @@ class View {
 
     // The icon on a slider, clear of its round end, and how far the fill reaches: at 0 it still goes all the way round the icon.
     static constexpr float kIconIn = 14.0f;
-    static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Centre().y}; }
+    static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Center().y}; }
     static float FillTo(const Box& track, float level) { return track.left + 2.0f * kIconIn + (track.W() - 2.0f * kIconIn) * level; }
     // A capsule that fills from the left, with its icon at that end and the level in figures at the other, as far in. The figures
     // are light on the empty part and dark on the fill, also when it ends in the middle of one.
@@ -205,14 +205,14 @@ class View {
     static constexpr float kPxPerUnit = kIcon / 24.0f, kBluetoothPxPerUnit = 0.26f;
 
     struct ToggleGlyph {
-        ComPtr<ID2D1Geometry> base;        // in SVG units about its centre, y down
+        ComPtr<ID2D1Geometry> base;        // in SVG units about its center, y down
         D2D1_POINT_2F s0{}, s1{};          // the slash's ends, same space
         float half = 0.0f, gap = 0.0f;
         float cutT = -1.0f;                // the slash progress `cut` was made for
         ComPtr<ID2D1PathGeometry> cut;     // base minus the slash's gap at cutT
     };
     ToggleGlyph glyphs_[3];
-    ComPtr<ID2D1Geometry> wifiBars_[4];   // the middle arc, the inner one, the outer one and the dot, about the whole icon's centre
+    ComPtr<ID2D1Geometry> wifiBars_[4];   // the middle arc, the inner one, the outer one and the dot, about the whole icon's center
 
     // The arcs the signal doesn't reach are dimmed.
     void DrawWifiBars(D2D1_POINT_2F c, int lit) {
@@ -267,7 +267,7 @@ class View {
     }
 
     // Icon i (0 Wi-Fi, 1 Bluetooth, 2 microphone) at c. As
-    // `slash` goes 0 -> 1 the slash draws across from the top left, cutting its gap
+    // `slash` goes 0 -> 1, the slash draws across from the top left, cutting its gap
     // through the glyph as it goes.
     void DrawToggleGlyph(int i, D2D1_POINT_2F c, float alpha, float slash, float size) {
         const float scale = (i == 1 ? kBluetoothPxPerUnit : kPxPerUnit) * size;

@@ -18,7 +18,7 @@ class LiveView : ToolPart {
         const float cy = (rect.top + rect.bottom) * 0.5f;
         const float left = rect.left + 20.0f;
         IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
-        // Once the timer is over the pill keeps its last look while it leaves.
+        // Once the timer is over, the pill keeps its last look while it leaves.
         const LiveTool tool = LiveToolNow(tools);
         const bool live = tool != LiveTool::None;
         if (live) {
@@ -69,7 +69,7 @@ class LiveView : ToolPart {
         const auto on = [scale](float v, float mid) { return mid + (v - mid) * scale; };
         const float px = BubbleSize(text), smallW = kit_.WidthOfTime(ui, text, px, true) + kit_.RaisedWidth(ui, smallTail, px);
         OnItsWay(ui, text, smallTail, bigTail,
-                 {on(bubble.right - kBubbleRight - smallW, bubbleMid.x), on(bubble.Centre().y, bubbleMid.y), px, SystemColor::A(SystemColor::kOrange, paused ? 0.65f : 1.0f)},
+                 {on(bubble.right - kBubbleRight - smallW, bubbleMid.x), on(bubble.Center().y, bubbleMid.y), px, SystemColor::A(SystemColor::kOrange, paused ? 0.65f : 1.0f)},
                  {on(card.left + kPage.left - 2.0f, cardMid.x), on(card.top + kTimeY, cardMid.y), kit_.BigSize(ui, text, bigTail),
                   SystemColor::A(SystemColor::kOrange, paused ? 0.65f : 1.0f)}, way, scale, true, floor);
     }

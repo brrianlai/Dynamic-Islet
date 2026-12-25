@@ -24,7 +24,7 @@ void SomebodyElsesSongIsNotIt() {
     CHECK(!Pick(R"([{"trackName": "Night Bus", "artistName": "Other People", "duration": 200, "syncedLyrics": "[00:01.00] theirs"}])"));
     CHECK(Pick(theirs, L"Night Bus", L"Other People"));   // who sings along with them doesn't matter
     CHECK(!Pick(theirs, L"Night Bus", L""));              // nobody knows whose it is
-    // A title with the artist in it is enough. Otherwise there is nothing to ask.
+    // A title with the artist in it is enough. Otherwise, there is nothing to ask.
     const auto asked = [](const wchar_t* title) { return Lyrics::Questions({title, L"", L"", 199}, Lyrics::Cleaned({title, L"", L"", 199})); };
     const auto questions = asked(L"Other People - Night Bus");
     CHECK(questions.size() == 2 && questions[0].exact && questions[1].sure);
@@ -63,7 +63,7 @@ void NamesAreCleaned() {
              {L"Song (feat. X) - Remastered 2011 | Channel", L"Song"}, {L"Song [Official Video](Live)", L"Song"}, {L"Song (Reprise)", L"Song (Reprise)"},
              {L"One - Two", L"One - Two"}, {L" - Live", L"- Live"}, {L"Song (unclosed", L"Song (unclosed"}, {L"(Live) Song", L"Song"}, {L"(Live)", L""},
              {L"Night Fever (Stayin' Alive)", L"Night Fever (Stayin' Alive)"}, {L"Song (Credits)", L"Song (Credits)"}, {L"Song (Dancing with Myself)", L"Song (Dancing with Myself)"},
-             {L"Song (with X) [Remixed]", L"Song"}, {L"Song - From \"Film\"", L"Song"}, {L"Song (Official Music Video) [4K]", L"Song"}, {L"Song (2011 Remaster)", L"Song"}}) {
+             {L"Song (with X) [Remixed]", L"Song"}, {L"Song - From \"Film\"", L"Song"}, {L"Song (Official Music Video) [4K]", L"Song"}, {L"Song (2011 Remaster)", L"Song"}, {L"Song (Visualizer)", L"Song"}, {L"Song (Visualiser)", L"Song"}}) {
         CHECK(CleanTitle(name) == clean);
     }
     for (const auto& [name, main] : std::vector<std::pair<const wchar_t*, const wchar_t*>>{

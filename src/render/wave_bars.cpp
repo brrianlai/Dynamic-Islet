@@ -5,11 +5,11 @@ class WaveBars {
 
     // Audio bars: thin capsules that rise and fall independently with
     // the music (one frequency band each, low to high), tinted left to right with
-    // two colours from the cover. Quiet bars shrink to round dots.
-    // Paused, the bars settle to grey dots, and the cover's colours ease back on play.
+    // two colors from the cover. Quiet bars shrink to round dots.
+    // Paused, the bars settle to gray dots, and the cover's colors ease back on play.
     // `closed`: on the closed island.
-    void Draw(bool playing, const CoverColours& colours, D2D1_RECT_F rect, bool closed = false) {
-        const auto& [first, second] = colours;
+    void Draw(bool playing, const CoverColors& colors, D2D1_RECT_F rect, bool closed = false) {
+        const auto& [first, second] = colors;
         const bool here = specSeen_.Here();
         const float dt = g_frame.real;   // the music's own pace
         const float w = rect.right - rect.left;
@@ -61,6 +61,6 @@ class WaveBars {
     Canvas& canvas_;
     static constexpr int kWaveBars = 16;
     float waveBarLevel_[kWaveBars] = {};
-    float spectrumPlay_ = 0.0f;   // 1 playing, 0 paused; eases the bars' colour and height
+    float spectrumPlay_ = 0.0f;   // 1 playing, 0 paused; eases the bars' color and height
     Presence     specSeen_;
 };

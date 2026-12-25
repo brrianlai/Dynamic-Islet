@@ -10,7 +10,7 @@ struct MediaPillMetrics {
 
 // Collapsed-pill lyrics
 //
-// Width of the collapsed media pill while it carries a lyric line and no clock (content px). With the clock it takes
+// Width of the collapsed media pill while it carries a lyric line and no clock (content px). With the clock, it takes
 // the expanded island's width instead.
 constexpr float kCollapsedLyricsWidth = 320.0f;
 
@@ -25,7 +25,7 @@ double PillTitleEnds(const AppState& state, const Settings& settings, float over
 }
 
 // What the collapsed pill says between the cover and the waveform. A new song shows its title for a moment, then the
-// lyrics if there are any. Otherwise the title leaves too, unless the settings keep it. A title that runs `overflow`
+// lyrics if there are any. Otherwise, the title leaves too, unless the settings keep it. A title that runs `overflow`
 // px past its room stays until it has scrolled by, within reason, and so does one whose lyrics are being looked up.
 enum class PillText { None, Title, Lyrics };
 PillText PillTextNow(const AppState& state, const Settings& settings, float overflow, double now) {

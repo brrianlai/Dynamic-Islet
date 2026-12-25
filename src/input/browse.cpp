@@ -52,7 +52,7 @@ void PutKeysOn(const HitRegion& to) {
     g_store.keys.on = Spot{to.kind, to.index};
     if (to.kind == HitKind::Tool) Tools::BringIntoSight(to.index);
 }
-// Round and round. With nowhere to come from it begins at the first, or going back at the last.
+// Round and round. With nowhere to come from, it begins at the first, or going back at the last.
 void StepKeyFocus(int by) {
     const std::vector<HitRegion> stops = KeyStops();
     if (stops.empty() || !KeysMoveNow()) return;

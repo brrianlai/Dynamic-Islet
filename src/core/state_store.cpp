@@ -25,7 +25,7 @@ void PostEvent(StateEvent event) {
         first = StateStore::events.empty();
         StateStore::events.push_back(std::move(event));
     }
-    // One message wakes the window thread for the whole batch. Before the window exists there is
+    // One message wakes the window thread for the whole batch. Before the window exists, there is
     // nobody to wake: its loop looks here on its first pass.
     if (HWND hwnd = first ? g_hwnd.load() : nullptr) PostMessageW(hwnd, WM_APP_STATE_EVENTS, 0, 0);
 }
@@ -80,7 +80,7 @@ void ApplyAll(std::vector<StateEvent> batch) {
 
     if (total.newTrack) {
         const auto settings = CurrentSettings();
-        // Music starting from nothing, or a song the island opens by itself to show, brings the player up. Otherwise
+        // Music starting from nothing, or a song the island opens by itself to show, brings the player up. Otherwise,
         // the island stays on the tab it was left on.
         if (!g_store.view.pinnedExpanded.load() && (!hadMedia || settings->mediaAutoExpand)) ShowPlayerTab();
         if (settings->mediaAutoExpand) total.wake = Wake::Pop;

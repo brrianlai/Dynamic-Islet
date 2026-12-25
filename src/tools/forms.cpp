@@ -82,7 +82,7 @@ struct ToolForm {
     bool carried = false;        // the keys came here by themselves, when the number before was complete
     bool unsent = false;         // a new reminder that is neither saved nor given up
     int offered = -1;            // the time of day it came with, in minutes, or -1
-    bool dayPicked = false;      // by hand. Until then it is the next one on which the time is still to come
+    bool dayPicked = false;      // by hand. Until then, it is the next one on which the time is still to come
     bool use12 = false, pm = false;
     double refusedAt = -10.0;    // Enter was pressed with nothing to start or save: the fields shake
     SYSTEMTIME picking{};        // the day the date picker is on; its month is the one shown
@@ -138,7 +138,7 @@ struct ToolForm {
         at.wSecond = at.wMilliseconds = 0;
         return UnixFromLocal(at) > now ? at : AddDays(at, 1);
     }
-    // Until a day is picked by hand it goes along with the time. Halfway through a number that isn't known yet.
+    // Until a day is picked by hand, it goes along with the time. Halfway through a number that isn't known yet.
     void Settle() {
         if (!ForReminder() || dayPicked || Waiting()) return;
         day = DayFor(HourOfDay(), std::min(minutes.Value(), 59), UnixNowSeconds());
@@ -326,7 +326,7 @@ void OpenDatePicker() {
     g_form.Tidy();
     g_form.picking = EarlierDay(g_form.day, Today()) ? Today() : g_form.day;
     g_ui.page = ToolPage::kDatePicker;
-    g_form.focus = ToolHit::kDayLabel;   // where the keys go again afterwards
+    g_form.focus = ToolHit::kDayLabel;   // where the keys go again afterward
     g_form.pickerFocus = ToolHit::kDayFirst;
     g_form.pickingByKeys = false;
     IslandKeys::Take();
@@ -409,7 +409,7 @@ void SwapHalf() {
 void RunToolHit(int id, const Settings& settings);
 
 void FormChar(wchar_t c);
-// A whole time at once: "3:30 PM", "17:05". For the timer "4:05" is minutes and seconds. Anything else changes nothing.
+// A whole time at once: "3:30 PM", "17:05". For the timer, "4:05" is minutes and seconds. Anything else changes nothing.
 void PasteTime(const std::wstring& pasted) {
     std::vector<int> numbers;
     for (size_t i = 0; i < pasted.size();) {
@@ -670,7 +670,7 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 
 // Clicks
 //
-// A tap on a control centre button or an alert's button. Runs on the window thread (it owns the window).
+// A tap on a control center button or an alert's button. Runs on the window thread (it owns the window).
 void RunToolHit(int id, const Settings& settings) {
     using namespace ToolHit;
     auto in = [id](int first, int count) { return id >= first && id < first + count; };

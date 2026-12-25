@@ -16,7 +16,7 @@ class StopwatchPage : ToolPart {
         kit_.CardButton(ToolHit::kSwStart, card, lit, runs, live);
     }
     static std::wstring Laps(size_t count) { return std::format(L"{} laps", count); }   // with the one being timed, so two or more
-    // Under a minute only the seconds.
+    // Under a minute, only the seconds.
     static std::wstring LapTime(ToolMs ms) {
         return ms < std::chrono::minutes(1) ? std::format(L"{}.{}", ms.count() / 1000, Hundredths(ms)) : FormatDuration(ms, true);
     }

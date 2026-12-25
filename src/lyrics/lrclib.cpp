@@ -145,7 +145,7 @@ bool IsOver(const Wanted& song) {
     const auto state = CurrentState();
     return state->media->title != song.title || state->media->artist != song.artist;
 }
-// `get` asks one question. Between two of them it looks whether anybody still wants to know: the next song waits for this.
+// `get` asks one question. Between two of them, it looks whether anybody still wants to know: the next song waits for this.
 using Get = Task<HttpResult> (*)(std::wstring path);
 Task<HttpResult> GetFromLrclib(std::wstring path) { co_return co_await HttpGet(L"lrclib.net", std::move(path)); }
 Task<Answer> AskAll(Wanted playing, Get get) {

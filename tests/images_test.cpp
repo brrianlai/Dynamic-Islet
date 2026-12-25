@@ -1,14 +1,14 @@
-// Tests for src/platform/images.cpp and src/core/pixels.cpp: covers of every size, and the colours taken from them
+// Tests for src/platform/images.cpp and src/core/pixels.cpp: covers of every size, and the colors taken from them
 // (see build/build.py --test).
 
-// A PNG of that size, each pixel (blue, green, red, alpha) from `colour`.
-template <typename Colour>
-std::vector<uint8_t> Png(UINT width, UINT height, Colour&& colour) {
+// A PNG of that size, each pixel (blue, green, red, alpha) from `color`.
+template <typename Color>
+std::vector<uint8_t> Png(UINT width, UINT height, Color&& color) {
     std::vector<uint8_t> bgra;
     bgra.reserve(static_cast<size_t>(width) * height * 4);
     for (UINT y = 0; y < height; ++y)
         for (UINT x = 0; x < width; ++x)
-            for (uint8_t c : std::array<uint8_t, 4>(colour(x, y))) bgra.push_back(c);
+            for (uint8_t c : std::array<uint8_t, 4>(color(x, y))) bgra.push_back(c);
     ComPtr<IWICImagingFactory> wic;
     ComPtr<IWICBitmapEncoder> encoder;
     ComPtr<IWICBitmapFrameEncode> frame;
@@ -33,7 +33,7 @@ std::vector<uint8_t> Png(UINT width, UINT height, Colour&& colour) {
     return bytes;
 }
 using Pixel = std::array<uint8_t, 4>;
-constexpr Pixel kRed{30, 30, 220, 255}, kBlue{220, 80, 30, 255}, kGrey{120, 120, 120, 255};
+constexpr Pixel kRed{30, 30, 220, 255}, kBlue{220, 80, 30, 255}, kGray{120, 120, 120, 255};
 
 void BigCoversAreShown() {
     BitmapPixels p;
@@ -51,7 +51,7 @@ void SmallPicturesStayAsTheyAre() {
     CHECK(DecodeImage(Png(50, 20, [](UINT x, UINT) { return x < 25 ? kRed : kBlue; }), kCoverSide, &p));
     CHECK(p.width == 50 && p.height == 20 && p.bgra[24 * 4 + 2] == 220 && p.bgra[25 * 4 + 2] == 30);
 }
-void ClearEdgesDontBleed() {   // a clear pixel may have any colour: it must not show when the picture gets smaller
+void ClearEdgesDontBleed() {   // a clear pixel may have any color: it must not show when the picture gets smaller
     BitmapPixels p;
     CHECK(DecodeImage(Png(1024, 1024, [](UINT x, UINT) { return x < 512 ? kRed : Pixel{255, 255, 255, 0}; }), 100, &p));
     bool bled = false;
@@ -69,23 +69,23 @@ void BrokenPicturesAreNone() {
 bool Near(D2D1_COLOR_F c, float r, float g, float b) {
     return std::fabs(c.r - r) < 0.12f && std::fabs(c.g - g) < 0.12f && std::fabs(c.b - b) < 0.12f;
 }
-CoverColours ColoursOf(const std::vector<uint8_t>& png) {
+CoverColors ColorsOf(const std::vector<uint8_t>& png) {
     BitmapPixels p;
     CHECK(DecodeImage(png, kCoverSide, &p));
-    return SampleCoverColours(p);
+    return SampleCoverColors(p);
 }
-void TheVividColourWins() {   // over more of a dull one
-    const CoverColours c = ColoursOf(Png(200, 200, [](UINT x, UINT) { return x < 60 ? kRed : Pixel{120, 140, 160, 255}; }));
+void TheVividColorWins() {   // over more of a dull one
+    const CoverColors c = ColorsOf(Png(200, 200, [](UINT x, UINT) { return x < 60 ? kRed : Pixel{120, 140, 160, 255}; }));
     CHECK(Near(c.accent, 220 / 255.0f, 30 / 255.0f, 30 / 255.0f));
     CHECK(Near(c.accent2, 160 / 255.0f, 140 / 255.0f, 120 / 255.0f));
 }
-void GreyCoversKeepTheUsualColours() {
-    const CoverColours c = ColoursOf(Png(64, 64, [](UINT, UINT) { return kGrey; })), usual;
+void GrayCoversKeepTheUsualColors() {
+    const CoverColors c = ColorsOf(Png(64, 64, [](UINT, UINT) { return kGray; })), usual;
     CHECK(Near(c.accent, usual.accent.r, usual.accent.g, usual.accent.b) && Near(c.accent2, usual.accent2.r, usual.accent2.g, usual.accent2.b));
 }
-void ColoursDontDependOnTheSize() {
+void ColorsDontDependOnTheSize() {
     const auto halves = [](UINT side) { return Png(side, side, [side](UINT x, UINT) { return x < side / 2 ? kRed : kBlue; }); };
-    const CoverColours small = ColoursOf(halves(100)), big = ColoursOf(halves(2400));
+    const CoverColors small = ColorsOf(halves(100)), big = ColorsOf(halves(2400));
     CHECK(Near(big.accent, small.accent.r, small.accent.g, small.accent.b));
 }
 
@@ -133,11 +133,11 @@ void IconsKeepTheirSoftEdges() {
     constexpr int kSide = 32;
     BITMAPINFO bi = {{.biSize = sizeof(BITMAPINFOHEADER), .biWidth = kSide, .biHeight = -kSide, .biPlanes = 1, .biBitCount = 32}};
     void* bits = nullptr;
-    const wil::unique_hbitmap colour(CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0));
+    const wil::unique_hbitmap color(CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0));
     std::fill_n(static_cast<uint32_t*>(bits), kSide * kSide, 0x80FFFFFFu);   // half see-through white
     const std::vector<uint8_t> none(kSide * kSide / 8);
     const wil::unique_hbitmap mask(CreateBitmap(kSide, kSide, 1, 1, none.data()));
-    ICONINFO info = {.fIcon = TRUE, .hbmMask = mask.get(), .hbmColor = colour.get()};
+    ICONINFO info = {.fIcon = TRUE, .hbmMask = mask.get(), .hbmColor = color.get()};
     const wil::unique_hicon icon(CreateIconIndirect(&info));
     const PixelsRef p = IconPixels(icon.get());
     CHECK(p && std::abs(p->bgra[3] - 128) <= 1 && std::abs(p->bgra[0] - 128) <= 1 && std::abs(p->bgra[2] - 128) <= 1);
@@ -148,9 +148,9 @@ void OldIconsKeepTheirBlack() {
     constexpr int kSide = 32;
     std::vector<uint8_t> mask(kSide * kSide / 8), black(kSide * kSide * 4);
     for (size_t i = mask.size() / 2; i < mask.size(); ++i) mask[i] = 0xFF;   // the lower half is see-through
-    const wil::unique_hbitmap holes(CreateBitmap(kSide, kSide, 1, 1, mask.data())), colour(CreateCompatibleBitmap(wil::GetDC(nullptr).get(), kSide, kSide));
-    SetBitmapBits(colour.get(), static_cast<DWORD>(black.size()), black.data());
-    ICONINFO info = {.fIcon = TRUE, .hbmMask = holes.get(), .hbmColor = colour.get()};
+    const wil::unique_hbitmap holes(CreateBitmap(kSide, kSide, 1, 1, mask.data())), color(CreateCompatibleBitmap(wil::GetDC(nullptr).get(), kSide, kSide));
+    SetBitmapBits(color.get(), static_cast<DWORD>(black.size()), black.data());
+    ICONINFO info = {.fIcon = TRUE, .hbmMask = holes.get(), .hbmColor = color.get()};
     const wil::unique_hicon icon(CreateIconIndirect(&info));
     const PixelsRef p = IconPixels(icon.get());
     CHECK(p && p->bgra[0] == 0 && p->bgra[3] == 255 && p->bgra[p->bgra.size() - 1] == 0);
@@ -163,9 +163,9 @@ int main() {
     SmallPicturesStayAsTheyAre();
     ClearEdgesDontBleed();
     BrokenPicturesAreNone();
-    TheVividColourWins();
-    GreyCoversKeepTheUsualColours();
-    ColoursDontDependOnTheSize();
+    TheVividColorWins();
+    GrayCoversKeepTheUsualColors();
+    ColorsDontDependOnTheSize();
     HalvingAverages();
     ClearMarginsAreCutOff();
     IconsKeepTheirSoftEdges();

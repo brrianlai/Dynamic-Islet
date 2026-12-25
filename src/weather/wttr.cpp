@@ -54,7 +54,7 @@ Snapshot::Hour ReadHour(const Json& from, int minutes) {
 }
 
 // How far the place's clock is from UTC, in minutes, which wttr.in doesn't say. It does say when the sun rises there, by
-// that clock; when it rises by UTC is maths. The two may disagree by some minutes, and clocks go by quarters of an hour.
+// that clock; when it rises by UTC is math. The two may disagree by some minutes, and clocks go by quarters of an hour.
 int ZoneOf(int sunriseMin, double lat, double lon, double nowUtc) {
     const IslandWeather::Sun sun = IslandWeather::SolarPosition(lat, lon, nowUtc);
     int zone = static_cast<int>(std::lround((sunriseMin - sun.sunriseUtcMin) / 15.0)) * 15;

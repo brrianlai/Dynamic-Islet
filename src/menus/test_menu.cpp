@@ -34,8 +34,8 @@ MenuItems TestAlertItems() {
         PostEvent(Alerts::NotificationsArrived{{{.active = true, .app = L"Messages", .title = L"Alex", .body = L"See you at six?"}}});
     });
     items.push_back(MenuLine());
-    add(L"Timer finished", settings->controlCentre, [] { Tools::Do(Tools::AlertTried{true}); });
-    add(L"Reminder due", settings->controlCentre, [] { Tools::Do(Tools::AlertTried{false}); });
+    add(L"Timer finished", settings->controlCenter, [] { Tools::Do(Tools::AlertTried{true}); });
+    add(L"Reminder due", settings->controlCenter, [] { Tools::Do(Tools::AlertTried{false}); });
     return items;
 }
 
@@ -81,5 +81,16 @@ MenuItems AnimationSpeedItems() {
         items.push_back({.label = label, .run = [speed] { g_testSpeed = speed; }, .checked = now == speed});
     }
     return items;
+}
+
+// Goes on to whichever comes first of dimming and hiding, and the time runs on from there to the other one.
+MenuItem EnterIdleItem() {
+    const auto settings = CurrentSettings();
+    const int dim = settings->idleDimSec, hide = settings->idleHideSec, first = dim > 0 && hide > 0 ? std::min(dim, hide) : std::max(dim, hide);
+    return {.label = L"Enter idle", .run = [first] {
+        g_store.view.clickExpanded = false;
+        Tools::g_ui.holdClosed = true;
+        g_pretendIdle.Begin(first, NowSeconds());
+    }, .enabled = first > 0};
 }
 // @end testing

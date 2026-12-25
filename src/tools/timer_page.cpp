@@ -25,7 +25,7 @@ class TimerPage : ToolPart {
         const float note = idle ? 0.0f : IslandUI::WidthOf(ui, timerNote_, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM);
         kit_.BackButton(ui, t.message.empty() ? L"Timer" : t.message.c_str(), live, 0, note + 12.0f);
         const float going = kit_.Mix(kMixTimer, !idle), dim = kit_.Mix(kMixPaused, paused);
-        // While the dial is dragged everything shows the minute it is on.
+        // While the dial is dragged, everything shows the minute it is on.
         const ToolMs remaining = dial.held && dial.dragged
             ? ToolMs(std::llround(std::clamp(std::round(dial.minutes), 1.0f, dial.Most())) * 60000)
             : t.Remaining(tnow);
@@ -137,7 +137,7 @@ class TimerPage : ToolPart {
         const TimerDial& dial = g_ui.dial;
         const float start = TimerDial::Start(at);
         const Box ruler{kPage.left, 116.0f, kPage.right, 128.0f};
-        const float px = ruler.W() / TimerDial::kSpan, needle = ruler.Centre().x, over = std::max(kit_.Hover(ToolHit::kDial), dial.held ? 1.0f : 0.0f);
+        const float px = ruler.W() / TimerDial::kSpan, needle = ruler.Center().x, over = std::max(kit_.Hover(ToolHit::kDial), dial.held ? 1.0f : 0.0f);
         const int from = std::max(0, static_cast<int>(std::ceil(start)));
         const int to = static_cast<int>(std::floor(std::min(start + TimerDial::kSpan, end_)));
         for (int m = from; m <= to; ++m) {

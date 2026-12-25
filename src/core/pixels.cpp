@@ -1,7 +1,7 @@
 // Pictures
 
-// What a cover gives the waveform and the badge behind an icon: its most vivid colour and another one of it.
-struct CoverColours {
+// What a cover gives the waveform and the badge behind an icon: its most vivid color and another one of it.
+struct CoverColors {
     D2D1_COLOR_F accent = D2D1::ColorF(0x4cc9f0);
     D2D1_COLOR_F accent2 = D2D1::ColorF(0x9b8cff);
 };
@@ -11,7 +11,7 @@ struct BitmapPixels {
     UINT width = 0;
     UINT height = 0;
     uint64_t generation = 0;
-    CoverColours colours;   // of a cover only
+    CoverColors colors;   // of a cover only
 };
 
 // Half as wide and high, each pixel the average of four. (An odd last row or column is left out.)

@@ -62,7 +62,7 @@ void PausePlayer() {
 
 // Window thread. Shows the new position at once.
 void SeekTicks(int64_t position) { Send(Seeked{position, static_cast<int64_t>(GetTickCount64())}); }
-// A click on one of the player's buttons. For a browser video the outer two jump back or forward 10 seconds instead.
+// A click on one of the player's buttons. For a browser video, the outer two jump back or forward 10 seconds instead.
 void Press(Button button) {
     const auto state = CurrentState();
     const State& media = *state->media;

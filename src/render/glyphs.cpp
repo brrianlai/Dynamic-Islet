@@ -3,7 +3,7 @@ class Glyphs {
    public:
     explicit Glyphs(Canvas& canvas) : canvas_(canvas) {}
 
-    // A glyph from a Fluent icon in its 24-unit grid (y up, as svg2glyph writes it), centred on the grid's centre
+    // A glyph from a Fluent icon in its 24-unit grid (y up, as svg2glyph writes it), centered on the grid's center
     // rather than its own bounds, so pieces of one icon (a speaker's body and its waves) line up when drawn apart.
     ComPtr<ID2D1PathGeometry> BuildGridGlyph(const char* d, float pxPerUnit) {
         const SvgPath path = ParseSvgPath(d);
@@ -45,7 +45,7 @@ class Glyphs {
     }
     std::unordered_map<const char*, ComPtr<ID2D1PathGeometry>> icons_;
 
-    // Centred on its bounds and scaled, then nudged right by dx: a triangle's mass sits left of its middle.
+    // Centered on its bounds and scaled, then nudged right by dx: a triangle's mass sits left of its middle.
     ComPtr<ID2D1PathGeometry> BuildSvgGlyph(const char* d, float scale, float dx) {
         const SvgPath path = ParseSvgPath(d);
         return EmitSvgGlyph(path.cmds.data(), path.cmds.size(), path.cx, path.cy, scale, dx);
@@ -54,7 +54,7 @@ class Glyphs {
         return BuildSvg(canvas_.d2dFactory_.Get(), std::span(cmds, count), cx, cy, scale, dx);
     }
 
-    // Fills a transport glyph centred on `center`, shrunk by `sf`.
+    // Fills a transport glyph centered on `center`, shrunk by `sf`.
     void FillTransportGlyph(ID2D1Geometry* glyph, D2D1_POINT_2F center, float sf, float opacity, const D2D1_COLOR_F& color = IslandUI::White(1.0f)) {
         if (!glyph || opacity <= 0.0f) return;
         ID2D1SolidColorBrush* ink = canvas_.AcquireBrush(SystemColor::A(color, std::clamp(opacity, 0.0f, 1.0f)));

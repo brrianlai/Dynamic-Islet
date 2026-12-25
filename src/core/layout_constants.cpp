@@ -44,7 +44,7 @@ namespace MediaLayout {
     constexpr float kSmallHaloRadius = 18.0f;   // behind the smaller ones: volume, shuffle, repeat, lyrics
     constexpr float kPressedHalo = 0.17f;       // how light it is while pressed
     // Extra slack around each button so the round targets are comfortable to
-    // hit. Kept small enough that neighbours never overlap:
+    // hit. Kept small enough that neighbors never overlap:
     // prev spans -82..-38, play -28..+28, shuffle -126..-90.
     constexpr float kControlHitPad = 6.0f;
     // Shuffle (left of back) and repeat (right of next): small bare glyphs.
@@ -69,7 +69,7 @@ namespace MediaLayout {
     //
     // The playing app's icon sits on the cover's bottom-right corner. With 2+ sources, hovering it opens
     // a row of their icons beside it, where the artist is.
-    constexpr float kBadgeInsetX = 13.5f;       // badge centre from the cover's right and bottom edges
+    constexpr float kBadgeInsetX = 13.5f;       // badge center from the cover's right and bottom edges
     constexpr float kBadgeInsetY = 12.5f;
     constexpr float kBadgeRadius = 9.5f;
     constexpr float kBadgeHit = 28.0f;          // its corner of the cover, this large
@@ -84,8 +84,8 @@ namespace MediaLayout {
         return slots <= 0 ? 0.0f
                           : kDockPad * 2.0f + slots * kDockSlot + (slots - 1) * kDockGap;
     }
-    // A slot's centre, from the row's left edge.
-    constexpr float DockSlotCentre(float slot) {
+    // A slot's center, from the row's left edge.
+    constexpr float DockSlotCenter(float slot) {
         return kDockPad + slot * (kDockSlot + kDockGap) + kDockSlot * 0.5f;
     }
 }

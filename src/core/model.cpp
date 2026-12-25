@@ -29,7 +29,7 @@ namespace IdleStripLayout {
 // Layout for the collapsed media pill when the optional clock is shown. A clock
 // section is added on the LEFT of the normal pill: [clock | divider] then the
 // usual cover ... spectrum. MeasureMediaPill (sizer) and DrawMusicIsland (painter)
-// both read these so they cannot drift apart. With the option off the section
+// both read these so they cannot drift apart. With the option off, the section
 // is 0 wide, and on the way there or back something in between.
 namespace MediaPillLayout {
     constexpr float kBaseWidth = 150.0f;    // no clock: the cover at one end, the waveform at the other

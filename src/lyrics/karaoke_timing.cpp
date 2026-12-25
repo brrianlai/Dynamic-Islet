@@ -102,7 +102,7 @@ class SungLine {
 
     // The same with some weight to it. Each word is sung at its own speed, and the edge would jump from one speed to the
     // next. The average over a moment around now, its middle counting most, speeds up and slows down on the way instead,
-    // and still arrives with the voice. It is taken at fixed times, so that it moves evenly from frame to frame. Towards the
+    // and still arrives with the voice. It is taken at fixed times, so that it moves evenly from frame to frame. Toward the
     // end of the line the moment gets shorter: the last word has to be full when it is over, as the next line may follow at once.
     double Gliding(int64_t ms) const {
         constexpr int64_t kLongest = 240, kStep = 20;

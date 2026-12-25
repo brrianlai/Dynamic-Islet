@@ -43,7 +43,7 @@ std::vector<LyricsLine> ParseSyncedLyrics(const std::wstring& text) {
 // `text`, `start_ms`, `end_ms` and maybe `words`, a list of items with a `text` and `start_ms` of their own.
 namespace LyricsFile {
 
-// It comes from the internet, so there is an end to what it can ask for. Without its words a line still has its own time.
+// It comes from the internet, so there is an end to what it can ask for. Without its words, a line still has its own time.
 constexpr size_t kMostLines = 5000, kMostWordsInALine = 300, kMostWords = 40000;
 constexpr size_t kLongestLine = 1000, kLongestWord = 80;   // letters, for lines whose words are placed
 constexpr int64_t kLatest = 24LL * 60 * 60 * 1000;

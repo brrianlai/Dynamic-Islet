@@ -112,6 +112,7 @@ MenuItem ShowOnItem(const std::vector<NamedScreen>& screens) {
 MenuItems TestAlertItems();   // in test_menu.cpp
 MenuItems PretendBatteryItems();
 MenuItems AnimationSpeedItems();
+MenuItem EnterIdleItem();
 // @end testing
 
 // The whole menu: what `page` has, then what is there everywhere. `alert`: there is one to dismiss. `screens`: to choose from.
@@ -141,6 +142,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
     items.push_back({.label = L"Test alerts", .sub = TestAlertItems()});
     items.push_back({.label = L"Pretend battery", .sub = PretendBatteryItems()});
     items.push_back({.label = L"Animation speed", .sub = AnimationSpeedItems()});
+    items.push_back(EnterIdleItem());
     // @end testing
     items.push_back({.label = L"Windhawk settings", .run = OpenWindhawk});
     return items;

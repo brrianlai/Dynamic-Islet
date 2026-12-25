@@ -3,7 +3,7 @@ namespace PillSwap {
 // Alerts come, go and take over from one another by fading, with the music and the clock too.
 bool IsAlert(IslandKind kind) { return !ProviderFor(kind).CrossFades(); }
 bool IsBatteryAlert(IslandKind kind, const Alerts::State& alerts) { return kind == IslandKind::Status && Alerts::IsBattery(alerts.status.kind); }
-// How far the new thing has come up. With an alert it would be words over words, so there it waits for the old one to be
+// How far the new thing has come up. With an alert, it would be words over words, so there it waits for the old one to be
 // nearly gone.
 float Arrived(double swapAt, bool withAlert, double now) {
     return FadeIn(MotionSince(swapAt, now), withAlert ? Fades::kAfter : Fades::kSlowIn);
@@ -14,7 +14,7 @@ std::optional<Alerts::ClosedBattery> BatteryOf(const IdleStrip& idle, const D2D1
 }
 }  // namespace PillSwap
 
-// After an alert the closed pill may still be on its way to its size, as when the weather's words change just then. What is
+// After an alert, the closed pill may still be on its way to its size, as when the weather's words change just then. What is
 // on it is laid out for that size until it gets there, or it would hop to where the smaller pill has room for it.
 bool Renderer::Late(const PillLook& look, IslandKind kind, const Box& content) {
     return (PillSwap::IsAlert(kind) || (PillSwap::IsAlert(look.prevKind) && look.size.height <= IdleStripLayout::kHeight + 2.0f)) &&
@@ -25,29 +25,60 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
     // Content that is too small to click turns this off for itself. The other pill must not inherit that.
     hitsEnabled_ = true;
     const Box resting(rect);
-    const Box pill = Around(resting.Centre(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
-    const float size = SizeScale(settings), radius = std::min({pill.H() * 0.5f, pill.W() * 0.5f, kMaxRadius * size});
+    const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
+    const float size = SizeScale(settings), radius = PillRadius(pill, size);
     DrawPillSurface(pill, radius, settings);
 
     // The content is laid out at its own size, about the middle of the pill.
-    const Transformed sized(target_.Get(), D2D1::Matrix3x2F::Scale(size, size, pill.Centre()));
-    const Box content = Around(pill.Centre(), pill.W() * 0.5f / size, pill.H() * 0.5f / size);
+    const Transformed sized(target_.Get(), D2D1::Matrix3x2F::Scale(size, size, pill.Center()));
+    const Box content = Around(pill.Center(), pill.W() * 0.5f / size, pill.H() * 0.5f / size);
     const PillContext context{*this, state, settings, now, nullptr, !primaryPill};
 
     PillLook& look = primaryPill ? mainLook_ : sideLook_;
     look.zoom = scale;
     StepLook(look, state, activity, primaryPill, size, now);
+    if (primaryPill) look.vanish.Step({content.W() / scale, content.H() / scale}, look.size, islandHiding_, look.wasVisible);
     look.wasVisible = pill.W() > 4.0f && pill.H() > 4.0f;
+    if (look.vanish.Whole()) DrawContent(look, context, activity.kind, content, radius / size);
+    else DrawVanishing(look, context, activity.kind, content, radius / size);
+}
+
+// What the pill shows, laid out for `content`.
+void Renderer::DrawContent(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
     look.height = content.H();
-    const float since = MotionSince(look.swapAt, now);
+    look.width = look.size.width;
+    const float since = MotionSince(look.swapAt, context.now);
     if (look.handover) {
-        DrawBatteryHandover(look, context, activity.kind, content, radius / size);
-    } else if (since >= 0.0f && (since < 0.6f || (since < 2.0f && Late(look, activity.kind, content)))) {
-        DrawSwap(look, context, activity.kind, content, radius / size, since);
+        DrawBatteryHandover(look, context, kind, content, radius);
+    } else if (since >= 0.0f && (since < 0.6f || (since < 2.0f && Late(look, kind, content)))) {
+        DrawSwap(look, context, kind, content, radius, since);
     } else {
         look.leaving.reset();
-        ProviderFor(activity.kind).Draw(context, content);
+        look.width = content.W() / look.zoom;
+        ProviderFor(kind).Draw(context, content);
     }
+}
+
+// The same while the whole island goes away or comes back, cut to the shape it has by now. What leaves can't be clicked.
+void Renderer::DrawVanishing(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
+    if (look.vanish.Alpha() <= 0.01f) return;
+    const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(content, radius);
+    ID2D1Layer* layer = shape ? AcquireLayer() : nullptr;
+    if (!layer) return;
+    const size_t clickable = frameHits_.size();
+    const bool scrubbable = frameScrubValid_;
+    target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), look.vanish.Alpha(), nullptr, D2D1_LAYER_OPTIONS_NONE), layer);
+    {
+        const float zoom = look.vanish.Zoom();
+        const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Center()));
+        const D2D1_SIZE_F laid = look.vanish.Laid();
+        const Box own = Around(content.Center(), laid.width * look.zoom * 0.5f, laid.height * look.zoom * 0.5f);
+        DrawContent(look, context, kind, own, PillRadius(own, 1.0f));
+    }
+    target_->PopLayer();
+    if (!islandHiding_) return;
+    frameHits_.resize(clickable);
+    frameScrubValid_ = scrubbable;
 }
 
 // Notices that the pill shows something else, and keeps what it needs of the old thing until that is gone.
@@ -63,7 +94,8 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
     const bool changed = kind != look.kind || item != look.item;
     if (look.valid && changed && fades && look.wasVisible) {
         const bool comes = !IsAlert(look.kind) && IsBatteryAlert(kind, *state.alerts), goes = !IsAlert(kind) && IsBatteryAlert(look.kind, *look.alerts);
-        const bool handover = primaryPill && !ReduceMotion() && (comes || goes);
+        const bool hiding = primaryPill && islandHiding_;
+        const bool handover = primaryPill && !ReduceMotion() && !hiding && look.vanish.Whole() && (comes || goes);
         if (handover) {
             if (!look.handover) look.arrived = comes ? 0.0f : 1.0f;
             look.battery = BatteryOf(idle_, look.size);
@@ -73,8 +105,11 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
         const float up = Arrived(look.swapAt, IsAlert(look.kind) || IsAlert(look.prevKind), now);
         if (handover || up > 0.02f || MotionSince(look.swapAt, now) > 0.6f) {
             look.prevAlpha = up;
+            look.prevZoom = look.vanish.Zoom();
+            look.prevHeld = look.vanish.Held();
+            look.swapHidden = hiding;
             look.prevKind = look.kind;
-            look.prevSize = look.size;
+            look.prevSize = {look.width, look.size.height};   // the pill may still have been closing over something
             // Still opening or closing, it isn't laid out as it is at rest.
             if (ProviderFor(look.kind).HasTabs() && look.height > IdleStripLayout::kHeight + 12.0f) look.prevSize.height = look.height;
             look.swapAt = now;
@@ -85,6 +120,10 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
                 look.leaving->tools = look.tools;
             }
         }
+        if (!hiding) {   // it goes on fading from where it was, and what comes is all there
+            look.prevAlpha *= look.vanish.Alpha();
+            look.vanish.Reset();
+        }
     } else if (changed) {
         look.swapAt = -10.0;
         look.handover = false;
@@ -92,22 +131,22 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
     look.kind = kind;
     look.item = item;
     look.valid = true;
-    look.size = {activity.Rest().width / size, activity.Rest().height / size};
+    if (!primaryPill || !islandHiding_) look.size = {activity.Rest().width / size, activity.Rest().height / size};   // what leaves stays as large as it was
     if (IsAlert(kind)) look.alerts = state.alerts, look.tools = state.tools;
 }
 
-// One thing of a swap, faded and a little smaller. With an alert each is laid out at its own size, however far the pill has
+// One thing of a swap, faded and a little smaller. With an alert, each is laid out at its own size, however far the pill has
 // got, and cut to the pill's shape. The open island grows and shrinks with the pill instead.
 void Renderer::DrawFading(const PillContext& context, const AppState& from, IslandKind kind, const Box& content, ID2D1Geometry* shape, D2D1_SIZE_F size,
-                          float alpha, float zoom) {
+                          float alpha, float zoom, bool held) {
     ID2D1Layer* layer = AcquireLayer();
     if (alpha <= 0.01f && !layer) return;
-    const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Centre()));
+    const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Center()));
     if (layer) {
         target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha, nullptr, D2D1_LAYER_OPTIONS_NONE), layer);
     }
-    const bool ownSize = shape && (PillSwap::IsAlert(kind) || size.height <= IdleStripLayout::kHeight + 2.0f);
-    ProviderFor(kind).Draw(PillContext{*this, from, context.settings, context.now, nullptr, context.beside}, ownSize ? Around(content.Centre(), size.width * 0.5f, size.height * 0.5f) : content);
+    const bool ownSize = shape && (held || PillSwap::IsAlert(kind) || size.height <= IdleStripLayout::kHeight + 2.0f);
+    ProviderFor(kind).Draw(PillContext{*this, from, context.settings, context.now, nullptr, context.beside}, ownSize ? Around(content.Center(), size.width * 0.5f, size.height * 0.5f) : content);
     if (layer) target_->PopLayer();
 }
 
@@ -121,14 +160,14 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
     const float newAlpha = PillSwap::Arrived(look.swapAt, withAlert, context.now);
     const size_t clickable = frameHits_.size();
     const bool scrubbable = frameScrubValid_;
-    if (oldAlpha > 0.01f) DrawFading(context, look.leaving ? *look.leaving : context.state, look.prevKind, content, shape.Get(), grown(look.prevSize), oldAlpha, 1.0f - 0.04f * gone);
+    if (oldAlpha > 0.01f) DrawFading(context, look.leaving ? *look.leaving : context.state, look.prevKind, content, shape.Get(), grown(look.prevSize), oldAlpha, look.prevZoom * (1.0f - 0.04f * gone), look.prevHeld);
     frameHits_.resize(clickable);   // it is on its way out
     frameScrubValid_ = scrubbable;
-    if (newAlpha <= 0.01f) return;
+    if (newAlpha <= 0.01f || (look.swapHidden && islandHiding_)) return;
     DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), Springs::kArrive)));
 }
 
-// Between the closed island and a battery alert the battery itself moves from the one to the other.
+// Between the closed island and a battery alert, the battery itself moves from the one to the other.
 void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
     const bool alert = PillSwap::IsAlert(kind);
     const float way = look.arrived.To(alert ? 1.0f : 0.0f, Springs::kSlide), closedAlpha = 1.0f - SmoothStep01(way / 0.45f);

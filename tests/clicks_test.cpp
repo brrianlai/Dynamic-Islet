@@ -316,7 +316,7 @@ Settings OnScreen(int target) {
     settings.targetMonitor = target;
     return settings;
 }
-// An alert is flicked away towards the edge of the screen it is at. Whatever else is done with it that isn't a click on the
+// An alert is flicked away toward the edge of the screen it is at. Whatever else is done with it that isn't a click on the
 // spot is no click, and turns no tab under it.
 void AnAlertIsFlickedAway() {
     const auto drag = [](int dx, int dy, int ms = 0) {
@@ -356,7 +356,7 @@ void AnAlertIsFlickedAway() {
         drag(0, away);
         CHECK(!StateStore::app.alerts->capsLock.active);
     }
-    // With the pointer held on it the island stays on its screen, also when it follows the pointer.
+    // With the pointer held on it, the island stays on its screen, also when it follows the pointer.
     g_followed = reinterpret_cast<HMONITOR>(0x123);
     CHECK(GetAnchorMonitorFor(OnScreen(-1)) != reinterpret_cast<HMONITOR>(0x123));
     g_followed = reinterpret_cast<HMONITOR>(0x123);
@@ -425,7 +425,7 @@ void TheWheelTurnsTheSliders() {
     PublishState();
     GoToTab(static_cast<Tab>(tab));
 }
-// Over the player's slider or speaker the wheel is the volume's, but not when it only got there by turning the tabs.
+// Over the player's slider or speaker, the wheel is the volume's, but not when it only got there by turning the tabs.
 void TheWheelTurnsTheVolume() {
     const auto turn = [](int delta) { OverlayWndProc(g_testWindow, WM_MOUSEWHEEL, MAKEWPARAM(0, delta), 0); };
     const AudioState kept = *StateStore::app.audio;
@@ -636,7 +636,7 @@ void TheBatteryFadesInOnTheClosedIsland() {
     settings = usual;
 }
 
-// So does the date, on either side of the clock. From one to the other it goes and comes, and nothing in the pill jumps.
+// So does the date, on either side of the clock. From one to the other, it goes and comes, and nothing in the pill jumps.
 void TheDateComesAndGoesOnTheClosedIsland() {
     AppState state;
     Settings& settings = g_testSettings;
@@ -674,20 +674,20 @@ void TheDateComesAndGoesOnTheClosedIsland() {
     settle(PillDate::After);
     settings.batteryInPill = PillBattery::On;
     settle(PillDate::Before);
-    // Another colour fades in, and is turned around halfway.
+    // Another color fades in, and is turned around halfway.
     float whitest = 0.0f, step1 = 0.0f, last = idle.dateWhite_;
-    const auto colour = [&](bool white, int frames) {
+    const auto color = [&](bool white, int frames) {
         settings.pillDateWhite = white;
         for (int i = 0; i < frames; ++i) step(), step1 = std::max(step1, std::fabs(idle.dateWhite_ - std::exchange(last, idle.dateWhite_.value))), whitest = std::max(whitest, last);
     };
     CHECK(last == 0.0f);
-    colour(true, 8);
+    color(true, 8);
     CHECK(last > 0.1f && last < 0.95f);
-    colour(false, 90);
+    color(false, 90);
     CHECK(last == 0.0f && whitest < 1.0f);
-    colour(true, 90);
+    color(true, 90);
     CHECK(last == 1.0f && step1 < 0.2f);
-    colour(false, 90);
+    color(false, 90);
     settings.pillDateFormat = L"M/d";   // another format, while it shows
     CHECK(settle(PillDate::Before) < with - 10.0f && idle.dateBefore_ != idle.date_);
     settings.pillDateFormat = L"dddd, MMMM d, yyyy, dddd, MMMM d, yyyy, dddd, MMMM d, yyyy";   // more than there is room for
@@ -696,7 +696,7 @@ void TheDateComesAndGoesOnTheClosedIsland() {
     CHECK(idle.dateSlots_[0].shown == 0.0f && width == without);
     settings.pillDateFormat.clear();
     CHECK(settle(PillDate::Before) > without + 40.0f && settle(PillDate::Off) == without);
-    // While media plays it is not on the pill, no more than the weather is.
+    // While media plays, it is not on the pill, no more than the weather is.
     state.media.Edit().available = true, state.media.Edit().title = L"Song", state.media.Edit().playing.reported = true;
     const auto music = [&] { return ActivityForKind(IslandKind::Media, {*g_testRenderer, state, settings, g_testNow}).width; };
     const float song = music();
@@ -728,6 +728,41 @@ void TheClosedIslandHasRoomForEverything() {
         CHECK(idle.dateSlots_[where == PillDate::After].shown == 1.0f && idle.weatherSlot_.shown == 1.0f && idle.rainSlot_.shown == 1.0f && idle.batterySlot_.shown == 1.0f);
         const float all = 2.0f * IdleStripLayout::kPadX + m.clockWidth + IdleStripLayout::kDateGap + m.dateWidth + 3.0f * IdleStripLayout::kGap + m.weatherWidth + m.rainWidth + m.batteryWidth;
         CHECK(m.totalWidth >= all && m.totalWidth < all + 2.1f);
+    }
+}
+
+// With seconds, only the digits change from one to the next: the clock is as wide and as large, also with a 1 or a 7 in it.
+void TickingClocksStayInPlace() {
+    Settings settings = g_testSettings;
+    settings.clockFollowSystem = settings.use24HourClock = false;
+    settings.amPmCollapsed = settings.amPmExpanded = settings.secondsCollapsed = settings.secondsExpanded = true;
+    IDWriteTextFormat* pill = g_testRenderer->idleTextFormat_.Get();
+    const auto seen = [](const std::wstring& text, float larger) {
+        for (const auto& [key, entry] : TextCache::g_layouts) {
+            if (key.text != text || key.size < larger || entry.usedAt != TextCache::g_frame) continue;
+            DWRITE_TEXT_METRICS m{};
+            entry.layout->GetMetrics(&m);
+            return std::pair(key.size, m.width);
+        }
+        return std::pair(0.0f, 0.0f);
+    };
+    std::pair<float, float> big;
+    float small = 0.0f;
+    for (WORD second = 0; second < 60; ++second) {
+        const SYSTEMTIME at{.wYear = 2026, .wMonth = 7, .wDay = 14, .wHour = 11, .wMinute = 17, .wSecond = second};
+        TextCache::g_layouts.clear();
+        g_testRenderer->target_->BeginDraw();
+        g_testRenderer->clock_.Draw(D2D1::RectF(0.0f, 0.0f, 380.0f, 184.0f), settings, at);
+        g_testRenderer->target_->EndDraw();
+        const auto now = seen(ExpandedTime(at, settings), 30.0f);
+        if (second == 0) big = now;
+        CHECK(now.second > 100.0f && now.first == big.first && std::fabs(now.second - big.second) < 0.05f);
+        Fonts::TextWidthCache fresh, room;
+        const std::wstring text = CollapsedTime(at, settings);
+        const float width = g_testRenderer->MeasureTextWidthCached(text, pill, fresh, true);
+        if (second == 0) small = width;
+        CHECK(width > 30.0f && std::fabs(width - small) < 0.05f);
+        CHECK(width <= g_testRenderer->MeasureTextWidthCached(WidestDigitForm(text), pill, room, true) + 0.05f);   // it has the room
     }
 }
 
@@ -875,7 +910,7 @@ void ThePageDotsRest() {
 void AToolPageKeepsTheWheel() {
     const std::shared_ptr<const Settings> before = g_publishedSettings;
     Settings settings = g_testSettings;
-    settings.controlCentre = true;
+    settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
     const auto wasOpen = wil::scope_exit([was = std::exchange(g_store.view.open, true)] { g_store.view.open = was; });
     for (const int page : {Tools::ToolPage::kReminders, Tools::ToolPage::kReminderForm, Tools::ToolPage::kTimer}) {
@@ -919,7 +954,7 @@ void TheWeatherCounts() {
     CHECK(Counted(L"1,024", L"62%", 0.0f) == L"1,024");
     CHECK(Counted(L"12\u00B0", L"80%", 1.0f) == L"80");
     CHECK(Counted(L"-4\u00B0", L"2.5", 0.0f) == L"-4" && Counted(L"-4\u00B0", L"2.5", 1.0f) == L"2.5");
-    // From inches of rain to miles an hour the decimals go one by one, and come back the same way.
+    // From inches of rain to miles an hour, the decimals go one by one, and come back the same way.
     CHECK(Counted(L"0.57", L"9", 0.0f) == L"0.57" && Counted(L"0.57", L"9", 0.5f) == L"5.2" && Counted(L"0.57", L"9", 0.9f) == L"8");
     CHECK(Counted(L"9", L"0.57", 0.1f) == L"8" && Counted(L"9", L"0.57", 0.5f) == L"5.2" && Counted(L"9", L"0.57", 1.0f) == L"0.57");
     CHECK(Counted(L"30.12", L"6", 1.0f) == L"6" && Counted(L"6", L"30.12", 1.0f) == L"30.12" && Counted(L"0.3", L"1,024", 1.0f) == L"1,024");
@@ -1072,12 +1107,12 @@ void TheClockComesToTheMusic() {
     CHECK(least > MediaPillLayout::kClockedWidth - 2.0f);   // there is always room for the cover and the waveform
     settings.mediaPillClock = false;
     run(200);
-    CHECK(std::fabs(width - without) < 0.1f && cover == 0.0f && widest < 4.0f && furthest < 5.0f && still());
+    CHECK(std::fabs(width - without) < 0.1f && cover == 0.0f && widest < 4.0f && furthest < 0.07f * section && still());   // the clock is wider at 11:35 than at 9:05
     // Changed again before it is there.
     for (int i = 0; i < 6; ++i) {
         settings.mediaPillClock = !settings.mediaPillClock;
         run(12);
-        CHECK(widest < 6.0f && furthest < 7.0f);
+        CHECK(widest < 6.0f && furthest < 0.09f * section);
     }
     // An alert comes while the clock does: the music beside it has none. When it has gone, the clock is there.
     settings.mediaPillClock = true;
@@ -1105,7 +1140,7 @@ void TheClockComesToTheMusic() {
     open = false;
     run(250);
     CHECK(std::fabs(width - with) < 0.1f && cover == section && still());
-    // With lyrics on it the pill has their width all along.
+    // With lyrics on it, the pill has their width all along.
     settings.mediaPillClock = false, settings.collapsedLyrics = true;
     state.lyrics.Edit() = {.hasData = true, .synced = true, .matchedTitle = L"A Song", .matchedArtist = L"Someone",
                            .lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{0, L"These are the words"}})};
@@ -1114,10 +1149,10 @@ void TheClockComesToTheMusic() {
     settings.mediaPillClock = true;
     run(200);
     CHECK(std::fabs(width - MediaLayout::kExpandedWidth) < 0.1f && widest < 6.0f && still());
-    // Without animations it is there at once.
+    // Without animations, it is there at once, and gone once it has faded.
     g_reduceMotion = true;
     settings.mediaPillClock = false;
-    run(2);
+    run(30);
     CHECK(cover == 0.0f);
     settings.mediaPillClock = true;
     run(2);
@@ -1177,7 +1212,7 @@ void ALongTitleTravelsWithoutAJump() {
         CHECK(fly(L"A video whose title is a good deal longer than the pill is wide", false, rest) == 1.0f);
     }
 }
-// Beside the lyrics the play buttons sit next to the title. The speaker and the lyrics button stay where they were, so
+// Beside the lyrics, the play buttons sit next to the title. The speaker and the lyrics button stay where they were, so
 // the same spot leads back.
 void TheLyricsHaveTheirOwnControls() {
     AppState state;
@@ -1304,8 +1339,50 @@ void NobodyIsLeftWithoutLyrics() {
     state.media.Edit().shuffleSupported = false;
     wait(1.0);
     CHECK(!button());
+    // Turned off while they are open, they close as they do with the button, and the button fades.
+    state.media.Edit().shuffleSupported = true;
+    play(L"Eight", Yes);
+    Media::g_ui.lyricsOpen = true;
+    wait(2.0);
+    const auto mix = [] { return g_testRenderer->media_.lyricsPaneMixLin_.value; };
+    CHECK(mix() > 0.99f && button());
+    g_testSettings.lyricsButton = false;
+    float last = mix();
+    for (int i = 0; i < 90; ++i) {
+        g_testNow += 1.0 / 60.0;
+        g_testRenderer->Render(state, g_testSettings, open, std::nullopt, 0.0f, open.width, open.height, false, false, g_testNow);
+        CHECK(last - mix() < 0.25f && !button());
+        last = mix();
+    }
+    CHECK(last < 0.01f && !Media::g_ui.lyricsOpen);
     Media::g_ui.lyricsOpen = false;
     g_testSettings = before;
+}
+// Without weather, the last reading stays, for the pill and the tab to fade out with. Another city or unit begins anew.
+void TurningTheWeatherOffKeepsWhatFadesOut() {
+    const auto published = g_publishedSettings;
+    const auto kept = StateStore::app.weather;
+    const auto weatherAfter = [](bool on, const wchar_t* city) {
+        Settings was;
+        was.weather = true, was.weatherCity = L"Oslo";
+        Settings now = was;
+        now.weather = on, now.weatherCity = city;
+        StateStore::app.weather.Edit().hasData = true;
+        TellWhatChanged(was, now);
+        ApplyEvents();
+        return StateStore::app.weather->hasData;
+    };
+    CHECK(weatherAfter(false, L"Oslo") && weatherAfter(false, L"Rome"));
+    CHECK(!weatherAfter(true, L"Rome"));
+    Settings off;
+    off.weather = false;
+    StateStore::app.weather.Edit().hasData = true;
+    TellWhatChanged(off, Settings{});   // on again: what it was may be long ago, or of another city
+    ApplyEvents();
+    CHECK(!StateStore::app.weather->hasData);
+    StateStore::app.weather = kept;
+    g_publishedSettings = published;
+    PublishState();
 }
 // Lyrics without times stay at the top, and that is where they fade out from when the song changes: not from where the
 // ones before had scrolled to.
@@ -1370,7 +1447,7 @@ void PlainLyricsLeaveFromTheTop() {
     lyrics(L"Another", false);
     CHECK(list.scrollPos == 0.0f);
     // Those with times go by the song, and the wheel only looks further: a few seconds later they are back. Over the first or
-    // the last it doesn't turn the tabs either.
+    // the last, it doesn't turn the tabs either.
     song.positionTicks = 0;
     lyrics(L"Song", true);
     for (int i = 0; i < 2; ++i) OverlayWndProc(g_testWindow, WM_MOUSEWHEEL, MAKEWPARAM(0, -120), MAKELPARAM(at.x, at.y));
@@ -1574,6 +1651,135 @@ void TheWeatherFadesIntoTheClosedPill() {
     CHECK(draw(0.05) == 1.0f);
 }
 
+// What leaves the closed pill fades in full, and the pill closes over it halfway through. All of them do so alike.
+void WhatLeavesTheClosedPillFadesInFull() {
+    enum { DateBefore, DateAfter, TheWeather, AnotherCity, TheRain, TheBattery, ClockBesideMusic, kAll };
+    IdleStrip& strip = g_testRenderer->idle_;
+    const auto seen = [&](int what) -> float {
+        switch (what) {
+            case DateBefore: case DateAfter: return strip.dateSlots_[what].shown;
+            case TheRain: return strip.rainSlot_.shown;
+            case TheBattery: return strip.batterySlot_.shown;
+            case ClockBesideMusic: return g_testRenderer->media_.pillClock_.shown;
+            default: return strip.weatherSlot_.shown;
+        }
+    };
+    for (int what = 0; what < kAll; ++what) {
+        AppState with;
+        Settings on = g_testSettings;
+        on.weather = true, on.weatherInPill = on.weatherRainNote = on.mediaPillClock = on.collapsedLyrics = false;
+        on.dateInPill = PillDate::Off, on.batteryInPill = PillBattery::Off;
+        Weather::Snapshot& w = with.weather.Edit();
+        w.hasData = true, w.lastUpdated = g_testNow;
+        w.hours[0] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60, .chanceRain = 90}, w.hourCount = 1;
+        with.alerts.Edit().battery = {.percent = 76};
+        Settings off = on;
+        if (what == DateBefore || what == DateAfter) on.dateInPill = what == DateBefore ? PillDate::Before : PillDate::After;
+        if (what == TheWeather || what == AnotherCity || what == TheRain) on.weatherInPill = true;
+        if (what == TheRain) on.weatherRainNote = off.weatherInPill = true;
+        if (what == TheBattery) on.batteryInPill = PillBattery::On;
+        if (what == ClockBesideMusic) {
+            on.mediaPillClock = true;
+            Media::State& song = with.media.Edit();
+            song.available = true, song.title = L"A Song", song.endTicks = 2000000000, song.songStartedAt = 0.0;
+        }
+        AppState without = with;
+        if (what == AnotherCity) off = on, without.weather.Edit() = {};
+        const IslandKind kind = what == ClockBesideMusic ? IslandKind::Media : IslandKind::Idle;
+        IslandSprings springs;
+        const auto frame = [&](bool there) {
+            const Settings& settings = there ? on : off;
+            const AppState& state = there ? with : without;
+            const Activity pill = ActivityForKind(kind, {*g_testRenderer, state, settings, g_testNow});
+            g_testNow += 1.0 / 60.0;
+            springs.Aim({pill.width, pill.height}, std::nullopt, SizeScale(settings));
+            springs.Step(1.0f / 60.0f);
+            g_testRenderer->Render(state, settings, pill, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_testNow);
+        };
+        for (const bool less : {false, true}) {
+            g_reduceMotion = less;
+            for (int i = 0; i < 90; ++i) frame(true);
+            CHECK(seen(what) == 1.0f);
+            g_testNow += 20.0;   // at rest, no frames are drawn, and it leaves no sooner for that
+            const float wide = springs.Size().width;
+            float before = 1.0f, most = 0.0f;
+            int gone = 0, closes = 0;
+            for (int i = 1; i <= 60; ++i) {
+                frame(false);
+                most = std::max(most, before - seen(what)), before = seen(what);
+                if (!gone && before <= 0.01f) gone = i;
+                if (!closes && springs.Size().width < wide - 0.5f) closes = i;
+            }
+            const bool faded = most < 0.16f && gone >= 12 && gone <= 15, closed = less ? closes >= gone - 1 && closes <= gone + 3 : closes >= 6 && closes <= 9;
+            CHECK(faded && closed);
+            if (!faded || !closed) std::printf("  %d, %d: steps of %.2f, gone after %d, closes at %d\n", what, less, most, gone, closes);
+        }
+        g_reduceMotion = false;
+        // Called back and sent off on its way, it only turns round.
+        for (int i = 0; i < 90; ++i) frame(true);
+        float before = seen(what), most = 0.0f;
+        bool there = true;
+        for (const int frames : {5, 4, 9, 7, 12, 3, 20, 14, 8, 90}) {
+            there = !there;
+            for (int i = 0; i < frames; ++i) frame(there), most = std::max(most, std::fabs(seen(what) - std::exchange(before, seen(what))));
+        }
+        CHECK(there && most < 0.25f && seen(what) == 1.0f);
+        if (most >= 0.25f) std::printf("  %d: turning round, steps of %.2f\n", what, most);
+    }
+}
+
+// Dropped at once, as when there is no battery any more, it takes no room afterward either.
+void WhatIsDroppedTakesNoRoom() {
+    PillSlot slot;
+    for (int i = 0; i < 60; ++i) BeginFrame(g_frame.now + 1.0 / 60.0), slot.Room(true), slot.Seen(1.0f);
+    CHECK(slot.shown == 1.0f && slot.Takes() == 1.0f);
+    slot.Gone();
+    for (int i = 0; i < 5; ++i) {
+        CHECK(slot.Room(false) == 0.0f && slot.Takes() == 0.0f);
+        BeginFrame(g_frame.now + 1.0 / 60.0);
+    }
+}
+// While the pill closes over the battery, an alert takes its place. What fades out under that goes on from where it was, and nothing of the
+// battery is left when the clock is back.
+void AnAlertComesWhileThePillCloses() {
+    IdleStrip& strip = g_testRenderer->idle_;
+    for (const IslandKind alert : {IslandKind::CapsLock, IslandKind::ToolAlert, IslandKind::Notification}) {
+        for (const int comes : {3, 8, 10, 14}) {
+            AppState state;
+            state.alerts.Edit().battery = {.percent = 76};
+            state.alerts.Edit().capsLock = {true, true, g_testNow, g_testNow, 1e9};
+            state.alerts.Edit().notification = {.active = true, .app = L"Mail", .title = L"Hello", .shownAt = g_testNow, .expiresAt = 1e9};
+            state.tools.Edit().alerts = {{false, 1, L"Reminder", L"Call the bank"}};
+            Settings settings = g_testSettings;
+            settings.weather = false, settings.dateInPill = PillDate::Off, settings.batteryInPill = PillBattery::On;
+            IslandSprings springs;
+            IslandKind kind = IslandKind::Idle;
+            const auto frame = [&] {
+                const Activity pill = ActivityForKind(kind, {*g_testRenderer, state, settings, g_testNow});
+                g_testNow += 1.0 / 60.0;
+                springs.Aim({pill.width, pill.height}, std::nullopt, SizeScale(settings));
+                springs.Step(1.0f / 60.0f);
+                g_testRenderer->Render(state, settings, pill, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_testNow);
+            };
+            for (int i = 0; i < 90; ++i) frame();
+            settings.batteryInPill = PillBattery::Off;
+            float left = strip.left_, shown = strip.batterySlot_.shown, moves = 0.0f, fades = 0.0f;
+            for (int i = 0; i < 60; ++i) {
+                if (i == comes) kind = alert;
+                frame();
+                if (strip.clockSeen_.frame != g_frame.number) break;   // the alert covers it by now
+                moves = std::max(moves, std::fabs(strip.left_ - std::exchange(left, strip.left_)));
+                fades = std::max(fades, std::fabs(strip.batterySlot_.shown - std::exchange(shown, strip.batterySlot_.shown)));
+            }
+            CHECK(moves < 9.0f && fades < 0.16f);
+            for (int i = 0; i < 40; ++i) frame();
+            kind = IslandKind::Idle;
+            for (int i = 0; i < 90; ++i) frame();
+            CHECK(strip.batterySlot_.shown == 0.0f && strip.batterySlot_.room.value == 0.0f && !springs.Moving());
+        }
+    }
+}
+
 // The pill says "12°" and "Rain 3 PM" beside each other. Nothing in it hops as the rain comes, goes, or is due at another hour.
 void TheRainOnThePillLeavesQuietly() {
     AppState state;
@@ -1744,8 +1950,8 @@ void AnAlertMeetsAHalfOpenIsland() {
     Reducer::Apply(state, Alerts::CapsLockPressed{true}, g_testNow);
     CHECK(frame(caps, 300.0f, 140.0f) < 60.0f && g_testRenderer->mainLook_.prevSize.height > 100.0f);
 }
-// How much is lit in the right half of the closed island: the battery, where nothing else is.
-int LitOnTheRight() {
+// How much of what is on the closed island is lit, from `left` on.
+int Lit(UINT left = 0) {
     const D2D1_SIZE_U stage = g_testRenderer->backBuffer_->GetPixelSize();
     const D2D1_SIZE_U size{stage.width, std::min(stage.height, 130u)};
     const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, g_testRenderer->backBuffer_->GetPixelFormat());
@@ -1757,7 +1963,7 @@ int LitOnTheRight() {
     copy->Map(D2D1_MAP_OPTIONS_READ, &mapped);
     int lit = 0;
     for (UINT y = 0; y < size.height; ++y) {
-        for (UINT x = size.width / 2 + 20; x < size.width; ++x) {
+        for (UINT x = left; x < size.width; ++x) {
             const BYTE* p = mapped.bits + y * mapped.pitch + x * 4;
             lit += p[3] > 250 && std::max({p[0], p[1], p[2]}) > 100;
         }
@@ -1765,6 +1971,8 @@ int LitOnTheRight() {
     copy->Unmap();
     return lit;
 }
+// In the right half: the battery, where nothing else is.
+int LitOnTheRight() { return Lit(g_testRenderer->backBuffer_->GetPixelSize().width / 2 + 20); }
 // The battery stays on the right while its alert comes and goes, also when that turns round on the way.
 void TheBatteryStaysForItsAlert() {
     using Alerts::StatusKind;
@@ -1809,6 +2017,108 @@ void TheBatteryStaysForItsAlert() {
         CHECK(!g_testRenderer->mainLook_.handover);
         CHECK(most < 560.0f);
     }
+}
+// The whole island goes away and comes back, as over a full-screen app. What is on it goes with it.
+struct GoingAway {
+    Settings settings = g_testSettings;
+    AppState state;
+    IslandSprings springs;
+    explicit GoingAway(bool media) {
+        settings.weather = false;
+        settings.media = media;
+        settings.batteryInPill = PillBattery::On;
+        state.alerts.Edit().battery = {.percent = 60};
+        if (!media) return;
+        Media::State& song = state.media.Edit();
+        song.available = song.playing.reported = true;
+        song.title = L"Song";
+    }
+    void Frame(IslandKind kind, bool hidden, bool open = false) {
+        g_testNow += 1.0 / 60.0;
+        Activity main = ActivityForKind(kind, {*g_testRenderer, state, settings, g_testNow}, false, open);
+        if (hidden) main.width = main.height = 0.0f;
+        springs.Aim({main.width, main.height}, std::nullopt, 1.0f);
+        springs.Step(1.0f / 60.0f);
+        g_testRenderer->Render(state, settings, main, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_testNow);
+    }
+    void Rest(IslandKind kind, bool open = false) {
+        for (int i = 0; i < 120; ++i) Frame(kind, false, open);
+    }
+    float Height() const { return springs.Size().height; }
+    const Renderer::PillLook& Look() const { return g_testRenderer->mainLook_; }
+};
+void WhatIsOnItGoesWithTheIsland() {
+    for (const IslandKind kind : {IslandKind::Idle, IslandKind::Media}) {
+        GoingAway island(kind == IslandKind::Media);
+        island.Rest(kind);
+        const float tall = island.Height();
+        const int rest = Lit(), edges = rest / 20;   // px that count or not as it shrinks
+        CHECK(rest > 30 && island.Look().vanish.Whole());
+        bool faded = false;
+        for (int i = 0, before = rest; i < 60; ++i) {
+            island.Frame(kind, true);
+            const int lit = Lit();
+            CHECK(lit <= before + edges);   // it only gets less
+            before = lit;
+            if (island.Height() > 4.0f && island.Height() < 0.5f * tall) { faded = true; CHECK(lit == 0); }
+        }
+        CHECK(faded && island.springs.Gone());
+        bool coming = false;
+        for (int i = 0; i < 120; ++i) {
+            island.Frame(kind, false);
+            if (island.Height() > 4.0f && island.Height() < 0.5f * tall) { coming = true; CHECK(Lit() == 0); }
+        }
+        CHECK(coming && island.Look().vanish.Whole() && std::abs(Lit() - rest) <= 2);
+        // Called back halfway, it goes on from there.
+        while (island.Height() > 0.75f * tall) island.Frame(kind, true);
+        const float left = island.Look().vanish.Alpha();
+        CHECK(left > 0.0f && left < 1.0f);
+        for (int i = 0; i < 120; ++i) {
+            const float was = island.Look().vanish.Alpha();
+            island.Frame(kind, false);
+            CHECK(island.Look().vanish.Alpha() >= was && island.Look().vanish.Alpha() < was + 0.35f);
+        }
+        CHECK(island.Look().vanish.Whole() && std::abs(Lit() - rest) <= 2);
+    }
+}
+// What is on its way out fades on from where it was. When the alert goes as well, nothing comes up behind it.
+void AnAlertMeetsAnIslandThatHides() {
+    for (const IslandKind alert : {IslandKind::CapsLock, IslandKind::Status}) {   // the second one would take the battery over
+        GoingAway island(false);
+        island.Rest(IslandKind::Idle);
+        const float tall = island.Height();
+        while (island.Height() > 0.75f * tall) island.Frame(IslandKind::Idle, true);
+        const float left = island.Look().vanish.Alpha();
+        island.state.alerts.Edit().capsLock = {true, true, g_testNow, g_testNow, 1e9};
+        island.state.alerts.Edit().status = {true, Alerts::StatusKind::Charging, L"Charging", L"60%", 60, g_testNow, 1e9};
+        const int before = Lit();
+        island.Frame(alert, false);
+        CHECK(island.Look().prevAlpha == left && left < 1.0f && island.Look().prevHeld && !island.Look().handover);
+        CHECK(Lit() <= before + 2 && island.Look().vanish.Whole());
+        island.Rest(alert);
+        CHECK(Lit() > 40);
+        island.state.alerts.Edit().capsLock = {}, island.state.alerts.Edit().status = {};
+        for (int i = 0; i < 60; ++i) {
+            const int was = Lit();
+            island.Frame(IslandKind::Idle, true);
+            CHECK(Lit() <= was + 2);
+        }
+        CHECK(island.springs.Gone());
+    }
+}
+// The closed island's clock doesn't come up on the way, and the tabs can't be clicked.
+void AnOpenIslandHides() {
+    GoToTab(Tab::Clock);
+    GoingAway island(false);
+    island.Rest(IslandKind::Idle, true);
+    CHECK(island.Height() > 150.0f);
+    bool small = false;
+    for (int i = 0; i < 60; ++i) {
+        island.Frame(IslandKind::Idle, true);
+        CHECK(g_testRenderer->frameHits_.empty());
+        if (island.Height() > 4.0f && island.Height() < 80.0f) { small = true; CHECK(Lit() == 0); }
+    }
+    CHECK(small && island.springs.Gone());
 }
 // The testing build's battery that isn't there: Windows' answer is made up, and the real alerts follow from it.
 void ThePretendBatteryRaisesTheRealAlerts() {
@@ -1917,7 +2227,7 @@ void AlertsHandOverSmoothly(int part) {   // a quarter of them
     }
 }
 
-// From one weather graph to the next the line bends, and a click on the way there carries on from where it is.
+// From one weather graph to the next, the line bends, and a click on the way there carries on from where it is.
 void TheWeatherGraphBends() {
     AppState state;
     Weather::Snapshot& w = state.weather.Edit();
@@ -2126,7 +2436,7 @@ void ALiveTimerHasItsOwnMenu() {
 void RemindersClearFromTheirMenu() {
     std::shared_ptr<const Settings> before = g_publishedSettings;
     Settings settings = g_testSettings;
-    settings.controlCentre = true;
+    settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
     const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 570.0f, 276.0f, true});
     const std::vector<Tools::Reminder> kept = ToolsNow().reminders;
@@ -2263,7 +2573,7 @@ void TheScreensAreInTheMenu() {
 void EachPageHasItsOwnMenu() {
     std::shared_ptr<const Settings> before = g_publishedSettings;
     Settings settings = g_testSettings;
-    settings.weather = settings.weatherInPill = settings.quickToggles = settings.controlCentre = true;
+    settings.weather = settings.weatherInPill = settings.quickToggles = settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
     const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 570.0f, 276.0f, true});
     using Names = std::vector<std::wstring>;
@@ -2315,7 +2625,7 @@ void EachPageHasItsOwnMenu() {
     CHECK(page().front() == L"Show lyrics");
     song({.matchedTitle = L"The one before", .matchedArtist = L"Someone"});
     CHECK(page().front() == L"Show lyrics");
-    // On the closed pill they are out of sight, also when they are what it opens on.
+    // On the closed pill, they are out of sight, also when they are what it opens on.
     Media::g_ui.lyricsOpen = true;
     CHECK(Media::MediaMenuItems(false).front().label == L"Show lyrics" && Media::MediaMenuItems(true).front().label == L"Hide lyrics");
     Media::g_ui.lyricsOpen = false;
@@ -2375,17 +2685,17 @@ void EachPageHasItsOwnMenu() {
 
 // The test build's menu: each alert can be tried, and it shows although the pointer is still on the island.
 void TestAlertsShowUp() {
-    const auto labelled = [](const MenuItems& items, const wchar_t* label) {
+    const auto labeled = [](const MenuItems& items, const wchar_t* label) {
         const auto it = std::find_if(items.begin(), items.end(), [&](const MenuItem& i) { return i.label == label; });
         return it == items.end() ? nullptr : &*it;
     };
     std::shared_ptr<const Settings> before = g_publishedSettings;
     Settings settings = g_testSettings;
-    settings.capsLock = settings.batteryAlerts = settings.bluetoothAlerts = settings.outputPill = settings.notificationBanners = settings.controlCentre = true;
+    settings.capsLock = settings.batteryAlerts = settings.bluetoothAlerts = settings.outputPill = settings.notificationBanners = settings.controlCenter = true;
     settings.toolSound = false;
     g_publishedSettings = std::make_shared<Settings>(settings);
     const MenuItems menu = ContextMenuItems({});
-    const MenuItem* tests = labelled(menu, L"Test alerts");
+    const MenuItem* tests = labeled(menu, L"Test alerts");
     CHECK(tests && !tests->sub.empty());
     for (const MenuItem& item : tests ? tests->sub : MenuItems{}) {
         if (item.line) continue;
@@ -2424,7 +2734,7 @@ void TestAlertsShowUp() {
     CHECK(!PillTakesClicks(20, settings));
     settings.batteryAlerts = false;
     g_publishedSettings = std::make_shared<Settings>(settings);
-    CHECK(!labelled(TestAlertItems(), L"Low battery")->enabled);
+    CHECK(!labeled(TestAlertItems(), L"Low battery")->enabled);
     Tools::g_ui.holdClosed = false;
     g_publishedSettings = before;
 }
@@ -2478,7 +2788,7 @@ void AClickIsForTheAlertItWasPressedOn() {
         release();
         CHECK(up() == L"Chat");
     }
-    // With "expand on hover" off a click opens the island, but not this one.
+    // With "expand on hover" off, a click opens the island, but not this one.
     const auto kept = g_publishedSettings;
     Settings clicks = g_testSettings;
     clicks.expandOnHover = false;
@@ -2619,6 +2929,7 @@ void TheTabsAndControls() {
     TheTogglesAreThereAtOnce();
     TheDialHasNoMinutesPastItsEnds();
     TheHoursNumbersDoNotJump();
+    WhatIsOnItGoesWithTheIsland(), AnAlertMeetsAnIslandThatHides(), AnOpenIslandHides();
     TheBatteryStaysForItsAlert();
     ThePretendBatteryRaisesTheRealAlerts();
     UsbDevicesHaveOnePill();
@@ -2707,6 +3018,11 @@ void TheRest() {
     TheClockComesToTheMusic();
     TheCollapsedClockCanGoWithoutTheWeather();
     TheWeatherFadesIntoTheClosedPill();
+    TurningTheWeatherOffKeepsWhatFadesOut();
+    WhatLeavesTheClosedPillFadesInFull();
+    AnAlertComesWhileThePillCloses();
+    WhatIsDroppedTakesNoRoom();
+    TickingClocksStayInPlace();
     TheRainOnThePillLeavesQuietly();
     AlertsFadeInAndOut();
     AnotherMessageFadesIn();
@@ -2745,11 +3061,11 @@ void TheMousesBackButtonLeavesAPage() {
     Tools::g_ui.page = Tools::ToolPage::kGrid;
 }
 // Picture by picture: the light closes in on its button as it comes, and only ever gets smaller as it goes, also when it is
-// called back half way or the island has been still for long. With less motion it keeps its size.
+// called back half way or the island has been still for long. With less motion, it keeps its size.
 void TheLightComesAndGoes() {
     AppState state;
     Settings settings = g_testSettings;
-    settings.quickToggles = settings.systemTab = settings.controlCentre = true;
+    settings.quickToggles = settings.systemTab = settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
     const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
     g_store.view.open = true;
@@ -2807,7 +3123,7 @@ void TheLightComesAndGoes() {
             CHECK(std::fabs(out() - before) < 1.2f && std::fabs(out()) <= 3.01f);
         }
     }
-    // On a page inside a tab the tabs don't turn, so it stays there too.
+    // On a page inside a tab, the tabs don't turn, so it stays there too.
     Tools::g_ui.page = Tools::ToolPage::kTimer;
     g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimerStart};
     rest();
@@ -2824,11 +3140,78 @@ void TheLightComesAndGoes() {
     rest();
     g_publishedSettings = std::make_shared<Settings>(g_testSettings);
 }
-// After a click on the island Tab goes through all that can be clicked, row by row, and Enter does what a click does.
+// A page that gives way to another takes the light along, and it is gone when the page is. Going from tab to tab, and in and out of a page
+// inside one.
+void TheLightGoesWithItsPage() {
+    AppState state;
+    Settings settings = g_testSettings;
+    settings.quickToggles = settings.systemTab = settings.controlCenter = true;
+    g_publishedSettings = std::make_shared<Settings>(settings);
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    g_store.view.open = true;
+    g_onIsland.kinds = {IslandKind::Idle};
+    IslandKeys::active = g_store.keys.browsing = true;
+    const Spot timer{HitKind::Tool, Tools::ToolHit::kTimer};
+    const auto top = [] { return static_cast<float>(g_testRenderer->light_[1]); };
+    const auto shown = [] { return static_cast<float>(g_testRenderer->lightShown_); };
+    const auto frame = [&] {
+        g_testNow += 1.0 / 60.0;
+        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, false, false, g_testNow);
+    };
+    const auto rest = [&] { for (int i = 0; i < 90; ++i) frame(); };
+    const auto startOnTimer = [&] {
+        GoToTab(Tab::Control);
+        Tools::g_ui.page = Tools::ToolPage::kGrid;
+        g_store.keys.on = timer;
+        rest();
+        CHECK(shown() > 0.99f);
+    };
+    for (const int way : {1, -1}) {
+        startOnTimer();
+        const float from = top();
+        StepIdleTab(way);
+        CHECK(CurrentTab(settings) != Tab::Control);
+        bool moved = false;
+        for (int i = 0; i < 90; ++i) {
+            frame();
+            const HitRegion* button = RegionOf(g_store.hits.regions, timer);   // on the page that leaves
+            if (!button) continue;
+            CHECK(std::fabs(top() - button->outline.top) < 0.5f);
+            moved |= static_cast<float>(way) * (from - top()) > 3.0f && shown() > 0.05f;
+        }
+        CHECK(moved && shown() <= 0.01f);
+    }
+    // The timer's page sinks again as it is left.
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    GoToTab(Tab::Control);
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kDial};
+    rest();
+    const float from = top();
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    for (int i = 0; i < 5; ++i) frame();
+    CHECK(shown() > 0.05f && top() - from > 3.0f);
+    // On a page that arrives, the light is on its button all the way.
+    startOnTimer();
+    StepIdleTab(1);
+    rest();
+    StepIdleTab(-1);
+    frame();
+    g_store.keys.on = timer;
+    for (int i = 0; i < 60; ++i) {
+        frame();
+        if (const HitRegion* button = RegionOf(g_store.hits.regions, timer)) CHECK(std::fabs(top() - button->outline.top) < 0.5f);
+    }
+    CHECK(shown() > 0.99f);
+    IslandKeys::active = g_store.keys.browsing = g_store.view.open = false;
+    g_store.keys.on = Spot{};
+    rest();
+    g_publishedSettings = std::make_shared<Settings>(g_testSettings);
+}
+// After a click on the island, Tab goes through all that can be clicked, row by row, and Enter does what a click does.
 void TabGoesThroughTheButtons() {
     AppState state;
     Settings settings = g_testSettings;
-    settings.quickToggles = settings.systemTab = settings.controlCentre = true;
+    settings.quickToggles = settings.systemTab = settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
     const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
     const auto draw = [&] { Draw(state, open, std::nullopt); g_testNow += 0.7; Draw(state, open, std::nullopt); };
@@ -2996,7 +3379,7 @@ void TheTimelineCanBeMoved() {
     OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at(0.5f)), OverlayWndProc(g_testWindow, WM_MOUSEMOVE, 0, at(0.75f)), OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at(0.75f));
     CHECK(std::fabs(seconds() - 150.0) < 1.5);
     draw();
-    // Space plays and pauses, also with the keys on the timeline. On a button it clicks that.
+    // Space plays and pauses, also with the keys on the timeline. On a button, it clicks that.
     const auto plays = [] { return CurrentState()->media->playing.Shown(); };
     CHECK(!plays());
     OverlayWndProc(g_testWindow, WM_HOTKEY, ID_SPACE_HOTKEY, 0);
@@ -3064,7 +3447,7 @@ void TheTimelineCanBeMoved() {
 void TabGoesThroughTheReminders() {
     AppState state;
     Settings settings = g_testSettings;
-    settings.controlCentre = true;
+    settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
     const std::vector<Tools::Reminder> kept = ToolsNow().reminders;
     ToolsNow().reminders.clear();
@@ -3100,7 +3483,7 @@ void TabGoesThroughTheReminders() {
     g_store.keys.on = Spot{HitKind::Tool, kBack};
     StepKeyFocus(-1);
     CHECK(g_store.keys.on.Value().index == kReminderTick + 4);
-    // Beside the calendar it is the same.
+    // Beside the calendar, it is the same.
     GoToTab(Tab::Calendar);
     draw();
     g_store.keys.on = Spot{};
@@ -3157,7 +3540,7 @@ void TheMenusAndTheWindow() {
     TheMenuStaysInFrontOfTheIsland();
     TypingGoesOnUnderAnAlert();
     TheMousesBackButtonLeavesAPage();
-    TheLightComesAndGoes(), TabGoesThroughTheButtons();
+    TheLightComesAndGoes(), TheLightGoesWithItsPage(), TabGoesThroughTheButtons();
     EnterOpensTheVolumeSlider();
     TheTimelineCanBeMoved();
     WindowsTellsWhenToLookAgain();

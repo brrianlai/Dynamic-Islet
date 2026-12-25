@@ -14,6 +14,7 @@ struct HitRegion {
     float l = 0, t = 0, r = 0, b = 0;
     D2D1_RECT_F outline{};     // what it looks like, for the light on it while the keys are there
     float radius = 0.0f;
+    int page = 0;              // the page that it is on (Canvas::OnPage)
     int partOf = -1;           // the index of the one of its kind that it lies on: a reminder's circle. Tab goes there right after that
     bool outOfSight = false;   // scrolled away in a list, or under the volume slider: only the keys get there, and bring it back
 };

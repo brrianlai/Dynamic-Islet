@@ -10,7 +10,7 @@ struct Box : D2D1_RECT_F {
 
     constexpr float W() const { return right - left; }
     constexpr float H() const { return bottom - top; }
-    constexpr D2D1_POINT_2F Centre() const { return {(left + right) * 0.5f, (top + bottom) * 0.5f}; }
+    constexpr D2D1_POINT_2F Center() const { return {(left + right) * 0.5f, (top + bottom) * 0.5f}; }
 
     // The strip along one edge, leaving this box as it is.
     constexpr Box Left(float w) const { return {left, top, left + w, bottom}; }
@@ -24,7 +24,7 @@ struct Box : D2D1_RECT_F {
     constexpr Box Moved(float x, float y) const { return {left + x, top + y, right + x, bottom + y}; }
     // One of this size in the middle.
     constexpr Box Middle(float w, float h) const {
-        const D2D1_POINT_2F c = Centre();
+        const D2D1_POINT_2F c = Center();
         return {c.x - w * 0.5f, c.y - h * 0.5f, c.x + w * 0.5f, c.y + h * 0.5f};
     }
     constexpr Box Scaled(float by) const { return Middle(W() * by, H() * by); }

@@ -72,7 +72,7 @@ void ARefusalGoesBackAtOnce() {
     Send(app, Devices::ToggleRefused{Devices::Toggle::Microphone}, 3.2);
     CHECK(app.devices->bluetooth.Shown() == 1 && app.audio->micMuted.Shown() == 0);
 }
-// Without an answer the page has to look again when the patience ends, or the tile would stay wrong.
+// Without an answer, the page has to look again when the patience ends, or the tile would stay wrong.
 void AnUnansweredClickIsLookedAtAgain() {
     AppState app;
     Send(app, Devices::DevicesRead{.wifi = 1, .micMuted = 0}, 3.0);

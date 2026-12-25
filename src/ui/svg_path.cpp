@@ -2,7 +2,7 @@
 struct SvgCmd { char op; float v[6]; };
 struct SvgPath {
     std::vector<SvgCmd> cmds;
-    float cx = 0.0f, cy = 0.0f;   // centre of the bounds; the glyph is drawn about it
+    float cx = 0.0f, cy = 0.0f;   // center of the bounds; the glyph is drawn about it
 };
 SvgPath ParseSvgPath(const char* d) {
     SvgPath path;

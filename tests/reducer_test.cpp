@@ -220,7 +220,7 @@ void NotificationsFoldAndQueue() {
     CHECK(Send(app, Alerts::NotificationDismissed{}, 5).changed);
     CHECK(!app.alerts->notification.active);
 }
-// While the island is open they wait, however long that is, and then come one after another.
+// While the island is open, they wait, however long that is, and then come one after another.
 void NotificationsWaitForAnOpenIsland() {
     AppState app;
     using namespace Alerts;
@@ -235,7 +235,7 @@ void NotificationsWaitForAnOpenIsland() {
     CHECK(app.alerts->notification.arrivedAt == 100);
     CHECK(Reducer::Expire(app, 503));
     CHECK(app.alerts->notification.body == L"3" && app.alerts->notification.count == 2 && app.alerts->notification.expiresAt == 503 + Alerts::Times{}.toRead);
-    // One that is up when the island opens isn't lost either. With none waiting nothing happens.
+    // One that is up when the island opens isn't lost either. With none waiting, nothing happens.
     Send(app, AlertsHeld{true}, 504);
     CHECK(!app.alerts->notification.active && app.alerts->toasts.size() == 1);
     Send(app, AlertsHeld{false}, 600);
@@ -386,6 +386,24 @@ void ModesTurnAroundInPlace() {
     CHECK(!app.alerts->status.active);
     Send(app, AlertsHeld{false}, 34);
     CHECK(app.alerts->status.active && app.alerts->status.kind == StatusKind::BatteryLow);
+}
+// Blocked by a full-screen app, "On" is dropped, and so is the "Off" that follows. After that, it is as always.
+void BlockedDoNotDisturbIsNeverTold() {
+    using namespace Alerts;
+    AppState app;
+    const auto mode = [&](StatusKind kind, bool on, double at) { return Send(app, StatusRaised{.kind = kind, .title = L"Mode", .on = on}, at).wake; };
+    const auto dnd = [&](bool on, double at) { return mode(StatusKind::DoNotDisturb, on, at); };
+    dnd(true, 0);
+    CHECK(Send(app, DoNotDisturbBlocked{}, 0).wake == Wake::None && !app.alerts->status.active);
+    CHECK(mode(StatusKind::Airplane, false, 5) == Wake::Quiet && app.alerts->status.active);   // another mode is told of
+    CHECK(dnd(false, 20) == Wake::None && app.alerts->status.kind == StatusKind::Airplane);
+    CHECK(dnd(true, 30) == Wake::Pop && dnd(false, 40) == Wake::Quiet && app.alerts->status.active);
+    // On again before it was off: that one is seen, so its end is as well.
+    dnd(true, 50), Send(app, DoNotDisturbBlocked{}, 50);
+    CHECK(dnd(true, 60) == Wake::Pop && dnd(false, 70) == Wake::Quiet && app.alerts->status.active);
+    // Seen before it was blocked.
+    dnd(true, 80), Send(app, DoNotDisturbBlocked{.seen = true}, 81);
+    CHECK(!app.alerts->status.active && dnd(false, 90) == Wake::Quiet && app.alerts->status.active);
 }
 // Two settings say how long they stay: one for what is seen at a glance, one for what has to be read.
 void EveryAlertStaysAsLongAsTheSettingsSay() {
@@ -547,6 +565,7 @@ int main() {
     TheQueueIsBounded();
     CapsLockPopsOnceAndFollowsPresses();
     ModesTurnAroundInPlace();
+    BlockedDoNotDisturbIsNeverTold();
     LyricsForAnotherSongAreDropped();
     DismissingTakesEveryAlertDown();
     TheSameOutputIsAnnouncedOnce();

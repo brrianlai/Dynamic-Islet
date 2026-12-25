@@ -356,11 +356,11 @@ class MenuWindow {
         const float ink = item.enabled ? 0.95f : 0.45f;
         Box rest = row.Inset(Menu::kTextL * s, 0.0f);
         if (item.checked) {
-            const D2D1_POINT_2F c = rest.CutRight(Menu::kTickW * s).Right(12.0f * s).Centre();
+            const D2D1_POINT_2F c = rest.CutRight(Menu::kTickW * s).Right(12.0f * s).Center();
             Stroke(context, {{c.x - 5.0f * s, c.y + 0.3f * s}, {c.x - 1.6f * s, c.y + 3.7f * s}, {c.x + 5.0f * s, c.y - 4.0f * s}}, 1.7f * s, ink);
         }
         if (!item.sub.empty()) {
-            const D2D1_POINT_2F c = rest.CutRight(Menu::kChevronW * s).Right(8.0f * s).Centre();
+            const D2D1_POINT_2F c = rest.CutRight(Menu::kChevronW * s).Right(8.0f * s).Center();
             Stroke(context, {{c.x - 1.6f * s, c.y - 4.2f * s}, {c.x + 2.6f * s, c.y}, {c.x - 1.6f * s, c.y + 4.2f * s}}, 1.6f * s, 0.55f);
         }
         if (!item.detail.empty()) {

@@ -2,15 +2,15 @@
   - Position: top-center          #> Position position
     $name: Position
     $options:
-      - top-center: Top centre
+      - top-center: Top center
       - top-left: Top left
       - top-right: Top right
-      - bottom-center: Bottom centre
+      - bottom-center: Bottom center
       - bottom-left: Bottom left
       - bottom-right: Bottom right
   - Monitor: primary              #> targetMonitor primary=0 follow=-1
     $name: Monitor
-    $description: Uses the primary monitor if the chosen one isn't connected. You can also pick one by name in the island's right-click menu.
+    $description: Uses the primary monitor if the chosen one isn't connected. One can also be picked by name in the island's right-click menu.
     $options:
       - primary: Primary monitor
       - follow: Follow the mouse
@@ -51,6 +51,11 @@
       - '1.0': Default
       - '1.2': Faster
   $name: Island
+- Privacy:
+  - BlockNetwork: false           #> blockNetwork
+    $name: Block network access
+    $description: Turns off weather and lyrics, whatever their own settings are.
+  $name: Privacy
 - Behavior:
   - Expand: hover                 #> expandOnHover = hover
     $name: Expand
@@ -62,24 +67,57 @@
   - HiddenApps: [""]              #> by hand
     $name: Hide while these apps are focused
     $description: The app's exe name, like chrome.exe.
+  - DimWhenIdle: '0'              #> idleDimSec 0..3600
+    $name: Dim when idle
+    $description: After a period without mouse or keyboard use.
+    $options:
+      - '0': Never
+      - '15': After 15 seconds
+      - '30': After 30 seconds
+      - '60': After 1 minute
+      - '120': After 2 minutes
+      - '300': After 5 minutes
+      - '600': After 10 minutes
+      - '1800': After 30 minutes
+  - DimOpacity: '0.5'             #> idleOpacity 0.2..0.8
+    $name: Dim opacity
+    $description: Lower is fainter.
+    $options:
+      - '0.2': 20%
+      - '0.35': 35%
+      - '0.5': 50%
+      - '0.65': 65%
+      - '0.8': 80%
+  - HideWhenIdle: '0'             #> idleHideSec 0..3600
+    $name: Hide when idle
+    $description: Alerts still show.
+    $options:
+      - '0': Never
+      - '15': After 15 seconds
+      - '30': After 30 seconds
+      - '60': After 1 minute
+      - '120': After 2 minutes
+      - '300': After 5 minutes
+      - '600': After 10 minutes
+      - '1800': After 30 minutes
   - Hotkey: "off"                 #> hideShowModifiers off=0 ctrl_alt=MOD_CONTROL|MOD_ALT ctrl_shift=MOD_CONTROL|MOD_SHIFT alt_shift=MOD_ALT|MOD_SHIFT win_alt=MOD_WIN|MOD_ALT ctrl_alt_shift=MOD_CONTROL|MOD_ALT|MOD_SHIFT
     $name: Hide/show shortcut
-    $description: Hides or shows the island, together with the key below.
+    $description: Press these together with the shortcut key below.
     $options:
       - "off": "Off"
-      - ctrl_alt: Ctrl + Alt
-      - ctrl_shift: Ctrl + Shift
-      - alt_shift: Alt + Shift
-      - win_alt: Win + Alt
-      - ctrl_alt_shift: Ctrl + Alt + Shift
+      - ctrl_alt: Ctrl + Alt + key
+      - ctrl_shift: Ctrl + Shift + key
+      - alt_shift: Alt + Shift + key
+      - win_alt: Win + Alt + key
+      - ctrl_alt_shift: Ctrl + Alt + Shift + key
   - HotkeyKey: D                  #> by hand
-    $name: Shortcut key
-    $description: A-Z, 0-9, Space, or F1-F12.
-  $name: Behaviour
+    $name: Hide/show shortcut key
+    $description: For example, D for Ctrl + Alt + D. It can be A-Z, 0-9, Space, or F1-F12. Windows already uses Win + Alt + D.
+  $name: Behavior
 - Tabs:
   - Order: clock, media, calendar, weather, toggles, control, system  #> by hand
     $name: Tab order
-    $description: First to last. Any you leave out go at the end.
+    $description: First to last. Any left out go at the end.
   - Remember: '2'                 #> rememberTabMin 0..1440 always=-1
     $name: Remember the open tab
     $description: After that, the island opens on the player while there is music, or else the clock.
@@ -94,8 +132,8 @@
   - Toggles: true                 #> quickToggles
     $name: Show quick toggles
     $description: Wi-Fi, Bluetooth, microphone, and sound, with sliders for brightness and volume.
-  - Control: true                 #> controlCentre
-    $name: Show control centre
+  - Control: true                 #> controlCenter
+    $name: Show control center
     $description: A timer, a stopwatch, reminders, screenshots, and Calculator. Reminders don't go off while this is off.
   - System: true                  #> systemTab
     $name: Show system
@@ -118,9 +156,9 @@
     $name: Date format
     $description: Leave empty for a short one, like Thu, Dec 24. Supports yyyy, MM, M, dd, d, MMM, MMMM, ddd, and dddd.
   - DateColor: gray               #> pillDateWhite = white
-    $name: Date colour
+    $name: Date color
     $options:
-      - gray: Grey
+      - gray: Gray
       - white: White
   - Battery: "off"                #> PillBattery batteryInPill
     $name: Show battery
@@ -132,7 +170,7 @@
   $name: Collapsed island
 - Clock:
   - Format: system                #> clockFollowSystem = system, use24HourClock = 24h
-    $name: 12 or 24-hour clock
+    $name: 12- or 24-hour clock
     $description: For every time on the island.
     $options:
       - system: Follow Windows
@@ -198,6 +236,7 @@
 - Lyrics:
   - InPill: true                  #> collapsedLyrics
     $name: Show on collapsed island
+    $description: From lrclib.net, which gets the song's title, artist, album, and length.
   - Button: true                  #> lyricsButton
     $name: Show lyrics button in the player
   - SingAlong: true               #> karaokeLyrics
@@ -241,7 +280,7 @@
       - feels: Feels like
   - Tabs: conditions, precipitation, wind, uv, humidity, visibility, pressure  #> by hand
     $name: Weather pages
-    $description: First to last. Any you leave out don't show.
+    $description: First to last. Any left out don't show.
   $name: Weather
 - Timers:
   - SnoozeMin: '5'                #> snoozeMin 1..120
@@ -319,7 +358,7 @@
 - Alerts:
   - QuickTime: '3.5'              #> quickAlertSec 1..30
     $name: Quick alerts stay for
-    $description: Caps Lock, Do Not Disturb, airplane mode, sound output, Bluetooth, USB, charging, and charged.
+    $description: Caps Lock, Do Not Disturb, airplane mode, audio output, Bluetooth, USB, charging, and charged.
     $options:
       - '2.0': 2 seconds
       - '2.5': 2.5 seconds
@@ -330,7 +369,7 @@
       - '8.0': 8 seconds
   - ReadingTime: '6.0'            #> readingAlertSec 1..30
     $name: Alerts to read stay for
-    $description: Notifications, low battery, and low power mode. Timers and reminders wait for you.
+    $description: Notifications, low battery, and low power mode. Timers and reminders wait for an answer.
     $options:
       - '4.0': 4 seconds
       - '5.0': 5 seconds
@@ -355,7 +394,7 @@
   - AirplaneMode: true            #> airplaneAlerts
     $name: Show airplane mode
   - OutputChange: true            #> outputPill
-    $name: Show sound output changes
+    $name: Show audio output changes
   - Battery: true                 #> batteryAlerts
     $name: Show battery alerts
     $description: Low battery, charging, charged, and low power mode.

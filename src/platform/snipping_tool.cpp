@@ -14,7 +14,7 @@ bool ScreenClipUiActive() {
 std::atomic<bool> g_clipUiActive{false};
 std::atomic<bool> g_foregroundHooked{false};
 
-// While the Snipping Tool overlay is foreground the island must not raise or
+// While the Snipping Tool overlay is foreground, the island must not raise or
 // show itself.
 bool ClipUiActiveCached() {
     if (g_foregroundHooked.load(std::memory_order_relaxed)) return g_clipUiActive.load(std::memory_order_relaxed);

@@ -178,7 +178,7 @@ void APausedPlayerGoneToIsRemembered() {
 // A song that starts, a video on some page maybe, never takes away what the island is open on. The player is next.
 void MusicWaitsUntilTheIslandHasClosed() {
     Settings s;
-    s.controlCentre = true;
+    s.controlCenter = true;
     g_store.tabs.mediaViewActive = true;
     GoToTab(Tab::Control);
     NoteIslandOpen();
@@ -406,7 +406,7 @@ void TabReachesTheButtons() {
     CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.refusedAt > 0.0);
     Tools::CloseForm();
 }
-// In the month Tab goes through what is along the top, and the arrows through the days.
+// In the month, Tab goes through what is along the top, and the arrows through the days.
 void TabReachesTheMonthsButtons() {
     using namespace Tools::ToolHit;
     Settings s;

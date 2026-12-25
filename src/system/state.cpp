@@ -22,7 +22,7 @@ struct Readings {
     std::wstring cpuName, gpuName;            // "i5-13600K", "RTX 3060 Ti"
     std::vector<Past> past;                    // the last minute, as long as the page was open; this one is the last
 };
-// Without a battery there is one less.
+// Without a battery, there is one less.
 constexpr int StatCount(const Readings& r) { return r.battery >= 0 ? kStats : kStats - 1; }
 
 // What the page shows: 0 all of them, then one each, in the order above.

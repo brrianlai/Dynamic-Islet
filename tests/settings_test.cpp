@@ -39,10 +39,27 @@ void NothingChosenIsTheDefault() {
         CHECK(s.mediaIdleClockMin == plain.mediaIdleClockMin && s.lyricsCacheMaxMB == plain.lyricsCacheMaxMB);
         CHECK(s.snoozeMin == plain.snoozeMin && s.motionSpeed == 1.0f);
     }
+    CHECK(Read({}).idleDimSec == 0 && Read({{L"Behavior.HideWhenIdle", L"gone"}}).idleHideSec == 0);
+    CHECK(Read({}).idleOpacity == 0.5f && Read({{L"Behavior.DimOpacity", L"0.35"}}).idleOpacity == 0.35f && Read({{L"Behavior.DimOpacity", L"0"}}).idleOpacity == 0.2f);
+    CHECK(Read({{L"Behavior.DimWhenIdle", L"15"}}).idleDimSec == 15 && Read({{L"Behavior.HideWhenIdle", L"1800"}}).idleHideSec == 1800);
     CHECK(Read({{L"Alerts.QuickTime", L"2.5"}}).quickAlertSec == 2.5f && Read({{L"Alerts.ReadingTime", L"10"}}).readingAlertSec == 10.0f);
     CHECK(Read({}).quickAlertSec == 3.5f && Read({{L"Alerts.ReadingTime", L"gone"}}).readingAlertSec == 6.0f);
     const SettingValues s = Read({});
     CHECK(s.expandOnHover && s.clockFollowSystem && s.amPmCollapsed && !s.amPmExpanded && !s.secondsCollapsed && s.hideShowModifiers == 0);
+}
+
+// It goes over what the weather and the lyrics say themselves, and leaves the rest alone.
+void BlockingTheNetworkTurnsOffWhatNeedsIt() {
+    const auto with = [](const wchar_t* block) {
+        Settings s;
+        ReadSettingValues(Typed{{{L"Privacy.BlockNetwork", block}, {L"Weather.Enabled", L"1"}, {L"Lyrics.InPill", L"1"}, {L"Lyrics.Button", L"1"}, {L"Media.Enabled", L"1"}}}, s);
+        ApplyNetworkBlock(s);
+        return s;
+    };
+    const Settings blocked = with(L"1"), open = with(L"0");
+    CHECK(!blocked.weather && !blocked.collapsedLyrics && !blocked.lyricsButton && blocked.media);
+    CHECK(open.weather && open.collapsedLyrics && open.lyricsButton && open.media);
+    CHECK(!SettingValues{}.blockNetwork);
 }
 
 void PlacesHaveTheirZone() {
@@ -75,6 +92,7 @@ void TheShortcutsKey() {
 int main() {
     OptionsBecomeValues();
     NothingChosenIsTheDefault();
+    BlockingTheNetworkTurnsOffWhatNeedsIt();
     PlacesHaveTheirZone();
     SeveralZonesAreAList();
     TheShortcutsKey();

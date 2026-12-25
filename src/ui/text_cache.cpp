@@ -101,7 +101,7 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 
 // Text that moves
 //
-// Direct2D puts each line of text on whole pixels. At rest that keeps it sharp, but at the end of a movement one line after
+// Direct2D puts each line of text on whole pixels. At rest, that keeps it sharp, but at the end of a movement one line after
 // another would hop to its next pixel, some of them back again. So text in motion isn't put on pixels. What moves it says how
 // far it still has to go (Ahead), and it keeps the distance from where it is told to be that it will have there: so it arrives
 // on its pixel. Where nobody can say, it glides the last bit when it has come to rest. Plain logic (tests/clicks_test.cpp), with one of these for each picture that is
@@ -126,7 +126,7 @@ class Resting {
         const float step = here ? y - at->y : 0.0f;
         const bool moves = here ? std::fabs(step) > kStill * dt_ : moved_;
         moves_ |= here && moves;
-        // Once it has a pixel to go to it stays with that one while it still creeps along a little.
+        // Once it has a pixel to go to, it stays with that one while it still creeps along a little.
         if (!here || moves || step == 0.0f || std::fabs(at->pixel - y) > 0.75f) at->pixel = PixelFor(y);
         const float goal = moves ? 0.0f : at->pixel - y;
         if (!here) at->aside = goal;

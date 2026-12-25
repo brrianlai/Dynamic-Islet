@@ -1,7 +1,7 @@
 // Passing alerts
 //
 // Each one checks its own setting here; that is what keeps it off the island. While something is typed on the
-// island none of them shows, so the form stays where it is. Notifications and a low battery wait for as long as the
+// island, none of them shows, so the form stays where it is. Notifications and a low battery wait for as long as the
 // island is open (AlertsHeld); the others only tell of something that has just happened, and pass.
 namespace Alerts {
 
@@ -80,7 +80,7 @@ const struct StatusActivity : PassingAlert {
     bool MadeWay(const AppState& state, double now) const override { return InTheWay() && !IsLow(Kind(state)) && Up(state.alerts->status, now); }
     void Dismiss() const override { Send(QuickDismissed{.status = true}); }
     bool Clickable(const AppState& state) const override { return IsLow(Kind(state)); }
-    // To Windows' settings for the battery and the energy saver. Without a battery that one is among those for power.
+    // To Windows' settings for the battery and the energy saver. Without a battery, that one is among those for power.
     bool OnClick(const AppState& state, const Settings& settings, bool beside) const override {
         if (beside || !Clickable(state)) return PassingAlert::OnClick(state, settings, beside);
         const wchar_t* page = state.alerts->status.percent < 0 ? L"ms-settings:powersleep" : L"ms-settings:batterysaver";

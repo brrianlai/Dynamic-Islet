@@ -57,12 +57,12 @@ struct CacheEntry {
         constexpr int64_t kDay = 24 * 3600, kKept = 90 * kDay;
         return savedAt <= 0 || savedAt > now + kDay || now - savedAt > kKept;
     }
-    // Without times they are good enough to show, but somebody may have added the times since.
+    // Without times, they are good enough to show, but somebody may have added the times since.
     bool WorthAskingAgain(int64_t now) const { return !synced && now - savedAt > 3 * 24 * 3600; }
 };
 
 // The file, in UTF-8. Each line has "start <tab> end <tab> words <tab> text", where the words are "start:character,...".
-// Without times it is the text alone.
+// Without times, it is the text alone.
 //   DIWLC 3
 //   saved=1767225600
 //   synced=1

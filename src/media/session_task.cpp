@@ -74,7 +74,7 @@ class PlayerLooks {
 };
 
 // The site a song plays on, from the titles of a browser's windows. The one that names the song knows, then the one that
-// was `seen` playing last. Without either it is a guess.
+// was `seen` playing last. Without either, it is a guess.
 std::wstring SiteOf(const std::vector<MediaWindow>& windows, const std::wstring& song, HWND seen) {
     std::wstring badge;
     if (const auto named = std::ranges::find_if(windows, [&](const MediaWindow& w) { return NamesSong(w, song); }); named != windows.end()) {

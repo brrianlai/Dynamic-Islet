@@ -6,7 +6,7 @@ class View {
     explicit View(RenderCore& core) : core_(core) {}
     RenderCore& core_;
     // Lock-screen style clock: the date in small semibold text over a large time,
-    // centred as one block. Laid out on the 380 x 184 card and scaled to fit.
+    // centered as one block. Laid out on the 380 x 184 card and scaled to fit.
     void Draw(D2D1_RECT_F rect, const Settings& settings, const SYSTEMTIME& local) {
         const float w = rect.right - rect.left, h = rect.bottom - rect.top;
         if (w <= 1.0f || h <= 1.0f || !core_.dwriteFactory_) return;
@@ -17,17 +17,16 @@ class View {
         const std::wstring timeText = ExpandedTime(local, settings);
         const std::wstring dateText = FormatIslandDate(local, settings.dateFormat, L"dddd, MMMM d");
 
-        struct Run { ComPtr<IDWriteTextLayout> layout; float width = 0, baseline = 0, cap = 0; };
-        auto make = [&](const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight) {
+        struct Run { IDWriteTextLayout* layout = nullptr; float width = 0, baseline = 0, cap = 0; };
+        auto make = [&](const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, bool ticks = false) {
             Run r;
             IDWriteTextFormat* f = ui.Font(px, weight);
             if (!f || s.empty()) return r;
             r.cap = px * core_.CapMetricsFor(f).cap;   // cap / figure height
             f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
             f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-            if (FAILED(core_.dwriteFactory_->CreateTextLayout(s.c_str(), UINT32(s.size()), f, TextCache::kNoEnd, 400.0f, &r.layout)))
-                return r;
-            r.layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+            r.layout = TextCache::Get(core_.dwriteFactory_.Get(), s, f, TextCache::kNoEnd, 400.0f, ticks);
+            if (!r.layout) return r;
             DWRITE_TEXT_METRICS tm{};
             DWRITE_LINE_METRICS lm{};
             UINT32 lines = 0;
@@ -40,14 +39,14 @@ class View {
         float px = 80.0f;
         Run time;
         for (int pass = 0; pass < 2; ++pass) {
-            time = make(timeText, px, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            time = make(timeText, px, DWRITE_FONT_WEIGHT_SEMI_BOLD, settings.secondsExpanded);   // so that it stays in place
             if (time.width <= kMaxW || time.width <= 0.0f) break;
             px *= kMaxW / time.width;   // seconds or a long locale format: shrink to fit
         }
         const float datePx = 15.0f;
         Run date = make(dateText, datePx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
 
-        // Date and figures with a gap between, centred as one block. "Date
+        // Date and figures with a gap between, centered as one block. "Date
         // first" puts the date on top; otherwise it
         // sits under the time.
         // Another time zone: "Tokyo  9:56 AM · Tomorrow, +14h", small, under the block. Several have a column each, with the
@@ -70,16 +69,16 @@ class View {
         const float timeBaseline = timeCapTop + timeCap;
         if (ID2D1SolidColorBrush* b = ui.Color(IslandUI::White(0.85f)); b && date.layout) {
             TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F((kIslandWidth - date.width) * 0.5f, dateCapTop + dateCap - date.baseline),
-                                    date.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[0]);
+                                    date.layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[0]);
         }
         if (ID2D1SolidColorBrush* b = ui.Color(IslandUI::White(1.0f)); b && time.layout) {
-            TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(tx, timeBaseline - time.baseline), time.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[1]);
+            TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(tx, timeBaseline - time.baseline), time.layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[1]);
         }
         if (zone.layout) {
             const float zoneCapTop = top + dateCap + gap + timeCap + zoneGap;
             if (ID2D1SolidColorBrush* b = ui.Color(SystemColor::kSecondaryLabel)) {
                 TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F((kIslandWidth - zone.width) * 0.5f, zoneCapTop + zoneCap - zone.baseline),
-                                        zone.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[2]);
+                                        zone.layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[2]);
             }
         }
         if (columns) DrawColumns(ui, others, Box{IslandSpacing::kEdge, top + dateCap + gap + timeCap + zoneGap, kIslandWidth - IslandSpacing::kEdge, top + dateCap + gap + timeCap + zoneGap + kColumns});
@@ -114,11 +113,11 @@ class View {
             IslandUI::Text(ui, at.city, kSmall, DWRITE_FONT_WEIGHT_MEDIUM, cell.Top(16.0f), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
             // The time and, quieter, how far off it is, as one in the middle.
             const float time = IslandUI::WidthOf(ui, at.time, kTime, DWRITE_FONT_WEIGHT_SEMI_BOLD, true), off = IslandUI::WidthOf(ui, at.offset, kSmall, DWRITE_FONT_WEIGHT_MEDIUM);
-            const float left = cell.Centre().x - 0.5f * (time + (off > 0.0f ? 5.0f + off : 0.0f));
+            const float left = cell.Center().x - 0.5f * (time + (off > 0.0f ? 5.0f + off : 0.0f));
             const Box line = cell.Bottom(17.0f);
             IslandUI::Text(ui, at.time, kTime, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left, line.top, left + time + 1.0f, line.bottom}, IslandUI::White(0.85f), DWRITE_TEXT_ALIGNMENT_LEADING,
                            DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
-            const float y = line.Centre().y + IslandUI::BaselineFromMiddle(ui, kTime, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, kSmall, DWRITE_FONT_WEIGHT_MEDIUM);
+            const float y = line.Center().y + IslandUI::BaselineFromMiddle(ui, kTime, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, kSmall, DWRITE_FONT_WEIGHT_MEDIUM);
             IslandUI::Text(ui, at.offset, kSmall, DWRITE_FONT_WEIGHT_MEDIUM, Box{left + time + 5.0f, y - 8.0f, left + time + 6.0f + off, y + 8.0f}, SystemColor::kSecondaryLabel);
         }
     }

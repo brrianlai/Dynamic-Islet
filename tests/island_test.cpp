@@ -77,6 +77,32 @@ void WhatShowsOverAFullScreenApp() {
     CHECK(DecideShowing({.fullscreen = true, .appHidden = true, .revealed = true}) == Showing::Yes);
     CHECK(DecideShowing({.fullscreen = true, .pinned = true}) == Showing::Yes);
 }
+void ItDimsAndHidesWhenNobodyIsThere() {
+    const auto is = [](double seconds, int dim, int hide, UserIdle idle) { return IdleAfter(seconds, dim, hide) == idle; };
+    CHECK(is(1e6, 0, 0, UserIdle::No));
+    CHECK(is(59.0, 60, 300, UserIdle::No) && is(60.0, 60, 300, UserIdle::Dimmed) && is(299.0, 60, 300, UserIdle::Dimmed) && is(300.0, 60, 300, UserIdle::Hidden));
+    CHECK(is(29.9, 30, 30, UserIdle::No) && is(30.0, 30, 30, UserIdle::Hidden));      // due together: it only hides
+    CHECK(is(59.0, 300, 60, UserIdle::No) && is(60.0, 300, 60, UserIdle::Hidden) && is(300.0, 300, 60, UserIdle::Hidden));
+    CHECK(is(1e6, 15, 0, UserIdle::Dimmed) && is(1e6, 0, 15, UserIdle::Hidden));
+
+    // Only an alert shows then, and over a full-screen app only one that may.
+    CHECK(DecideShowing({.pinned = true, .alert = true, .byHand = true, .covered = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.idle = true}) == Showing::Suppressed && DecideShowing({.idle = true, .covered = true}) == Showing::Yes);
+    CHECK(DecideShowing({.pinned = true, .newTrack = true, .idle = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.fullscreen = true, .revealed = true, .idle = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.fullscreen = true, .idle = true, .covered = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.fullscreen = true, .alert = true, .idle = true, .covered = true}) == Showing::Yes);
+}
+// What the test menu begins: the mouse still moves from the click, and only what comes later counts.
+void PretendingToBeAwayEndsWithTheNextInput() {
+    PretendIdle p;
+    CHECK(p.Seconds(1, 100.0) == 0.0);
+    p.Begin(30.0, 100.0);
+    CHECK(Near(p.Seconds(1, 100.0), 30.0) && Near(p.Seconds(2, 101.0), 31.0) && Near(p.Seconds(3, 102.5), 32.5));
+    CHECK(Near(p.Seconds(3, 160.0), 90.0) && p.Seconds(4, 161.0) == 0.0 && p.Seconds(4, 162.0) == 0.0);
+    p.Begin(15.0, 200.0);
+    CHECK(Near(p.Seconds(9, 203.0), 18.0) && p.Seconds(10, 204.0) == 0.0);
+}
 // A large alert has no room for a second pill. One that is there goes in as the alert opens, and one that isn't never shows:
 // the island doesn't swing to the side and back.
 void ALargeAlertOpensInPlace() {
@@ -182,7 +208,7 @@ void TheSmallPillGetsNoTallerThanMusic() {
     float step = 0.0f, before = 0.0f;
     const auto top = [&](const D2D1_SIZE_F& main) {
         const SidePill p = s.LivePill();
-        return LayOutPair(0, 0, main.width, main.height, p.width, p.rest, 1.0f, 12, p.centred, false, 44, p.height - p.rest).side.top;
+        return LayOutPair(0, 0, main.width, main.height, p.width, p.rest, 1.0f, 12, p.centered, false, 44, p.height - p.rest).side.top;
     };
     const auto to = [&](D2D1_SIZE_F main) {
         for (int i = 0; i < 600; ++i) {
@@ -249,7 +275,7 @@ void WithAnimationsOffNothingTravels() {
     CHECK(SpringCurve(0.01f, 0.40f, 0.56f) < 0.5f && Shift(14.0f) == 14.0f);
 }
 
-// At another animation speed everything goes through the same places, only sooner or later.
+// At another animation speed, everything goes through the same places, only sooner or later.
 void ASpeedMovesEverythingAlike() {
     const auto run = [](float speed) {
         g_motionSpeed = speed;
@@ -282,7 +308,7 @@ void ASpeedMovesEverythingAlike() {
 }
 
 void ItDrawsOnlyWhenSomethingIsDue() {
-    // At rest nothing is drawn, and the wait lasts until something is due.
+    // At rest, nothing is drawn, and the wait lasts until something is due.
     Pace p = DecidePace(false, Motion::None, 60.0, 165, 0, 10.0);
     CHECK(!p.draw && !p.boost && p.waitSec == 50.0);
     CHECK(DecidePace(false, Motion::None, 10.0, 165, 0, 10.0).draw && DecidePace(false, Motion::None, 9.0, 165, 0, 10.0).draw);
@@ -374,6 +400,8 @@ int main() {
     TheClockTakesOverOnceTheMusicHasFaded();
     AnAlertThatGoesLeavesItClosed();
     WhatShowsOverAFullScreenApp();
+    ItDimsAndHidesWhenNobodyIsThere();
+    PretendingToBeAwayEndsWithTheNextInput();
     ALargeAlertOpensInPlace();
     ItGrowsWithABounceAndShrinksWithout();
     AnArrivalNudgesTheIsland();

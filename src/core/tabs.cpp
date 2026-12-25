@@ -55,7 +55,7 @@ void GoToTab(Tab tab) {
     g_store.tabs.playerChosen = tab == Tab::Media && Media::g_ui.idle;
     g_store.tabs.current = static_cast<int>(tab);
 }
-// The island goes there by itself. While it is open it stays on what is being looked at, or typed into, and opens on the
+// The island goes there by itself. While it is open, it stays on what is being looked at, or typed into, and opens on the
 // player the next time.
 void ShowPlayerTab() {
     if (g_store.view.open) {
@@ -117,7 +117,7 @@ void LoadLastTab(const Settings& settings) {
     g_store.tabs.current = tab >= 0 && tab < kTabCount ? tab : first;
 }
 
-// The island is open and no alert covers it. Otherwise nobody would see the tabs turn.
+// The island is open and no alert covers it. Otherwise, nobody would see the tabs turn.
 bool TabsInSight() { return g_store.view.open && !g_onIsland.Covered(); }
 
 // Moves the dashboard one tab (+1 = next, -1 = previous). Clamped at both ends:
@@ -138,6 +138,6 @@ void StepIdleTab(int direction, bool passing = false) {
     if (next < 0 || next >= static_cast<int>(tabs.size())) {
         return;
     }
-    g_store.keys.on = Spot{};   // its button stays behind
+    g_store.keys.on = Spot{};   // its button goes with the page
     GoToTab(tabs[next]);
 }

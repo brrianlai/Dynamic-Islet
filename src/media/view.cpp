@@ -5,7 +5,7 @@ namespace Media {
 class View : public Lyrics::View {
    public:
     explicit View(RenderCore& core) : Lyrics::View(core) {}
-    // The two times beside it. On another song or source the old ones fade out as the new ones come in, with the title.
+    // The two times beside it. On another song or source, the old ones fade out as the new ones come in, with the title.
     struct Times { std::wstring elapsed, left; };
 
     // Collapsed media pill, with the optional clock. Returns content-space
@@ -21,7 +21,7 @@ class View : public Lyrics::View {
 
         const std::wstring clock = CollapsedTime(LocalTimeNow(), settings);
         metrics.clockWidth =
-            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_);
+            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_, settings.secondsCollapsed);
 
         float section = MediaPillLayout::kClockPadLeft + metrics.clockWidth +
                         MediaPillLayout::kSlotGap + MediaPillLayout::kDividerWidth;
@@ -32,17 +32,12 @@ class View : public Lyrics::View {
     }
     // Once a frame, with the settings themselves. All that is measured and drawn in it goes by the same value.
     void StepClock(const Settings& settings) {
-        const bool here = clockSeen_.Here();
-        if (!here || ReduceMotion()) {
-            pillClock_ = settings.mediaPillClock ? 1.0f : 0.0f;
-        } else {   // on the springs that the pill grows and shrinks on, so they move as one
-            const bool on = settings.mediaPillClock;
-            if (pillClock_.Step(on ? 1.0f : 0.0f, g_frame.dt, (on ? Springs::kGrow : Springs::kShrink).response, (on ? Springs::kGrow : Springs::kShrink).damping, 0.0005f)) KeepAnimating();
-        }
+        pillClock_.Room(settings.mediaPillClock);
     }
     float ClockShown(const Settings& settings) const {
-        const bool stepped = clockSeen_.frame != 0 && clockSeen_.frame + 1 >= g_frame.number;
-        return stepped ? std::max(0.0f, pillClock_.value) : settings.mediaPillClock ? 1.0f : 0.0f;
+        const Presence& seen = pillClock_.room.seen;
+        const bool stepped = seen.frame != 0 && seen.frame + 1 >= g_frame.number;
+        return stepped ? std::max(0.0f, pillClock_.room.value) : settings.mediaPillClock ? 1.0f : 0.0f;
     }
 
     // The most room the collapsed pill has for a title or a line of the lyrics.
@@ -64,13 +59,13 @@ class View : public Lyrics::View {
         return PillTextNow(state, settings, overflow, now);
     }
 
-    // As wide as the title needs. For lyrics it takes all its room, already while the title of a song that may have
-    // them is up. With the clock that is the open island's width, so opening only grows it downward.
+    // As wide as the title needs. For lyrics, it takes all its room, already while the title of a song that may have
+    // them is up. With the clock, that is the open island's width, so opening only grows it downward.
     float PillWidth(const AppState& state, const Settings& settings, double now) {
         const PillText text = PillTextAt(state, settings, now);
         const MediaPillMetrics clock = MeasureMediaPill(settings);
         // The pill goes ahead when the clock comes, and waits when it goes: so the cover never pushes the title out of it.
-        const float much = settings.mediaPillClock && clock.fullWidth > 0.0f ? 1.0f : clock.shown, room = RoomWith(clock, much);
+        const float much = settings.mediaPillClock && clock.fullWidth > 0.0f ? 1.0f : clock.shown > 0.0f ? pillClock_.Takes() : 0.0f, room = RoomWith(clock, much);
         const bool lyrics = text == PillText::Lyrics ||
                             (text == PillText::Title && settings.collapsedLyrics &&
                              (Lyrics::HasSyncedLyrics(state) || (state.media->FromMusicPlayer() && !settings.keepPillTitle)));
@@ -80,7 +75,7 @@ class View : public Lyrics::View {
         return std::lerp(without, clock.fullWidth + (text == PillText::None ? MediaPillLayout::kClockedWidth : words), much);
     }
 
-    // Eased 0..1 mix between the player and the lyrics pane. Always 0 when the setting is off.
+    // Eased 0..1 mix between the player and the lyrics pane. With the setting off, the pane closes, and stays closed.
     float UpdateLyricsPaneMix(const AppState& state, const Settings& settings, float height) {
         // Back to the player when a browser took over, or there turn out to be no lyrics. One that has nothing to show for
         // long goes as well: LRCLIB can take minutes not to answer.
@@ -93,14 +88,8 @@ class View : public Lyrics::View {
             if (lyricsAwaited_) DrawAgainAt(lyricsAwaited_->since + kLyricsPatience);
             if (!state.media->FromMusicPlayer() || Lyrics::NoLyricsFor(state) || tooLong) g_ui.lyricsOpen = false;
         }
+        if (!settings.lyricsButton) g_ui.lyricsOpen = false;
         if (!g_ui.lyricsOpen) lyricsAwaited_.reset();
-        // Option off: the feature is fully inert, and the saved choice is cleared.
-        if (!settings.lyricsButton) {
-            g_ui.lyricsOpen = false;
-            lyricsPaneMixLin_ = 0.0f;
-            lyricsPaneMixLin_.Forget();
-            return 0.0f;
-        }
 
         const float target = g_ui.lyricsOpen ? 1.0f : 0.0f;
 
@@ -118,18 +107,18 @@ class View : public Lyrics::View {
         return std::clamp(lyricsPaneMixLin_.To(target, Springs::kOpen), 0.0f, 1.0f);
     }
 
-    // One round slot per source, the shown one on a soft circle. `left` is the row's left edge, `cy` its centre line.
+    // One round slot per source, the shown one on a soft circle. `left` is the row's left edge, `cy` its center line.
     void DrawSourceDock(const AppState& state, float left, float cy, bool clickable) {
         const int liveIdx = ActiveMediaSourceIndex(state);
         const DockSlots slots = ComputeDockSlots(static_cast<int>(state.mediaSources->size()), liveIdx);
         if (slots.count < 2) return;
-        const auto slotCentre = [&](float slot) { return D2D1::Point2F(left + MediaLayout::DockSlotCentre(slot), cy); };
+        const auto slotCenter = [&](float slot) { return D2D1::Point2F(left + MediaLayout::DockSlotCenter(slot), cy); };
         if (clickable) {
             // Click areas tile the row, with boundaries in the middle of the gaps.
             constexpr float kHalfW = (MediaLayout::kDockSlot + MediaLayout::kDockGap) * 0.5f;
             constexpr float kHalfH = MediaLayout::kDockHeight * 0.5f;
             for (int i = 0; i < slots.count; ++i) {
-                const float x = slotCentre(static_cast<float>(i)).x;
+                const float x = slotCenter(static_cast<float>(i)).x;
                 core_.AddHit(HitKind::SourceSlot, i, Around(D2D1::Point2F(x, cy), kHalfW, kHalfH), 1);
             }
         }
@@ -165,13 +154,13 @@ class View : public Lyrics::View {
         for (int i = 0; i < slots.count; ++i) {
             const float hov = dockHover_[i] * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
             if (hov > 0.003f) {
-                core_.FillCircle(slotCentre(static_cast<float>(i)), indR, IslandUI::White(0.08f * hov));
+                core_.FillCircle(slotCenter(static_cast<float>(i)), indR, IslandUI::White(0.08f * hov));
             }
         }
-        core_.FillCircle(slotCentre(dockAt), indR, IslandUI::White(Fill::kButton));
+        core_.FillCircle(slotCenter(dockAt), indR, IslandUI::White(Fill::kButton));
 
         for (int i = 0; i < slots.count; ++i) {
-            const D2D1_POINT_2F c = slotCentre(static_cast<float>(i));
+            const D2D1_POINT_2F c = slotCenter(static_cast<float>(i));
             const float active = std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f);
             const float lit = std::max(active, dockHover_[i].value);
             const float opacity = 0.45f + 0.55f * lit;  // dim when idle, full when active / hovered
@@ -358,7 +347,7 @@ class View : public Lyrics::View {
 
     // The title over the artist, beside the cover. There is one of each for the player and the lyrics, and `mix` takes them
     // from the one place to the other along with the cover. The title also makes the trip from the pill and back. Until the
-    // player is opaque it does so outside of it: `onItsWay` draws that title and nothing else.
+    // player is opaque, it does so outside of it: `onItsWay` draws that title and nothing else.
     static constexpr float kPillTitleScale = 13.5f / 15.0f;
     static constexpr float kQuieter = 0.92f;   // the artist and the times, beside the title
     void DrawSongText(const AppState& state, D2D1_RECT_F rect, double now, float mix, float switcher, const TitleTrip& trip, bool drawsCover,
@@ -371,10 +360,10 @@ class View : public Lyrics::View {
                                    rect.left + LyricsPaneLayout::kHeaderTextLeft);
         const float right = between(rect.right - IslandSpacing::kEdge - MediaLayout::kWaveWidth - IslandSpacing::kInlineGap,
                                     rect.right - LyricsPaneLayout::kHeaderRightPad);
-        // The middle of the cover, on its way too. The pair is centred on it by its ink: title cap top to artist baseline.
+        // The middle of the cover, on its way too. The pair is centered on it by its ink: title cap top to artist baseline.
         const float mid = between(rect.top + MediaLayout::kArtInsetY + MediaLayout::kArtSize * 0.5f,
                                   rect.top + LyricsPaneLayout::kArtTop + LyricsPaneLayout::kArtSize * 0.5f);
-        // Beside the small cover both are a pixel smaller. A title without an artist, as browsers often have, is centred on
+        // Beside the small cover, both are a pixel smaller. A title without an artist, as browsers often have, is centered on
         // the cover, and makes room when the switcher opens under it.
         constexpr float kTitleLine = 21.0f, kArtistLine = 20.0f;
         const float titleScale = between(1.0f, 14.0f / 15.0f), artistScale = between(1.0f, 13.0f / 14.0f);
@@ -415,14 +404,14 @@ class View : public Lyrics::View {
             draw(titleLeft, along(trip.right, right), titleY, kTitleLine, titleSize, dx, SystemColor::kLabel, along(trip.opacity, 0.96f) * alpha * titleShown, 28.0f,
                  titleCache, {scrolls, along(1.0f / kPillTitleScale, 1.0f), leaving ? Marquee::Frozen : Marquee::Title});
             if (onItsWay) return;
-            // The switcher opens in the artist's place. On the way from the pill the artist keeps to the title.
+            // The switcher opens in the artist's place. On the way from the pill, the artist keeps to the title.
             if (artist.empty()) return;
             const float artistWidth = core_.titles_.MeasureMarquee(artist, artistFmt, kArtistLine, artistCache);
             draw(titleLeft, right, artistTop + titleY - titleHome, kArtistLine, artistScale, dx, SystemColor::kSecondaryLabel,
                  kQuieter * (1.0f - switcher) * alpha, 24.0f, artistCache, {tooLong(artistWidth, 13.0f / 14.0f), 1.0f, leaving ? Marquee::Frozen : Marquee::Own});
         };
 
-        // On a song change the old pair slides out and fades while the new one slides in, in the direction of the skip.
+        // On a song change, the old pair slides out and fades while the new one slides in, in the direction of the skip.
         // One without a title has the app's name.
         const auto app = std::ranges::find(*state.mediaSources, state.media->sourceAppUserModelId, &SourceInfo::aumid);
         const std::wstring title = !state.media->title.empty() ? state.media->title : app != state.mediaSources->end() && !app->name.empty() ? app->name : L"Unknown";
@@ -447,7 +436,7 @@ class View : public Lyrics::View {
     }
 
    private:
-    // While the volume slider is open the rest of its row fades and drifts right, out of its way.
+    // While the volume slider is open, the rest of its row fades and drifts right, out of its way.
     struct MakesWay {
         float away, push;
         explicit MakesWay(float volumeOpen) : away(SmoothStep01(volumeOpen / kButtonsGone)), push(ReduceMotion() ? 0.0f : 18.0f * away) {}
@@ -458,7 +447,7 @@ class View : public Lyrics::View {
         const Box art(f.expandedArtRect);
         // Paused, it sinks back and dims a little.
         const float size = core_.cover_.artPause_.value, radius = f.expandedArtRadius * size, dim = CoverArt::PausedArtDim(size, f.artMorph);
-        const D2D1_RECT_F shown = Around(art.Centre(), art.W() * 0.5f * size, art.H() * 0.5f * size);
+        const D2D1_RECT_F shown = Around(art.Center(), art.W() * 0.5f * size, art.H() * 0.5f * size);
         core_.cover_.DrawAlbumArt(*state.media, shown, now, radius);
         if (dim > 0.005f) core_.FillRound(shown, radius, IslandUI::Black(dim));
         // The playing app's icon on its corner.
@@ -477,8 +466,8 @@ class View : public Lyrics::View {
             const RenderCore::Fade fade(core_, 1.0f - f.lyricsPaneMix);
             if (f.lyricsPaneMix < 0.999f) {
                 const float right = rect.right - IslandSpacing::kEdge;
-                core_.wave_.Draw(state.media->playing.Shown(), core_.cover_.Colours(),
-                                 D2D1::RectF(right - MediaLayout::kWaveWidth, art.Centre().y - 10.0f, right, art.Centre().y + 10.0f));
+                core_.wave_.Draw(state.media->playing.Shown(), core_.cover_.Colors(),
+                                 D2D1::RectF(right - MediaLayout::kWaveWidth, art.Center().y - 10.0f, right, art.Center().y + 10.0f));
                 if (canSwitch) DrawSwitcher(state, art, switcher);
             }
         }
@@ -512,9 +501,9 @@ class View : public Lyrics::View {
             seconds = duration * progress;
         }
         const bool grabbed = !std::exchange(scrubHeld_, dragged) && dragged;
-        const bool leapt = !dragged && std::fabs(progress - scrubLast_) * duration > 0.7;
+        const bool leaped = !dragged && std::fabs(progress - scrubLast_) * duration > 0.7;
         scrubLast_ = progress;
-        return scrubShown_.Ride(progress, grabbed || leapt);
+        return scrubShown_.Ride(progress, grabbed || leaped);
     }
     void DrawTimeline(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now, float mix, float volumeOpen) {
         if (state.media->playing.Shown()) KeepAnimatingGently();
@@ -565,7 +554,7 @@ class View : public Lyrics::View {
         times_ = std::move(shown);
         ScrollingText::SongTextMotion change;
         if (!core_.titles_.SongTextMotionAt(now, change) || timesBefore_.elapsed.empty()) change = {};
-        constexpr float kRoom = 52.0f;   // it can grow towards the edge, for a song of an hour or more
+        constexpr float kRoom = 52.0f;   // it can grow toward the edge, for a song of an hour or more
         const auto draw = [&](const Times& t, float alpha) {
             if (alpha <= 0.01f) return;
             const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side) {
@@ -580,7 +569,7 @@ class View : public Lyrics::View {
         draw(times_, change.inA);
     }
 
-    // A button of the row. Under the volume slider only the keys get to it, and that closes the slider.
+    // A button of the row. Under the volume slider, only the keys get to it, and that closes the slider.
     void RowHit(HitKind kind, int index, D2D1_POINT_2F c, float reach, float halo, bool covered) {
         if (HitRegion* hit = core_.AddHit(kind, index, Around(c, reach), 0, Ring(c, halo))) hit->outOfSight = covered;
     }
@@ -612,7 +601,7 @@ class View : public Lyrics::View {
         if (media.repeatSupported && live) hit(Button::Repeat, repeat);
     }
 
-    // Each button records its click area as it is drawn. Beside the lyrics the play buttons are next to the title: they fade
+    // Each button records its click area as it is drawn. Beside the lyrics, the play buttons are next to the title: they fade
     // out here and in there. The speaker and the lyrics button keep their places.
     void DrawButtonRow(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now, float mix, float volumeOpen) {
         using namespace LyricsPaneLayout;
@@ -637,14 +626,15 @@ class View : public Lyrics::View {
                 DrawPlayButtons(media, {middle, y}, MediaLayout::kControlSpacing, here > 0.5f, covered, now);
                 DrawModeButtons(media, middle, y, here > 0.5f, covered);
             }
-            if (settings.lyricsButton) {
+            {
                 const D2D1_POINT_2F at{rect.right - kBtnInsetRight - kBtnRadius, y};
-                // Only for a song that has them. While they are looked for it stays as it was, or it would come and go with
+                // Only for a song that has them. While they are looked for, it stays as it was, or it would come and go with
                 // every song.
-                if (media.FromMusicPlayer()) Lyrics::LyricsOnScreen(state, now);
+                const bool wanted = settings.lyricsButton && media.FromMusicPlayer();
+                if (wanted) Lyrics::LyricsOnScreen(state, now);
                 if (Lyrics::HasLyrics(state)) songHasLyrics_ = true;
                 else if (Lyrics::NoLyricsFor(state)) songHasLyrics_ = false;
-                const bool offered = media.FromMusicPlayer() && (songHasLyrics_ || g_ui.lyricsOpen);   // the way back from them is always there
+                const bool offered = wanted && (songHasLyrics_ || g_ui.lyricsOpen);   // the way back from them is always there
                 DrawLyricsButton(at, mix, offered);
                 if (offered) RowHit(HitKind::LyricsButton, 0, at, kBtnRadius + kBtnHitPad, MediaLayout::kSmallHaloRadius, covered);
             }
@@ -657,8 +647,7 @@ class View : public Lyrics::View {
     }
 
    public:
-    SpringFloat pillClock_;         // 1 while the closed pill has a clock, and a little past that as it arrives
-    Presence clockSeen_;
+    PillSlot pillClock_;            // the clock on the closed pill
     // The timeline.
     SliderGlide scrubShown_;        // the timeline glides to a click, a skip or a new song
     float scrubLast_ = 0.0f;        // the position it was at, to notice a jump

@@ -1,4 +1,4 @@
-// IslandUI: the drawing toolkit every card shares: fonts, text, colours, spacing and the weather glyphs. Pure black,
+// IslandUI: the drawing toolkit every card shares: fonts, text, colors, spacing and the weather glyphs. Pure black,
 // nothing boxed, everything clear of the rounded corners.
 
 // Shared spacing for the expanded cards (media, calendar, weather), in
@@ -17,7 +17,7 @@ namespace LyricsMotion {
     constexpr float kDamping = Springs::kLyrics.damping;
 }
 
-// Apple's system colours for a dark surface, as they are since June 2025 (the island is always black). The greys that things
+// Apple's system colors for a dark surface, as they are since June 2025 (the island is always black). The grays that things
 // are filled with are in tokens.cpp.
 namespace SystemColor {
     inline D2D1_COLOR_F A(D2D1_COLOR_F c, float a) { c.a *= a; return c; }   // scale alpha
@@ -70,11 +70,11 @@ struct Ui {
     float size = 1.0f;     // the Size setting, for the cut only
     float scale = 1.0f;
     float opacity = 1.0f;
-    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;   // one brush, recoloured per draw
+    Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;   // one brush, recolored per draw
     Microsoft::WRL::ComPtr<ID2D1StrokeStyle> round;
     ID2D1RenderTarget* brushTarget = nullptr;
     struct Ramp { uint32_t rgb = 0; Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush; };
-    std::vector<Ramp> fades;   // a colour to clear, for text that is too long
+    std::vector<Ramp> fades;   // a color to clear, for text that is too long
     ID2D1RenderTarget* fadeTarget = nullptr;
     struct Format { std::array<int, 3> key{}; Microsoft::WRL::ComPtr<IDWriteTextFormat> f; std::optional<float> capHeight; };
     std::vector<Format> formats;   // by size, the size its cut is for, and weight
@@ -236,11 +236,12 @@ inline float CapHeight(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
 inline float FiguresBelowMiddle(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
     return BaselineFromMiddle(ui, px, weight) - CapHeight(ui, px, weight) * 0.5f;
 }
-// The time, the temperature, and the charge on the closed island, whose figures are in the middle of it.
-inline void PillText(Ui& ui, const std::wstring& s, D2D1_RECT_F box, D2D1_COLOR_F color) {
+// The time, the temperature, and the charge on the closed island, whose figures are in the middle of it. `ticks`: it changes
+// every second, and its digits are all as wide, so that it stays in place.
+inline void PillText(Ui& ui, const std::wstring& s, D2D1_RECT_F box, D2D1_COLOR_F color, bool ticks = false) {
     const float low = FiguresBelowMiddle(ui, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     box.top -= low, box.bottom -= low;
-    Text(ui, s, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, color, DWRITE_TEXT_ALIGNMENT_CENTER);
+    Text(ui, s, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, color, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, ticks);
 }
 
 // The name of a device in a pill with an icon at its left: in the middle of the room beside the icon. The pill is as
@@ -337,7 +338,7 @@ inline D2D1_SIZE_F SymbolSize(int which, float box) {
     const float k = box / 80.0f;
     return D2D1::SizeF((sym.x1 - sym.x0) * k, (sym.y1 - sym.y0) * k);
 }
-// Draws it in the middle of `box`. `tint`, if given, paints every layer that colour. False when there is no such symbol.
+// Draws it in the middle of `box`. `tint`, if given, paints every layer that color. False when there is no such symbol.
 inline bool SymbolById(Ui& ui, D2D1_RECT_F box, int which, float alpha = 1.0f, const D2D1_COLOR_F* tint = nullptr) {
     if (which < 0 || !ui.rt || !ui.factory) return false;
     constexpr int kCount = static_cast<int>(WeatherSymbols::Id::Count);

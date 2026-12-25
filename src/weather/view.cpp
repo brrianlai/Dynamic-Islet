@@ -94,7 +94,7 @@ class View {
 
     static constexpr const wchar_t* kUnknown = L"Not available";   // beside a detail's name, in place of its number
 
-    // An old reading stays, with its age, when no newer one can be had. In that time some of its forecast is still to come.
+    // An old reading stays, with its age, when no newer one can be had. In that time, some of its forecast is still to come.
     static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
 
     // `age`: of the reading, in seconds.

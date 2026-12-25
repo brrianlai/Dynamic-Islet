@@ -73,7 +73,7 @@ class Canvas : public GpuSurface, public Fonts {
         layerPoolUsed_ = 0;
     }
 
-    // Returns a brush that is unique for the rest of this frame. Colour and opacity are
+    // Returns a brush that is unique for the rest of this frame. Color and opacity are
     // reset, so a previous user's SetOpacity() can never leak into the next one.
     ID2D1SolidColorBrush* AcquireBrush(const D2D1_COLOR_F& color) {
         if (brushPoolUsed_ >= brushPool_.size()) {
@@ -287,16 +287,44 @@ class Canvas : public GpuSurface, public Fonts {
         target_->GetTransform(&m);
         return D2D1::Point2F(x * m._11 + y * m._21 + m._31, x * m._12 + y * m._22 + m._32);
     }
+    // A page that may give way to another, as it is in this frame. What is drawn on it moves and fades with it by itself; the light of the
+    // keys is drawn after all of them, and goes by this. 0 is what is on none.
+    struct Page { int id = 0; D2D1::Matrix3x2F place = D2D1::Matrix3x2F::Identity(); float alpha = 1.0f; };
+    std::vector<Page> framePages_{1};
+    int page_ = 0;   // the one that is being drawn
+    const Page* PageOf(int id) const {
+        const auto page = std::ranges::find(framePages_, id, &Page::id);
+        return page == framePages_.end() ? nullptr : &*page;
+    }
+    // While one of these is alive, what is drawn is on that page, which can be one inside another. `alpha`: how much there is to see of it.
+    class OnPage {
+       public:
+        OnPage(Canvas& canvas, int number, float alpha = 1.0f) : canvas_(canvas), outer_(canvas.page_) {
+            const Page* outer = canvas.PageOf(outer_);
+            Page page{.id = outer_ * kMostPages + number + 1, .alpha = alpha * (outer ? outer->alpha : 1.0f)};
+            canvas.target_->GetTransform(&page.place);
+            canvas.framePages_.push_back(page);
+            canvas.page_ = page.id;
+        }
+        ~OnPage() { canvas_.page_ = outer_; }
+        OnPage(const OnPage&) = delete;
+        OnPage& operator=(const OnPage&) = delete;
+
+       private:
+        static constexpr int kMostPages = 100;
+        Canvas& canvas_;
+        int outer_;
+    };
     // The shape of a button, for the light that the keys put on it. Without one: a circle in a square area, which has some room around the button,
     // and else the area with round corners.
-    struct Outline { D2D1_RECT_F box; float radius; };
+    struct Outline { D2D1_RECT_F box; float radius; int page = 0; };   // `page`: as in HitRegion
     static Outline Round(D2D1_POINT_2F c, float r) { return {D2D1::RectF(c.x - r, c.y - r, c.x + r, c.y + r), r}; }
     static Outline Pill(const Box& box) { return {box, std::min(box.W(), box.H()) * 0.5f}; }
     // For what fills all the room it has, like a card: the light covers that and no more.
     static Outline Whole(const Box& box, float r) { return {box.Inset(KeyLight::kReach, KeyLight::kReach), std::max(0.0f, r - KeyLight::kReach)}; }
     Outline InClient(const Outline& o) const {
         const D2D1_POINT_2F from = ToClient(o.box.left, o.box.top), to = ToClient(o.box.right, o.box.bottom);
-        return {{from.x, from.y, to.x, to.y}, o.radius * (o.box.right > o.box.left ? (to.x - from.x) / (o.box.right - o.box.left) : 1.0f)};
+        return {{from.x, from.y, to.x, to.y}, o.radius * (o.box.right > o.box.left ? (to.x - from.x) / (o.box.right - o.box.left) : 1.0f), page_};
     }
     // A form's button that the keys are on. (Elsewhere that is one of the click areas.)
     void KeysAreOn(const Outline& outline) {
@@ -323,11 +351,13 @@ class Canvas : public GpuSurface, public Fonts {
         const Outline shape = InClient(*outline);
         r.outline = shape.box;
         r.radius = shape.radius;
+        r.page = shape.page;
         return &frameHits_.emplace_back(r);
     }
     void BeginHits() {
         frameHits_.clear();
         frameKeys_.reset();
+        framePages_.assign(1, {});
         frameScrubValid_ = false;
         hitsEnabled_ = true;
     }
@@ -340,7 +370,7 @@ class Canvas : public GpuSurface, public Fonts {
 
     // Corner radius for the island mask in *content* space: the coordinate
     // system DrawMusicIsland and DrawIdleDashboard are handed, which DrawPill scales
-    // by the scale afterwards, so these radii must not be.
+    // by the scale afterward, so these radii must not be.
     static constexpr float kMaxRadius = 44.0f;
     float ContentIslandRadius(float contentHeight) const {
         return std::min(contentHeight * 0.5f, kMaxRadius);

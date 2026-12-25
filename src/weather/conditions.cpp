@@ -1,4 +1,4 @@
-// Weather maths with no Windows or mod dependencies: where the sun is (NOAA solar position equations), and what
+// Weather math with no Windows or mod dependencies: where the sun is (NOAA solar position equations), and what
 // the weather code and measurements add up to (scene, intensity, gales and freezing).
 namespace IslandWeather {
 

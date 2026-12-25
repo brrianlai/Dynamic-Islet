@@ -103,11 +103,13 @@ bool Paint(const CompositionDrawingSurface& surface, F&& draw) {
 // the graphics device is lost.
 struct Stage : Window {
     SpriteVisual picture{nullptr};
+    float opacity = 1.0f;   // where it is, or is going to
 
     bool Attach(HWND hwnd) {
         if (picture) return true;
         if (!Window::Attach(hwnd)) return false;
         picture = compositor.CreateSpriteVisual();
+        picture.Opacity(opacity);
         root.Children().InsertAtTop(picture);
         return true;
     }
@@ -117,6 +119,16 @@ struct Stage : Window {
         if (!interop || FAILED(interop->CreateCompositionSurfaceForSwapChain(swapChain, winrt::put_abi(surface)))) return false;
         picture.Brush(BrushOf(surface));
         return true;
+    }
+    // All of it, from as faint as it is just now, along the same curve as SmoothStep01. In no time, it is there at once.
+    void FadeTo(float to, FadeTime time) {
+        if (std::exchange(opacity, to) == to || !picture) return;
+        picture.StopAnimation(L"Opacity");
+        if (time.sec <= 0.0f) return picture.Opacity(to);
+        const auto fade = compositor.CreateScalarKeyFrameAnimation();
+        fade.InsertKeyFrame(1.0f, to, compositor.CreateCubicBezierEasingFunction({1.0f / 3.0f, 0.0f}, {2.0f / 3.0f, 1.0f}));
+        fade.Duration(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<float>(time.sec / MotionSpeed())));
+        picture.StartAnimation(L"Opacity", fade);
     }
     void Size(int w, int h) { picture.Size({static_cast<float>(w), static_cast<float>(h)}); }
     void Detach() {

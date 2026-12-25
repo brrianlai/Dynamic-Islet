@@ -4,7 +4,7 @@ Dynamic Islet is a [Windhawk](https://windhawk.net) mod that adds a small island
 
 ![A message, a song with its lyrics, and the weather](docs/images/island.webp)
 
-It's a fork of [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) by Himanshu and contributors (MIT).
+Based on [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) by Himanshu and contributors (MIT), with a redesigned interface, new animations, and a largely rewritten codebase.
 
 ## Features
 
@@ -16,30 +16,30 @@ It's a fork of [Dynamic Island for Windows](https://github.com/devcode90/Dynamic
 
 ## Tabs
 
-There are seven tabs: clock, media, calendar, weather, quick toggles, control centre, and system. The control centre has a timer, a stopwatch, reminders, and shortcuts for screenshots and Calculator.
+There are seven tabs: clock, media, calendar, weather, quick toggles, control center, and system. The control center has a timer, a stopwatch, reminders, and shortcuts for screenshots and Calculator.
 
 | | |
 | --- | --- |
 | ![The player, with its lyrics opening and closing](docs/images/media.webp) | ![Going through the weather pages](docs/images/weather-pages.webp) |
-| ![Starting and pausing the timer and the stopwatch](docs/images/control-centre.webp) | ![Going through the system pages](docs/images/system-pages.webp) |
+| ![Starting and pausing the timer and the stopwatch](docs/images/control-center.webp) | ![Going through the system pages](docs/images/system-pages.webp) |
 
 ## Customization
 
-You can change the island's position, size, and animation speed, reorder its tabs, choose what it shows while collapsed, and decide when it hides. There are also settings for time and date formats, units, and sounds.
+Settings control the island's position, size, and animation speed, the order of its tabs, what it shows while collapsed, and when it hides. There are also settings for time and date formats, units, and sounds.
 
 ## Alerts
 
-The island shows Windows notifications, reminders, timers, battery changes, new sound outputs, Bluetooth and USB connections, Caps Lock, Do Not Disturb, and airplane mode. You can turn off any of them except reminders and timers.
+The island shows Windows notifications, reminders, timers, battery changes, new audio outputs, Bluetooth and USB connections, Caps Lock, Do Not Disturb, and airplane mode. Alerts (except reminders and timers) can be turned off.
 
 ## Privacy
 
-There's no telemetry. Weather comes from wttr.in and lyrics come from lrclib.net, and you can turn off both.
+Dynamic Islet doesn't collect telemetry. Weather comes from wttr.in and lyrics come from lrclib.net. Either one can be turned off. All network access can be blocked with one privacy setting.
 
 For the full details, see the [mod's readme](mod/readme.md).
 
 ## Install
 
-You'll need [Windhawk](https://windhawk.net) installed first.
+[Windhawk](https://windhawk.net) needs to be installed first.
 
 <!-- Once the mod is in Windhawk's store, show this part by removing the comment marks around it.
 
@@ -81,7 +81,7 @@ Windhawk loads each mod from a single source file. To keep the code manageable, 
 | `docs/` | The architecture guide and the images used in the readmes |
 | `dist/` | The built mod, ready to download |
 
-You'll need Python and Windhawk installed, since the checks and tests use Windhawk's compiler.
+Python and Windhawk need to be installed, since the checks and tests use Windhawk's compiler.
 
 | Command | What it does |
 | --- | --- |
@@ -94,7 +94,7 @@ You'll need Python and Windhawk installed, since the checks and tests use Windha
 
 The testing version adds **Test alerts**, **Pretend battery**, and **Animation speed** to the right-click menu. **Pretend battery** simulates a battery charging or draining, and **Animation speed** slows everything down.
 
-If you change the code, rebuild the mod and commit the updated `dist/dynamic-islet.wh.cpp` too. CI fails if it's out of date.
+After changing the code, rebuild the mod and commit the updated `dist/dynamic-islet.wh.cpp` too. CI fails if it's out of date.
 
 Inside `src/`:
 
@@ -103,6 +103,6 @@ Inside `src/`:
 
 For how it all fits together, see the [architecture guide](docs/architecture.md).
 
-## Licence
+## License
 
-Dynamic Islet is available under the [MIT licence](LICENSE). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft).
+Dynamic Islet is available under the [MIT license](LICENSE). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft).

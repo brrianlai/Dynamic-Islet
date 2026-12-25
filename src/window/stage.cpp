@@ -38,7 +38,7 @@ StageLayout ComputeStageLayout(const Settings& settings, float pillW, float pill
     } else if (AtRight(settings.position)) {
         s.origin.x = work.right - 16 + static_cast<int>(kRenderPadX) - s.width;
         s.pillLeft = static_cast<float>(s.width) - kRenderPadX - pillW;
-    } else {  // centred
+    } else {  // centered
         s.origin.x = work.left + (workW - s.width) / 2;
         s.pillLeft = (static_cast<float>(s.width) - pillW) * 0.5f;
     }
@@ -66,9 +66,9 @@ struct PairLayout {
 };
 constexpr float kPairGap = 12.0f;   // content px
 float PairWidth(float mainW, float sideW, float present, float gap) { return mainW + std::max(present, 0.0f) * (gap + sideW); }
-// `sideH`: how tall the small one is at rest. Until then it can be a little more or less, `extra`, about the same middle.
+// `sideH`: how tall the small one is at rest. Until then, it can be a little more or less, `extra`, about the same middle.
 PairLayout LayOutPair(float left, float top, float mainW, float mainH, float sideW, float sideH, float present, float gap,
-                      float centred, bool growsUp, float maxRadius, float extra = 0.0f) {
+                      float centered, bool growsUp, float maxRadius, float extra = 0.0f) {
     PairLayout p;
     p.total = PairWidth(mainW, sideW, present, gap);
     p.main = D2D1::RectF(left, top, left + mainW, top + mainH);
@@ -76,8 +76,8 @@ PairLayout LayOutPair(float left, float top, float mainW, float mainH, float sid
     // with the main pill's end, it would fill that corner in and make it look square.
     const float deeper = std::max(0.0f, std::min(mainH * 0.5f, maxRadius) - std::min((sideH + extra) * 0.5f, maxRadius));
     const float right = left + p.total - deeper * std::clamp(1.0f - present, 0.0f, 1.0f);
-    // Centred on the main pill, or level with the end of it that stays put while it opens, or on its way between the two.
-    const float y = top + (mainH - sideH) * std::lerp(growsUp ? 1.0f : 0.0f, 0.5f, centred) - extra * 0.5f;
+    // Centered on the main pill, or level with the end of it that stays put while it opens, or on its way between the two.
+    const float y = top + (mainH - sideH) * std::lerp(growsUp ? 1.0f : 0.0f, 0.5f, centered) - extra * 0.5f;
     p.side = D2D1::RectF(std::max(left, right - sideW), y, right, y + sideH + extra);
     return p;
 }
@@ -93,7 +93,7 @@ void RaiseIsland(HWND hwnd, const RECT& pill = {}) {
 // Windows' own surfaces belong above the island: Start, its menus, the taskbar. So does one that won't say what it is.
 bool BelongsAbove(HWND hwnd) {
     static constexpr const wchar_t* kKinds[] = {
-        L"Windows.UI.Core.CoreWindow",          // Start, search, the notification centre
+        L"Windows.UI.Core.CoreWindow",          // Start, search, the notification center
         L"Xaml_WindowedPopupClass",             // what opens from them
         L"Shell_TrayWnd",                       // the taskbar
         L"Shell_SecondaryTrayWnd",              // on the other screens

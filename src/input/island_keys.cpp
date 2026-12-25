@@ -1,5 +1,5 @@
 // The island never takes the keyboard, except while one of its text fields is being typed in, or Tab goes through its
-// buttons: then its window becomes the active one, and hands the keyboard back to the app that had it afterwards.
+// buttons: then its window becomes the active one, and hands the keyboard back to the app that had it afterward.
 namespace IslandKeys {
 Drawn<bool> active{false};
 HWND previous = nullptr;

@@ -51,7 +51,7 @@ Outcome Apply(State& s, TimerScrubbed&& e, const ToolTime& now) {
     return {.changed = true};
 }
 
-Outcome Apply(State& s, TimerCancelled&&, const ToolTime&) {
+Outcome Apply(State& s, TimerCanceled&&, const ToolTime&) {
     s.timer.phase = TimerState::Phase::Idle;
     return {.changed = true};
 }

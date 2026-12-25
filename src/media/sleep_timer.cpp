@@ -6,9 +6,9 @@ namespace Media {
 
 double g_sleepAt = 0.0;             // NowSeconds() to pause at; 0 = off
 
-// Pauses a moment before the song that is playing ends, so nothing of the next one is heard. If it was skipped it is about the
+// Pauses a moment before the song that is playing ends, so nothing of the next one is heard. If it was skipped, it is about the
 // one that plays then. Should the next song begin all the same (the player fades one into the other, or doesn't say how far it
-// is) it pauses that. Without music for a while it is off, so that it never meets a song that is started later. Plain logic
+// is) it pauses that. Without music for a while, it is off, so that it never meets a song that is started later. Plain logic
 // (tests/tools_test.cpp).
 class SongEnd {
    public:
@@ -34,7 +34,7 @@ class SongEnd {
         const bool back = here && !another && media.seeks == seeks_ && left <= kAtEnd && LeftOf(media, tick) > left + 5.0;
         // One song fades into the next some seconds early.
         if (another ? left <= kFading && tick - skippedAt_ > kMomentMs : playing_ && end_ > 0 && left <= kAtEnd && (!playing || back)) endedAt_ = tick;
-        // Between two songs there may be nothing for a moment.
+        // Between two songs, there may be nothing for a moment.
         if (endedAt_ > 0) {
             if (tick - endedAt_ > kMomentMs) return Clear(), false;
             if (playing && (another || back || !playing_)) return Clear(), true;

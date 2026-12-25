@@ -49,7 +49,7 @@ bool Uses12Hours(const Settings& settings) {
     return !(settings.clockFollowSystem ? Shows24Hours(SystemTimePattern(false)) : settings.use24HourClock);
 }
 
-// Formats the time honouring the 12h/24h override and the seconds toggle.
+// Formats the time honoring the 12h/24h override and the seconds toggle.
 // Windows' own locale formatting is used unless the user forced a mode, so the
 // default keeps regional conventions (separators, AM/PM placement) intact.
 std::wstring FormatIslandTimeRaw(const SYSTEMTIME& local, bool followSystem, bool use24Hour,

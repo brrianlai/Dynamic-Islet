@@ -1,6 +1,6 @@
 // The icons of apps and running programs. Only on threads that use COM.
 
-// Whether a program has an icon at all. Without one Windows gives a blank window for it.
+// Whether a program has an icon at all. Without one, Windows gives a blank window for it.
 bool HasIcon(const std::wstring& path) { return !path.empty() && ExtractIconExW(path.c_str(), -1, nullptr, nullptr, 0) > 0; }
 // The program's own icon, large enough to stay sharp.
 PixelsRef ProgramIcon(const std::wstring& path) {

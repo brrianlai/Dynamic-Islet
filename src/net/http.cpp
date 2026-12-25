@@ -16,13 +16,14 @@ struct HttpResult {
 // One request. WinHTTP answers each call on a thread of its own, through Answered; a call is awaited with Do.
 class HttpRequest {
    public:
-    // `handle` is closed by Close. False if the mod is being unloaded: then nothing is asked any more.
+    // `handle` is closed by Close. False with the network blocked, or if the mod is being unloaded: then nothing is asked any more.
+    // It looks while CancelAll has to wait, so a request that begins just then either sees that or is ended.
     explicit HttpRequest(HINTERNET handle) : handle_(handle) {
         DWORD_PTR context = reinterpret_cast<DWORD_PTR>(this);
         WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context));
         std::lock_guard lock(mutex);
         all.insert(this);
-        ok_ = !Tasks::Stopping();
+        ok_ = !Tasks::Stopping() && !CurrentSettings()->blockNetwork;
     }
     HttpRequest(const HttpRequest&) = delete;
     explicit operator bool() const { return ok_; }
@@ -71,7 +72,7 @@ class HttpRequest {
         }
         if (closing) SetEvent(self->closed_.get());   // always the last word
     }
-    // For unloading: a server that is slow to answer must not hold it up.
+    // Once the network is blocked, and for unloading: a server that is slow to answer must not hold it up.
     static void CancelAll() {
         std::lock_guard lock(mutex);
         while (!all.empty()) all.extract(all.begin()).value()->CloseHandleOnce();
@@ -96,7 +97,7 @@ class HttpRequest {
 constexpr wchar_t kUserAgent[] = L"DynamicIslet/" WH_MOD_VERSION;
 
 // Windows keeps the connection for the next request to the same server, though each has a session of its own.
-// `secure`: only the tests' own server does without.
+// `secure`: only the tests' own server does without. The only way out to the network, so "Block network access" ends here.
 Task<HttpResult> HttpGet(std::wstring host, std::wstring path, INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT, bool secure = true) {
     HttpResult result;
     const unique_internet session(WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,

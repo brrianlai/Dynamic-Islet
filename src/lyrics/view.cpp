@@ -83,8 +83,8 @@ class View {
     explicit View(RenderCore& core) : core_(core) {}
     RenderCore& core_;
     // The music note of a stretch nobody sings, about as tall as the letters beside it look.
-    void DrawNote(D2D1_POINT_2F centre, float fontPx, float opacity) {
-        core_.glyphs_.DrawIcon(FluentGlyphs::kMusicNote, centre, fontPx * 1.2f, IslandUI::White(opacity));
+    void DrawNote(D2D1_POINT_2F center, float fontPx, float opacity) {
+        core_.glyphs_.DrawIcon(FluentGlyphs::kMusicNote, center, fontPx * 1.2f, IslandUI::White(opacity));
     }
 
     static constexpr float kPlainLine = 0.85f;
@@ -172,7 +172,7 @@ class View {
         else core_.target_->PopAxisAlignedClip();
     }
 
-    // Without times they start at the top, and the wheel scrolls them. They stay there while the island is closed.
+    // Without times, they start at the top, and the wheel scrolls them. They stay there while the island is closed.
     void ScrollPlainLines(const ListFrame& f, float bottomFade) {
         const std::wstring track = f.state.lyrics->Song();
         if (std::exchange(f.list.track, track) != track) g_plainScroll = {};
@@ -446,7 +446,7 @@ class View {
         return ReachOf(c.layout.Get(), Sung(state, i).Gliding(posMs), static_cast<UINT32>(c.text.size()), c.width);
     }
     // How far a line that is too long for the pill should have moved to the left: along with the wipe (< 0: there is
-    // none), kept a little right of the centre, or else with the time.
+    // none), kept a little right of the center, or else with the time.
     static float CollapsedPan(const AppState& state, int i, int64_t posMs, float room, float overflow, float wipe) {
         if (wipe >= 0.0f) return std::clamp(wipe - room * 0.62f, 0.0f, overflow);
         const int64_t startMs = state.lyrics->lines[i].timeMs, span = LyricEndMs(state, i) - startMs;
@@ -454,7 +454,7 @@ class View {
         return overflow * SmoothStep01((prog - 0.12f) / 0.70f);
     }
 
-    // The line on the closed island, in `area`. On a new one the old line rises and fades as the new one comes up from below.
+    // The line on the closed island, in `area`. On a new one, the old line rises and fades as the new one comes up from below.
     void DrawCollapsedLyrics(const AppState& state, D2D1_RECT_F area, double now, float alpha, bool karaoke, bool title) {
         IDWriteTextFormat* format = core_.textFormat_.Get();
         if (!format || !core_.dwriteFactory_ || alpha <= 0.01f || area.right - area.left < 40.0f) return;

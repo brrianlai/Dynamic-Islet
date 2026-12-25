@@ -3,6 +3,9 @@
     python build/build.py            write dist/dynamic-islet.wh.cpp
     python build/build.py --testing  also write dist/dynamic-islet-testing.wh.cpp, with a menu that sets off each alert
     python build/build.py --check    also build it with Windhawk's own clang, for x86, x64 and ARM64
+    python build/build.py --install  also install it in Windhawk, over the one there. Built without optimization, so it is quick to
+                                     compile and slower to run: to judge an animation, compile dist/ in Windhawk instead.
+                                     With --testing it installs the test build
     python build/build.py --verify   fail if the committed dist file is out of date
     python build/build.py --test     build and run the unit tests in tests/ (--quick: only those that need no screen,
                                      --x86: as 32-bit programs). Names after it (--test clicks loop) run only those
@@ -46,7 +49,10 @@ CHANGED = os.path.join(tempfile.gettempdir(), "island-shots")
 TESTING_OUT = OUT.replace(".wh.cpp", "-testing.wh.cpp")
 # Every kind of processor Windhawk builds a mod for.
 TARGETS = ("i686", "x86_64", "aarch64")
-CLANG_DIR = os.path.join(os.environ.get("WINDHAWK_PATH", r"C:\Program Files\Windhawk"), "Compiler")
+WINDHAWK_DIR = os.environ.get("WINDHAWK_PATH", r"C:\Program Files\Windhawk")
+CLANG_DIR = os.path.join(WINDHAWK_DIR, "Compiler")
+# What --install gives Windhawk, with the headers it compiled ahead.
+INSTALL_DIR = os.path.join(tempfile.gettempdir(), "island-install")
 
 
 def read(rel):
@@ -99,7 +105,7 @@ def check_modules(sources):
 
 
 def check_drawing(sources):
-    """The views take their colours and springs from the kit (src/ui). Lists where one makes its own; `sources`: {path: text}."""
+    """The views take their colors and springs from the kit (src/ui). Lists where one makes its own; `sources`: {path: text}."""
     return [f"{path}:{number}: {name} in a view; use IslandUI, SystemColor or a named spring instead"
             for path, text in sources.items() if path.split("/")[1] not in SHARED
             for number, line in enumerate(text.splitlines(), 1)
@@ -171,10 +177,59 @@ def compiles(paths):
         return all(list(pool.map(build, [(path, target) for path in paths for target in TARGETS])))
 
 
+def windows_headers():
+    """The start of the mod up to its last #include. That is slow to read and seldom changes, so it is compiled ahead."""
+    text = read("src/prelude/implementation_notes.cpp") + read("src/prelude/includes.cpp")
+    return text[: text.index("\n", text.rindex("#include"))] + "\n"
+
+
+def unoptimized(text):
+    """The mod with -O0 after the other compiler options, on the same line, so an error's line number is the one in dist/."""
+    return re.sub(r"^(// @compilerOptions .*)$", r"\1 -O0", text, count=1, flags=re.M)
+
+
+def as_administrator(command):
+    """Runs it with administrator rights, which Windows asks for, and prints what it said. Whether it went well."""
+    if ctypes.windll.shell32.IsUserAnAdmin():
+        return subprocess.run(command).returncode == 0
+    said = os.path.join(INSTALL_DIR, "said.txt")   # what runs with other rights can't write to this terminal
+    with open(said, "w"):
+        pass
+    start = "$p = Start-Process cmd.exe -ArgumentList $env:ISLAND_COMMAND -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop; exit $p.ExitCode"
+    line = f'/d /s /c "{subprocess.list2cmdline(command)} > "{said}" 2>&1"'
+    result = subprocess.run(["powershell", "-NoProfile", "-Command", start], env={**os.environ, "ISLAND_COMMAND": line})
+    with open(said, encoding="utf-8", errors="replace") as f:
+        print(f.read(), end="")
+    return result.returncode == 0
+
+
+def install(text):
+    """Has Windhawk compile and install the mod, for each kind of processor it needs here, over the version that is installed."""
+    cli = os.path.join(WINDHAWK_DIR, "windhawk-cli.exe")
+    if not os.path.exists(cli):
+        print("windhawk-cli.exe isn't there; --install needs Windhawk 2.")
+        return False
+    headers = windows_headers()
+    compiler = os.stat(os.path.join(CLANG_DIR, "bin", "clang++.exe"))
+    # Headers compiled ahead only fit the same options, version and compiler. Anything else gets a folder of its own.
+    setup = repr((headers, read("mod/metadata.txt"), compiler.st_size, compiler.st_mtime_ns))
+    ahead = os.path.join(INSTALL_DIR, hashlib.sha256(setup.encode()).hexdigest()[:20])
+    if not os.path.isdir(ahead):
+        shutil.rmtree(INSTALL_DIR, ignore_errors=True)   # 200 MB each, and only the last is of use
+        os.makedirs(ahead)
+        with open(os.path.join(ahead, "windhawk_pch.h"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(headers)
+    mod = os.path.join(INSTALL_DIR, os.path.basename(OUT))
+    with open(mod, "w", encoding="utf-8", newline="\n") as f:
+        f.write(unoptimized(text))
+    print("Windhawk compiles and installs it, which takes about half a minute...", flush=True)
+    return as_administrator([cli, "mod", "install", "--file", mod, "--pch-folder", ahead, "--yes"])
+
+
 # Each test file and the last source it needs: the manifest up to there goes in front of it.
 TESTS = {
     "tests/tasks_test.cpp": "src/core/tasks.cpp",
-    "tests/http_test.cpp": "src/net/http.cpp",
+    "tests/http_test.cpp": "src/core/settings_load.cpp",
     "tests/settings_test.cpp": "src/core/settings_load.cpp",
     "tests/part_test.cpp": "src/core/part.cpp",
     "tests/reducer_test.cpp": "src/weather/events.cpp",
@@ -204,7 +259,7 @@ TESTS = {
     "tests/shots_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/shots_test.cpp": 12, "tests/loop_test.cpp": 41, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+PARTS = {"tests/shots_test.cpp": 12, "tests/loop_test.cpp": 50, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
 # Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
 STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.cpp")
 # Those that can't: the pictures have a clock of their own under the sources, and the checked ones other flags.
@@ -400,8 +455,7 @@ def run_tests(names=None, args=(), x86=False):
         shutil.rmtree(CHANGED, ignore_errors=True)   # only what looks different now
 
     # Windows' headers are most of the work, so they are read once for all the tests.
-    includes = read("src/prelude/implementation_notes.cpp") + read("src/prelude/includes.cpp")
-    includes = includes[: includes.index("\n", includes.rindex("#include"))] + "\n"
+    includes = windows_headers()
     # Without the time in it: the .h may be written again while the .pch stays. What templates come to is worked out here too.
     ahead = [clang, *flags, "-static", "-Xclang", "-fno-pch-timestamp", "-fpch-instantiate-templates"]
 
@@ -480,7 +534,7 @@ def run_tests(names=None, args=(), x86=False):
         until = time.monotonic() + PATIENCE   # for all of them, since they run at the same time
         return all([went_well(test, i, part, until) for i, part in enumerate(parts)])
 
-    # With the display off the island sleeps, and what counts frames would fail.
+    # With the display off, the island sleeps, and what counts frames would fail.
     awake = ctypes.windll.kernel32.SetThreadExecutionState
     awake(0x80000003)   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED: it stays on meanwhile
     try:
@@ -571,6 +625,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--testing", action="store_true", help="also write the test build, with a menu that sets off each alert")
     ap.add_argument("--check", action="store_true", help="build the result with Windhawk's clang, for x86, x64 and ARM64")
+    ap.add_argument("--install", action="store_true", help="install the result in Windhawk, compiled quickly and without optimization; with --testing the test build")
     ap.add_argument("--verify", action="store_true", help="fail if dist/ doesn't match the sources")
     ap.add_argument("--test", nargs="*", metavar="NAME", help="build and run the unit tests: those named, or all")
     ap.add_argument("--quick", action="store_true", help="with --test: only the tests that need no screen")
@@ -579,9 +634,9 @@ def main():
     ap.add_argument("--readmes", nargs="*", metavar="NAME", help="draw the readmes' pictures in docs/images again: those named, or all")
     ap.add_argument("--fuzz", type=int, metavar="SECONDS", help="fuzz the parsers that read from the internet")
     args = ap.parse_args()
-    # Without these it would write dist/ and leave the rest of what was asked for out.
+    # Without these, it would write dist/ and leave the rest of what was asked for out.
     modes = {"--test": args.test is not None, "--shots": args.shots is not None, "--readmes": args.readmes is not None, "--fuzz": args.fuzz is not None,
-             "--verify": args.verify, "--check or --testing": args.check or args.testing}
+             "--install": args.install, "--verify": args.verify, "--check or --testing": args.check or (args.testing and not args.install)}
     if len(asked := [name for name, on in modes.items() if on]) > 1:
         ap.error(f"one at a time: {', '.join(asked)}")
     if (args.quick or args.x86) and args.test is None:
@@ -621,15 +676,18 @@ def main():
     with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     print(f"Wrote {os.path.relpath(OUT, ROOT)} ({text.count(chr(10))} lines, {len(manifest())} sources).")
-    built = [OUT]
+    built, testing = [OUT], None
     if args.testing or args.check:
+        testing = with_tabs(stitch(testing=True))
         with open(TESTING_OUT, "w", encoding="utf-8", newline="\n") as f:
-            f.write(with_tabs(stitch(testing=True)))
+            f.write(testing)
         print(f"Wrote {os.path.relpath(TESTING_OUT, ROOT)}, the test build.")
         built.append(TESTING_OUT)
     if args.check:
         if not all([keeps_rules(), compiles(built)]):
             return 1
+    if args.install:
+        return 0 if install(testing or text) else 1
     return 0
 
 

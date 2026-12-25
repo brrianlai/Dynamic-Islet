@@ -7,7 +7,7 @@ namespace Media {
 PixelsRef DecodeCover(const std::vector<uint8_t>& bytes) {
     BitmapPixels pixels;
     if (!DecodeImage(bytes, kCoverSide, &pixels)) return {};
-    pixels.colours = SampleCoverColours(pixels);
+    pixels.colors = SampleCoverColors(pixels);
     return PixelsRef(std::move(pixels));
 }
 

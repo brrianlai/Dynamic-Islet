@@ -45,7 +45,7 @@ bool SameDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
 bool EarlierDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
     return std::tie(a.wYear, a.wMonth, a.wDay) < std::tie(b.wYear, b.wMonth, b.wDay);
 }
-// Weekends are grey in the calendars. 0 = Sunday.
+// Weekends are gray in the calendars. 0 = Sunday.
 bool IsWeekend(int weekday) { return weekday == 0 || weekday == 6; }
 
 int GetDaysInMonth(int year, int month) {

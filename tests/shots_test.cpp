@@ -19,7 +19,8 @@ struct Picture {
     uint8_t* At(UINT x, UINT y) { return bgra.data() + (static_cast<size_t>(y) * width + x) * 4; }
 };
 // What was drawn last, cut to the part that isn't empty.
-Picture Capture() {
+// All of the window, also where there is nothing on it.
+Picture CaptureWindow() {
     const D2D1_SIZE_U size = g_renderer->backBuffer_->GetPixelSize();
     const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, g_renderer->backBuffer_->GetPixelFormat());
     ComPtr<ID2D1Bitmap1> copy;
@@ -27,10 +28,17 @@ Picture Capture() {
     copy->CopyFromBitmap(nullptr, g_renderer->backBuffer_.Get(), nullptr);
     D2D1_MAPPED_RECT mapped = {};
     copy->Map(D2D1_MAP_OPTIONS_READ, &mapped);
-    UINT left = size.width, top = size.height, right = 0, bottom = 0;
-    for (UINT y = 0; y < size.height; ++y) {
-        for (UINT x = 0; x < size.width; ++x) {
-            if (mapped.bits[y * mapped.pitch + x * 4 + 3] == 0) continue;
+    Picture p{.width = size.width, .height = size.height};
+    p.bgra.resize(static_cast<size_t>(p.width) * p.height * 4);
+    for (UINT y = 0; y < p.height; ++y) memcpy(p.At(0, y), mapped.bits + y * mapped.pitch, p.width * 4);
+    return p;
+}
+Picture Capture() {
+    Picture all = CaptureWindow();
+    UINT left = all.width, top = all.height, right = 0, bottom = 0;
+    for (UINT y = 0; y < all.height; ++y) {
+        for (UINT x = 0; x < all.width; ++x) {
+            if (all.At(x, y)[3] == 0) continue;
             left = std::min(left, x), right = std::max(right, x + 1), top = std::min(top, y), bottom = std::max(bottom, y + 1);
         }
     }
@@ -39,7 +47,7 @@ Picture Capture() {
     p.width = right - left;
     p.height = bottom - top;
     p.bgra.resize(static_cast<size_t>(p.width) * p.height * 4);
-    for (UINT y = 0; y < p.height; ++y) memcpy(p.At(0, y), mapped.bits + (top + y) * mapped.pitch + left * 4, p.width * 4);
+    for (UINT y = 0; y < p.height; ++y) memcpy(p.At(0, y), all.At(left, top + y), p.width * 4);
     return p;
 }
 bool Save(const std::wstring& path, Picture p) {
@@ -69,7 +77,7 @@ Picture Load(const std::wstring& path) {
     return p;
 }
 
-// The pixels are compared over black, as they look: the colour of a clear pixel means nothing.
+// The pixels are compared over black, as they look: the color of a clear pixel means nothing.
 size_t Different(const Picture& a, const Picture& b) {
     size_t different = 0;
     for (size_t i = 0; i < a.bgra.size(); i += 4) {
@@ -85,7 +93,7 @@ std::function<void()> g_eachFrame;   // to hold a running time still
 constexpr std::pair<const char*, const wchar_t*> kReadmePictures[] = {
     {"readme_closed_clock", L"closed-clock"},
     {"readme_clock", L"clock"},
-    {"readme_control", L"control-centre"},
+    {"readme_control", L"control-center"},
     {"readme_reminders", L"reminders"},
     {"pill_clock_rain_soon", L"closed-rain"},
     {"readme_calendar", L"calendar"},
@@ -261,7 +269,7 @@ void TheAlerts() {
         }
     }
     status("alert_bluetooth_short", Alerts::StatusKind::Bluetooth, L"Connected", L"AirPods Pro");
-    status("alert_bluetooth_long", Alerts::StatusKind::Bluetooth, L"Connected", L"Somebody's Wireless Noise Cancelling Headphones");
+    status("alert_bluetooth_long", Alerts::StatusKind::Bluetooth, L"Connected", L"Somebody's Wireless Noise Canceling Headphones");
     g_state.alerts.Edit().output.name = L"Wireless Gaming Headset (Surround Sound Receiver)";
     Shot("alert_output_long", IslandKind::Output);
     g_state.alerts.Edit().capsLock.capsOn = false;
@@ -301,10 +309,11 @@ void ALaptop() {
 void FillTheGraphs(double sec) {
     System::Readings& now = g_state.system.Edit();
     now.past.clear();
+    // None of them reaches 0, where it would be cut off flat.
     for (double ago = sec; ago >= 0.0; ago -= 1.0) {
         const auto wave = [&](float level, float by, float every) { return std::clamp(level + by * static_cast<float>(std::sin(ago / every) + 0.5 * std::sin(ago / every * 2.7)), 0.0f, 100.0f); };
-        now.past.push_back({g_now - ago, {wave(now.cpu, 12, 4), wave(now.gpu, 20, 6), wave(now.mem, 2, 9), wave(now.disk, 9, 3),
-                                          wave(50, 40, 5) / 70.0f * static_cast<float>(now.netDownBps), static_cast<float>(now.battery)}, wave(50, 40, 5) * 5.6e6f});
+        now.past.push_back({g_now - ago, {wave(now.cpu, 12, 4), wave(now.gpu, 20, 6), wave(now.mem, 2, 9), wave(now.disk, 4, 3),
+                                          wave(50, 32, 5) / 70.0f * static_cast<float>(now.netDownBps), static_cast<float>(now.battery)}, wave(50, 32, 5) * 5.6e6f});
     }
 }
 void SomeDevices() {
@@ -313,7 +322,7 @@ void SomeDevices() {
     devices.read = devices.brightnessRead = true;
     devices.wifi.reported = devices.bluetooth.reported = 1, audio.micMuted.reported = 0, devices.wifiSignal = 60;
     devices.wifiName = L"Home network";
-    devices.bluetoothName = L"Noise Cancelling Headphones";
+    devices.bluetoothName = L"Noise Canceling Headphones";
     audio.outputs.list = {{L"a", L"Speakers"}, {L"b", L"Headphones (Wireless Headset)"}, {L"c", L"Monitor (Display Audio)"}, {L"d", L"Digital Output"}, {L"e", L"Living Room TV"}};
     audio.inputs.list = {{L"m", L"Microphone (USB Audio Interface)"}, {L"n", L"Microphone (Webcam)"}};
     audio.outputs.inUse.reported = L"a", audio.inputs.inUse.reported = L"m", audio.level.reported = 0.4f, devices.brightness.reported = 62;
@@ -1177,7 +1186,7 @@ PixelsRef FineCover(D2D1_COLOR_F paper, D2D1_COLOR_F ink) {
         }
     }
     p.generation = ++g_artGenerationCounter;
-    p.colours = SampleCoverColours(p);
+    p.colors = SampleCoverColors(p);
     return PixelsRef(std::move(p));
 }
 void Covers() {
@@ -1206,15 +1215,15 @@ void Covers() {
     g_store.keys.on = Spot{};
 }
 
-// A picture from the colour at each point, whose x and y go from 0 to 1.
-PixelsRef Painted(D2D1_COLOR_F (*colour)(float x, float y)) {
+// A picture from the color at each point, whose x and y go from 0 to 1.
+PixelsRef Painted(D2D1_COLOR_F (*color)(float x, float y)) {
     constexpr int kSide = static_cast<int>(kCoverSide), kFine = 3;   // each pixel is the mean of kFine x kFine points
     BitmapPixels p{.width = kCoverSide, .height = kCoverSide};
     for (int y = 0; y < kSide; ++y) {
         for (int x = 0; x < kSide; ++x) {
             float b = 0, g = 0, r = 0;
             for (int i = 0; i < kFine * kFine; ++i) {
-                const D2D1_COLOR_F c = colour((x + (i % kFine + 0.5f) / kFine) / kSide, (y + (i / kFine + 0.5f) / kFine) / kSide);
+                const D2D1_COLOR_F c = color((x + (i % kFine + 0.5f) / kFine) / kSide, (y + (i / kFine + 0.5f) / kFine) / kSide);
                 b += c.b, g += c.g, r += c.r;
             }
             for (float v : {b, g, r}) p.bgra.push_back(static_cast<uint8_t>(v / (kFine * kFine) * 255.0f + 0.5f));
@@ -1222,7 +1231,7 @@ PixelsRef Painted(D2D1_COLOR_F (*colour)(float x, float y)) {
         }
     }
     p.generation = ++g_artGenerationCounter;
-    p.colours = SampleCoverColours(p);
+    p.colors = SampleCoverColors(p);
     return PixelsRef(std::move(p));
 }
 // The cover of the made-up song in the readmes: a paper boat under a low sun.
@@ -1325,7 +1334,7 @@ class Film {
     void Roll(const Activity& to, int frames) {
         for (int i = 0; i < frames; ++i) {
             Step(to);
-            if (!Save(std::format(L"{}{:04}.png", folder_, frame_++), dress ? dress(InPlace(Capture())) : InPlace(Capture()))) ++g_failures;
+            if (!Save(std::format(L"{}{:04}.png", folder_, frame_++), dress ? dress(InPlace(CaptureWindow())) : InPlace(CaptureWindow()))) ++g_failures;
         }
     }
 
@@ -1352,12 +1361,15 @@ class Film {
         g_renderer->Render(g_state, g_shown, at, springs_.Beside(), springs_.Side(), springs_.Size().width, springs_.Size().height, false, false, g_now);
         if (noDots) g_renderer->tabs_.dotsShown_ = 0.0f, g_renderer->tabs_.dotsWokenAt_ = -10.0;
     }
-    // The island hangs from the top, in the middle.
-    Picture InPlace(Picture island) const {
+    // The island hangs from the top, in the middle. By its place in the window: what there is to see of its shadow ends a pixel sooner or
+    // later from one frame to the next, and going by that it would tremble.
+    Picture InPlace(const Picture& window) const {
+        constexpr float kShadowAbove = 6.0f;
         Picture whole{.width = width_, .height = height_};
         whole.bgra.resize(static_cast<size_t>(width_) * height_ * 4);
-        const UINT across = std::min(island.width, width_), into = (width_ - across) / 2, from = (island.width - across) / 2;
-        for (UINT y = 0; y < std::min(island.height, height_); ++y) memcpy(whole.At(into, y), island.At(from, y), across * 4);
+        const UINT across = std::min(window.width, width_), into = (width_ - across) / 2, from = (window.width - across) / 2;
+        const UINT top = static_cast<UINT>(std::max(0.0f, std::floor(g_pillClientRect.top) - kShadowAbove * g_size));
+        for (UINT y = 0; y < std::min(window.height - top, height_); ++y) memcpy(whole.At(into, y), const_cast<Picture&>(window).At(from, top + y), across * 4);
         return whole;
     }
     UINT width_, height_;
@@ -1371,7 +1383,7 @@ void RunTheTimer() {
     g_filmed = 0;
     g_eachFrame = [] { ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(204900 - 20 * g_filmed++); };
 }
-// Lays `over` on `under`, whose colours are already multiplied by their alpha, at (left, top).
+// Lays `over` on `under`, whose colors are already multiplied by their alpha, at (left, top).
 void LayOver(Picture& under, const Picture& over, UINT left, UINT top) {
     for (UINT y = 0; y < over.height && top + y < under.height; ++y) {
         for (UINT x = 0; x < over.width && left + x < under.width; ++x) {
@@ -1398,8 +1410,7 @@ void FilmTheTabs() {
     film.Settle(open);
     film.Roll(open, 50);
     for (const Tab tab : kInTurn) GoToTab(tab), film.Roll(open, 65);
-    for (const Tab tab : {Tab::Control, Tab::Toggles, Tab::Weather, Tab::Calendar, Tab::Media, Tab::Clock}) GoToTab(tab), film.Roll(open, 22);   // and back, faster
-    film.Roll(open, 40);
+    GoToTab(Tab::Clock), film.Roll(open, 65);   // one turn up, straight back to where it starts over
     g_eachFrame = nullptr;
 }
 // The first thing in the readmes: a message, a song with its words, the weather, and back to the clock.
@@ -1418,6 +1429,7 @@ void FilmTheIsland() {
         }
     };
     Film film(L"island", 380, 184);
+    Shot(nullptr, IslandKind::Idle);   // with room for the weather, as it ends
     film.StartOn(SizeOf(IslandKind::Idle));
     film.Roll(SizeOf(IslandKind::Idle), 45);
     film.Roll(SizeOf(IslandKind::Notification), 85);
@@ -1478,8 +1490,9 @@ Picture KeyCap(const wchar_t* name, float down) {
 MenuItems TestAlertItems() { return {}; }
 MenuItems PretendBatteryItems() { return {}; }
 MenuItems AnimationSpeedItems() { return {}; }
+MenuItem EnterIdleItem() { return {}; }
 void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // nor is there a window for one
-// Somebody at the control centre: its buttons light up under a pointer that isn't shown, and clicks do what they do in the app. The timer and the
+// Somebody at the control center: its buttons light up under a pointer that isn't shown, and clicks do what they do in the app. The timer and the
 // stopwatch keep the film's time.
 class AtTheControls {
    public:
@@ -1536,12 +1549,12 @@ class AtTheControls {
     Tools::ToolMs left_{0}, gone_{0};
     bool counted_ = false, ran_ = false;
 };
-void FilmControlCentre() {
+void FilmControlCenter() {
     if (!g_readmes) return;
     using namespace Tools::ToolHit;
     ToolsNow().reminders = {{1, UnixNowSeconds() + 86400, L"Call the bank"}};
     Tools::SetTimerMinutes(5.0f);
-    AtTheControls hand(L"control-centre", Tools::ToolPage::kGrid);
+    AtTheControls hand(L"control-center", Tools::ToolPage::kGrid);
     hand.Wait(25);
     hand.Click(kTimerStart);
     hand.Wait(70);
@@ -1712,13 +1725,54 @@ void FilmMedia() {
     }
     film.Roll(open, kAfter);
 }
-void FilmCollapsedLyrics() {
+// The words of a song on the closed island. A timer comes out beside them, and goes again when it is canceled.
+void FilmTheClosedMusic() {
     if (!g_readmes) return;
+    constexpr int kAll = 500, kComes = 130, kGoes = 380;
     Sing();
-    Film film(L"closed-lyrics", 330, 44);
-    film.loop = 500;
+    Film film(L"closed-music", 440, 44);
+    film.loop = kAll;
     film.StartOn(SizeOf(IslandKind::Media));
-    for (int i = 0; i < 500; ++i) film.Roll(SizeOf(IslandKind::Media), 1);
+    for (int i = 0; i < kAll; ++i) {
+        if (i == kComes) Tools::StartTimer(Tools::ToolMs(300000), L"");
+        if (i == kGoes) Tools::ResetTimer(), film.side.reset();
+        if (i >= kComes && i < kGoes) {
+            ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(299900 - 20 * (i - kComes));
+            g_state.tools = StateStore::app.tools;
+            film.side = SizeOf(IslandKind::ToolLive, true);
+        }
+        film.Roll(SizeOf(IslandKind::Media), 1);
+    }
+    g_eachFrame = nullptr;
+}
+// Nobody is there: it dims, hides, and is back at once with the first move of the mouse. The song starts over while it is away.
+void FilmTheIdleIsland() {
+    if (!g_readmes) return;
+    constexpr int kDims = 80, kHides = 200, kStartsOver = 240, kBack = 275, kAll = 375;
+    PlayTheMadeUpSong(42000, 2500, 3);
+    GoToTab(Tab::Media);
+    static int frame;
+    frame = kAll - Film::kBefore;
+    g_eachFrame = [] {
+        const int at = frame++ % kAll, sung = (at - kStartsOver + kAll) % kAll;
+        g_state.media.Edit().positionTicks = 415000000 + 200000LL * sung;
+        ++g_state.media.Edit().seeks;
+    };
+    Film film(L"idle", 440, 44);
+    film.loop = kAll;
+    int filmed = 0;
+    film.dress = [&](Picture island) {
+        const auto seconds = [&](int from) { return 0.02f * static_cast<float>(filmed - from); };
+        const float opacity = filmed < kBack ? 1.0f - (1.0f - Settings{}.idleOpacity) * FadeIn(seconds(kDims), Fades::kIdle) : 1.0f;
+        for (uint8_t& c : island.bgra) c = static_cast<uint8_t>(std::lround(opacity * static_cast<float>(c)));
+        return island;
+    };
+    film.StartOn(SizeOf(IslandKind::Media));
+    for (; filmed < kAll; ++filmed) {
+        Activity island = SizeOf(IslandKind::Media);
+        if (filmed >= kHides && filmed < kBack) island.width = island.height = 0.0f;
+        film.Roll(island, 1);
+    }
     g_eachFrame = nullptr;
 }
 // All that there can be beside the clock, one after the other, and back to the clock on its own.
@@ -1737,30 +1791,7 @@ void FilmTheClosedClock() {
     g_shown.weatherInPill = true, roll(60);
     g_shown.weatherRainNote = true, roll(60);
     g_shown.batteryInPill = PillBattery::On, roll(130);
-    g_shown.batteryInPill = PillBattery::Off, roll(24);
-    g_shown.weatherRainNote = false, roll(24);
-    g_shown.weatherInPill = false, roll(24);
     plain(), roll(45);
-    g_eachFrame = nullptr;
-}
-void FilmMusicAndATimer() {
-    if (!g_readmes) return;
-    PlayTheMadeUpSong();
-    GoToTab(Tab::Media);
-    g_shown.collapsedLyrics = false;
-    Tools::StartTimer(Tools::ToolMs(300000), L"");
-    g_filmed = 0;
-    // Only the waveform starts over smoothly; the timer just has its time again.
-    g_eachFrame = [] { ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(83900 - 20 * std::max(0, g_filmed++ - Film::kBefore)); };
-    Shot(nullptr, IslandKind::Media);                      // the timer has started
-    const Activity media = SizeOf(IslandKind::Media);
-    Film film(L"closed-timer", 268, 44);
-    film.side = SizeOf(IslandKind::ToolLive, true);
-    film.side->height = media.height;
-    g_filmed = 0;
-    film.loop = 345;
-    film.StartOn(media);
-    film.Roll(media, 345);
     g_eachFrame = nullptr;
 }
 void FilmAlerts() {
@@ -1769,6 +1800,7 @@ void FilmAlerts() {
     const double ago = NowSeconds() - 20, later = 1e9;
     Alerts::NotificationSnapshot& message = g_state.alerts.Edit().notification;
     message.app = L"Discord", message.title = L"Alex", message.body = L"just sent you the photos from Saturday", message.icon = ChatIcon();
+    Shot(nullptr, IslandKind::Idle);   // with room for the weather, as it ends
     Film film(L"alerts", 380, 80);
     film.StartOn(SizeOf(IslandKind::Idle));
     const auto comes = [&](IslandKind kind) {
@@ -2058,9 +2090,9 @@ int main() {
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
     struct Part { void (*draw)(); const wchar_t* film = nullptr; };
     constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheMusicMovesEvenly}, {TheReadmes},
-                               {FilmTheTabs, L"tabs"}, {FilmMedia, L"media"}, {FilmCollapsedLyrics, L"closed-lyrics"}, {FilmAlerts, L"alerts"},
+                               {FilmTheTabs, L"tabs"}, {FilmMedia, L"media"}, {FilmTheClosedMusic, L"closed-music"}, {FilmTheIdleIsland, L"idle"}, {FilmAlerts, L"alerts"},
                                {FilmTheWeather, L"weather-pages"}, {FilmTheSystem, L"system-pages"}, {FilmTheIsland, L"island"}, {FilmTheToggles, L"quick-toggles"},
-                               {FilmTheKeys, L"keyboard"}, {FilmMusicAndATimer, L"closed-timer"}, {FilmControlCentre, L"control-centre"}, {FilmTimer, L"timer"},
+                               {FilmTheKeys, L"keyboard"}, {FilmControlCenter, L"control-center"}, {FilmTimer, L"timer"},
                                {FilmStopwatch, L"stopwatch"}, {FilmTheClosedClock, L"closed-everything"}};
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {

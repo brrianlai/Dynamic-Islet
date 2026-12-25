@@ -16,7 +16,7 @@ struct SpeakerIcon {
         outer.To(level >= 0.5f ? 1.0f : 0.0f, Springs::kLift);
         mute.To(muted ? 1.0f : 0.0f, Springs::kCross);   // overshoots a little: the cross pops
     }
-    // Centred on c (the 24-unit grid's centre), `scale` px per grid unit.
+    // Centered on c (the 24-unit grid's center), `scale` px per grid unit.
     void Draw(RenderCore& core, D2D1_POINT_2F c, float scale, float alpha, const D2D1_COLOR_F& ink = IslandUI::White(1.0f)) {
         if (!body) body = core.glyphs_.BuildGridGlyph(kBody, 1.0f);
         if (!waveIn) waveIn = core.glyphs_.BuildGridGlyph(kWaveInner, 1.0f);

@@ -26,6 +26,54 @@ struct Journey {
     }
 };
 
+// What is on the island while all of it goes away, or comes back. It leaves with the island instead of being cut off by it: it keeps
+// the size it was laid out for, shrinks a touch, and has faded by the time the island is half as large. Coming back, it is the reverse.
+class Vanish {
+   public:
+    // `pill`: its size now. `rest`: that of what it shows. `there`: it was on screen in the last frame.
+    void Step(D2D1_SIZE_F pill, D2D1_SIZE_F rest, bool hiding, bool there) {
+        const bool turned = std::exchange(hiding_, hiding) != hiding;
+        if (hiding) {
+            if (turned) held_ = laid_;
+            seen_ = std::min(seen_.value, Room(pill));   // what comes up behind an alert that leaves stays away
+        } else {
+            if (turned || !there) held_ = rest;
+            else if (held_ && !Same(*held_, rest, 0.0f)) held_.reset();   // it opens, say
+            const float room = Room(pill);
+            if (room >= 1.0f && (turned || !there)) held_.reset();   // nothing to come back from
+            if (there) seen_.Ramp(std::max(seen_.value, room), Fades::kGone.sec);
+            else seen_ = room;
+            if (held_ && seen_ >= 1.0f && Same(*held_, pill, 0.5f)) held_.reset();
+        }
+        laid_ = held_.value_or(pill);
+    }
+    // Something else has taken its place.
+    void Reset() {
+        held_.reset();
+        seen_ = 1.0f;
+        hiding_ = false;
+    }
+    bool Whole() const { return !held_ && seen_ >= 1.0f; }
+    bool Held() const { return held_.has_value(); }
+    D2D1_SIZE_F Laid() const { return laid_; }   // the size to lay it out for
+    float Alpha() const { return SmoothStep01(seen_); }
+    float Zoom() const { return std::lerp(kSmallest, 1.0f, Alpha()); }
+
+   private:
+    static constexpr float kGoneBy = 0.5f, kSmallest = 0.90f;
+    static bool Same(D2D1_SIZE_F a, D2D1_SIZE_F b, float by) { return std::fabs(a.width - b.width) <= by && std::fabs(a.height - b.height) <= by; }
+    // How much the pill has room for, 0..1.
+    float Room(D2D1_SIZE_F pill) const {
+        if (!held_) return 1.0f;
+        const float part = std::min(pill.width / std::max(1.0f, held_->width), pill.height / std::max(1.0f, held_->height));
+        return std::clamp((part - kGoneBy) / (1.0f - kGoneBy), 0.0f, 1.0f);
+    }
+    std::optional<D2D1_SIZE_F> held_;
+    D2D1_SIZE_F laid_{};
+    Animated seen_{1.0f, kForever};   // at an even pace
+    bool hiding_ = false;
+};
+
 // The title between the pill and the player. `by` is how much of it makes the trip, 0..1: it doesn't when the pill shows
 // something else.
 struct TitleTrip {

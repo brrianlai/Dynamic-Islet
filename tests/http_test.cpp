@@ -1,4 +1,4 @@
-// Unloading while a request waits for a server that never answers.
+// Requests to servers on this PC: what an answer comes to, and what ends one that waits.
 
 // A server on this PC that takes a call and says nothing. Winsock is loaded by hand: the mod itself doesn't need it.
 struct SilentServer {
@@ -145,6 +145,45 @@ void QuickAnswersAreCountedOnce() {
     CHECK(server.requests == 300);
 }
 
+// What the settings tell besides, for sources that aren't here.
+void NotifyInputThreadSettingChanged() {}
+namespace Weather { void SettingsChanged() {} }
+
+// "Block network access" is turned on or off, as LoadSettings does it.
+void Block(bool on) {
+    Settings next = *CurrentSettings();
+    next.blockNetwork = on;
+    const auto before = std::exchange(g_publishedSettings, std::make_shared<const Settings>(std::move(next)));
+    TellWhatChanged(*before, *CurrentSettings());
+}
+void NothingIsAskedWithTheNetworkBlocked() {
+    TalkingServer server;
+    Block(true);
+    const HttpResult answer = Get(server, L"/");
+    CHECK(!answer.ok && !answer.IsDefinitive() && server.connections == 0 && server.requests == 0);
+    Block(false);
+    CHECK(Get(server, L"/").body == "hello" && server.requests == 1);
+}
+// What had begun before that ends too, however far it has come.
+void BlockingEndsARequest() {
+    const SilentServer server;
+    for (int i = 0; i < 40; ++i) {
+        winrt::handle done{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+        [](unsigned short port, HANDLE done) -> winrt::fire_and_forget {
+            co_await winrt::resume_background();
+            const HttpResult answer = co_await HttpGet(L"127.0.0.1", L"/", port);
+            CHECK(!answer.ok && !answer.IsDefinitive());
+            SetEvent(done);
+        }(server.port, done.get());
+        Sleep(i == 0 ? 300 : i % 8);
+        Block(true);
+        const bool ended = WaitForSingleObject(done.get(), 1000) == WAIT_OBJECT_0;
+        CHECK(ended);
+        if (!ended) WaitForSingleObject(done.get(), 60000);
+        Block(false);
+        if (!ended) return;
+    }
+}
 int main() {
     Tasks::Start();
     TheNextRequestUsesTheSameConnection();
@@ -152,6 +191,8 @@ int main() {
     AClosedConnectionIsTriedAgain();
     AServerThatHangsUpIsNoAnswer();
     QuickAnswersAreCountedOnce();
+    NothingIsAskedWithTheNetworkBlocked();
+    BlockingEndsARequest();
     Tasks::Stop(3000);
     UnloadingEndsARequest();
     NothingIsAskedOnceItStops();

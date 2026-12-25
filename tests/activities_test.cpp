@@ -67,7 +67,7 @@ void EachStatusHasItsSetting() {
         CHECK(ChooseActivities(s, settings, kNow).front() != IslandKind::Status);
     }
 }
-// Over a full-screen app only the battery, reminders, and timers come up, and those can be turned off.
+// Over a full-screen app, only the battery, reminders, and timers come up, and those can be turned off.
 void FewShowInFullScreen() {
     AppState s = Busy();
     Settings on = AllOn();
@@ -174,7 +174,7 @@ void TheTitleCanBeKept() {
 void TabsKeepTheOrderAskedFor() {
     CHECK((ParseTabOrder(L"weather, Clock nonsense weather") == std::array<int, kTabCount>{3, 0, 1, 2, 4, 5, 6}));
     Settings s;
-    s.weather = s.quickToggles = s.systemTab = s.controlCentre = false;
+    s.weather = s.quickToggles = s.systemTab = s.controlCenter = false;
     g_store.tabs.mediaViewActive = false;
     CHECK((TabList(s) == std::vector<Tab>{Tab::Clock, Tab::Calendar}));
 }

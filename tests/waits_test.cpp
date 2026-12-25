@@ -16,7 +16,7 @@ void PlayersSayWhenSomethingChanges() {
     CHECK(Media::MediaWaitMs({.reachable = true, .coverCheckSec = 0.8}) == 800);      // a late cover, just after a new song
     CHECK(Media::MediaWaitMs({.reachable = true, .coverCheckSec = -3.0}) == 1);
     CHECK(Media::MediaWaitMs({.reachable = true, .coverCheckSec = 55.0}) == 30000);
-    // Behind a full-screen app only the players' own word counts, but for the cover of a song that just began.
+    // Behind a full-screen app, only the players' own word counts, but for the cover of a song that just began.
     CHECK(Media::MediaWaitMs({.reachable = true, .behind = true}) == Signal::kForGood);
     CHECK(Media::MediaWaitMs({.reachable = true, .titleFromWindow = true, .behind = true}) == Signal::kForGood);
     CHECK(Media::MediaWaitMs({.reachable = true, .awaitingCover = true, .behind = true}) == 150);

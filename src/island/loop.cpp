@@ -28,7 +28,7 @@ class IslandLoop {
    public:
     explicit IslandLoop(HWND hwnd) : hwnd_(hwnd) {}
 
-    // Right after signing in the graphics may not be there yet, so it keeps trying. False once it is told to stop.
+    // Right after signing in, the graphics may not be there yet, so it keeps trying. False once it is told to stop.
     bool Start() {
         for (renderer_ = std::make_unique<Renderer>(); !renderer_->Initialize(hwnd_); renderer_ = std::make_unique<Renderer>()) {
             renderer_.reset();
@@ -52,12 +52,13 @@ class IslandLoop {
             look_ |= g_lookAgain.exchange(0);
             checks_.At(kExpiry, Reducer::NextExpiry(StateStore::app));   // ApplyEvents does it
             NoteBehind();
+            const bool idleNews = LookAtIdle();
             if (Hidden() || !RendererWorks()) {
                 steppedAt_ = NowSeconds();
                 nextFrame_ = steppedAt_;
                 continue;
             }
-            const bool news = LookAtPointer() || messages || look_ != 0;
+            const bool news = LookAtPointer() || messages || idleNews || look_ != 0;
             if (!news && Resting()) {
                 steppedAt_ = now_;
                 WaitForNews(checks_.Next() - now_);
@@ -89,6 +90,7 @@ class IslandLoop {
         bool open = false;       // because of the pointer
         bool pinned = false;
         bool newTrack = false;   // a song that just changed holds it open
+        bool pushed = false;     // something arrives
         bool moved = false;      // looks different for a reason of its own, whatever the state says
         Showing showing = Showing::Yes;
 
@@ -121,12 +123,24 @@ class IslandLoop {
         Media::g_mediaWake.Set();
     }
 
+    // Whether anybody is still there. True when that makes a difference. With the pointer on the open island, somebody may be reading
+    // it. What is being typed on it isn't taken away: that only dims.
+    bool LookAtIdle() {
+        const int dim = settings_->idleDimSec, hide = IslandKeys::active ? 0 : settings_->idleHideSec;
+        const bool read = g_store.view.open && hover_.Meant();
+        const UserIdle idle = !read && (dim > 0 || hide > 0) ? IdleAfter(SecondsSinceInput(), dim, hide) : UserIdle::No;
+        return std::exchange(idle_, idle) != idle;
+    }
+    bool HidesIdle() const { return idle_ == UserIdle::Hidden; }
+    // On its way out of sight, wherever the pointer is and whatever is open.
+    bool Leaves() const { return HidesIdle() || g_store.view.manuallyHidden; }
+
     // Hiding
     //
-    // Hidden with the hotkey, or parked while a full-screen app is in front. The window is gone then and nothing is
+    // Hidden with the hotkey, or parked while a full-screen app is in front or nobody is there. The window is gone then and nothing is
     // drawn; the thread sleeps until a message (the hotkey, settings, an event from a worker) or the next timer. With the screen
-    // off it sleeps like that too.
-    enum class Away { No, ByHand, FullScreen };
+    // off, it sleeps like that too.
+    enum class Away { No, ByHand, FullScreen, Idle };
 
     bool Hidden() {
         if (g_store.view.screenOff) {
@@ -136,22 +150,14 @@ class IslandLoop {
             compositor_.SetBoost(false);
             RequestFullRepaint();
             rangUnseen_ |= PollTimers();
-            const auto lastInput = [] {
-                LASTINPUTINFO last = {.cbSize = sizeof(last)};
-                GetLastInputInfo(&last);
-                // @testing
-                if (g_pretendInput) return *g_pretendInput;
-                // @end testing
-                return last.dwTime;
-            };
-            if (!inputBeforeOff_) inputBeforeOff_ = lastInput();
+            if (!inputBeforeOff_) inputBeforeOff_ = LastInputTick();
             // Any key or a move of the mouse turns the display on, so after one it is on, even if Windows never said so.
-            if (lastInput() != *inputBeforeOff_) g_store.view.screenOff = false;
+            if (LastInputTick() != *inputBeforeOff_) g_store.view.screenOff = false;
             else Sleep(10.0);
             return true;
         }
         inputBeforeOff_.reset();
-        if (g_store.view.manuallyHidden) {
+        if (g_store.view.manuallyHidden && (away_ != Away::No || springs_.Gone())) {   // until then, it is seen to shrink away
             // Takes precedence over full-screen parking and clears it, so coming back never finds a stale flag.
             g_store.view.autoHiddenParked = false;
             if (away_ != Away::ByHand) GoAway(Away::ByHand);
@@ -177,9 +183,24 @@ class IslandLoop {
             if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
             return true;
         }
+        if (away_ == Away::Idle) {
+            if (PollTimers()) TriggerNudge(true);
+            // An app may have gone full screen or come to an end meanwhile, and what shows goes by that.
+            if (!StaysAwayIdle()) g_store.view.isFullscreen.store(ShouldSuppressForForeground(hwnd_), std::memory_order_relaxed);
+        }
+        if (away_ != Away::No) TellIfBlocked();
+        // Full screen may also end while nobody is there: the island stays away.
+        if (away_ != Away::No && StaysAwayIdle()) {
+            away_ = Away::Idle;
+            arrived_ = false;   // what came meanwhile is no news by the time somebody is back
+            Sleep(kBackSec);
+            return true;
+        }
         // Woken for something that doesn't show over a full-screen app: the window doesn't come up even for a moment.
-        if (away_ == Away::FullScreen && !ShowsOverWhatIsInFront()) {
+        if ((away_ == Away::FullScreen || away_ == Away::Idle) && !ShowsOverWhatIsInFront()) {
+            away_ = Away::FullScreen;
             g_store.view.autoHiddenParked = true;
+            arrived_ = false;   // nor is it news once that app is gone
             return true;
         }
         g_store.view.autoHiddenParked = false;
@@ -188,6 +209,8 @@ class IslandLoop {
         if (away_ != Away::No) {
             away_ = Away::No;
             checks_.At(kTopmost, now_);
+            LookForFullScreen();   // now, or it would go away again for an app that is gone
+            Compose::stage.FadeTo(1.0f, {});
             SkipFrame();
             ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
             RequestFullRepaint();
@@ -205,6 +228,9 @@ class IslandLoop {
                               .pinned = view.pinnedExpanded.load(),
                               .alert = ProviderFor(ChooseActivities(*state_, *settings_, now_).front()).OverFullScreen(*settings_)}) == Showing::Yes;
     }
+    static constexpr double kBackSec = 0.1;   // how often it looks whether somebody is back
+    // Only an alert brings it up then.
+    bool StaysAwayIdle() const { return HidesIdle() && ProviderFor(ChooseActivities(*state_, *settings_, now_).front()).HasTabs(); }
     void GoAway(Away how) {
         away_ = how;
         g_menu.CloseNow();
@@ -266,11 +292,13 @@ class IslandLoop {
         if (g_pretendPointer) cursor_ = *g_pretendPointer;
         // @end testing
         pointerMoved_ = cursor_.x != before.x || cursor_.y != before.y;
-        const bool over = openedFrom_.Has(pillRect_, cursor_);
+        const bool over = IsOver();
         const bool news = over != pointerOver_ || (over && pointerMoved_) || (pointerMoved_ && ShowOn::FollowsPointer(*settings_));
         pointerOver_ = over;
         return news;
     }
+    // A pointer that was left where the island hides counts for nothing: an alert that comes up there would wait for it to go.
+    bool IsOver() const { return !Leaves() && openedFrom_.Has(pillRect_, cursor_); }
     bool Resting() const {
         return !leaving_ && changes_ == drawnChanges_ && g_animating == Motion::None && !springs_.Moving() && !hover_.Settling() &&
                !g_menu.Here() && now_ < std::min(checks_.Next(), g_drawAgainAt);
@@ -290,6 +318,7 @@ class IslandLoop {
         LookAround();
 
         Scene scene = Decide();
+        Dim(scene);
         springs_.Aim({scene.main.width, scene.main.height}, scene.beside, SizeScale(*settings_));
         const bool resizing = springs_.Step(static_cast<float>(now_ - std::exchange(steppedAt_, now_)));
         TakeSettings(wanted_);
@@ -307,9 +336,11 @@ class IslandLoop {
 
         // Parked once the island has shrunk away, so it is seen to go.
         if (scene.showing == Showing::Suppressed && !scene.open && springs_.Gone()) {
-            g_store.view.autoHiddenParked = true;
-            GoAway(Away::FullScreen);
-            return;
+            if (!HidesIdle()) {
+                g_store.view.autoHiddenParked = true;
+                return GoAway(Away::FullScreen);
+            }
+            if (!state_->alerts->held) return GoAway(Away::Idle);   // an alert that waited for the open island to close comes up first (HoldAlerts)
         }
         const Pace pace = DecidePace(changed, resizing ? Motion::Full : g_animating, std::min(checks_.Next(), g_drawAgainAt),
                                      refreshRate_, cap, now_);
@@ -345,16 +376,9 @@ class IslandLoop {
         if (!g_menu.Open() && checks_.Due(kFullscreen, now_)) {   // the menu itself is in front
             checks_.At(kFullscreen, now_ + (std::exchange(frontMoving_, false) ? kSettleSec : 5.0));
             frontSeenAt_ = now_;
-            const bool fullscreen = ShouldSuppressForForeground(hwnd_);
-            if (std::exchange(fullscreen_, fullscreen) != fullscreen) {
-                // The next app hides it again, also when the hotkey brought it up this time.
-                g_store.view.fullscreenOverrideVisible = false;
-                // DWM re-plans the surface when a full-screen app starts or stops: never trust a partial update then.
-                RequestFullRepaint();
-            }
-            g_store.view.isFullscreen.store(fullscreen, std::memory_order_relaxed);
+            LookForFullScreen();
         }
-        // Back to the top if another always-on-top window was raised over the island. Over a full-screen app only while it
+        // Back to the top if another always-on-top window was raised over the island. Over a full-screen app, only while it
         // shows there, for an alert or because the user wants it.
         if (checks_.Due(kTopmost, now_)) {
             checks_.At(kTopmost, now_ + 2.0);
@@ -370,7 +394,7 @@ class IslandLoop {
             if (!g_outputFound) FollowOutput(false);   // no audio device yet, or it couldn't be asked
         }
     }
-    // In the middle of the top the Snipping Tool has its bar while it records. The island makes way for it, to right below it.
+    // In the middle of the top, the Snipping Tool has its bar while it records. The island makes way for it, to right below it.
     void LookForBar() {
         constexpr LONG kGap = 4;
         RECT bar = {};
@@ -402,7 +426,7 @@ class IslandLoop {
             settings_ = std::move(here);
         }
     }
-    // To another screen or position it doesn't jump: it shrinks away here as it does for a full-screen app, and grows again over
+    // To another screen or position, it doesn't jump: it shrinks away here as it does for a full-screen app, and grows again over
     // there. Called back meanwhile, it grows again where it is.
     void LookAtMonitor(bool changed) {
         const HMONITOR wanted = WantedMonitor();
@@ -439,11 +463,12 @@ class IslandLoop {
         StepOpen(scene);
         StepNewTrack(scene);
         SizeUp(scene);
+        if (scene.pushed && scene.main.height > 0.0f) Bounce();   // not on its way out of sight
         return scene;
     }
     PillContext Context() const { return {*renderer_, *state_, *settings_, now_}; }
 
-    // Paused for long, the music gives the pill to the clock. While the island is open the player stays, opening on the clock
+    // Paused for long, the music gives the pill to the clock. While the island is open, the player stays, opening on the clock
     // tab, and until it has shrunk back to the strip, so the hand-over happens at that size. Sets Media::g_ui.
     void StepIdleMusic() {
         const Media::State& media = *state_->media;
@@ -455,13 +480,41 @@ class IslandLoop {
                                                      Media::g_ui.idleCollapsed, g_onIsland.Covered());
     }
 
+    void LookForFullScreen() {
+        const bool fullscreen = ShouldSuppressForForeground(hwnd_);
+        if (std::exchange(fullscreen_, fullscreen) != fullscreen) {
+            // The next app hides it again, also when the hotkey brought it up this time.
+            g_store.view.fullscreenOverrideVisible = false;
+            // DWM re-plans the surface when a full-screen app starts or stops: never trust a partial update then.
+            RequestFullRepaint();
+        }
+        g_store.view.isFullscreen.store(fullscreen, std::memory_order_relaxed);
+    }
+
+    // What there is to show. Windows turns Do Not Disturb on for an app that goes full screen, maybe before that app has been noticed
+    // here. So an alert that is about to come up has a look first: it may not belong there.
+    std::vector<IslandKind> Choose() {
+        std::vector<IslandKind> kinds = ChooseActivities(*state_, *settings_, now_);
+        if (fullscreen_ || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
+        LookForFullScreen();
+        return fullscreen_ ? ChooseActivities(*state_, *settings_, now_) : kinds;
+    }
+
+    // Do Not Disturb is on, and its alert may not show over the app that is in front.
+    void TellIfBlocked() const {
+        const Alerts::StatusSnapshot& status = state_->alerts->status;
+        if (!BehindFullScreen() || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
+        Send(Alerts::DoNotDisturbBlocked{.seen = shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
+    }
+
     // Which pills there are. Sets g_onIsland and whether there is a Media tab.
     Scene ChooseScene() {
-        const std::vector<IslandKind>& kinds = g_onIsland.kinds = ChooseActivities(*state_, *settings_, now_);
+        const std::vector<IslandKind>& kinds = g_onIsland.kinds = Choose();
+        TellIfBlocked();
         g_store.tabs.mediaViewActive = Media::HasPlayer(*state_, *settings_);
         const ActivityProvider& shown = ProviderFor(kinds[0]);
         g_onIsland.item = shown.Item(*state_);
-        Scene scene{.provider = &shown, .pinned = g_store.view.pinnedExpanded.load()};
+        Scene scene{.provider = &shown, .pinned = g_store.view.pinnedExpanded.load() && !Leaves()};
         if (kinds.size() >= 2) scene.beside = ActivityForKind(kinds[1], Context(), true);
         // Something arrives: a push. Not when an alert goes and the music is there again, and not for an open island: the news
         // may not even show on it.
@@ -470,20 +523,21 @@ class IslandLoop {
             scene.moved = true;
             push |= shown.Pops(*state_) && !(shown.HasTabs() && !ProviderFor(before).HasTabs());
         }
-        if (push && !(shown.HasTabs() && g_store.view.open)) Bounce();
+        scene.pushed = push && !(shown.HasTabs() && g_store.view.open);
         return scene;
     }
 
-    // Whether the pointer means it, or the island is held open without it. With a menu open it stays as it was, wherever the
+    // Whether the pointer means it, or the island is held open without it. With a menu open, it stays as it was, wherever the
     // pointer goes, and with a slider in hand open until that is let go of. Sets openUntil and holdClosed.
     void StepHover(const Scene& scene) {
         const bool menuOpen = g_menu.Open(), wasMeant = hover_.Meant();
+        if (menuOpen && Leaves()) g_menu.Close();
         if (pointerOver_ && !menuOpen) g_store.view.openUntil = 0.0;   // it has come: from here on it is as always
         const double openUntil = g_store.view.openUntil;
-        heldOpen_ = now_ < openUntil;
+        heldOpen_ = now_ < openUntil && !Leaves();
         checks_.At(kHeldOpen, heldOpen_ ? openUntil : kForever);
-        const bool over = menuOpen ? wasMeant : pointerOver_ || heldOpen_ || (wasMeant && g_pointerInput.Dragging());
-        const bool rests = hover_.Step(over, menuOpen, now_) && !wasMeant;
+        const bool over = !Leaves() && (menuOpen ? wasMeant : pointerOver_ || heldOpen_ || (wasMeant && g_pointerInput.Dragging()));
+        const bool rests = hover_.Step(over, menuOpen && !Leaves(), now_) && !wasMeant;
         if (rests && scene.beside && scene.provider->HasTabs() && g_onIsland.IsBeside(static_cast<float>(cursor_.x - stageLeft_))) {
             ProviderFor(scene.beside->kind).OnPointedAt(*settings_);
         }
@@ -507,7 +561,7 @@ class IslandLoop {
     // Everything the pointer sets off follows the decided hover, so it all starts together. Sets clickExpanded and what the
     // pointer is on, when it has left.
     void StepOpen(Scene& scene) {
-        scene.hover = hover_.Meant() || heldOpen_ || IslandKeys::active;
+        scene.hover = !Leaves() && (hover_.Meant() || heldOpen_ || IslandKeys::active);
         if (!scene.hover) {
             g_store.view.clickExpanded = false;
             const HitKind on = g_store.pointer.hovered.Value().kind;
@@ -544,6 +598,12 @@ class IslandLoop {
         checks_.At(kNewTrack, scene.newTrack ? until : kForever);
     }
 
+    // All of it, but not an alert. On its way out of sight, it stays as it is.
+    void Dim(const Scene& scene) {
+        if (idle_ == UserIdle::No || !scene.provider->HasTabs()) Compose::stage.FadeTo(1.0f, Fades::kBack);
+        else if (idle_ == UserIdle::Dimmed) Compose::stage.FadeTo(settings_->idleOpacity, Fades::kIdle);
+    }
+
     // How big the pills are at rest, and whether they show at all. The sound is captured while a waveform does.
     void SizeUp(Scene& scene) {
         scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !fullscreen_ && (scene.Opened() || scene.newTrack));
@@ -557,7 +617,10 @@ class IslandLoop {
                                        .revealed = g_store.view.fullscreenOverrideVisible.load(std::memory_order_relaxed),
                                        .pinned = scene.pinned,
                                        .alert = scene.provider->OverFullScreen(*settings_),
-                                       .newTrack = scene.newTrack});
+                                       .newTrack = scene.newTrack,
+                                       .byHand = g_store.view.manuallyHidden,
+                                       .idle = HidesIdle(),
+                                       .covered = !scene.provider->HasTabs()});
         if (scene.showing == Showing::Suppressed || leaving_) {
             scene.main.width = scene.main.height = 0.0f;
             scene.beside.reset();
@@ -570,7 +633,7 @@ class IslandLoop {
     // rectangle says nothing about that.) The pointer may be on it now without having moved.
     void FindPill() {
         pillRect_ = PillRectFor(springs_.Size(), springs_.Beside(), springs_.Side());
-        pointerOver_ = openedFrom_.Has(pillRect_, cursor_);
+        pointerOver_ = IsOver();
     }
     // With the small one beside it, as far as that is out. Empty for a pill that is as good as gone.
     RECT PillRectFor(const D2D1_SIZE_F& size, const std::optional<Activity>& side, float sideOut) {
@@ -596,7 +659,7 @@ class IslandLoop {
     // Notifications and a low battery wait while the island is open, or typed on, and until it has been small for a
     // moment: the pointer may only have slipped off, and would come back to a notification in place of what it left. Should
     // it come back later, it gets the island as soon as the alert that is up has had its time. A timer that goes off meanwhile
-    // changes nothing: the island goes back to its pages. Opened by the pointer on an alert it isn't open yet. Pinned it never
+    // changes nothing: the island goes back to its pages. Opened by the pointer on an alert it isn't open yet. Pinned, it never
     // closes, so there they show at once.
     void HoldAlerts(const Scene& scene) {
         const bool held = state_->alerts->held, open = scene.Opened() && !scene.pinned;
@@ -686,6 +749,7 @@ class IslandLoop {
     IdleMusic idleMusic_;
     std::optional<DWORD> inputBeforeOff_;   // while the display is off: when a key or the mouse was last used
     Away away_ = Away::No;
+    UserIdle idle_ = UserIdle::No;
     uint64_t drawnChanges_ = 0;   // g_changes as of the last frame drawn
     double frontSeenAt_ = 0.0;
     double rebuiltAt_ = -1.0;   // when the renderer was last made again

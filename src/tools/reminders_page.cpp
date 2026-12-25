@@ -30,7 +30,7 @@ class RemindersPage : ToolPart {
     // What is coming up next, under the calendar's day. A circle ticks one off; the names lead to the reminders. Returns
     // how far the day has to make room, 0..1.
     float DrawUpcoming(const State& tools, D2D1_RECT_F rect, const Settings& settings, double now) {
-        const std::vector<Reminder> list = settings.controlCentre ? UpcomingReminders(tools) : std::vector<Reminder>{};
+        const std::vector<Reminder> list = settings.controlCenter ? UpcomingReminders(tools) : std::vector<Reminder>{};
         const float room = std::clamp(packed_.To(list.empty() ? 0.0f : 1.0f, Springs::kSlide), 0.0f, 1.0f);
         const RenderCore::CardSpace card(core_.target_.Get(), rect);
         IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
@@ -52,7 +52,7 @@ class RemindersPage : ToolPart {
             const int id = ToolHit::kUpcoming + static_cast<int>(i);
             // Clear of the month beside it and of the others, and so is the keys' light.
             const Box all{line.left - kBeyond, line.top, line.right, line.bottom};
-            const D2D1_POINT_2F circle{line.left + kTick, line.Centre().y};
+            const D2D1_POINT_2F circle{line.left + kTick, line.Center().y};
             DrawRow(ui, r, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
             core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound));
             if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->partOf = id;
@@ -78,7 +78,7 @@ class RemindersPage : ToolPart {
     // What is coming up, soonest first. A click opens one for changing; its circle ticks it off.
     void DrawReminders(const State& tools, IslandUI::Ui& ui, double now, bool live) {
         kit_.BackButton(ui, L"Reminders", live);
-        const D2D1_POINT_2F add{kHeader.right - 14.0f, kHeader.Centre().y};
+        const D2D1_POINT_2F add{kHeader.right - 14.0f, kHeader.Center().y};
         const std::vector<Reminder> list = UpcomingReminders(tools);
         const float empty = kit_.Mix(kMixNoReminders, list.empty());   // the button is in the middle then, and not up here
         const Pushed plus = kit_.RoundButton(ToolHit::kReminderNew, add, 14.0f, SystemColor::A(SystemColor::kOrange, 0.92f * (1.0f - empty)), live && !list.empty());
@@ -92,7 +92,7 @@ class RemindersPage : ToolPart {
             const Box button = Around({kMiddle, 142.0f}, (wide + 42.0f) * 0.5f, 14.0f);
             kit_.FillPill(button, SystemColor::A(SystemColor::kOrange, 0.92f * plus.alpha * empty));
             const D2D1_COLOR_F ink = IslandUI::Black(Ink::kOnTint * plus.alpha * empty);
-            kit_.Icon(FluentGlyphs::kAdd, {button.left + 18.0f, button.Centre().y}, 13.0f, ink);
+            kit_.Icon(FluentGlyphs::kAdd, {button.left + 18.0f, button.Center().y}, 13.0f, ink);
             kit_.Label(ui, words, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{button.left + 28.0f, button.top, button.right, button.bottom}, ink);
             if (live && list.empty()) core_.AddHit(HitKind::Tool, ToolHit::kReminderNew, button, 0, RenderCore::Pill(button));
         }
@@ -110,7 +110,7 @@ class RemindersPage : ToolPart {
             const int id = ToolHit::kReminderFirst + static_cast<int>(i), tickId = ToolHit::kReminderTick + static_cast<int>(i);
             const Box box = Box{view.left, y, view.right, y + kReminderRowH}.Inset(0.0f, 1.0f);
             const auto [tick, words] = Columns(box.Inset(kBeyond, 0.0f), {Fixed(kBackIndent), Share()});
-            const D2D1_POINT_2F circle{tick.left + 8.0f, box.Centre().y};
+            const D2D1_POINT_2F circle{tick.left + 8.0f, box.Center().y};
             if (live) {
                 ListHit(view, id, box, RenderCore::Whole(box, kRowRound));
                 if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->partOf = id;
@@ -152,7 +152,7 @@ class RemindersPage : ToolPart {
         return {on, alpha};
     }
 
-    // The circle in front of a reminder. Done: a dot grows inside the ring while the ring takes its colour. Undone: the dot is gone at once and the ring fades
+    // The circle in front of a reminder. Done: a dot grows inside the ring while the ring takes its color. Undone: the dot is gone at once and the ring fades
     // back. Pointing at it shows where the dot goes.
     void DrawTick(D2D1_POINT_2F c, float r, bool done, float on, float hover, float alpha) {
         if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::Mix(IslandUI::White((0.35f + 0.15f * hover) * alpha), SystemColor::A(SystemColor::kOrange, alpha), on))) {

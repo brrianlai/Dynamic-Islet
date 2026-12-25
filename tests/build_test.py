@@ -29,7 +29,7 @@ class Modules(unittest.TestCase):
 
 
 class DrawingKitTest(unittest.TestCase):
-    def test_a_view_with_a_colour_of_its_own_is_listed(self):
+    def test_a_view_with_a_color_of_its_own_is_listed(self):
         found = build.check_drawing({"src/weather/view.cpp": "int a;\nfill(D2D1::ColorF(1, 1, 1, 1));\n", "src/media/x.cpp": "auto c = D2D1::ColorF(0);"})
         self.assertEqual([line.split(": ")[0] for line in found], ["src/weather/view.cpp:2", "src/media/x.cpp:1"])
 
@@ -57,11 +57,29 @@ class Stages(unittest.TestCase):
 
 class Arguments(unittest.TestCase):
     def test_what_does_not_go_together_writes_nothing(self):
-        for line in ("--quick", "--x86", "--fuzz 0", "--test --shots", "--verify --check", "--test menu --quick"):
+        for line in ("--quick", "--x86", "--fuzz 0", "--test --shots", "--verify --check", "--install --verify", "--install --testing --check", "--test menu --quick"):
             with self.subTest(line), unittest.mock.patch.object(sys, "argv", ["build.py", *line.split()]), \
                  unittest.mock.patch.object(build, "stitch") as stitch, contextlib.redirect_stderr(io.StringIO()):
                 self.assertRaises(SystemExit, build.main)
                 stitch.assert_not_called()
+
+
+class Install(unittest.TestCase):
+    def test_only_the_compiler_options_differ(self):
+        text = build.stitch()
+        lines = list(zip(text.splitlines(), build.unoptimized(text).splitlines(), strict=True))
+        self.assertEqual([new for old, new in lines if old != new], [old + " -O0" for old, _ in lines if old.startswith("// @compilerOptions")])
+
+    def test_it_installs_the_build_that_is_asked_for(self):
+        for line, menu in (("--install", False), ("--install --testing", True)):
+            with self.subTest(line), tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(sys, "argv", ["build.py", *line.split()]), \
+                 unittest.mock.patch.multiple(build, OUT=os.path.join(folder, "mod.wh.cpp"), TESTING_OUT=os.path.join(folder, "testing.wh.cpp")), \
+                 unittest.mock.patch.object(build, "install", return_value=True) as install, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(build.main(), 0)
+                self.assertEqual("src/menus/test_menu.cpp" in install.call_args.args[0], menu)
+
+    def test_the_headers_are_all_there(self):
+        self.assertEqual(build.windows_headers().count("#include"), build.read("src/prelude/includes.cpp").count("#include"))
 
 
 class Parts(unittest.TestCase):
@@ -145,7 +163,7 @@ class TestMenu(unittest.TestCase):
 
     def test_the_published_mod_has_no_trace_of_it(self):
         self.assertIn("Test alerts", build.stitch(testing=True))
-        for word in ("Test alerts", "TestAlertItems", "AlertTried", "AnimationSpeedItems", "g_testSpeed", "test_menu", "@testing"):
+        for word in ("Test alerts", "TestAlertItems", "AlertTried", "AnimationSpeedItems", "g_testSpeed", "EnterIdleItem", "PretendIdle", "test_menu", "@testing"):
             self.assertNotIn(word, build.stitch())
 
 

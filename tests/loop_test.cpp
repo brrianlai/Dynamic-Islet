@@ -226,8 +226,7 @@ void SecondsTickOnTime() {
 }
 void HiddenItSleepsAndATimerStillRings() {
     OnWindow([] { g_store.view.manuallyHidden = true; });
-    Sleep(200);
-    CHECK(!IsWindowVisible(g_hwnd) && Frames(0.5) == 0);
+    CHECK(Within(2.0, [] { return !IsWindowVisible(g_hwnd); }) && Frames(0.5) == 0);
     OnWindow([] { Tools::StartTimer(Tools::ToolMs(700), L""); });
     Sleep(1200);
     static bool s_rang;
@@ -527,7 +526,7 @@ void AClickBeforeItOpensCounts() {
     });
     CHECK(Within(3.0, look) && s_wasEarly && s_early);
     CHECK(Within(1.0, [&] { return look(), s_ready; }));
-    // Closed again it is over: only being pointed at doesn't take the key.
+    // Closed again, it is over: only being pointed at doesn't take the key.
     OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; });
     CHECK(Within(3.0, [&] { return !look(); }) && Settles());
     look();   // where it is by now
@@ -602,8 +601,73 @@ void AnAlertComesUpOverAFullScreenApp() {
     g_pretendFront = nullptr;
 }
 
+// Windows turns Do Not Disturb on for a full-screen app, before the island has noticed that app or just after. Its alert doesn't show
+// there, so the island goes away as it does without.
+void DoNotDisturbLeavesTheHidingAlone() {
+    const auto end = [] {
+        g_pretendFront = nullptr;
+        LookAgain(kFrontWindow);
+        PostMessageW(g_hwnd, WM_NULL, 0, 0);   // what Windows says comes as a message, which wakes it
+    };
+    Change([](Settings& s) { s.dndAlerts = true; });
+    for (const bool noticed : {false, true}) {
+        CHECK(Within(3.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }) && Settles());
+        const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+        g_pretendFront = game.window;
+        if (noticed) {
+            LookAgain(kFrontWindow);
+            CHECK(Within(3.0, [] { return g_store.view.isFullscreen.load(); }) && IsWindowVisible(g_hwnd));
+        }
+        PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = true});
+        if (!noticed) LookAgain(kFrontWindow);
+        static float s_pushed;
+        static bool s_alert;
+        s_pushed = 0.0f, s_alert = false;
+        for (const double until = NowSeconds() + 3.0; NowSeconds() < until && IsWindowVisible(g_hwnd); Sleep(4)) {
+            OnWindowQuietly([] {
+                s_pushed = std::max(s_pushed, std::fabs(g_menuRenderer->drop_));
+                s_alert |= g_onIsland.kinds[0] == IslandKind::Status;
+            });
+        }
+        CHECK(!IsWindowVisible(g_hwnd) && !s_alert && s_pushed == 0.0f);
+        if (s_alert || s_pushed > 0.0f) std::printf("    noticed %d: alert %d, pushed %.1f px\n", noticed, s_alert, s_pushed);
+        // Nor is it news once the app is gone, also when that is soon. As it was never told, it isn't told that it is off again either.
+        Sleep(200);   // the island has heard of it by now
+        end();
+        if (noticed) CHECK(Within(3.0, [] { return !g_store.view.isFullscreen.load(); }));
+        PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
+        s_pushed = 0.0f, s_alert = false;
+        for (const double until = NowSeconds() + 1.0; NowSeconds() < until; Sleep(4)) {
+            OnWindowQuietly([] {
+                s_pushed = std::max(s_pushed, std::fabs(g_menuRenderer->drop_));
+                s_alert |= g_onIsland.kinds[0] == IslandKind::Status;
+            });
+        }
+        CHECK(IsWindowVisible(g_hwnd) && !s_alert && s_pushed == 0.0f);
+        if (s_alert || s_pushed > 0.0f) std::printf("    noticed %d: alert %d, pushed %.1f px as it came back\n", noticed, s_alert, s_pushed);
+    }
+    // One that was seen before the app came is told of to the end.
+    const auto shows = [] {
+        static bool s_shows;
+        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
+        return s_shows;
+    };
+    PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = true});
+    CHECK(Within(1.0, shows));
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
+    end();
+    CHECK(Within(3.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
+    CHECK(!Within(0.3, shows));
+    PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
+    CHECK(Within(1.0, shows));
+    PostEvent(Alerts::QuickPassed{});
+}
+
 // A timer goes off behind a full-screen app while the display is off: it is there once that is back on.
-void WhatRangWithTheScreenOffShowsAfterwards() {
+void WhatRangWithTheScreenOffShowsAfterward() {
     const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
     g_pretendFront = game.window;
     LookAgain(kFrontWindow);
@@ -619,7 +683,7 @@ void WhatRangWithTheScreenOffShowsAfterwards() {
     CHECK(Within(1.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
     OnWindow([] { Tools::AnswerToolAlert(false, *CurrentSettings()); });
     CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));   // answered, it makes way again
-    // Hidden by hand it stays hidden, and the alert waits.
+    // Hidden by hand, it stays hidden, and the alert waits.
     OnWindow([] { g_store.view.manuallyHidden = true; });
     TurnScreen(0);
     OnWindow([] { Tools::StartTimer(Tools::ToolMs(300), L""); });
@@ -667,7 +731,7 @@ void BesideTheIslandClicksGoThrough() {
     OnWindow([] { g_pretendPointer.reset(); });
 }
 
-// To another screen it doesn't jump: it shrinks away on the one and grows on the other. Called back on the way, it stays.
+// To another screen, it doesn't jump: it shrinks away on the one and grows on the other. Called back on the way, it stays.
 void ItShrinksAwayToMoveToAnotherScreen() {
     const auto put = [](int target) {
         Change([=](Settings& s) { s.targetMonitor = target; });
@@ -869,7 +933,7 @@ void APositionCanBeTakenBack() {
     Sleep(40);
     PutAt(third);
     CHECK(RestsAt(third));
-    // Without animations it is simply there.
+    // Without animations, it is simply there.
     g_reduceMotion = true;
     PutAt(there);
     CHECK(Within(0.5, [&] { const PillSeen now = LookAtPill(); return now.W() > 50.0f && AwayFrom(there, now) < 1.6f; }));
@@ -969,7 +1033,7 @@ void ItMakesWayForTheRecordingBar() {
     CHECK(glides(home));
     ShowWindow(bar.window, SW_SHOWNOACTIVATE);
     CHECK(glides(below));
-    // In any other place it stays where it is, and behind the bar.
+    // In any other place, it stays where it is, and behind the bar.
     for (const Position position : kPositions) {
         if (position == Position::TopCenter) continue;
         const Spot3 to{2, position};
@@ -987,26 +1051,26 @@ void ItMakesWayForTheRecordingBar() {
     }
     // Back in the middle while the bar is there, it grows right below it. An offset counts too: below the bar there is nothing to make way for.
     put(there.left, there.top);
-    const Spot3 centre{2, Position::TopCenter};
-    CHECK(ShrinksAndGrows(home, below, centre));
+    const Spot3 center{2, Position::TopCenter};
+    CHECK(ShrinksAndGrows(home, below, center));
     CHECK(RestsAt(below));
-    Spot3 low = centre;
+    Spot3 low = center;
     low.y = 160;
     PutAt(low);
     CHECK(RestsAt(low));
-    PutAt(centre);
+    PutAt(center);
     CHECK(RestsAt(below));
     // What covers the screen, and the frame that lets clicks through, are not the bar.
     put(there.left, there.top, GetSystemMetrics(SM_CYSCREEN) / 2);
-    CHECK(RestsAt(centre));
+    CHECK(RestsAt(center));
     put(there.left, there.top);
     CHECK(RestsAt(below));
     styled(WS_EX_TRANSPARENT);
-    CHECK(RestsAt(centre));
+    CHECK(RestsAt(center));
     styled(0);
     CHECK(RestsAt(below));
     TerminateProcess(bar.process.hProcess, 0);
-    CHECK(RestsAt(centre));
+    CHECK(RestsAt(center));
     ClipUi::g_pretendTool = nullptr;
 }
 // Hidden for a full-screen app, it comes back on a screen where there is none.
@@ -1089,6 +1153,430 @@ void TheGraphicsCanBeMadeAgain() {
     Pin(false);
 }
 
+// Nobody there
+//
+// As if the mouse and the keyboard had last been used so many seconds ago.
+void LastUsed(int secondsAgo) {
+    static DWORD s_at;
+    s_at = GetTickCount() - static_cast<DWORD>(secondsAgo) * 1000;
+    OnWindowQuietly([] { g_pretendInput = s_at; });   // a message, but no frame for it
+}
+void IdleAt(int dimSec, int hideSec) {
+    LastUsed(0);
+    Change([=](Settings& s) { s.idleDimSec = dimSec, s.idleHideSec = hideSec; });
+}
+float Opacity() {
+    static float s_opacity;
+    OnWindowQuietly([] { s_opacity = Compose::stage.opacity; });
+    return s_opacity;
+}
+bool Shows() { return IsWindowVisible(g_hwnd) != FALSE; }
+bool GoesDim() { return Within(1.0, [] { return Opacity() == Settings{}.idleOpacity; }); }
+bool GoesBright() { return Within(1.0, [] { return Opacity() == 1.0f; }); }
+bool Hides() { return Within(3.0, [] { return !Shows(); }); }
+bool ComesUp() { return Within(1.0, Shows); }
+bool StaysAway(double seconds) { return !Within(seconds, Shows); }
+void PointAtTheIsland() {
+    OnWindow([] {
+        POINT at{static_cast<LONG>(g_pillClientRect.left + g_pillClientRect.right) / 2, static_cast<LONG>(g_pillClientRect.top + g_pillClientRect.bottom) / 2};
+        ClientToScreen(g_hwnd, &at);
+        g_pretendPointer = at;
+    });
+}
+void PointAway() { OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; }); }
+bool IsOpen() {
+    static bool s_open;
+    OnWindowQuietly([] { s_open = g_store.view.open && g_pillClientRect.bottom - g_pillClientRect.top > 150.0f; });
+    return s_open;
+}
+void AnswerTheTimer() { OnWindow([] { ToolsNow().alerts.clear(), PublishState(); }); }
+void ANotification(const wchar_t* title) {
+    PostEvent(Alerts::NotificationsArrived{{{.active = true, .app = L"Messages", .title = title, .body = L"See you at six?"}}});
+}
+
+void WithNobodyThereItDimsThenHides() {
+    PointAway();
+    IdleAt(30, 60);
+    CHECK(Settles() && Shows() && Opacity() == 1.0f);
+    const float rest = LookAtPill().W();
+    LastUsed(31);
+    CHECK(GoesDim() && Settles() && Shows() && Frames(1.0) <= 1);
+    Change([](Settings& s) { s.idleOpacity = 0.8f; });    // chosen while it is dimmed, it goes there
+    CHECK(Within(1.0, [] { return Opacity() == 0.8f; }));
+    Change([](Settings& s) { s.idleOpacity = Settings{}.idleOpacity; });
+    CHECK(GoesDim());
+    LastUsed(0);
+    CHECK(GoesBright() && Shows());
+    LastUsed(31);
+    CHECK(GoesDim());
+    LastUsed(61);
+    CHECK(Hides() && Frames(1.0) == 0);
+    LastUsed(0);
+    CHECK(ComesUp() && Opacity() == 1.0f && Settles() && std::fabs(LookAtPill().W() - rest) < 1.0f);
+    // Somebody is back while it shrinks: it grows again, and never goes.
+    LastUsed(61);
+    Sleep(90);
+    LastUsed(0);
+    bool stayed = true;
+    for (int i = 0; i < 40; ++i, Sleep(10)) stayed &= Shows();
+    CHECK(stayed && GoesBright() && Settles() && std::fabs(LookAtPill().W() - rest) < 1.0f);
+    // Due together, it only hides.
+    IdleAt(30, 30);
+    CHECK(Settles());
+    LastUsed(31);
+    float faintest = 1.0f;
+    CHECK(Within(3.0, [&] { faintest = std::min(faintest, Opacity()); return !Shows(); }) && faintest == 1.0f);
+    // Turned off meanwhile, it comes back.
+    Change([](Settings& s) { s.idleHideSec = 0, s.idleDimSec = 0; });
+    CHECK(ComesUp());
+    LastUsed(100000);
+    CHECK(Settles() && Shows() && Opacity() == 1.0f);
+    // Without animations, it is simply gone and there again.
+    g_reduceMotion = true;
+    IdleAt(0, 30);
+    LastUsed(31);
+    CHECK(Within(0.5, [] { return !Shows(); }));
+    LastUsed(0);
+    CHECK(ComesUp());
+    g_reduceMotion = false;
+}
+
+// Every kind comes up, bright, and leaves again. What waits for an answer stays until it has one.
+void AlertsComeUpWithNobodyThere() {
+    PointAway();
+    Change([](Settings& s) { s.capsLock = s.batteryAlerts = s.outputPill = s.bluetoothAlerts = s.notificationBanners = true; });
+    PostEvent(Alerts::AlertTimesSet{{.quick = 1.5}});
+    const auto alerts = [](int i) {
+        if (i == 0) PostEvent(Alerts::CapsLockPressed{true});
+        if (i == 1) PostEvent(Alerts::StatusRaised{Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
+        if (i == 2) PostEvent(Alerts::StatusRaised{Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", -1});
+        if (i == 3) PostEvent(Alerts::OutputChanged{L"Speakers"});
+        if (i == 4) ANotification(L"Alex");
+        if (i == 5) OnWindow([] { Tools::StartTimer(Tools::ToolMs(300), L""); });
+    };
+    const auto answer = [] { PostEvent(Alerts::AlertsDismissed{}); AnswerTheTimer(); };
+    for (const bool hides : {false, true}) {
+        IdleAt(hides ? 0 : 30, hides ? 30 : 0);
+        LastUsed(31);
+        CHECK(hides ? Hides() : GoesDim());
+        for (int i = 0; i < 6; ++i) {
+            alerts(i);
+            CHECK(Within(1.5, [] { return Shows() && Opacity() == 1.0f; }));
+            if (i == 5) {
+                Sleep(1500);
+                CHECK(Shows() && Opacity() == 1.0f);
+            }
+            if (i == 0) CHECK(Within(4.0, [&] { return hides ? !Shows() : Opacity() == Settings{}.idleOpacity; }));   // by itself
+            answer();
+            CHECK(hides ? Hides() : GoesDim());
+        }
+        // One after the other, and somebody comes back while one is up.
+        alerts(1), alerts(4);
+        CHECK(ComesUp());
+        LastUsed(0);
+        Sleep(300);
+        answer();
+        Sleep(700);
+        CHECK(Shows() && Opacity() == 1.0f);
+    }
+    Change([](Settings& s) { s.batteryAlerts = s.outputPill = false; });
+    CHECK(Settles());
+}
+
+// Music, also a new song, isn't somebody who is there. Nor is a timer that runs.
+void MusicPlaysOnWithNobodyThere() {
+    PointAway();
+    Change([](Settings& s) { s.mediaAutoExpand = true; });
+    PlaySong(L"A Song", true);
+    OnWindow([] { Tools::ToggleStopwatch(); });
+    Sleep(1500);
+    IdleAt(30, 60);
+    LastUsed(31);
+    CHECK(GoesDim() && Frames(0.5) > 5 && Shows());   // the waveform goes on
+    PlaySong(L"Another Song", true);
+    Sleep(500);
+    CHECK(Opacity() == Settings{}.idleOpacity);
+    LastUsed(61);
+    CHECK(Hides() && Frames(0.7) == 0 && !g_audioCaptureNeeded);
+    PlaySong(L"A Third Song", true);
+    CHECK(StaysAway(1.0) && Frames(0.5) == 0);
+    PlaySong(L"A Third Song", false);
+    CHECK(StaysAway(0.5));
+    PlaySong(L"A Third Song", true);
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(900), L""); });
+    CHECK(StaysAway(0.4) && Within(2.0, Shows));      // only once it rings
+    AnswerTheTimer();
+    CHECK(Hides());
+    LastUsed(0);
+    CHECK(ComesUp() && Within(1.0, [] { return g_audioCaptureNeeded.load(); }) && Frames(0.5) > 5);
+    static bool s_beside;
+    CHECK(Within(3.0, [] { OnWindow([] { s_beside = g_onIsland.kinds.size() == 2; }); return s_beside; }));
+    OnWindow([] { Tools::ClearStopwatch(); });
+    PlaySong(L"A Third Song", false);
+    CHECK(Settles());
+}
+
+// The pointer was left on the open island, which may still be read: it neither dims nor hides. Closed, it hides, wherever the pointer is.
+void ThePointerWasLeftOnIt() {
+    const auto staysOpen = [] { return !Within(1.5, [] { return !Shows() || !IsOpen() || Opacity() != 1.0f; }); };
+    static POINT s_on;
+    const auto pointBack = [] { OnWindow([] { g_pretendPointer = s_on; }); };
+    static bool s_up;
+    const auto up = [] { OnWindowQuietly([] { s_up = Shows() && g_onIsland.kinds.front() == IslandKind::Notification; }); return s_up; };
+    PointAway();
+    Change([](Settings& s) { s.usbAlerts = true; });
+    IdleAt(15, 30);
+    CHECK(Settles());
+    PointAtTheIsland();
+    OnWindow([] { s_on = *g_pretendPointer; });
+    CHECK(Within(3.0, IsOpen) && Settles());
+    LastUsed(31);
+    CHECK(staysOpen());
+    ANotification(L"Alex");
+    CHECK(!Within(0.5, up) && staysOpen());
+    PointAway();                                       // closed, it hides, and what waited for that comes up first
+    CHECK(Within(4.0, up));
+    PostEvent(Alerts::AlertsDismissed{});
+    CHECK(Hides());
+    // An alert passes, though the pointer is where it comes up.
+    pointBack();
+    PostEvent(Alerts::AlertTimesSet{{.quick = 1.5}});
+    PostEvent(Alerts::StatusRaised{Alerts::StatusKind::Usb, L"Connected", L"Card Reader", -1});
+    CHECK(ComesUp() && !Within(0.8, IsOpen) && Hides());
+    LastUsed(0);
+    CHECK(ComesUp() && Within(3.0, IsOpen));           // somebody is back, with the pointer on it
+    PointAway();
+    CHECK(Within(3.0, [] { return !IsOpen(); }) && Settles());
+    // It only opens with a click: the pointer on it says nothing.
+    Change([](Settings& s) { s.expandOnHover = false; });
+    pointBack();
+    Sleep(500);
+    CHECK(!IsOpen());
+    LastUsed(31);
+    CHECK(Hides());
+    LastUsed(0);
+    CHECK(ComesUp() && Settles());                     // a click counts once the pointer does
+    OnWindow([] { g_store.view.clickExpanded = true; });
+    CHECK(Within(3.0, IsOpen));
+    LastUsed(31);
+    CHECK(staysOpen());
+    PointAway();
+    CHECK(Hides());
+    // Kept open, it is the same: it goes only once the pointer has.
+    LastUsed(0);
+    Pin(true);
+    CHECK(ComesUp() && Within(3.0, IsOpen));
+    pointBack();
+    Sleep(500);
+    LastUsed(31);
+    CHECK(staysOpen());
+    PointAway();
+    LastUsed(16);
+    CHECK(GoesDim() && IsOpen());
+    pointBack();
+    CHECK(GoesBright() && staysOpen());
+    PointAway();
+    LastUsed(31);
+    CHECK(Hides());
+    LastUsed(0);
+    Pin(false);
+    CHECK(ComesUp() && Within(3.0, [] { return !IsOpen(); }) && Settles());
+    Change([](Settings& s) { s.expandOnHover = true; });
+}
+
+void KeptOpenItHidesAndComesBackOpen() {
+    PointAway();
+    Pin(true);
+    IdleAt(30, 60);
+    CHECK(Within(3.0, IsOpen));
+    LastUsed(31);
+    CHECK(GoesDim() && IsOpen());
+    LastUsed(61);
+    CHECK(Hides());
+    ANotification(L"Alex");
+    CHECK(ComesUp() && Opacity() == 1.0f);
+    PostEvent(Alerts::AlertsDismissed{});
+    CHECK(Hides());
+    LastUsed(0);
+    CHECK(ComesUp() && Within(3.0, IsOpen) && Opacity() == 1.0f);
+    Pin(false);
+    CHECK(Within(3.0, [] { return !IsOpen(); }) && Settles());
+    // A menu that was left open goes along.
+    OnWindow([] { OpenMenu({200, 200}, [] { return ContextMenuItems({}); }); });
+    static bool s_menu;
+    const auto menu = [] { OnWindow([] { s_menu = g_menu.Open(); }); return s_menu; };
+    CHECK(Within(1.0, menu));
+    LastUsed(61);
+    CHECK(Hides() && !menu());
+    LastUsed(0);
+    CHECK(ComesUp());
+    // What is being typed isn't taken away.
+    OnWindow([] { IslandKeys::pretend = IslandKeys::active = true, g_store.keys.browsing = true; });
+    LastUsed(61);
+    Sleep(1200);
+    CHECK(Shows() && Opacity() == Settings{}.idleOpacity);
+    OnWindow([] { IslandKeys::Release(), IslandKeys::pretend = false; });
+    LastUsed(0);
+    CHECK(GoesBright() && Settles());
+}
+
+void IdleAndAFullScreenApp() {
+    PointAway();
+    PostEvent(Alerts::AlertTimesSet{{.quick = 1.0}});
+    Change([](Settings& s) { s.capsLock = s.batteryAlerts = true; });
+    IdleAt(0, 30);
+    CHECK(Settles());
+    LastUsed(31);
+    CHECK(Hides());
+    static int s_shown;
+    s_shown = 0;
+    const HWINEVENTHOOK watch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, [](HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) CALLBACK {
+        s_shown += window == g_hwnd && object == OBJID_WINDOW;
+    }, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
+    const auto shown = [] { for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m); return s_shown; };
+    {
+        // An app goes full screen meanwhile, as a game that is played with a controller.
+        const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+        CHECK(game.window);
+        g_pretendFront = game.window;
+        LookAgain(kFrontWindow);
+        PostEvent(Alerts::CapsLockPressed{true});
+        CHECK(StaysAway(0.8));                         // that one doesn't show over it
+        LastUsed(0);
+        CHECK(StaysAway(0.8) && shown() == 0);         // back, but the app is still there: not for a moment
+        LastUsed(31);
+        PostEvent(Alerts::StatusRaised{Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
+        CHECK(ComesUp());
+        PostEvent(Alerts::AlertsDismissed{});
+        CHECK(Hides());
+        shown(), s_shown = 0;
+        g_pretendFront = nullptr;
+    }
+    LookAgain(kFrontWindow);
+    CHECK(StaysAway(6.0) && shown() == 0);             // it ends with nobody there
+    UnhookWinEvent(watch);
+    LastUsed(0);
+    CHECK(ComesUp() && Settles());
+    Change([](Settings& s) { s.batteryAlerts = false; });
+}
+
+// The display goes off and comes back, the shortcut, and what the test menu begins.
+void IdleAndTheOtherWaysToHide() {
+    PointAway();
+    IdleAt(0, 30);
+    CHECK(Settles());
+    LastUsed(31);
+    CHECK(Hides());
+    TurnScreen(0);
+    Sleep(200);
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(300), L""); });
+    Sleep(700);
+    TurnScreen(1);
+    CHECK(ComesUp());
+    AnswerTheTimer();
+    CHECK(Hides());
+    LastUsed(0);
+    CHECK(ComesUp() && Settles());
+    // The shortcut brings it back instead of hiding it for good: pressing it is a sign of somebody.
+    LastUsed(31);
+    CHECK(Hides());
+    OnWindow([] { g_pretendInput = GetTickCount(), HideOrShow(); });
+    Sleep(300);
+    CHECK(Shows());
+    OnWindow([] { HideOrShow(); });
+    CHECK(Hides());
+    LastUsed(31);
+    CHECK(StaysAway(0.5));
+    OnWindow([] { g_pretendInput = GetTickCount(), HideOrShow(); });
+    CHECK(ComesUp() && Settles());
+
+    static bool s_enabled;
+    const auto enter = [] { OnWindow([] { const MenuItem item = EnterIdleItem(); if ((s_enabled = item.enabled)) item.run(); }); return s_enabled; };
+    IdleAt(15, 17);
+    PointAway();
+    CHECK(enter() && GoesDim() && Shows());
+    OnWindow([] { g_pretendInput = GetTickCount(); });   // the mouse still moves from the click
+    Sleep(200);
+    CHECK(Opacity() == Settings{}.idleOpacity);
+    CHECK(Hides());                                      // the time ran on
+    Sleep(500);
+    LastUsed(1);
+    CHECK(ComesUp() && Opacity() == 1.0f);
+    IdleAt(0, 0);
+    CHECK(!enter() && Settles());
+}
+
+// The shortcut: it is seen to shrink away, whatever it shows and wherever the pointer is, and to grow again.
+void HiddenByHandItShrinksAway() {
+    static POINT s_on;
+    const auto press = [] { OnWindow([] { HideOrShow(); }); };
+    // Whether it was seen at several sizes on its way out.
+    const auto shrinks = [&] {
+        const float from = LookAtPill().W();
+        float last = from;
+        int steps = 0;
+        press();
+        const bool gone = Within(2.0, [&] {
+            const float now = LookAtPill().W();
+            if (Shows() && now > 1.0f && now < last - 1.0f) ++steps, last = now;
+            return !Shows();
+        });
+        return gone && steps >= 3;
+    };
+    PointAway();
+    CHECK(Settles());
+    const float rest = LookAtPill().W();
+    CHECK(shrinks() && Frames(0.5) == 0);
+    press();
+    CHECK(ComesUp() && Settles() && std::fabs(LookAtPill().W() - rest) < 1.0f);
+    // Pressed again halfway, it grows again and never goes.
+    press();
+    Sleep(90);
+    press();
+    bool stayed = true;
+    for (int i = 0; i < 40; ++i, Sleep(10)) stayed &= Shows();
+    CHECK(stayed && Settles() && std::fabs(LookAtPill().W() - rest) < 1.0f);
+    // Open under the pointer, it goes as well, and opens again since the pointer is still there.
+    PointAtTheIsland();
+    OnWindow([] { s_on = *g_pretendPointer; });
+    CHECK(Within(3.0, IsOpen) && Settles() && shrinks());
+    CHECK(StaysAway(0.5));
+    press();
+    CHECK(ComesUp() && Within(3.0, IsOpen));
+    PointAway();
+    // Kept open, with its menu up.
+    Pin(true);
+    CHECK(Within(3.0, IsOpen) && Settles());
+    OnWindow([] { OpenMenu({200, 200}, [] { return ContextMenuItems({}); }); });
+    static bool s_menu;
+    CHECK(shrinks());
+    OnWindow([] { s_menu = g_menu.Open(); });
+    CHECK(!s_menu);
+    // What comes up meanwhile, and on its way out, waits.
+    ANotification(L"Alex");
+    CHECK(StaysAway(0.5));
+    press();
+    CHECK(ComesUp());
+    PostEvent(Alerts::AlertsDismissed{});
+    CHECK(Within(3.0, IsOpen));
+    Pin(false);
+    CHECK(Within(3.0, [] { return !IsOpen(); }) && Settles());
+    press();
+    ANotification(L"Alex");
+    CHECK(Hides() && StaysAway(0.5));
+    PostEvent(Alerts::AlertsDismissed{});
+    press();
+    CHECK(ComesUp() && Settles());
+    // Without animations, it is simply gone.
+    g_reduceMotion = true;
+    press();
+    CHECK(Within(0.3, [] { return !Shows(); }));
+    press();
+    CHECK(ComesUp());
+    g_reduceMotion = false;
+    CHECK(Settles());
+}
+
 DWORD WINAPI Loop(void*) {
     g_windowThread = GetCurrentThreadId();
     SetThreadDesktop(g_desk);
@@ -1150,11 +1638,12 @@ int main() {
     // Each in a run of its own (see PARTS in build.py), since they mostly wait.
     constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
                                     HiddenItSleepsAndATimerStillRings, [] { ShowLyricsKeepsItOpenForAWhile(true); }, TwoQuickChangesAreTwoFrames,
-                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick,
+                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick,
                                     ALongTitleScrollsGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
                                     AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
-                                    WhatRangWithTheScreenOffShowsAfterwards, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,
-                                    [] { EveryPositionOnScreen(1); }, [] { EveryPositionOnScreen(2); }, [] { EveryPositionOnScreen(3); }, PositionsAcrossScreens, AnOffsetGlides, APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, PositionsChangeWhateverItShows};
+                                    WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,
+                                    [] { EveryPositionOnScreen(1); }, [] { EveryPositionOnScreen(2); }, [] { EveryPositionOnScreen(3); }, PositionsAcrossScreens, AnOffsetGlides, APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, PositionsChangeWhateverItShows,
+                                    WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway};
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();
     }

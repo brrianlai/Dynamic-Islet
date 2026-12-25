@@ -331,7 +331,7 @@ inline constexpr const char* kMic =
 
 // Where the eye finds an icon's middle, in grid units from the top left, and how much to resize it. The grid's own
 // middle is right for a plain square or circle. The stopwatch's buttons make its dial sit
-// low, and the bell hangs a little high. A chevron looks centred when it sits a little towards its point.
+// low, and the bell hangs a little high. A chevron looks centered when it sits a little toward its point.
 struct Fit { float x = 12.0f, y = 12.0f, scale = 1.0f; };
 inline Fit FitOf(const char* icon) {
     if (icon == kStopwatch || icon == kStopwatchSmall || icon == kStopwatchPaused) return {12.1f, 12.6f, 1.0f};

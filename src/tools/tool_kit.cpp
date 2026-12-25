@@ -1,4 +1,4 @@
-// What the pages of the control centre are made of: labels, times, buttons, rings and words that change. The places they
+// What the pages of the control center are made of: labels, times, buttons, rings and words that change. The places they
 // share are here too. A page keeps nothing of this itself, so a button or a time looks the same on each.
 namespace Tools {
 
@@ -20,7 +20,7 @@ constexpr D2D1_POINT_2F kMain{kRight - kRound, kTimeY}, kOther{kRight - 3.0f * k
 constexpr float kPageTop = 58.0f, kApart = 8.0f, kRowH = 26.0f;
 constexpr Box kLastRow = kPage.Bottom(kRowH);
 
-// How far down a line has to move for its capitals to be centred, and how tall they are.
+// How far down a line has to move for its capitals to be centered, and how tall they are.
 struct Caps { float shift = 0.0f, height = 0.0f; };
 // How big and how solid to draw what is on a round button.
 struct Pushed { float size, alpha; };
@@ -107,7 +107,7 @@ class ToolKit {
         return 2.0f * std::clamp(PointerMotion::Press(press_[id], id == g_store.pointer.Pressed(HitKind::Tool)), 0.0f, 1.0f);
     }
 
-    // One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centres the line, which leaves
+    // One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centers the line, which leaves
     // room under it for the tail of a g, so the words end up a little off from the icon or arrow beside them.
     void Label(IslandUI::Ui& ui, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
                DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false) {
@@ -122,7 +122,7 @@ class ToolKit {
     }
     // At the right of a page's title, on the same line.
     void HeaderNote(IslandUI::Ui& ui, const std::wstring& text, DWRITE_FONT_WEIGHT weight, float room, const D2D1_COLOR_F& ink) {
-        const float y = OnLine(ui, kHeader.Centre().y, 15.0f, 12.0f);
+        const float y = OnLine(ui, kHeader.Center().y, 15.0f, 12.0f);
         SwapLabel(ui, kSwapNote, text, 12.0f, weight, Box{kHeader.right - room, y - 10.0f, kHeader.right, y + 10.0f}, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
     }
     void FillPill(D2D1_RECT_F box, D2D1_COLOR_F color) {
@@ -163,7 +163,7 @@ class ToolKit {
         put(text, s.In(now));
     }
 
-    // Pointing at a round button brightens it; pressing makes it sink and dim. `fill` is its colour at rest.
+    // Pointing at a round button brightens it; pressing makes it sink and dim. `fill` is its color at rest.
     Pushed RoundButton(int id, D2D1_POINT_2F c, float r, D2D1_COLOR_F fill, bool live, float enabled = 1.0f) {
         const Pushed p{1.0f - 0.5f * PointerMotion::kSink * Press(id), (0.4f + 0.6f * enabled) * (1.0f - Ink::kPressed * Press(id))};
         fill.a = std::min(1.0f, fill.a * (1.0f + 0.35f * Hover(id) * enabled)) * p.alpha;
@@ -189,7 +189,7 @@ class ToolKit {
 
     // The arrow back and the page's name. The arrow's own edge is in line with what is below it.
     void BackButton(IslandUI::Ui& ui, const wchar_t* title, bool live, int64_t order = 0, float beside = 160.0f) {   // `beside`: the room taken at the right
-        const D2D1_POINT_2F c = D2D1::Point2F(kHeader.left + 4.5f, kHeader.Centre().y);
+        const D2D1_POINT_2F c = D2D1::Point2F(kHeader.left + 4.5f, kHeader.Center().y);
         DrawBackArrow(core_, c, Hover(ToolHit::kBack), Press(ToolHit::kBack));
         SwapLabel(ui, kSwapTitle - drawing_, title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(kHeader.left + kBackIndent, c.y - 12.0f, kHeader.right - beside, c.y + 12.0f), IslandUI::White(1.0f),
                   DWRITE_TEXT_ALIGNMENT_LEADING, order);
@@ -205,7 +205,7 @@ class ToolKit {
         return 1.0f - Ink::kPressed * press;
     }
 
-    // One of the three at the top. `lit`: how far it has the colour of something that is going.
+    // One of the three at the top. `lit`: how far it has the color of something that is going.
     void DrawCard(IslandUI::Ui& ui, int id, const char* icon, const Box& card, const CardText& text, float lit, const D2D1_COLOR_F& ink, bool live) {
         const float solid = FillCard(id, card, live);
         const float left = card.left + 12.0f, right = card.right - 10.0f;

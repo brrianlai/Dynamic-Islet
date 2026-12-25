@@ -26,7 +26,7 @@ class View {
     RenderCore& core_;
     // Notification banner in the island: the app icon as a squircle on the
     // left, the title in semibold with how long ago it came at the right, and the message in
-    // grey underneath. Long lines fade out.
+    // gray underneath. Long lines fade out.
     void DrawNotification(const AppState& state, D2D1_RECT_F rect) {
         if (rect.bottom - rect.top < 48.0f || rect.right - rect.left < 120.0f) return;
         const auto settings = CurrentSettings();
@@ -186,15 +186,15 @@ class View {
             }
         }
 
-        // Status: "On" in system green and "Off" in secondary grey cross-fade in place
+        // Status: "On" in system green and "Off" in secondary gray cross-fade in place
         // with the same spring, so a press mid-change just turns the fade around.
         DrawOnOff(L"Caps Lock", rect, fill, SystemColor::kGreen, in.icon, in.words);
     }
 
     // The name of what is on or off, beside its glyph, and which of the two it is. `on`: 0..1 while it changes.
     void DrawOnOff(const wchar_t* name, D2D1_RECT_F rect, float on, D2D1_COLOR_F color, float nameIn, float statusIn) {
-        // Text, its capitals centred on the glyph: the layout box puts the cap
-        // centre at ascent - cap / 2 from its top.
+        // Text, its capitals centered on the glyph: the layout box puts the cap
+        // center at ascent - cap / 2 from its top.
         const RenderCore::CapMetrics capM = core_.CapMetricsFor(core_.textFormat_.Get());
         const float textTop = (rect.top + rect.bottom) * 0.5f - (capM.ascent - 0.5f * capM.cap) * core_.textFormat_->GetFontSize();
         const float tx = rect.left + 44.0f;
@@ -250,7 +250,7 @@ class View {
         constexpr float kText = 14.0f, kIcon = 24.0f;
         const StatusSnapshot& s = state.alerts->status;
         IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
-        const D2D1_POINT_2F middle = pill.Centre();
+        const D2D1_POINT_2F middle = pill.Center();
         const float width = IslandUI::WidthOf(ui, s.detail, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
         const float textEnd = pill.right - 16.0f - width * 0.5f, iconEnd = pill.right - 16.0f - width - 17.0f;
         const float text = come.from ? come.At(middle.x + come.from->text, textEnd) : textEnd;
@@ -281,7 +281,7 @@ class View {
     }
 
     // A low battery: what is left and what to do about it, and the battery on a red glow. Only the ring around the fill moves.
-    // With low power mode on it is a dark battery on yellow, also when that comes on while the alert is up.
+    // With low power mode on, it is a dark battery on yellow, also when that comes on while the alert is up.
     void DrawLowBattery(const AppState& state, D2D1_RECT_F rect, const Arrival& come) {
         const Box pill = rect;
         if (come.way >= 1.0f && (pill.H() < 50.0f || pill.W() < 200.0f)) return;
@@ -292,7 +292,7 @@ class View {
         if (age < kFirstBeat + kBeatEvery * beats_) KeepAnimating();
 
         const Box glow = pill.Right(23.0f + 77.0f).Left(77.0f).MiddleRow(50.0f);
-        const Box words = Box{pill.left + 30.0f, pill.Centre().y - 19.0f, glow.left - 10.0f, pill.Centre().y + 19.0f}.Moved(0.0f, come.Rise());
+        const Box words = Box{pill.left + 30.0f, pill.Center().y - 19.0f, glow.left - 10.0f, pill.Center().y + 19.0f}.Moved(0.0f, come.Rise());
         IslandUI::Text(ui, s.title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Top(20.0f), IslandUI::White(appear));
         const bool saver = s.kind == StatusKind::LowPower;
         if (age < 0.05f) lowPower_ = saver ? 1.0f : 0.0f;
@@ -306,9 +306,9 @@ class View {
 
         // The small battery of the closed island turns into the large one on the way.
         const float large = come.from ? SmoothStep01((come.way - 0.15f) / 0.5f) : come.Seen();
-        const D2D1_POINT_2F rest = glow.Centre(), at = {come.from ? come.At(pill.Centre().x + come.from->icon, rest.x) : rest.x, rest.y};
+        const D2D1_POINT_2F rest = glow.Center(), at = {come.from ? come.At(pill.Center().x + come.from->icon, rest.x) : rest.x, rest.y};
         if (come.from) {
-            const float gone = 1.0f - SmoothStep01(come.way / 0.35f), text = pill.Centre().x + come.from->text;
+            const float gone = 1.0f - SmoothStep01(come.way / 0.35f), text = pill.Center().x + come.from->text;
             if (large < 1.0f) {
                 core_.glyphs_.DrawBattery(at, come.At(kPillBattery, kLargeBattery), static_cast<float>(come.from->percent) / 100.0f, come.from->plugged,
                                           SystemColor::A(come.from->color, 1.0f - large));
@@ -328,7 +328,7 @@ class View {
         core_.FillRound(glow, glow.H() * 0.5f, IslandUI::Mix(SystemColor::A(red, 0.19f), yellow, on));
         const Box body = glow.Middle(39.0f, 21.0f).Moved(-1.0f, 0.0f), inner = body.Inset(3.5f, 3.5f);
         core_.FillRound(body, 6.0f, ink);
-        core_.FillRound(Box{body.right + 1.8f, body.Centre().y - 3.7f, body.right + 4.2f, body.Centre().y + 3.7f}, 1.2f, ink);
+        core_.FillRound(Box{body.right + 1.8f, body.Center().y - 3.7f, body.right + 4.2f, body.Center().y + 3.7f}, 1.2f, ink);
         const Box fill = inner.Left(std::max(5.0f, inner.W() * std::clamp(static_cast<float>(percent) / 100.0f, 0.0f, 1.0f)));
         core_.FillRound(fill, 2.6f, IslandUI::Mix(IslandUI::Mix(red, light, 0.42f), yellow, on));
 

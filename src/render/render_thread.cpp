@@ -36,13 +36,13 @@ DWORD WINAPI RenderThreadProc(void*) {
     ApplyHideShowHotkey();
     ReadReduceMotion();
 
-    // Without an ordinary window Windows 11 slows the process down, and the animations with it.
+    // Without an ordinary window, Windows 11 slows the process down, and the animations with it.
     {
         PROCESS_POWER_THROTTLING_STATE throttling = {};
         throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
         throttling.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED |
                                  PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
-        throttling.StateMask = 0;  // never throttle, always honour timer resolution
+        throttling.StateMask = 0;  // never throttle, always honor timer resolution
         SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &throttling, sizeof(throttling));
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
     }

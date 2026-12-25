@@ -28,7 +28,7 @@ class ScrollingText {
         return sw;
     }
 
-    // Song-change text motion: the old text slides out (towards -dir) and fades, the new
+    // Song-change text motion: the old text slides out (toward -dir) and fades, the new
     // one slides in from +dir and fades up. Returns false once the change has settled.
     struct SongTextMotion { float outA = 0.0f, outDx = 0.0f, inA = 1.0f, inDx = 0.0f; };
     bool SongTextMotionAt(double now, SongTextMotion& m, float distance = 10.0f) {
@@ -47,7 +47,7 @@ class ScrollingText {
 
     // Marquee motion: rest 3 s at the start, ease into the glide, then keep scrolling at
     // a steady pace for good (the text repeats seamlessly). Returns the distance
-    // travelled; the draw offset is that modulo the repeat cycle. With animations off it stays, and fades out at the end.
+    // traveled; the draw offset is that modulo the repeat cycle. With animations off, it stays, and fades out at the end.
     static float MarqueeTravel(double sinceStart, float speed) {
         if (ReduceMotion()) return 0.0f;
         constexpr double kAccel = 0.45;
@@ -160,7 +160,7 @@ class ScrollingText {
                 const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
                 cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
                 const float at = (trips - std::floor(trips)) * cycle;
-                // Where all of it shows it stands at its start: the nearer one, its own or the one that comes round.
+                // Where all of it shows, it stands at its start: the nearer one, its own or the one that comes round.
                 if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
                 else if (at < cycle * 0.5f) cache.forward = false;
                 cache.offset = cache.forward ? cycle - (cycle - at) * look.scrolls : at * look.scrolls;

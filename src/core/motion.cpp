@@ -54,7 +54,7 @@ struct SpringFloat {
     }
 };
 
-// A spring that carries its own target (the window's island size springs); same maths.
+// A spring that carries its own target (the window's island size springs); same math.
 struct SpringValue {
     float value = 0.0f;
     float velocity = 0.0f;
@@ -117,7 +117,7 @@ struct Presence {
 };
 
 // A value on a spring that looks after itself: To() moves it by this frame's time and asks for another frame while it
-// is on its way. If its view was not on screen it is simply there. Assigning a value puts it there at once, and the
+// is on its way. If its view was not on screen, it is simply there. Assigning a value puts it there at once, and the
 // next To() moves on from it.
 struct Animated : SpringFloat {
     Presence seen;
@@ -209,7 +209,7 @@ struct HoverReveal {
     Animated open{0.0f, kAway};
     double hotAt = -10.0, pointedAt = kForever;
 
-    // `pointed`: the pointer is on what opens it. After `rest` seconds there it is hot too, so that passing over it opens nothing.
+    // `pointed`: the pointer is on what opens it. After `rest` seconds there, it is hot too, so that passing over it opens nothing.
     float Step(bool hot, bool pointed = false, double rest = 0.0) {
         const bool closing = g_frame.now - hotAt < 0.45;
         if (!pointed) pointedAt = kForever;

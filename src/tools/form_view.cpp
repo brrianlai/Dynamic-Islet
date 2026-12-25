@@ -105,7 +105,7 @@ class FormView : ToolPart {
     void FormHeader(IslandUI::Ui& ui, const wchar_t* hint, double now, bool live, bool changing = false) {
         constexpr float kR = 14.0f;
         // The cross is where the arrow is on other pages, and looks like it: a circle only under the pointer.
-        const D2D1_POINT_2F leave{kHeader.left + 5.0f, kHeader.Centre().y}, finish{kHeader.right - kR, leave.y};
+        const D2D1_POINT_2F leave{kHeader.left + 5.0f, kHeader.Center().y}, finish{kHeader.right - kR, leave.y};
         const float hover = kit_.Hover(ToolHit::kBack), size = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kBack);
         if (hover > 0.003f) core_.FillCircle(leave, kR * size, IslandUI::White(Fill::kButton * hover));
         kit_.KeysHere(ToolHit::kBack, Around(leave, 11.0f), 11.0f, live);
@@ -114,7 +114,7 @@ class FormView : ToolPart {
         Box line{kHeader.left + kBackIndent - kLinePad, kHeader.top, finish.x - kR - (changing ? 12.0f : 6.0f), kHeader.bottom};
         if (changing) {
             // Quiet, as it can be brought back for a moment. It turns red once the pointer or the keys are on it.
-            const D2D1_POINT_2F bin = line.CutRight(2.0f * kR, 4.0f).Centre();
+            const D2D1_POINT_2F bin = line.CutRight(2.0f * kR, 4.0f).Center();
             const float over = kit_.Hover(ToolHit::kDelete), warns = std::max(over, kit_.Focused(ToolHit::kDelete, live)), sunk = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kDelete);
             if (over > 0.003f) core_.FillCircle(bin, kR * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
             kit_.KeysHere(ToolHit::kDelete, Around(bin, 11.0f), 11.0f, live);
@@ -178,7 +178,7 @@ class FormView : ToolPart {
         DrawPlace(ui, places_[place + 1], second, left + width, y, width, shown(2, faintSecond));
         return end;
     }
-    // The orange behind the number, or AM and PM, that the keys go to. Coming from somewhere else it fades in in place.
+    // The orange behind the number, or AM and PM, that the keys go to. Coming from somewhere else, it fades in in place.
     void NumberFocus(const std::optional<Box>& at, float aside, float radius = 9.0f) {
         const float on = std::clamp(focusOn_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
         if (at) {
@@ -213,7 +213,7 @@ class FormView : ToolPart {
             const Box box = tile(i).Moved(aside, 0.0f);
             const int id = ToolHit::kFieldHours + i, count = g_form.Number(id)->Value();
             const float lit = kit_.Focused(id, live);
-            BigNumber(ui, id, box.Centre().x - width, box.top + 45.0f, live, IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), false, &box);
+            BigNumber(ui, id, box.Center().x - width, box.top + 45.0f, live, IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), false, &box);
             const std::wstring unit = kUnits[i];
             kit_.SwapLabel(ui, id, count == 1 ? unit.substr(0, unit.size() - 1) : unit, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{box.left, box.top + 72.0f, box.right, box.top + 90.0f},
                            IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -288,7 +288,7 @@ class FormView : ToolPart {
         };
         // The last one is a calendar until a day has been picked there.
         const auto calendar = [&](const D2D1_COLOR_F& color, float alpha) {
-            if (alpha > 0.003f) kit_.Icon(FluentGlyphs::kCalendar, tile(ToolHit::kDayCount).Bottom(20.0f).Moved(0.0f, -4.0f).Centre(), 16.0f, SystemColor::A(color, alpha));
+            if (alpha > 0.003f) kit_.Icon(FluentGlyphs::kCalendar, tile(ToolHit::kDayCount).Bottom(20.0f).Moved(0.0f, -4.0f).Center(), 16.0f, SystemColor::A(color, alpha));
         };
         for (int k = 0; k < kTiles; ++k) {
             const bool other = k == ToolHit::kDayCount, picked = k == chosen;
@@ -331,7 +331,7 @@ class FormView : ToolPart {
     void DrawDatePicker(IslandUI::Ui& ui, bool live) {
         const SYSTEMTIME& at = g_form.picking;
         kit_.BackButton(ui, FormatIslandDate(at, L"", at.wYear == Today().wYear ? L"MMMM" : L"MMMM yyyy").c_str(), live, at.wYear * 12 + at.wMonth, 80.0f);
-        const D2D1_POINT_2F next{kPage.right - 13.0f, kHeader.Centre().y}, back{next.x - 26.0f - kApart, next.y};
+        const D2D1_POINT_2F next{kPage.right - 13.0f, kHeader.Center().y}, back{next.x - 26.0f - kApart, next.y};
         ArrowButton(ToolHit::kMonthBack, back, true, live, !PickerAtFirstMonth());
         ArrowButton(ToolHit::kMonthNext, next, false, live, true);
 
@@ -381,9 +381,9 @@ class FormView : ToolPart {
             const int id = ToolHit::kDayFirst + d;
             const Box box = Cell(month, 7, weeks, lead + d - 1);
             const bool past = EarlierDay(day, today), isToday = SameDay(day, today), chosen = SameDay(day, g_form.day);
-            if (chosen) core_.FillCircle(box.Centre(), kDayRound, SystemColor::kOrange);
-            else if (!past && kit_.Hover(id) > 0.003f) core_.FillCircle(box.Centre(), kDayRound, IslandUI::White(Fill::kLit * kit_.Hover(id)));
-            if (d == at.wDay && g_form.pickingByKeys) kit_.KeysHere(ToolHit::kDayFirst, Around(box.Centre(), kDayRound), kDayRound, live);
+            if (chosen) core_.FillCircle(box.Center(), kDayRound, SystemColor::kOrange);
+            else if (!past && kit_.Hover(id) > 0.003f) core_.FillCircle(box.Center(), kDayRound, IslandUI::White(Fill::kLit * kit_.Hover(id)));
+            if (d == at.wDay && g_form.pickingByKeys) kit_.KeysHere(ToolHit::kDayFirst, Around(box.Center(), kDayRound), kDayRound, live);
             const D2D1_COLOR_F ink = chosen    ? IslandUI::Black(Ink::kOnTint)
                                      : past    ? SystemColor::kFaintLabel
                                      : isToday ? SystemColor::kOrange
