@@ -12,9 +12,9 @@ struct SpeakerIcon {
     Animated inner{0.0f, 2.0}, outer{0.0f, 2.0}, mute{0.0f, 2.0};
 
     void Update(float level, bool muted) {
-        inner.To(level > 0.005f ? 1.0f : 0.0f, 0.30f, 0.78f);
-        outer.To(level >= 0.5f ? 1.0f : 0.0f, 0.30f, 0.78f);
-        mute.To(muted ? 1.0f : 0.0f, 0.36f, 0.62f);   // overshoots a little: the cross pops
+        inner.To(level > 0.005f ? 1.0f : 0.0f, Springs::kLift);
+        outer.To(level >= 0.5f ? 1.0f : 0.0f, Springs::kLift);
+        mute.To(muted ? 1.0f : 0.0f, Springs::kCross);   // overshoots a little: the cross pops
     }
     // Centred on c (the 24-unit grid's centre), `scale` px per grid unit.
     void Draw(RenderCore& core, D2D1_POINT_2F c, float scale, float alpha, const D2D1_COLOR_F& ink = IslandUI::White(1.0f)) {
@@ -24,7 +24,7 @@ struct SpeakerIcon {
         if (!cross) cross = core.glyphs_.BuildGridGlyph(kCross, 1.0f);
         core.glyphs_.FillTransportGlyph(body.Get(), c, scale, alpha, ink);
         const float t = static_cast<float>(mute);
-        const float tc = Clamp(t, 0.0f, 1.0f);
+        const float tc = std::clamp(t, 0.0f, 1.0f);
         // The waves and the cross sit right of the body; each scales about its own middle (grid x 19).
         const float pieceX = c.x + 7.0f * scale;
         auto piece = [&](ID2D1Geometry* g, float s, float a) {
@@ -32,11 +32,10 @@ struct SpeakerIcon {
             const Transformed placed(core.target_.Get(), D2D1::Matrix3x2F::Scale(s, s, D2D1::Point2F(pieceX, c.y)));
             core.glyphs_.FillTransportGlyph(g, c, scale, a, ink);
         };
-        const float wi = Clamp(static_cast<float>(inner), 0.0f, 1.0f) * (1.0f - tc);
-        const float wo = Clamp(static_cast<float>(outer), 0.0f, 1.0f) * (1.0f - tc);
+        const float wi = std::clamp(static_cast<float>(inner), 0.0f, 1.0f) * (1.0f - tc);
+        const float wo = std::clamp(static_cast<float>(outer), 0.0f, 1.0f) * (1.0f - tc);
         piece(waveIn.Get(), 0.55f + 0.45f * wi, alpha * wi);
         piece(waveOut.Get(), 0.55f + 0.45f * wo, alpha * wo);
         piece(cross.Get(), std::max(0.0f, 0.4f + 0.6f * t), alpha * tc);
     }
 };
-

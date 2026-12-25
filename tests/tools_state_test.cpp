@@ -1,7 +1,4 @@
 // Tests for src/tools/events.cpp: the timer, stopwatch, reminders and their alerts, with a clock of their own.
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 using std::chrono::minutes;
 using std::chrono::seconds;

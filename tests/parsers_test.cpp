@@ -1,7 +1,4 @@
 // Tests for what is read from the internet: LRCLIB's lyrics (see build/build.py --test). tests/fuzz tries the odd cases.
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 Lyrics::Found Pick(const char* body, const wchar_t* title = L"Night Bus", const wchar_t* artist = L"The Band", int seconds = 200) {
     Lyrics::Found pick;
@@ -35,7 +32,7 @@ void SomebodyElsesSongIsNotIt() {
     CHECK(asked(L"Night Bus").empty());
 }
 void NamesInsideTextAreText() {
-    // Looking for "syncedLyrics":" in the raw answer used to find it inside other text too.
+    // Looking for "syncedLyrics":" in the raw answer would find it inside other text too.
     const Lyrics::Found pick = Pick(R"({"trackName": "Night Bus", "artistName": "The Band", "duration": 200,
         "albumName": "\"syncedLyrics\":\"[00:01.00] fake\"", "syncedLyrics": null, "plainLyrics": "real"})");
     CHECK(pick && !pick.synced && pick.lines.size() == 1 && pick.lines[0].text == L"real");

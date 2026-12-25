@@ -126,4 +126,3 @@ inline constexpr Symbol kSymbols[] = {
     {14.25f, -66.0f, 57.75f, -5.78f, kHumidity, 1},  // Humidity
 };
 }  // namespace WeatherSymbols
-

@@ -93,7 +93,7 @@ void PlayToolSound(const Settings& settings, bool timer) {
             if (PlaySoundW(reinterpret_cast<LPCWSTR>(next.data()), nullptr, SND_MEMORY | how)) s_playing = std::move(next);
             return;
         }
-        Wh_Log(L"Couldn't change the volume of the timer sound; playing it as it is");
+        Wh_Log(L"Couldn't change the volume of the sound; playing it as it is");
     }
     if (!chosen.empty() && PlaySoundW(chosen.c_str(), nullptr, SND_FILENAME | how)) return;
     for (const wchar_t* alias : aliases) {

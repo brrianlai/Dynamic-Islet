@@ -1,4 +1,3 @@
-
 // The default output
 //
 // Its volume, whether it is a Bluetooth one (its lyrics have an offset of their own), and which others there are. Windows
@@ -84,9 +83,7 @@ void SetOutputVolume(float level) {
 
 // "BTH*" enumerator names (BTHENUM, BTHHFENUM, BTHLEENUM) mean a Bluetooth endpoint.
 void UpdateDefaultOutputBluetoothFlag(IMMDevice* device) {
-    // PKEY_Device_EnumeratorName {A45C254E-DF1C-4EFD-8020-67D146A850E0}, 24
-    static const PROPERTYKEY kPkeyEnumeratorName = {
-        {0xA45C254E, 0xDF1C, 0x4EFD, {0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0}}, 24};
+    static constexpr PROPERTYKEY kPkeyEnumeratorName = {kFriendlyName.fmtid, 24};   // PKEY_Device_EnumeratorName
 
     bool isBluetooth = false;
     bool readFailed = false;

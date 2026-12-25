@@ -30,7 +30,7 @@ BitmapPixels Halved(const BitmapPixels& from) {
 
 // An icon without the clear margin around it: store apps give a big tile with the icon small in its middle. Stays square,
 // and as it is if the icon fills most of it already.
-BitmapPixels Trimmed(BitmapPixels from) {
+BitmapPixels WithoutMargins(BitmapPixels from) {
     UINT left = from.width, top = from.height, right = 0, bottom = 0;
     for (UINT y = 0; y < from.height; ++y) {
         for (UINT x = 0; x < from.width; ++x) {

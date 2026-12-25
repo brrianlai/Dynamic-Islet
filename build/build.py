@@ -6,8 +6,9 @@
     python build/build.py --verify   fail if the committed dist file is out of date
     python build/build.py --test     build and run the unit tests in tests/ (--quick: only those that need no screen,
                                      --x86: as 32-bit programs). Names after it (--test clicks loop) run only those
-    python build/build.py --shots    draw the pictures in tests/local/shots, which stay on this PC: once before the first change, and
-                                     again after a change that is meant to show
+    python build/build.py --shots    draw the pictures in tests/shots, which stay on this PC, before the first change. After that:
+                                     list the ones that look different, with before and after, and keep none of them.
+                                     Names after it (--shots alert_comes_1 "volume_*") keep those as they were last drawn
     python build/build.py --readmes  draw the readmes' pictures in docs/images again (the moving ones need ffmpeg).
                                      Names after it (--readmes tabs weather-pages) draw only those
     python build/build.py --fuzz 60  feed the lyrics and weather parsers made-up input, for 60 seconds each
@@ -20,6 +21,7 @@ amalgamation. A "// @source" line marks where each piece starts. What sits betwe
 import argparse
 import concurrent.futures
 import ctypes
+import fnmatch
 import glob
 import hashlib
 import os
@@ -37,8 +39,10 @@ import settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "dist", "dynamic-islet.wh.cpp")
-# Not tests/shots, where they were in git: going to an old commit and back would take these away.
-SHOTS = os.path.join(ROOT, "tests", "local", "shots")
+# Not in git, though commits up to 60d3a62 have some there: going to one of those and back takes these away. Draw them again with --shots.
+SHOTS = os.path.join(ROOT, "tests", "shots")
+# Where the tests put the pictures that look different, with one of before and after for each.
+CHANGED = os.path.join(tempfile.gettempdir(), "island-shots")
 TESTING_OUT = OUT.replace(".wh.cpp", "-testing.wh.cpp")
 # Every kind of processor Windhawk builds a mod for.
 TARGETS = ("i686", "x86_64", "aarch64")
@@ -94,13 +98,20 @@ def check_modules(sources):
     return found
 
 
-
 def check_drawing(sources):
     """The views take their colours and springs from the kit (src/ui). Lists where one makes its own; `sources`: {path: text}."""
     return [f"{path}:{number}: {name} in a view; use IslandUI, SystemColor or a named spring instead"
             for path, text in sources.items() if path.split("/")[1] not in SHARED
             for number, line in enumerate(text.splitlines(), 1)
             for name in ("D2D1::ColorF(", "StepSpring(") if name in line.split("//")[0]]
+
+
+def keeps_rules():
+    """Whether the sources keep to both. Says where they don't."""
+    sources = {rel: read(rel) for rel in manifest() if rel.startswith("src/")}
+    found = check_modules(sources) + check_drawing(sources)
+    print("\n".join(found), end="\n" if found else "")
+    return not found
 
 
 def pick(text, testing):
@@ -193,7 +204,7 @@ TESTS = {
     "tests/shots_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/shots_test.cpp": 12, "tests/loop_test.cpp": 32, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+PARTS = {"tests/shots_test.cpp": 12, "tests/loop_test.cpp": 41, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
 # Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
 STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.cpp")
 # Those that can't: the pictures have a clock of their own under the sources, and the checked ones other flags.
@@ -235,15 +246,23 @@ def stage_for(test):
     return next((stage for stage in reversed(STAGES) if order.index(stage) <= order.index(TESTS[test])), None) if test not in WHOLE else None
 
 
+def test_text(test):
+    """The test, with CHECK in front of it unless it has one of its own."""
+    text = read(test)
+    if "CHECK(" in text and "#define CHECK" not in text:
+        text = read("tests/check.cpp") + text
+    return f"// @source {test}\n{text}"
+
+
 def sources_for(test, last, stage=None):
     """The mod up to the source a test needs, and the test. Both sit in the one unnamed namespace. After `stage`: only what follows it."""
     sources = manifest()
     sources = sources[: sources.index(last) + 1]
     if stage:
-        return f"namespace {{\n{joined(sources[sources.index(stage) + 1:], testing=True)}// @source {test}\n{read(test)}"
+        return f"namespace {{\n{joined(sources[sources.index(stage) + 1:], testing=True)}{test_text(test)}"
     if test == "tests/shots_test.cpp":
         sources.insert(sources.index("src/prelude/includes.cpp") + 1, "tests/fixed_clock.cpp")
-    return f"{joined(sources, testing=True)}// @source {test}\n{read(test)}"
+    return f"{joined(sources, testing=True)}{test_text(test)}"
 
 
 class Built:
@@ -335,6 +354,36 @@ def has_shots():
     return bool(glob.glob(os.path.join(SHOTS, "*.png")))
 
 
+def changed_shots():
+    """The names of those that looked different when they were last drawn."""
+    return sorted(os.path.splitext(name)[0] for name in os.listdir(CHANGED) if name.endswith(".png")) if os.path.isdir(CHANGED) else []
+
+
+def show_shots():
+    """Draws the first ones, or says which look different now. Those are only kept by name, so a mistake isn't among them unseen."""
+    if not has_shots():
+        os.makedirs(SHOTS, exist_ok=True)
+        return run_tests(["tests/shots_test.cpp"], ["--write"])
+    same = run_tests(["tests/shots_test.cpp"])
+    if changed := changed_shots():
+        print(f"\n{len(changed)} look different: {', '.join(changed)}.\nNone is kept. Before and after: {os.path.join(CHANGED, 'before-and-after')}\n"
+              "To keep the ones that are meant to: python build/build.py --shots NAME ...")
+    return same
+
+
+def keep_shots(patterns):
+    """Keeps pictures as they were last drawn, which is how they were looked at. All of them, or none if a name is wrong."""
+    changed = changed_shots()
+    if unknown := [pattern for pattern in patterns if not fnmatch.filter(changed, pattern)]:
+        print(f"Not among those that looked different: {', '.join(unknown)}. " + (f"There are: {', '.join(changed)}." if changed else "There are none: run --shots first."))
+        return False
+    kept = [name for name in changed if any(fnmatch.fnmatch(name, pattern) for pattern in patterns)]
+    for name in kept:
+        os.replace(os.path.join(CHANGED, f"{name}.png"), os.path.join(SHOTS, f"{name}.png"))
+    print(f"Kept {', '.join(kept)}." + (f" Still different: {', '.join(left)}." if (left := changed_shots()) else ""))
+    return True
+
+
 def run_tests(names=None, args=(), x86=False):
     tools = toolchain()
     if not tools:
@@ -347,6 +396,8 @@ def run_tests(names=None, args=(), x86=False):
     rundll = os.path.join(os.environ["WINDIR"], "SysWOW64" if x86 else "System32", "rundll32.exe")
 
     built = Built(clang, [*flags, *libs])
+    if not args and "tests/shots_test.cpp" in (names or TESTS):
+        shutil.rmtree(CHANGED, ignore_errors=True)   # only what looks different now
 
     # Windows' headers are most of the work, so they are read once for all the tests.
     includes = read("src/prelude/implementation_notes.cpp") + read("src/prelude/includes.cpp")
@@ -395,7 +446,9 @@ def run_tests(names=None, args=(), x86=False):
             part.kill()
             part.wait()
             code = f"it never ended, in {PATIENCE} seconds"
-        if code not in (0, 1):
+        if code == 2:
+            print(f"  NOT RUN {os.path.basename(test)}, part {i}: it says why", flush=True)
+        elif code not in (0, 1):
             print(f"  FAILED {os.path.basename(test)}, part {i}: " + (code if isinstance(code, str) else f"it crashed ({code & 0xFFFFFFFF:08X})"), flush=True)
         return code == 0
 
@@ -498,7 +551,7 @@ def draw_readmes(names=()):
         return False
     films = os.path.join(tempfile.gettempdir(), "island-films")
     shutil.rmtree(films, ignore_errors=True)
-    PARTS["tests/shots_test.cpp"] = 27   # the last fifteen are only for the readmes
+    PARTS["tests/shots_test.cpp"] = read("tests/shots_test.cpp").split("kParts[] = {", 1)[1].split("};", 1)[0].count("{")   # the films as well
     return run_tests(["tests/shots_test.cpp"], ["--readmes", *([f"--only={','.join(names)}"] if names else [])]) and join_films(films)
 
 
@@ -508,8 +561,9 @@ def join_films(films):
     if not shutil.which("ffmpeg"):
         print("ffmpeg isn't installed, so the moving pictures stay as they were.")
         return True
+    # Lossless: otherwise the soft shadows pile up from frame to frame, into smears. These come out smaller as well.
     joining = [subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-framerate", "50", "-i", os.path.join(films, name, "%04d.png"), "-c:v", "libwebp_anim",
-                                 "-quality", "80", "-loop", "0", os.path.join(ROOT, "docs", "images", f"{name}.webp")]) for name in os.listdir(films)]
+                                 "-lossless", "1", "-quality", "80", "-loop", "0", os.path.join(ROOT, "docs", "images", f"{name}.webp")]) for name in os.listdir(films)]
     return not any([film.wait() for film in joining])
 
 
@@ -521,12 +575,12 @@ def main():
     ap.add_argument("--test", nargs="*", metavar="NAME", help="build and run the unit tests: those named, or all")
     ap.add_argument("--quick", action="store_true", help="with --test: only the tests that need no screen")
     ap.add_argument("--x86", action="store_true", help="with --test: as 32-bit programs")
-    ap.add_argument("--shots", action="store_true", help="draw the pictures in tests/local/shots, for the tests to compare with")
+    ap.add_argument("--shots", nargs="*", metavar="NAME", help="list the pictures that look different, or keep those named")
     ap.add_argument("--readmes", nargs="*", metavar="NAME", help="draw the readmes' pictures in docs/images again: those named, or all")
     ap.add_argument("--fuzz", type=int, metavar="SECONDS", help="fuzz the parsers that read from the internet")
     args = ap.parse_args()
     # Without these it would write dist/ and leave the rest of what was asked for out.
-    modes = {"--test": args.test is not None, "--shots": args.shots, "--readmes": args.readmes is not None, "--fuzz": args.fuzz is not None,
+    modes = {"--test": args.test is not None, "--shots": args.shots is not None, "--readmes": args.readmes is not None, "--fuzz": args.fuzz is not None,
              "--verify": args.verify, "--check or --testing": args.check or args.testing}
     if len(asked := [name for name, on in modes.items() if on]) > 1:
         ap.error(f"one at a time: {', '.join(asked)}")
@@ -543,13 +597,12 @@ def main():
             print(f"No such test: {', '.join(unknown)}.")
             return 1
         began = time.time()
-        sources_ok = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "build_test.py")]).returncode == 0
+        sources_ok = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "build_test.py")]).returncode == 0 and keeps_rules()
         passed = run_tests(names or (quick_tests() if args.quick else None), x86=args.x86) and sources_ok
         print(f"{'Everything passed' if passed else 'SOMETHING FAILED'}, in {time.time() - began:.0f} seconds.")
         return 0 if passed else 1
-    if args.shots:
-        os.makedirs(SHOTS, exist_ok=True)
-        return 0 if run_tests(["tests/shots_test.cpp"], ["--write"]) else 1
+    if args.shots is not None:
+        return 0 if (keep_shots(args.shots) if args.shots else show_shots()) else 1
     if args.readmes is not None:
         return 0 if draw_readmes(args.readmes) else 1
     if args.fuzz:
@@ -575,10 +628,7 @@ def main():
         print(f"Wrote {os.path.relpath(TESTING_OUT, ROOT)}, the test build.")
         built.append(TESTING_OUT)
     if args.check:
-        sources = {rel: read(rel) for rel in manifest() if rel.startswith("src/")}
-        crossings = check_modules(sources) + check_drawing(sources)
-        print("\n".join(crossings), end="\n" if crossings else "")
-        if crossings or not compiles(built):
+        if not all([keeps_rules(), compiles(built)]):
             return 1
     return 0
 

@@ -1,6 +1,4 @@
 // Unloading while a request waits for a server that never answers.
-int g_failures = 0;
-#define CHECK(x) do { if (!(x)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #x); } } while (0)
 
 // A server on this PC that takes a call and says nothing. Winsock is loaded by hand: the mod itself doesn't need it.
 struct SilentServer {

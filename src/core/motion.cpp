@@ -1,3 +1,5 @@
+constexpr float kTau = 6.2831853f;   // all the way round
+
 // Windows' "Animation effects" setting. Off: whatever would slide, grow or bounce is simply where it belongs. Fades stay, and
 // so does what shows something: the waveform, sliders and progress.
 std::atomic<bool> g_reduceMotion{false};
@@ -12,8 +14,9 @@ std::atomic<float> g_motionSpeed{1.0f};   // the "Animation speed" setting: 2 is
 // @testing
 std::atomic<float> g_testSpeed{1.0f};   // of the test menu, on top of the setting
 // @end testing
+float SpeedSet() { return g_motionSpeed.load(std::memory_order_relaxed); }
 float MotionSpeed() {
-    float speed = g_motionSpeed.load(std::memory_order_relaxed);
+    float speed = SpeedSet();
     // @testing
     speed *= g_testSpeed.load(std::memory_order_relaxed);
     // @end testing
@@ -38,7 +41,7 @@ struct SpringFloat {
     // critically damped (no overshoot). Returns true while still moving; snaps to the
     // target once within `settle`.
     bool Step(float target, float dt, float response, float damping = 1.0f, float settle = 0.002f) {
-        const float omega = 6.2831853f / std::max(response, 0.02f);
+        const float omega = kTau / std::max(response, 0.02f);
         const float k = omega * omega, c = 2.0f * damping * omega;
         for (float left = dt; left > 0.0f;) {
             const float h = std::min(left, 0.002f);
@@ -131,7 +134,7 @@ struct Animated : SpringFloat {
     void Forget() { seen.Forget(); }
     bool Moving() const { return velocity != 0.0f || value != goal; }
 
-    // A spring that may overshoot (damping below 1) moves something; at 1 it is a fade or a level.
+    // A spring that may overshoot (damping below 1) moves something; at 1 it is a fade or a level, unless it says Travel().
     float To(float target, float response, float damping = 1.0f, float settle = 0.002f) {
         if (seen.frame == g_frame.number) return value;   // moved already; a control may be drawn twice in a frame
         goal = target;
@@ -144,6 +147,11 @@ struct Animated : SpringFloat {
         return value;
     }
     float To(float target, Spring s, float settle = 0.002f) { return To(target, s.response, s.damping, settle); }
+    // The same for what goes from one place to another: with less motion it is simply there, also on a spring without a bounce.
+    float Travel(float target, Spring s, float settle = 0.002f) {
+        if (ReduceMotion() && seen.frame != g_frame.number) *this = target;
+        return To(target, s, settle);
+    }
     // At an even pace, `sec` seconds from 0 to 1.
     float Ramp(float target, float sec) {
         if (seen.frame == g_frame.number) return value;
@@ -213,7 +221,7 @@ struct HoverReveal {
         if (hot) hotAt = g_frame.now;
         const bool wanted = g_frame.now - hotAt < 0.45;   // grace, so a pass over a gap doesn't shut it
         if (wanted && !hot) KeepAnimating();              // keep frames coming to notice the close
-        return std::clamp(open.To(wanted ? 1.0f : 0.0f, 0.38f), 0.0f, 1.0f);   // no overshoot: cut off at the end it would stop dead
+        return std::clamp(open.To(wanted ? 1.0f : 0.0f, Springs::kMark), 0.0f, 1.0f);   // no overshoot: cut off at the end it would stop dead
     }
 };
 
@@ -221,10 +229,12 @@ struct HoverReveal {
 namespace PointerMotion {
     constexpr float kPressIn = 0.12f;    // response when pressed: almost instant
     constexpr float kPressOut = 0.30f;   // released: springs back
-    constexpr float kPressDamping = 0.80f;
+    constexpr float kPressDamping = Springs::Snappy(kPressOut).damping;
     constexpr float kHover = 0.24f;      // critically damped
     constexpr float kSink = 0.08f;       // how much smaller a control is while pressed
 
+    // How bright a button without a circle is, and under the pointer.
+    constexpr float AtRest(float hover) { return 0.60f + 0.25f * hover; }
     inline float Hover(Animated& a, bool on) { return a.To(on ? 1.0f : 0.0f, kHover); }
     inline float Press(Animated& a, bool on) { return a.To(on ? 1.0f : 0.0f, on ? kPressIn : kPressOut, kPressDamping); }
 }
@@ -234,7 +244,7 @@ namespace PointerMotion {
 inline float SpringCurve(float t, float response, float dampingFraction) {
     if (ReduceMotion()) return 1.0f;
     if (t <= 0.0f) return 0.0f;
-    const float w = 6.2831853f / std::max(response, 0.05f);
+    const float w = kTau / std::max(response, 0.05f);
     const float z = std::min(std::max(dampingFraction, 0.05f), 0.999f);
     const float wd = w * std::sqrt(1.0f - z * z);
     return 1.0f - std::exp(-z * w * t) * (std::cos(wd * t) + z * w / wd * std::sin(wd * t));

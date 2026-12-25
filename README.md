@@ -87,12 +87,12 @@ You'll need Python and Windhawk installed, since the checks and tests use Windha
 | --- | --- |
 | `python build/build.py` | Builds the mod into `dist/` |
 | `python build/build.py --check` | Builds the mod and compiles it for x86, x64, and ARM64 |
-| `python build/build.py --shots` | Draws the reference screenshots the tests compare with. Run it once before your first change, and again after a change that is meant to show |
+| `python build/build.py --shots` | Draws the reference screenshots the tests compare with. Run it once before your first change. After that, it lists the ones that look different, with before-and-after images, and `--shots NAME` keeps the ones that are meant to |
 | `python build/build.py --test` | Runs the tests |
 | `python build/build.py --readmes` | Regenerates the images in the readmes (animations need ffmpeg) |
 | `python build/build.py --testing` | Also builds `dist/dynamic-islet-testing.wh.cpp`, a version for testing alerts and animations |
 
-The testing version adds **Test alerts**, **Pretend battery**, and **Animation speed** to the right-click menu. **Pretend battery** simulates a battery charging or draining, which is handy on a desktop PC. **Animation speed** slows everything down to as little as a tenth, so you can look at a transition closely.
+The testing version adds **Test alerts**, **Pretend battery**, and **Animation speed** to the right-click menu. **Pretend battery** simulates a battery charging or draining, and **Animation speed** slows everything down.
 
 If you change the code, rebuild the mod and commit the updated `dist/dynamic-islet.wh.cpp` too. CI fails if it's out of date.
 

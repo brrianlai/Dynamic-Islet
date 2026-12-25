@@ -33,7 +33,7 @@ class WaveBars {
             const float bf = 1.0f + f * 16.0f;
             const int b0 = std::min(static_cast<int>(bf), kSpectrumBands - 2);
             const float frac = bf - static_cast<float>(b0);
-            const float v = Clamp(g_bands[b0].load(std::memory_order_relaxed) * (1.0f - frac) +
+            const float v = std::clamp(g_bands[b0].load(std::memory_order_relaxed) * (1.0f - frac) +
                                       g_bands[b0 + 1].load(std::memory_order_relaxed) * frac, 0.0f, 1.0f) * play;
             if (!here) {
                 waveBarLevel_[i] = v;

@@ -19,8 +19,8 @@ PlaybackClock g_playbackClock;
 double ShownPositionSec(const Media::State& media) {
     PlaybackClock& c = g_playbackClock;
     const double now = NowSeconds();
-    const double endSec = media.endTicks > 0 ? media.endTicks / 10000000.0 : 1e9;
-    double reported = media.positionTicks / 10000000.0;
+    const double endSec = media.endTicks > 0 ? SecondsOf(media.endTicks) : 1e9;
+    double reported = SecondsOf(media.positionTicks);
     if (media.playing.reported && media.lastUpdatedTicks > 0) reported += (GetTickCount64() - media.lastUpdatedTicks) / 1000.0 * media.rate;
     reported = std::clamp(reported, 0.0, endSec);
 
@@ -61,7 +61,7 @@ double ShownPositionSec(const Media::State& media) {
 }
 
 // The two times beside the scrubber, in whole seconds. What is left is counted from the elapsed time as shown, so both
-// change at the same moment; a song is rarely a whole number of seconds long, and they used to tick apart.
+// change at the same moment; a song is rarely a whole number of seconds long.
 struct TrackTimes { int64_t elapsed = 0, left = 0, total = 0; };
 TrackTimes ShownTrackTimes(double positionSec, double durationSec) {
     TrackTimes t;

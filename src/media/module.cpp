@@ -43,7 +43,6 @@ const struct MediaTab : TabProvider {
     MenuItems Menu(const Settings&) const override { return MediaMenuItems(true); }
 } g_mediaTab;
 
-
 void Start() { Tasks::Run(MediaTask()); }
 
 }  // namespace Media

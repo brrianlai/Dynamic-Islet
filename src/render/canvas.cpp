@@ -18,7 +18,7 @@ class Canvas : public GpuSurface, public Fonts {
         Fade(Canvas& canvas, float alpha) : target_(canvas.target_.Get()), layer_(alpha < 0.999f ? canvas.AcquireLayer() : nullptr) {
             if (!layer_) return;
             target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
-                                                     Clamp(alpha, 0.0f, 1.0f), nullptr, D2D1_LAYER_OPTIONS_NONE), layer_);
+                                                     std::clamp(alpha, 0.0f, 1.0f), nullptr, D2D1_LAYER_OPTIONS_NONE), layer_);
         }
         ~Fade() {
             if (layer_) target_->PopLayer();
@@ -32,7 +32,7 @@ class Canvas : public GpuSurface, public Fonts {
     };
 
     static D2D1_COLOR_F WithAlpha(D2D1_COLOR_F c, float alpha) {
-        c.a = Clamp(alpha, 0.0f, 1.0f);
+        c.a = std::clamp(alpha, 0.0f, 1.0f);
         return c;
     }
 
@@ -54,12 +54,12 @@ class Canvas : public GpuSurface, public Fonts {
     };
     static constexpr size_t kShapeCacheSize = 32;
     static uint32_t PackColor8(const D2D1_COLOR_F& c) {
-        auto q = [](float v) { return static_cast<uint32_t>(Clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
+        auto q = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
         return (q(c.a) << 24) | (q(c.r) << 16) | (q(c.g) << 8) | q(c.b);
     }
 
     static uint64_t HashStops(const D2D1_GRADIENT_STOP* s, UINT32 n) {
-        uint64_t h = 1469598103934665603ull;
+        uint64_t h = 14695981039346656037ull;
         for (UINT32 i = 0; i < n; ++i) {
             h = (h ^ PackColor8(s[i].color)) * 1099511628211ull;
             h = (h ^ static_cast<uint64_t>(s[i].position * 1000.0f + 0.5f)) * 1099511628211ull;
@@ -159,10 +159,7 @@ class Canvas : public GpuSurface, public Fonts {
         return geom;
     }
 
-    // A continuous ("squircle") corner: the curve
-    // eases into the straight edges instead of meeting them with a circular arc.
-    // `smooth` blends from a plain circular corner (0) to the full continuous one
-    // (1); a capsule has no room for the longer ramp, so it stays circular.
+    // `smooth`: from a circular corner (0) to a continuous one (1), which a capsule has no room for.
     static void AddContinuousCorner(ID2D1GeometrySink* sink, D2D1_POINT_2F c, D2D1_POINT_2F u,
                                     D2D1_POINT_2F v, float r, float smooth) {
         static const float kCont[10][2] = {
@@ -194,8 +191,8 @@ class Canvas : public GpuSurface, public Fonts {
         const float w = rect.right - rect.left;
         const float h = rect.bottom - rect.top;
         const float limit = std::max(0.0f, std::min(w * 0.5f, h * 0.5f));
-        const float r = Clamp(radius, 0.0f, limit);
-        const float smooth = r > 0.01f ? Clamp((limit / r - 1.0f) / 0.52866483f, 0.0f, 1.0f) : 0.0f;
+        const float r = std::clamp(radius, 0.0f, limit);
+        const float smooth = r > 0.01f ? std::clamp((limit / r - 1.0f) / 0.52866483f, 0.0f, 1.0f) : 0.0f;
         sink->BeginFigure(D2D1::Point2F(rect.left + r * (1.0f + 0.52866483f * smooth), rect.top),
                           D2D1_FIGURE_BEGIN_FILLED);
         AddContinuousCorner(sink.Get(), D2D1::Point2F(rect.right, rect.top), D2D1::Point2F(-1, 0), D2D1::Point2F(0, 1), r, smooth);
@@ -249,13 +246,9 @@ class Canvas : public GpuSurface, public Fonts {
     }
     // For lines with round ends.
     ID2D1StrokeStyle* RoundEnds() {
-        if (!roundEnds_ && d2dFactory_) {
-            d2dFactory_->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND),
-                                           nullptr, 0, &roundEnds_);
-        }
-        return roundEnds_.Get();
+        islandUi_.factory = d2dFactory_.Get();
+        return islandUi_.Round();
     }
-    ComPtr<ID2D1StrokeStyle> roundEnds_;
     // Part of a circle, clockwise from `from`. Both in turns: 0 is at the top, and a `length` of 1 is all of it.
     void DrawArc(D2D1_POINT_2F c, float r, float stroke, float from, float length, D2D1_COLOR_F color) {
         if (length <= 0.004f) return;
@@ -269,7 +262,7 @@ class Canvas : public GpuSurface, public Fonts {
         ComPtr<ID2D1GeometrySink> sink;
         if (FAILED(d2dFactory_->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) return;
         const auto at = [&](float turns) {
-            const float a = turns * 6.2831853f;
+            const float a = turns * kTau;
             return D2D1::Point2F(c.x + r * std::sin(a), c.y - r * std::cos(a));
         };
         sink->BeginFigure(at(from), D2D1_FIGURE_BEGIN_HOLLOW);

@@ -75,7 +75,7 @@ class FormView : ToolPart {
         if (layout) {
             // Where there is more of it, it fades out at that end. The fade grows with what is cut off, so it never pops in.
             const float from = box.left + kLinePad - 2.0f, to = box.right - kLinePad + 2.0f, long_ = to - from;
-            const float before = Clamp(2.0f * field.scroll, 0.0f, kFade) / long_, after = Clamp(2.0f * (width - inner - field.scroll), 0.0f, kFade) / long_;
+            const float before = std::clamp(2.0f * field.scroll, 0.0f, kFade) / long_, after = std::clamp(2.0f * (width - inner - field.scroll), 0.0f, kFade) / long_;
             const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary), none = IslandUI::White(0.0f);
             const D2D1_GRADIENT_STOP stops[] = {{0.0f, before > 0.0f ? none : ink}, {before, ink}, {1.0f - after, ink}, {1.0f, after > 0.0f ? none : ink}};
             ID2D1Brush* b = core_.AcquireBrush(ink);
@@ -118,14 +118,14 @@ class FormView : ToolPart {
             const float over = kit_.Hover(ToolHit::kDelete), warns = std::max(over, kit_.Focused(ToolHit::kDelete, live)), sunk = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kDelete);
             if (over > 0.003f) core_.FillCircle(bin, kR * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
             kit_.KeysHere(ToolHit::kDelete, Around(bin, 11.0f), 11.0f, live);
-            kit_.Icon(FluentGlyphs::kDelete, bin, 17.0f * sunk, kit_.Between(SystemColor::kSecondaryLabel, SystemColor::kSoftRed, warns));
+            kit_.Icon(FluentGlyphs::kDelete, bin, 17.0f * sunk, IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kSoftRed, warns));
             if (live) core_.AddHit(HitKind::Tool, ToolHit::kDelete, Around(bin, 16.0f));
         }
         DrawField(ui, ToolHit::kFieldMessage, line, 15.0f, hint, now, live);
         const float ready = kit_.Mix(kMixReady, g_form.CanFinish());
-        const Pushed b = kit_.RoundButton(ToolHit::kSubmit, finish, kR, kit_.Between(IslandUI::White(Fill::kCard), SystemColor::kOrange, ready), live);
+        const Pushed b = kit_.RoundButton(ToolHit::kSubmit, finish, kR, IslandUI::Mix(IslandUI::White(Fill::kCard), SystemColor::kOrange, ready), live);
         kit_.KeysHere(ToolHit::kSubmit, Around(finish, kR), kR, live);
-        kit_.Icon(FluentGlyphs::kCheck, finish, 17.0f * b.size, SystemColor::A(kit_.Between(IslandUI::White(0.35f), IslandUI::Black(Ink::kOnTint), ready), b.alpha));
+        kit_.Icon(FluentGlyphs::kCheck, finish, 17.0f * b.size, SystemColor::A(IslandUI::Mix(IslandUI::White(0.35f), IslandUI::Black(Ink::kOnTint), ready), b.alpha));
     }
 
     // Large numbers
@@ -180,12 +180,12 @@ class FormView : ToolPart {
     }
     // The orange behind the number, or AM and PM, that the keys go to. Coming from somewhere else it fades in in place.
     void NumberFocus(const std::optional<Box>& at, float aside, float radius = 9.0f) {
-        const float on = Clamp(focusOn_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
+        const float on = std::clamp(focusOn_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
         if (at) {
             const float to[] = {at->left, at->top, at->right, at->bottom};
             for (size_t i = 0; i < focus_.size(); ++i) {
                 if (on < 0.15f || g_store.keys.held) focus_[i] = to[i];
-                else focus_[i].To(to[i], Springs::kSlide, 0.05f);
+                else focus_[i].Travel(to[i], Springs::kFocus, 0.05f);
             }
         }
         if (on > 0.01f) core_.FillRound(Box{focus_[0], focus_[1], focus_[2], focus_[3]}.Moved(aside, 0.0f), radius, SystemColor::A(SystemColor::kOrange, Tint::kSelected * on));
@@ -213,10 +213,10 @@ class FormView : ToolPart {
             const Box box = tile(i).Moved(aside, 0.0f);
             const int id = ToolHit::kFieldHours + i, count = g_form.Number(id)->Value();
             const float lit = kit_.Focused(id, live);
-            BigNumber(ui, id, box.Centre().x - width, box.top + 45.0f, live, kit_.Between(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), false, &box);
+            BigNumber(ui, id, box.Centre().x - width, box.top + 45.0f, live, IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), false, &box);
             const std::wstring unit = kUnits[i];
             kit_.SwapLabel(ui, id, count == 1 ? unit.substr(0, unit.size() - 1) : unit, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{box.left, box.top + 72.0f, box.right, box.top + 90.0f},
-                           kit_.Between(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), DWRITE_TEXT_ALIGNMENT_CENTER);
+                           IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), DWRITE_TEXT_ALIGNMENT_CENTER);
         }
     }
 
@@ -242,7 +242,7 @@ class FormView : ToolPart {
         g_form.UseClock(Uses12Hours(settings));
         g_form.Settle();
         if (g_form.Typing()) DrawAgainAt(g_form.typedAt + ToolForm::kTypingSec + 0.01);   // then the day goes along
-        if (const int64_t left = g_form.Due() - UnixNowSeconds(); left > 0 && left < 86400) DrawAgainAt(now + static_cast<double>(left) + 0.5);   // then it has passed
+        if (const int64_t left = g_form.Due() - UnixNowSeconds(); left > 0 && left < kDaySec) DrawAgainAt(now + static_cast<double>(left) + 0.5);   // then it has passed
         const float width = DigitWidth(ui), colon = std::round(kit_.WidthOfTime(ui, L":", kFigurePx, true)), aside = Shake(now), left = kPage.left - 2.0f + aside;
         const float minutes = left + 2.0f * width + colon, end = minutes + 2.0f * width, half = end + 6.0f;
         const auto onLine = [&](float px) { return kit_.OnLine(ui, kTimeY, kFigurePx, px); };   // smaller words beside the digits
@@ -254,16 +254,16 @@ class FormView : ToolPart {
         BigNumber(ui, ToolHit::kFieldMinutes, minutes, kTimeY, live, SystemColor::kOrange, true);
         if (const float there = kit_.Mix(kMixHalf, g_form.use12); there > 0.003f) {
             const float hover = kit_.Hover(ToolHit::kAmPm), press = kit_.Press(ToolHit::kAmPm);
-            const D2D1_COLOR_F ink = kit_.Between(kit_.Between(SystemColor::kSecondaryLabel, IslandUI::White(1.0f), 0.6f * hover), SystemColor::kOrange, kit_.Focused(ToolHit::kAmPm, live));
+            const D2D1_COLOR_F ink = IslandUI::Mix(IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(1.0f), 0.6f * hover), SystemColor::kOrange, kit_.Focused(ToolHit::kAmPm, live));
             kit_.SwapLabel(ui, ToolHit::kAmPm, g_form.pm ? L"PM" : L"AM", kHalfPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, amPm, SystemColor::A(ink, there * (1.0f - Ink::kPressed * press)), DWRITE_TEXT_ALIGNMENT_CENTER);
             if (live && g_form.use12) core_.AddHit(HitKind::Tool, ToolHit::kAmPm, amPm);
         }
         // Today was picked, and there that time is over. It says so beside the time, and a little louder if it is to be saved anyway.
         if (const float late = kit_.Mix(kMixLate, g_form.Passed()); late > 0.003f) {
-            const float since = MotionSince(g_form.refusedAt, now), loud = since < 0.0f || since > 1.4f ? 0.0f : SmoothStep01(since / 0.12f) * (1.0f - SmoothStep01((since - 0.6f) / 0.8f)), y = onLine(12.0f);
+            const float since = MotionSince(g_form.refusedAt, now), loud = since < 0.0f || since > 1.4f ? 0.0f : FadeIn(since, Fades::kGone) * FadeOut(since, Fades::kHint), y = onLine(12.0f);
             if (since >= 0.0f && since < 1.4f) KeepAnimating();
             kit_.Label(ui, L"In the past", 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{(g_form.use12 ? half + 52.0f : end + 14.0f), y - 9.0f, kPage.right - kSoonW - 4.0f, y + 9.0f},
-                       SystemColor::A(kit_.Between(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), loud), late));
+                       SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), loud), late));
         }
         static constexpr const wchar_t* kSoon[ToolHit::kSoonCount] = {L"In 15 min", L"In 1 hour"};
         for (int k = 0; k < ToolHit::kSoonCount; ++k) {
@@ -306,7 +306,7 @@ class FormView : ToolPart {
             if (live) core_.AddHit(HitKind::Tool, id, tile(k).Inset(-0.5f * kApart, 0.0f), 0, RenderCore::Outline{tile(k), kDayRadius});
         }
         // What is on a tile is black where the orange is over it, also while that slides from one to another.
-        const float at = Clamp(chosen_.To(static_cast<float>(chosen), Springs::kSlide, 0.002f), 0.0f, static_cast<float>(ToolHit::kDayCount));
+        const float at = std::clamp(chosen_.Travel(static_cast<float>(chosen), Springs::kMark), 0.0f, static_cast<float>(ToolHit::kDayCount));
         const Box pill = tile(0).Moved(step * at, 0.0f);
         core_.FillRound(pill, kDayRadius, SystemColor::kOrange);
         core_.target_->PushAxisAlignedClip(pill, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -336,7 +336,7 @@ class FormView : ToolPart {
         ArrowButton(ToolHit::kMonthNext, next, false, live, true);
 
         const SYSTEMTIME& day = g_form.pickingByKeys ? at : g_form.day;
-        const int64_t order = UnixFromLocal({day.wYear, day.wMonth, 0, day.wDay, 12, 0, 0, 0}) / 86400;
+        const int64_t order = UnixFromLocal({day.wYear, day.wMonth, 0, day.wDay, 12, 0, 0, 0}) / kDaySec;
         kit_.SwapLabel(ui, kSwapWeekday, Capitals(FormatIslandDate(day, L"", L"dddd")), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{kPage.left, 60.0f, kMonth.left - 4.0f, 76.0f}, SystemColor::kOrange,
                        DWRITE_TEXT_ALIGNMENT_LEADING, order);
         kit_.SwapLabel(ui, kSwapDay, std::to_wstring(day.wDay), kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{kPage.left - 2.0f, 62.0f, kMonth.left - 4.0f, 134.0f}, IslandUI::White(1.0f),

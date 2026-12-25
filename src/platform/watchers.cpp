@@ -18,6 +18,20 @@ void WatchFrontWindow(HWND hwnd) {
     g_frontWindowHook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, FrontWindowMoved,
                                         process, thread, WINEVENT_OUTOFCONTEXT);
 }
+// The Snipping Tool's bar, while it is where the island belongs: it can be dragged away, and goes when the recording ends.
+HWINEVENTHOOK g_barHook = nullptr;
+HWND g_bar = nullptr;
+void CALLBACK BarChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD) {
+    if (hwnd == g_bar && object == OBJID_WINDOW && child == CHILDID_SELF) LookAgain(kFrontWindow);
+}
+void WatchBar(HWND bar) {
+    if (bar == g_bar) return;
+    if (g_barHook) UnhookWinEvent(std::exchange(g_barHook, nullptr));
+    g_bar = bar;
+    DWORD process = 0;
+    const DWORD thread = bar ? GetWindowThreadProcessId(bar, &process) : 0;
+    if (thread) g_barHook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, nullptr, BarChanged, process, thread, WINEVENT_OUTOFCONTEXT);
+}
 void CALLBACK ForegroundChanged(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
     ClipUi::g_clipUiActive.store(ClipUi::ScreenClipUiActive(), std::memory_order_relaxed);
     WatchFrontWindow(GetForegroundWindow());
@@ -32,5 +46,6 @@ void WatchForeground() {
 void UnwatchForeground() {
     ClipUi::g_foregroundHooked.store(false, std::memory_order_relaxed);
     WatchFrontWindow(nullptr);
+    WatchBar(nullptr);
     if (g_foregroundHook) UnhookWinEvent(std::exchange(g_foregroundHook, nullptr));
 }

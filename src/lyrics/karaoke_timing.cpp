@@ -2,7 +2,7 @@
 //
 // Most lyrics only say when a line starts. Filling it evenly until the next one starts lags behind long words and crawls
 // through every pause. So each syllable gets the same time, the last one a bit more, and how long that is comes from the
-// song itself: from the lines that are followed closely by the next one. A pause after a line no longer drags it out.
+// song itself: from the lines that are followed closely by the next one.
 namespace Lyrics {
 
 namespace Syllables {

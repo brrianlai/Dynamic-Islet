@@ -4,6 +4,7 @@ import io
 import os
 import re
 import sys
+import tempfile
 import unittest
 import unittest.mock
 
@@ -99,6 +100,24 @@ class LocalPictures(unittest.TestCase):
     def test_a_new_copy_has_none(self):
         with unittest.mock.patch.object(build, "SHOTS", os.path.join(build.ROOT, "no such folder")):
             self.assertFalse(build.has_shots())
+
+
+class KeptPictures(unittest.TestCase):
+    def test_only_the_named_ones_are_kept(self):
+        with tempfile.TemporaryDirectory() as folder:
+            changed, shots = os.path.join(folder, "changed"), os.path.join(folder, "shots")
+            os.makedirs(os.path.join(changed, "before-and-after")), os.makedirs(shots)
+            for name in ("alert_1", "alert_2", "clock"):
+                with open(os.path.join(changed, f"{name}.png"), "w") as f:
+                    f.write("new")
+            with unittest.mock.patch.object(build, "CHANGED", changed), unittest.mock.patch.object(build, "SHOTS", shots), \
+                 contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertFalse(build.keep_shots(["clock", "clocks"]))   # one is wrong: none is kept
+                self.assertEqual(os.listdir(shots), [])
+                self.assertTrue(build.keep_shots(["alert_*"]))
+                self.assertEqual(sorted(os.listdir(shots)), ["alert_1.png", "alert_2.png"])
+                self.assertEqual(build.changed_shots(), ["clock"])
+            self.assertIn("Still different: clock", said.getvalue())
 
 
 class ReadmePictures(unittest.TestCase):

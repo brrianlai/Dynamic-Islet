@@ -30,4 +30,3 @@ struct ScrollList {
     float FadeAbove() const { return std::clamp(at.value / 14.0f, 0.0f, 1.0f); }
     float FadeBelow() const { return std::clamp((Max() - at.value) / 14.0f, 0.0f, 1.0f); }
 };
-

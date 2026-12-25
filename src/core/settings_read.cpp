@@ -42,8 +42,5 @@ T Among(const std::wstring& value, SettingWords<T> words, T fallback, T low = st
 }
 
 std::wstring TrimmedSetting(const std::wstring& text) {
-    const size_t first = text.find_first_not_of(L" \t\r\n\"'");
-    if (first == std::wstring::npos) return {};
-    return text.substr(first, text.find_last_not_of(L" \t\r\n\"'") - first + 1);
+    return std::wstring(Trimmed(text, L"\"'"));
 }
-

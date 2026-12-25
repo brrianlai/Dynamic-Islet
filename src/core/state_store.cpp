@@ -3,7 +3,6 @@
 // Any thread posts events; the window thread applies them (reducer.cpp) and publishes an immutable
 // copy. A reader holds one copy for as long as it needs it, so it never sees half a change and
 // never makes a worker wait.
-constexpr UINT WM_APP_STATE_EVENTS = WM_APP + 0x449;   // events are waiting
 
 namespace StateStore {
 std::mutex eventMutex;                 // leaf lock
@@ -28,7 +27,7 @@ void PostEvent(StateEvent event) {
     }
     // One message wakes the window thread for the whole batch. Before the window exists there is
     // nobody to wake: its loop looks here on its first pass.
-    if (HWND hwnd = first ? g_hwnd : nullptr) PostMessageW(hwnd, WM_APP_STATE_EVENTS, 0, 0);
+    if (HWND hwnd = first ? g_hwnd.load() : nullptr) PostMessageW(hwnd, WM_APP_STATE_EVENTS, 0, 0);
 }
 
 // pop = false wakes the island without the arrival pop (Caps Lock turning off).

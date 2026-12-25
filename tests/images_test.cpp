@@ -1,8 +1,5 @@
 // Tests for src/platform/images.cpp and src/core/pixels.cpp: covers of every size, and the colours taken from them
 // (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 // A PNG of that size, each pixel (blue, green, red, alpha) from `colour`.
 template <typename Colour>
@@ -40,7 +37,7 @@ constexpr Pixel kRed{30, 30, 220, 255}, kBlue{220, 80, 30, 255}, kGrey{120, 120,
 
 void BigCoversAreShown() {
     BitmapPixels p;
-    CHECK(DecodeImage(Png(3000, 3000, [](UINT, UINT) { return kRed; }), kCoverSide, &p));   // used to be turned down
+    CHECK(DecodeImage(Png(3000, 3000, [](UINT, UINT) { return kRed; }), kCoverSide, &p));
     CHECK(p.width == kCoverSide && p.height == kCoverSide && p.bgra.size() == size_t(kCoverSide) * kCoverSide * 4);
     CHECK(p.bgra[0] == 30 && p.bgra[2] == 220 && p.bgra[3] == 255);
 }
@@ -105,7 +102,7 @@ void ClearMarginsAreCutOff() {
     BitmapPixels p;
     const auto tile = [&](UINT side, UINT x0, UINT y0, UINT w, UINT h) {
         CHECK(DecodeImage(Png(side, side, [=](UINT x, UINT y) { return x - x0 < w && y - y0 < h ? kRed : Pixel{0, 0, 0, 0}; }), 600, &p));
-        return Trimmed(std::move(p));
+        return WithoutMargins(std::move(p));
     };
     const auto alpha = [](const BitmapPixels& b, UINT x, UINT y) { return b.bgra[(size_t(b.width) * y + x) * 4 + 3]; };
     const BitmapPixels xbox = tile(188, 64, 60, 60, 60);

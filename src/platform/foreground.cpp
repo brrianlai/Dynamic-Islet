@@ -14,14 +14,6 @@ HWND FrontWindow() {
 bool IsForegroundFullscreen(HWND island) {
     const HWND front = FrontWindow();
     if (!front || front == island || front == GetDesktopWindow() || front == GetShellWindow() || !IsWindowVisible(front)) return false;
-    const std::wstring kind = WindowClass(front);
-    if (kind == L"WorkerW" || kind == L"Progman" || kind == L"Shell_TrayWnd") return false;   // the desktop and the taskbar
-    if (kind == L"CabinetWClass" || kind == L"ExploreWClass") {
-        if (IsZoomed(front) && (GetWindowLongPtrW(front, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return false;   // only maximized
-    } else if (ProgramName(ProgramPath(front)) == L"explorer") {
-        return false;   // Alt+Tab, Task View and the taskbar's previews cover the screen while they are up
-    }
-
     RECT area = {};
     if (!GetClientRect(front, &area)) return false;
     MapWindowPoints(front, nullptr, reinterpret_cast<POINT*>(&area), 2);
@@ -29,10 +21,20 @@ bool IsForegroundFullscreen(HWND island) {
     MONITORINFO info = {.cbSize = sizeof(info)};
     if (monitor != GetAnchorMonitor() || !GetMonitorInfoW(monitor, &info)) return false;
     const RECT& screen = info.rcMonitor;
-    return area.left <= screen.left && area.top <= screen.top && area.right >= screen.right && area.bottom >= screen.bottom;
+    if (area.left > screen.left || area.top > screen.top || area.right < screen.right || area.bottom < screen.bottom) return false;
+
+    // It does. Which program it is comes last: that takes the longest to find out, and most windows don't get here.
+    const std::wstring kind = WindowClass(front);
+    if (kind == L"WorkerW" || kind == L"Progman" || kind == L"Shell_TrayWnd") return false;   // the desktop and the taskbar
+    if (kind == L"CabinetWClass" || kind == L"ExploreWClass") {
+        if (IsZoomed(front) && (GetWindowLongPtrW(front, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return false;   // only maximized
+    } else if (ProgramName(ProgramPath(front)) == L"explorer") {
+        return false;   // Alt+Tab, Task View and the taskbar's previews cover the screen while they are up
+    }
+    return true;
 }
 
-// The app in front, as the "Hide for these apps" setting sees it.
+// The app in front, as the "Hide while these apps are focused" setting sees it.
 struct FrontApp {
     std::wstring path;    // empty when Windows won't say
     std::wstring title;

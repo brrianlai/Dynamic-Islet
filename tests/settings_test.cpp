@@ -1,7 +1,4 @@
 // Tests for reading the settings (made from mod/settings.yaml by build/settings.py; see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 struct Typed {
     std::unordered_map<std::wstring, std::wstring> values;
@@ -19,10 +16,10 @@ SettingValues Read(std::unordered_map<std::wstring, std::wstring> values) {
 
 void OptionsBecomeValues() {
     const SettingValues s = Read({{L"Island.Position", L"bottom-right"}, {L"Island.Monitor", L"follow"}, {L"Island.Size", L"1.25"}, {L"Island.AnimationSpeed", L"0.7"},
-                                  {L"Behavior.RememberTab", L"always"}, {L"Behavior.HotkeyModifiers", L"win_alt"}, {L"Behavior.Expand", L"click"},
+                                  {L"Tabs.Remember", L"always"}, {L"Behavior.Hotkey", L"win_alt"}, {L"Behavior.Expand", L"click"},
                                   {L"Clock.Format", L"24h"}, {L"Clock.ShowSeconds", L"both"}, {L"Clock.AmPm", L"off"},
                                   {L"Clock.FirstDayOfWeek", L"sunday"}, {L"Media.TimeDisplay", L"total"}, {L"Weather.Units", L"imperial"},
-                                  {L"Media.AutoExpand", L"1"}, {L"Lyrics.OffsetMs", L"-9000"}, {L"Control.SoundVolume", L"300"}});
+                                  {L"Media.AutoExpand", L"1"}, {L"Lyrics.OffsetMs", L"-9000"}, {L"Timers.SoundVolume", L"300"}});
     CHECK(s.position == Position::BottomRight && s.targetMonitor == -1 && s.baseSizeScale == 1.25f && s.motionSpeed == 0.7f);
     CHECK(s.rememberTabMin == -1 && s.hideShowModifiers == (MOD_WIN | MOD_ALT) && !s.expandOnHover);
     CHECK(!s.clockFollowSystem && s.use24HourClock && s.secondsCollapsed && s.secondsExpanded && !s.amPmCollapsed && !s.amPmExpanded);
@@ -34,8 +31,8 @@ void NothingChosenIsTheDefault() {
     const SettingValues plain;
     for (const wchar_t* typed : {L"", L"gone"}) {
         SettingValues s = Read({{L"Island.Position", typed}, {L"Island.Monitor", typed}, {L"Island.Size", typed}, {L"Island.FrameRate", typed}, {L"Island.AnimationSpeed", typed},
-                                {L"Behavior.RememberTab", typed}, {L"Behavior.HotkeyModifiers", typed}, {L"Clock.FirstDayOfWeek", typed},
-                                {L"Media.IdleClock", typed}, {L"Lyrics.CacheMB", typed}, {L"Control.SnoozeMin", typed}});
+                                {L"Tabs.Remember", typed}, {L"Behavior.Hotkey", typed}, {L"Clock.FirstDayOfWeek", typed},
+                                {L"Media.IdleClock", typed}, {L"Lyrics.CacheMB", typed}, {L"Timers.SnoozeMin", typed}});
         CHECK(s.position == plain.position && s.targetMonitor == plain.targetMonitor && s.baseSizeScale == plain.baseSizeScale);
         CHECK(s.frameRateCap == plain.frameRateCap && s.rememberTabMin == plain.rememberTabMin);
         CHECK(s.hideShowModifiers == plain.hideShowModifiers && s.firstDayOfWeek == plain.firstDayOfWeek);
@@ -45,7 +42,7 @@ void NothingChosenIsTheDefault() {
     CHECK(Read({{L"Alerts.QuickTime", L"2.5"}}).quickAlertSec == 2.5f && Read({{L"Alerts.ReadingTime", L"10"}}).readingAlertSec == 10.0f);
     CHECK(Read({}).quickAlertSec == 3.5f && Read({{L"Alerts.ReadingTime", L"gone"}}).readingAlertSec == 6.0f);
     const SettingValues s = Read({});
-    CHECK(s.expandOnHover && s.clockFollowSystem && s.amPmCollapsed && !s.amPmExpanded && !s.secondsCollapsed);
+    CHECK(s.expandOnHover && s.clockFollowSystem && s.amPmCollapsed && !s.amPmExpanded && !s.secondsCollapsed && s.hideShowModifiers == 0);
 }
 
 void PlacesHaveTheirZone() {

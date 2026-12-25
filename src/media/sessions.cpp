@@ -22,9 +22,15 @@ bool IsPlaying(const Session& session) {
         return false;
     }
 }
+// Only the apps that count as players.
+Session PlayerOrNone(const Session& session) { return session && IsPlayer(IdOf(session)) ? session : nullptr; }
+std::vector<Session> PlayersAmong(std::vector<Session> sessions) {
+    std::erase_if(sessions, [](const Session& session) { return !IsPlayer(IdOf(session)); });
+    return sessions;
+}
 Session CurrentOf(const SessionManager& manager) {
     try {
-        return manager.GetCurrentSession();
+        return PlayerOrNone(manager.GetCurrentSession());
     } catch (...) {
         return nullptr;
     }
@@ -34,7 +40,7 @@ std::optional<std::vector<Session>> SessionsOf(const SessionManager& manager) {
     try {
         const auto live = manager.GetSessions();
         if (!live) return std::nullopt;
-        return std::vector<Session>(begin(live), end(live));
+        return PlayersAmong({begin(live), end(live)});
     } catch (...) {
         return std::nullopt;
     }
@@ -65,14 +71,15 @@ Session SessionOf(const std::vector<Session>& sessions, const std::wstring& id) 
     return paused;
 }
 // The one to show: `chosen` if it is there, playing or not. Else one that plays, first the one Windows calls current: that
-// is often a paused one of another player. Without any, the current one.
+// is often a paused one of another player. Without any, the current one, or the first when that is none.
 Session SessionToShow(const std::vector<Session>& sessions, const Session& current, const std::wstring& chosen) {
     if (!chosen.empty()) {
         if (const Session its = SessionOf(sessions, chosen)) return its;
     }
     if (IsPlaying(current)) return current;
     const auto playing = std::ranges::find_if(sessions, IsPlaying);
-    return playing != sessions.end() ? *playing : current;
+    if (playing != sessions.end()) return *playing;
+    return current || sessions.empty() ? current : sessions.front();
 }
 
 // Wakes the media task when a session comes or goes, and when one of them has something new.

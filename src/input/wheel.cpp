@@ -1,12 +1,13 @@
 // The mouse wheel over the island.
 
+constexpr ULONGLONG kWheelRestMs = 220;   // without a turn for this long, the next one is a new one
 // Turns what the wheel sends into steps. A notch is one step, and the many small amounts of a touchpad add up to one.
 class WheelSteps {
    public:
     // +1 up, -1 down, or 0 while there isn't enough for a step.
     int Take(int delta, ULONGLONG now) {
         // After a pause or the other way round it starts anew.
-        if (now - lastAt_ > 220 || (sum_ != 0 && (delta > 0) != (sum_ > 0))) sum_ = 0;
+        if (now - lastAt_ > kWheelRestMs || (sum_ != 0 && (delta > 0) != (sum_ > 0))) sum_ = 0;
         lastAt_ = now;
         sum_ += delta;
         if (std::abs(sum_) < WHEEL_DELTA) return 0;
@@ -31,7 +32,7 @@ class WheelSteps {
 class WheelWay {
    public:
     bool Take(bool sideways, ULONGLONG now) {
-        if (now - lastAt_ > 220) sideways_ = sideways;
+        if (now - lastAt_ > kWheelRestMs) sideways_ = sideways;
         if (sideways != sideways_) return false;
         lastAt_ = now;
         return true;
@@ -84,7 +85,6 @@ void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings)
         const int step = sideSteps.Take(delta, at);
         if (step == 0 || !TabsInSight()) return;
         NoteTabWheel(x, y);
-        g_store.keys.on = Spot{};
         return StepIdleTab(step);   // to the right is the next one
     }
     const HitRegion hit = HitAt(x, y);
@@ -111,7 +111,6 @@ void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings)
         Tools::g_form.Nudge(step, number ? tool : Tools::g_form.focus);
     } else if (TabsInSight()) {
         NoteTabWheel(x, y);
-        g_store.keys.on = Spot{};
         StepIdleTab(-step, true);   // up is the tab before
     }
 }

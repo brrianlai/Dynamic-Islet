@@ -6,7 +6,7 @@ bool IsBatteryAlert(IslandKind kind, const Alerts::State& alerts) { return kind 
 // How far the new thing has come up. With an alert it would be words over words, so there it waits for the old one to be
 // nearly gone.
 float Arrived(double swapAt, bool withAlert, double now) {
-    return SmoothStep01((MotionSince(swapAt, now) - (withAlert ? 0.10f : 0.08f)) / (withAlert ? 0.24f : 0.30f));
+    return FadeIn(MotionSince(swapAt, now), withAlert ? Fades::kAfter : Fades::kSlowIn);
 }
 // The battery on the closed island, which its alerts take over. Not from the player or a tab.
 std::optional<Alerts::ClosedBattery> BatteryOf(const IdleStrip& idle, const D2D1_SIZE_F& size) {
@@ -58,7 +58,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
     // Clock to music and back as well. A paused player draws no frames, so "was on screen" is what counts, not how recently.
     const bool sameLook = Media::g_ui.idle || idleMix_ > 0.001f;
     // Open, only its pages may differ, and they turn by themselves.
-    const bool pages = ProviderFor(kind).HasTabs() && ProviderFor(look.kind).HasTabs() && look.height > 120.0f;
+    const bool pages = ProviderFor(kind).HasTabs() && ProviderFor(look.kind).HasTabs() && look.height > Journey::kEndHeight;
     const bool fades = !primaryPill || IsAlert(kind) || IsAlert(look.kind) || !(sameLook || pages);
     const bool changed = kind != look.kind || item != look.item;
     if (look.valid && changed && fades && look.wasVisible) {
@@ -117,7 +117,7 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
     const bool withAlert = PillSwap::IsAlert(kind) || PillSwap::IsAlert(look.prevKind);
     const auto grown = [&look](const D2D1_SIZE_F& size) { return D2D1::SizeF(size.width * look.zoom, size.height * look.zoom); };
     const ComPtr<ID2D1Geometry> shape = withAlert ? GetShapeGeometry(content, radius) : nullptr;
-    const float gone = SmoothStep01(since / (withAlert ? 0.14f : 0.22f)), oldAlpha = look.prevAlpha * (1.0f - gone);
+    const float gone = FadeIn(since, withAlert ? Fades::kOut : Fades::kIn), oldAlpha = look.prevAlpha * (1.0f - gone);
     const float newAlpha = PillSwap::Arrived(look.swapAt, withAlert, context.now);
     const size_t clickable = frameHits_.size();
     const bool scrubbable = frameScrubValid_;
@@ -125,7 +125,7 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
     frameHits_.resize(clickable);   // it is on its way out
     frameScrubValid_ = scrubbable;
     if (newAlpha <= 0.01f) return;
-    DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), 0.45f, 0.86f)));
+    DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), Springs::kArrive)));
 }
 
 // Between the closed island and a battery alert the battery itself moves from the one to the other.

@@ -39,8 +39,8 @@ class View {
     void DrawPage(int page, const AppState& state, IslandUI::Ui& ui, const Settings& settings, double now, bool live) {
         kit_.drawing_ = page;
         switch (page) {
-            case ToolPage::kTimer: timer_.DrawTimerPage(*state.tools, ui, now, live); break;
-            case ToolPage::kStopwatch: stopwatch_.DrawStopwatchPage(*state.tools, ui, now, live); break;
+            case ToolPage::kTimer: timer_.DrawTimerPage(*state.tools, ui, live); break;
+            case ToolPage::kStopwatch: stopwatch_.DrawStopwatchPage(*state.tools, ui, live); break;
             case ToolPage::kTimerForm: forms_.DrawTimerForm(ui, now, live); break;
             case ToolPage::kReminders: reminders_.DrawReminders(*state.tools, ui, now, live); break;
             case ToolPage::kReminderForm: forms_.DrawReminderForm(ui, settings, now, live); break;

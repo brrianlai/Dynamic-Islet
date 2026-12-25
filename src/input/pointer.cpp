@@ -133,7 +133,7 @@ class PointerInput {
     float Level(int x) const {
         const HitRegion& on = press_->on;
         const float end = on.kind == HitKind::Toggle ? (on.b - on.t) * 0.5f : 0.0f;
-        return Clamp((static_cast<float>(x) - on.l - end) / std::max(1.0f, on.r - on.l - 2.0f * end), 0.0f, 1.0f);
+        return std::clamp((static_cast<float>(x) - on.l - end) / std::max(1.0f, on.r - on.l - 2.0f * end), 0.0f, 1.0f);
     }
     void Follow(int x) const {
         switch (press_->drag) {
@@ -160,7 +160,7 @@ class PointerInput {
             if (const auto to = Tools::g_ui.dial.Release(NowSeconds())) Tools::SetTimerMinutes(*to);
         } else if (drag == Drag::Scrubber) {
             g_store.pointer.scrubbing = false;
-            const float to = Clamp(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
+            const float to = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
             if (const auto state = CurrentState(); state->media->CanSeek()) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
         } else {
             EndSlider();
@@ -245,7 +245,7 @@ class PointerInput {
         Lyrics::g_browse.on = false;   // it is the current one now
         const auto state = CurrentState();
         const Lyrics::LyricsLines& lines = state->lyrics->lines;
-        if (index >= 0 && static_cast<size_t>(index) < lines.size() && lines[index].timeMs >= 0) Media::SeekTicks(lines[index].timeMs * 10000);
+        if (index >= 0 && static_cast<size_t>(index) < lines.size() && lines[index].timeMs >= 0) Media::SeekTicks(lines[index].timeMs * kTicksPerMs);
     }
     // "+N" opens the list of the rest.
     static void PickSource(int slot, int x, int y) {
@@ -269,8 +269,8 @@ void OpenMenuAt(HWND hwnd, int x, int y, const Settings& settings) {
     POINT at = {x, y};
     ClientToScreen(hwnd, &at);
     if ((hit.kind == HitKind::Transport && hit.index == kSpeaker) || hit.kind == HitKind::Volume) {
-        g_store.pointer.volumeHoldUntil = NowSeconds() + 3600.0;
-        ShowAudioOutputPopup(at, [] { g_store.pointer.volumeHoldUntil = NowSeconds() + 1.6; });
+        g_store.pointer.volumeHoldUntil = kForever;
+        ShowAudioOutputPopup(at, [] { g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec; });
     } else {
         ShowContextMenu(at, MenuUnder(hit, x, settings));
     }

@@ -12,6 +12,7 @@ class MenuWindow {
         CloseNow();
         if (!Prepare(renderer, at, std::move(build), std::move(closed))) {
             CloseNow();
+            if (auto done = std::exchange(closed_, {})) done();   // whoever waits for it to close needn't
             return;
         }
         // The keys and a click elsewhere come to the window in front, so that is what the menu has to be.
@@ -75,9 +76,9 @@ class MenuWindow {
     void Close() {
         if (!Open()) return;
         closing_ = true;
-        goneAt_ = NowSeconds() + Menu::kLeaveTime / MotionSpeed();
-        for (const PanelView& view : views_) Compose::Spring(view.group, L"Scale", {0.96f, 0.96f, 1.0f}, 0.22f, 1.0f);
-        if (visuals_.root) Compose::Spring(visuals_.root, L"Opacity", 0.0f, 0.22f, 1.0f);
+        goneAt_ = NowSeconds() + Menu::kLeaveTime / SpeedSet();
+        for (const PanelView& view : views_) Compose::Spring(view.group, L"Scale", {0.96f, 0.96f, 1.0f}, Springs::kQuick.response, 1.0f);
+        if (visuals_.root) Compose::Spring(visuals_.root, L"Opacity", 0.0f, Springs::kQuick.response, 1.0f);
         if (GetForegroundWindow() == hwnd_) {
             if (typing_ && (browsing_ || Tools::OnToolForm())) {
                 IslandKeys::Resume(previous_);
@@ -229,7 +230,7 @@ class MenuWindow {
                     const bool lit = menu_.Lit(panel, static_cast<int>(i)), pressed = pressed_ && static_cast<int>(i) == panel.hot;
                     if (lit == view.lit[i] && !(lit && pressed_ != wasPressed_)) continue;
                     view.lit[i] = lit;
-                    Compose::Spring(view.glow[i], L"Opacity", !lit ? 0.0f : pressed ? kPressedGlow : 1.0f, lit ? 0.12f : 0.22f, 1.0f);
+                    Compose::Spring(view.glow[i], L"Opacity", !lit ? 0.0f : pressed ? kPressedGlow : 1.0f, lit ? PointerMotion::kPressIn : Springs::kQuick.response, 1.0f);
                 }
                 above = view.id;
             }
@@ -242,14 +243,14 @@ class MenuWindow {
 
     // The menu grows from where the pointer was; a submenu slides out from its row.
     void Come(const PanelView& view) {
-        Compose::Spring(view.group, L"Scale", {1.0f, 1.0f, 1.0f}, 0.34f, 0.82f);
-        Compose::Spring(view.group, L"Opacity", 1.0f, 0.20f, 1.0f);
-        if (!view.path.empty()) Compose::Spring(view.group, L"Offset.X", OffsetOf(view).x, 0.34f, 0.82f);
+        Compose::Spring(view.group, L"Scale", {1.0f, 1.0f, 1.0f}, Springs::kMenu.response, Springs::kMenu.damping);
+        Compose::Spring(view.group, L"Opacity", 1.0f, Springs::kQuick.response, 1.0f);
+        if (!view.path.empty()) Compose::Spring(view.group, L"Offset.X", OffsetOf(view).x, Springs::kMenu.response, Springs::kMenu.damping);
     }
     void Go(const PanelView& view) {
-        Compose::Spring(view.group, L"Scale", {0.90f, 0.90f, 1.0f}, 0.20f, 1.0f);
-        Compose::Spring(view.group, L"Opacity", 0.0f, 0.20f, 1.0f);
-        Compose::Spring(view.group, L"Offset.X", OffsetOf(view).x - view.dir * kSlide * menu_.Scale(), 0.20f, 1.0f);
+        Compose::Spring(view.group, L"Scale", {0.90f, 0.90f, 1.0f}, Springs::kQuick.response, 1.0f);
+        Compose::Spring(view.group, L"Opacity", 0.0f, Springs::kQuick.response, 1.0f);
+        Compose::Spring(view.group, L"Offset.X", OffsetOf(view).x - view.dir * kSlide * menu_.Scale(), Springs::kQuick.response, 1.0f);
     }
     // Whole pixels, so the text is sharp. The surfaces have room for the shadow around the panel.
     float Pad() const { return std::ceil(kShadow * menu_.Scale()); }
@@ -318,8 +319,8 @@ class MenuWindow {
         view.group.Opacity(0.0f);
         if (view.path.empty()) {
             view.group.Offset(rest);
-            view.group.CenterPoint({Clamp(menu_.OpenedAt().x - static_cast<float>(origin_.x) - rest.x, here.left, here.right),
-                                    Clamp(menu_.OpenedAt().y - static_cast<float>(origin_.y) - rest.y, here.top, here.bottom), 0.0f});
+            view.group.CenterPoint({std::clamp(menu_.OpenedAt().x - static_cast<float>(origin_.x) - rest.x, here.left, here.right),
+                                    std::clamp(menu_.OpenedAt().y - static_cast<float>(origin_.y) - rest.y, here.top, here.bottom), 0.0f});
             view.group.Scale({0.70f, 0.70f, 1.0f});
         } else {
             view.group.Offset({rest.x - view.dir * kSlide * s, rest.y, 0.0f});
@@ -402,4 +403,5 @@ Renderer* g_menuRenderer = nullptr;   // the current one; the window thread keep
 
 void OpenMenu(POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
     if (g_menuRenderer) g_menu.Show(*g_menuRenderer, at, std::move(build), std::move(closed));
+    else if (closed) closed();
 }

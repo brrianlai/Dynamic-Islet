@@ -37,7 +37,7 @@ class LyricsWatch {
         const auto& media = *state->media;
         if (!media.available || media.title.empty()) return {};
         return Wanted{.title = media.title, .artist = media.artist, .album = media.albumTitle,
-                      .seconds = media.endTicks > 0 ? static_cast<int>(media.endTicks / 1e7 + 0.5) : 0};
+                      .seconds = media.endTicks > 0 ? static_cast<int>(SecondsOf(media.endTicks) + 0.5) : 0};
     }
 
     Task<int> Follow() {

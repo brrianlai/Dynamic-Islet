@@ -15,7 +15,7 @@ struct Snapshot {
     double visibilityKm = -1, precipMm = -1, uvIndex = -1, pressureHpa = -1;
     int sunriseMin = -1, sunsetMin = -1;   // local minutes after midnight
     int utcOffsetMin = INT_MIN;            // the place's UTC offset; INT_MIN: use this PC's
-    int64_t day = -1;                      // the one that is today here, counted from 1601. The next one may have begun since; -1: unknown
+    int64_t day = -1;                      // the one that is today here. The next one may have begun since; -1: unknown
     double maxTempC = -999, minTempC = -999;   // today
     struct Hour {
         int minutes = -1;                  // local minutes after today's midnight (tomorrow: + 1440)
@@ -57,11 +57,12 @@ std::wstring RainAmount(double mm, bool imperial) {
     return text;
 }
 
+constexpr double kMilesPerKm = 0.621371;
+// "12°"
+std::wstring Degrees(const Snapshot& w, bool feels) { return std::format(L"{:.0f}\u00B0", w.Shown(feels)); }
+
 inline double UnixNowUtc() {
-    FILETIME ft;
-    GetSystemTimeAsFileTime(&ft);
-    const uint64_t t = (uint64_t(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-    return double(t) / 1e7 - 11644473600.0;
+    return SecondsOf(UnixNowTicks());
 }
 
 // The day and the minutes after midnight at the weather's place (its UTC offset when known, else this PC's time zone).
@@ -70,16 +71,14 @@ inline PlaceTime TimeThere(int utcOffsetMin) {
     SYSTEMTIME st;
     if (utcOffsetMin == INT_MIN) GetLocalTime(&st);
     else GetSystemTime(&st);
-    FILETIME ft{};
-    SystemTimeToFileTime(&st, &ft);
-    const int64_t all = (static_cast<int64_t>(ft.dwHighDateTime) << 32 | ft.dwLowDateTime) / 600000000LL + (utcOffsetMin == INT_MIN ? 0 : utcOffsetMin);
-    return {all / 1440, static_cast<int>(all % 1440)};
+    const int64_t all = TicksOf(st) / kTicksPerMinute + (utcOffsetMin == INT_MIN ? 0 : utcOffsetMin);
+    return {all / kDayMin, static_cast<int>(all % kDayMin)};
 }
 inline int MinutesNow(int utcOffsetMin) { return TimeThere(utcOffsetMin).minutes; }
 // Now, as the hours of a reading count: from the midnight before it was read, so after the next one it is 1440 and more.
 inline int MinutesOf(const Snapshot& w) {
     const PlaceTime now = TimeThere(w.utcOffsetMin);
-    return now.minutes + (w.day < 0 ? 0 : static_cast<int>(now.day - w.day) * 1440);
+    return now.minutes + (w.day < 0 ? 0 : static_cast<int>(now.day - w.day) * kDayMin);
 }
 
 // The scene for right now: the sun's height from the coordinates (or wttr.in's sunrise and sunset when they're
@@ -92,13 +91,12 @@ inline IslandWeather::Look LookFor(const Snapshot& w) {
     if (w.lat == w.lat && w.lon == w.lon) {
         in.phase = IslandWeather::PhaseOf(IslandWeather::SolarPosition(w.lat, w.lon, nowUtc));
     } else if (w.sunriseMin >= 0 && w.sunsetMin >= 0) {
-        const int m = minutes;
-        in.phase = m < w.sunriseMin - 25 || m > w.sunsetMin + 25 ? DayPhase::Night
-                 : m < w.sunriseMin - 5                         ? DayPhase::Dawn
-                 : m < w.sunriseMin + 10                        ? DayPhase::Sunrise
-                 : m > w.sunsetMin + 5                          ? DayPhase::Dusk
-                 : m > w.sunsetMin - 10                         ? DayPhase::Sunset
-                 : m > w.sunsetMin - 45 || m < w.sunriseMin + 45 ? DayPhase::Golden
+        in.phase = minutes < w.sunriseMin - 25 || minutes > w.sunsetMin + 25 ? DayPhase::Night
+                 : minutes < w.sunriseMin - 5                         ? DayPhase::Dawn
+                 : minutes < w.sunriseMin + 10                        ? DayPhase::Sunrise
+                 : minutes > w.sunsetMin + 5                          ? DayPhase::Dusk
+                 : minutes > w.sunsetMin - 10                         ? DayPhase::Sunset
+                 : minutes > w.sunsetMin - 45 || minutes < w.sunriseMin + 45 ? DayPhase::Golden
                                                                 : DayPhase::Day;
     } else {
         in.phase = minutes < 360 || minutes >= 1110 ? DayPhase::Night : DayPhase::Day;

@@ -82,7 +82,7 @@ SaveReminders ToSave(const State& s) {
     return {std::move(list)};
 }
 
-Outcome Apply(State& s, ReminderSaved&& e, const ToolTime& now) {
+Outcome Apply(State& s, ReminderSaved&& e, const ToolTime&) {
     auto it = std::find_if(s.reminders.begin(), s.reminders.end(), [&](const Reminder& r) { return r.id == e.id; });
     if (it == s.reminders.end()) it = s.reminders.insert(it, {.id = s.nextId++});
     it->message = std::move(e.message);
@@ -113,7 +113,7 @@ Outcome Apply(State& s, RemindersCleared&&, const ToolTime& now) {
     if (!Remove(s, now, [](const Reminder&) { return true; })) return {};
     return {.changed = true, .effects = {ToSave(s)}};
 }
-Outcome Apply(State& s, RemindersBroughtBack&&, const ToolTime& now) {
+Outcome Apply(State& s, RemindersBroughtBack&&, const ToolTime&) {
     int last = 0;
     for (const Reminder& r : s.reminders) if (r.removed) last = std::max(last, r.clearing);
     if (!last) return {};

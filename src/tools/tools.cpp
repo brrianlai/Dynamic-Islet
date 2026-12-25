@@ -142,7 +142,9 @@ void AnswerToolAlert(bool snooze, const Settings& settings) {
     if (Latest().alerts.empty()) return;
     Do(AlertAnswered{snooze, settings.snoozeMin});
 }
+// @testing
 void StartTimer(ToolMs duration, std::wstring message) { Do(TimerStarted{duration, std::move(message)}); }
+// @end testing
 void ToggleTimer() { Do(TimerToggled{}); }
 void AddTimerTime(ToolMs more) { Do(TimerExtended{more}); }
 float TimerMinutes() { return static_cast<float>(Latest().timer.Remaining(ToolClock::now()).count()) / 60000.0f; }
@@ -167,7 +169,6 @@ void LaunchToolApp(int id) {
     const wchar_t* target = id == ToolHit::kScreenshot ? L"ms-screenclip:" : L"calc.exe";
     g_slowWork.Post([target] { ShellExecuteW(nullptr, L"open", target, nullptr, nullptr, SW_SHOWNORMAL); });
 }
-
 
 // What the small pill beside the island shows: the timer before the stopwatch. One that is paused leaves the pill after
 // a few minutes. It keeps its time, and comes back when it is resumed.

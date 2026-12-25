@@ -1,7 +1,4 @@
 // Tests for sound, the quick toggles and brightness (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 Outcome Send(AppState& app, StateEvent e, double now) {
     return std::visit([&](auto& ev) { return Reducer::Apply(app, std::move(ev), now); }, e);
@@ -57,7 +54,7 @@ void MuteAnswersAtOnce() {
 void ARefusedToggleGoesBack() {
     AppState app;
     Send(app, Devices::DevicesRead{.wifi = 1}, 3.0);
-    const Outcome out = Send(app, Devices::ToggleClicked{0}, 3.1);
+    const Outcome out = Send(app, Devices::ToggleClicked{Devices::Toggle::Wifi}, 3.1);
     CHECK(Asked<Devices::SetRadio>(out) && !Asked<Devices::SetRadio>(out)->bluetooth && !Asked<Devices::SetRadio>(out)->on);
     CHECK(app.devices->wifi.Shown() == 0);
     Send(app, Devices::DevicesRead{.wifi = 1}, 3.2);                 // read before the click took effect
@@ -68,11 +65,11 @@ void ARefusedToggleGoesBack() {
 void ARefusalGoesBackAtOnce() {
     AppState app;
     Send(app, Devices::DevicesRead{.wifi = 1, .bluetooth = 1, .micMuted = 0}, 3.0);
-    for (int i = 0; i < 3; ++i) Send(app, Devices::ToggleClicked{i}, 3.1);
-    CHECK(Send(app, Devices::ToggleRefused{0}, 3.2).changed);
+    for (const auto which : {Devices::Toggle::Wifi, Devices::Toggle::Bluetooth, Devices::Toggle::Microphone}) Send(app, Devices::ToggleClicked{which}, 3.1);
+    CHECK(Send(app, Devices::ToggleRefused{Devices::Toggle::Wifi}, 3.2).changed);
     CHECK(app.devices->wifi.Shown() == 1 && app.devices->bluetooth.Shown() == 0 && app.audio->micMuted.Shown() == 1);
-    Send(app, Devices::ToggleRefused{1}, 3.2);
-    Send(app, Devices::ToggleRefused{2}, 3.2);
+    Send(app, Devices::ToggleRefused{Devices::Toggle::Bluetooth}, 3.2);
+    Send(app, Devices::ToggleRefused{Devices::Toggle::Microphone}, 3.2);
     CHECK(app.devices->bluetooth.Shown() == 1 && app.audio->micMuted.Shown() == 0);
 }
 // Without an answer the page has to look again when the patience ends, or the tile would stay wrong.
@@ -80,8 +77,8 @@ void AnUnansweredClickIsLookedAtAgain() {
     AppState app;
     Send(app, Devices::DevicesRead{.wifi = 1, .micMuted = 0}, 3.0);
     CHECK(Devices::LookAgainAt(app) == 0.0);
-    Send(app, Devices::ToggleClicked{0}, 4.0);
-    Send(app, Devices::ToggleClicked{2}, 5.0);
+    Send(app, Devices::ToggleClicked{Devices::Toggle::Wifi}, 4.0);
+    Send(app, Devices::ToggleClicked{Devices::Toggle::Microphone}, 5.0);
     const double first = Devices::LookAgainAt(app);
     CHECK(first > 7.0 && first < 7.5);
     Send(app, Devices::DevicesRead{.wifi = 1, .micMuted = 0}, first);
@@ -91,11 +88,11 @@ void AnUnansweredClickIsLookedAtAgain() {
 }
 void WhatIsMissingCantBeClicked() {
     AppState app;
-    CHECK(Send(app, Devices::ToggleClicked{0}, 7.1).effects.empty());
-    CHECK(Send(app, Devices::ToggleClicked{2}, 7.1).effects.empty());
+    CHECK(Send(app, Devices::ToggleClicked{Devices::Toggle::Wifi}, 7.1).effects.empty());
+    CHECK(Send(app, Devices::ToggleClicked{Devices::Toggle::Microphone}, 7.1).effects.empty());
     Send(app, Devices::DevicesRead{.bluetooth = 1, .micMuted = 0}, 8.0);
-    CHECK(Asked<SetMicMute>(Send(app, Devices::ToggleClicked{2}, 8.1))->muted);
-    Send(app, Devices::ToggleClicked{1}, 8.1);
+    CHECK(Asked<SetMicMute>(Send(app, Devices::ToggleClicked{Devices::Toggle::Microphone}, 8.1))->muted);
+    Send(app, Devices::ToggleClicked{Devices::Toggle::Bluetooth}, 8.1);
     Send(app, Devices::DevicesRead{}, 8.2);                          // the adapter was pulled out: nothing to wait for
     CHECK(app.devices->bluetooth.Shown() == -1);
 }
@@ -118,7 +115,7 @@ void APickedDeviceShowsAtOnce() {
     CHECK(Asked<Devices::SetSoundDevice>(out) && Asked<Devices::SetSoundDevice>(out)->id == L"b" && app.audio->outputs.Name() == L"Headset");
     Send(app, Devices::DevicesRead(read), 2.1);                      // read before the change
     CHECK(app.audio->outputs.Name() == L"Headset" && Devices::LookAgainAt(app) > 5.0);
-    CHECK(Send(app, Devices::ToggleRefused{3}, 2.2).changed && app.audio->outputs.Name() == L"Desk");
+    CHECK(Send(app, Devices::ToggleRefused{Devices::Toggle::Output}, 2.2).changed && app.audio->outputs.Name() == L"Desk");
     CHECK(Send(app, Devices::SoundDevicePicked{false, L"a"}, 3.0).effects.empty());      // already in use
     CHECK(Send(app, Devices::SoundDevicePicked{true, L"gone"}, 3.0).effects.empty());
 }

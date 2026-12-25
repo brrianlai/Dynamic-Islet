@@ -5,7 +5,6 @@ namespace IslandWeather {
 constexpr double kPi = 3.14159265358979323846;
 inline double Rad(double d) { return d * kPi / 180.0; }
 inline double Deg(double r) { return r * 180.0 / kPi; }
-inline bool Finite(double v) { return v == v && v > -1e300 && v < 1e300; }
 
 // Sun
 struct Sun {
@@ -206,13 +205,9 @@ inline const char* Headline(const Condition& s, DayPhase p) {
     return "Clear";
 }
 
-}  // namespace IslandWeather
-
-namespace IslandWeather {
 // What a weather symbol is picked from: the conditions and the time of day.
 struct Look {
     Condition condition;
     DayPhase phase = DayPhase::Day;
 };
 }  // namespace IslandWeather
-

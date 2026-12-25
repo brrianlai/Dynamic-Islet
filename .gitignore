@@ -23,9 +23,10 @@ desktop.ini
 !/dist/dynamic-islet.wh.cpp
 
 # The reference pictures fit only the PC that drew them: python build/build.py --shots
-/tests/local/shots/
+/tests/shots/
 
-# Notes and logs
+# Prototypes, notes, and logs
+/prototypes/
 /.superpowers/
 *.log
 *.tmp

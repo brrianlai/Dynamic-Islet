@@ -44,4 +44,3 @@ float ScrubFractionAt(int x) {
     if (!g_store.hits.scrubValid || r - l <= 1.0f) return -1.0f;
     return std::clamp((float(x) - l) / (r - l), 0.0f, 1.0f);
 }
-

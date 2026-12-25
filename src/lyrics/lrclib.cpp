@@ -89,7 +89,7 @@ std::optional<Wanted> InTitle(const Wanted& song) {
     for (const std::wstring_view dash : {L" - ", L" \u2013 ", L" \u2014 "}) {
         const size_t at = song.title.find(dash);
         if (at == std::wstring::npos) continue;
-        Wanted both{.title = Cropped(std::wstring_view(song.title).substr(at + dash.size())), .artist = MainArtist(song.title.substr(0, at)), .seconds = song.seconds};
+        Wanted both{.title = std::wstring(Trimmed(std::wstring_view(song.title).substr(at + dash.size()))), .artist = MainArtist(song.title.substr(0, at)), .seconds = song.seconds};
         if (!both.title.empty() && !both.artist.empty()) return both;
     }
     return {};

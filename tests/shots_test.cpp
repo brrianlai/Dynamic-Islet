@@ -1,5 +1,5 @@
 // Draws the island in its various states with Windows' software renderer (WARP) and compares each picture with the
-// one in tests/local/shots (see build/build.py --test). After a change that is meant to show: build/build.py --shots.
+// one in tests/shots (see build/build.py --test). After a change that is meant to show: build/build.py --shots, and once more with the names of those to keep.
 // The pictures hold for one version of Windows and its fonts, so small differences are let through.
 int g_failures = 0;
 bool g_write = false, g_readmes = false;
@@ -101,6 +101,24 @@ bool Wanted(const wchar_t* name) {
     const std::wstring_view rest(only + 7), names = rest.substr(0, rest.find(L' '));
     return (L"," + std::wstring(names) + L",").find(L"," + std::wstring(name) + L",") != std::wstring::npos;
 }
+// The one there is and the one there would be, one over the other on gray.
+Picture Beside(const Picture& before, const Picture& now) {
+    constexpr UINT kGap = 12;
+    Picture both{.width = std::max(before.width, now.width) + 2 * kGap, .height = before.height + now.height + 3 * kGap};
+    for (UINT i = 0; i < both.width * both.height; ++i) both.bgra.insert(both.bgra.end(), {120, 110, 100, 255});
+    UINT top = kGap;
+    for (const Picture* one : {&before, &now}) {
+        for (UINT y = 0; y < one->height; ++y) {
+            for (UINT x = 0; x < one->width; ++x) {
+                const uint8_t* from = const_cast<Picture*>(one)->At(x, y);
+                uint8_t* to = both.At(kGap + x, top + y);
+                for (int c = 0; c < 3; ++c) to[c] = static_cast<uint8_t>(std::min(255, from[c] + to[c] * (255 - from[3]) / 255));
+            }
+        }
+        top += one->height + kGap;
+    }
+    return both;
+}
 // Writes what is on screen, or holds it against the picture there is.
 void Compare(const char* name) {
     if (g_readmes) {
@@ -111,7 +129,7 @@ void Compare(const char* name) {
         return;
     }
     const Picture now = Capture();
-    const std::wstring file(name, name + strlen(name)), path = L"tests\\local\\shots\\" + file + L".png";
+    const std::wstring file(name, name + strlen(name)), path = L"tests\\shots\\" + file + L".png";
     if (g_write) {
         if (!Save(path, now)) { ++g_failures; std::printf("  couldn't write %s\n", name); }
         return;
@@ -124,8 +142,9 @@ void Compare(const char* name) {
     wchar_t temp[MAX_PATH];
     GetTempPathW(MAX_PATH, temp);
     const std::wstring folder = std::wstring(temp) + L"island-shots\\";
-    CreateDirectoryW(folder.c_str(), nullptr);
+    CreateDirectoryW(folder.c_str(), nullptr), CreateDirectoryW((folder + L"before-and-after").c_str(), nullptr);
     Save(folder + file + L".png", now);
+    if (!before.bgra.empty()) Save(folder + L"before-and-after\\" + file + L".png", Beside(before, now));
     if (before.bgra.empty()) return void(std::printf("  FAILED %s: there is no picture of it yet, or it can't be read. Now: %ls%ls.png\n", name, folder.c_str(), file.c_str()));
     std::printf("  FAILED %s: %ux%u, was %ux%u, %zu pixels differ. Now: %ls%ls.png\n", name, now.width, now.height, before.width, before.height,
                 different, folder.c_str(), file.c_str());
@@ -567,6 +586,16 @@ void TheFullTabs() {
     System::shown = 4;                                     // others: the one turns into the other on the way
     for (int k = 1; k <= 5; ++k) Shot(std::format("tab_system_disk_opening_{}", k).c_str(), Open(), std::nullopt, 5);
     System::shown = 0;
+    g_state.system.Edit().disk = 0;                        // there is nothing in the bar at 0%, and nothing jumps out of it
+    Shot(nullptr, Open());
+    System::shown = 4;
+    for (int k = 1; k <= 3; ++k) Shot(std::format("tab_system_empty_opening_{}", k).c_str(), Open(), std::nullopt, 2);
+    g_state.system.Edit().disk = 80;                       // another reading on the way
+    for (int k = 1; k <= 2; ++k) Shot(std::format("tab_system_changes_opening_{}", k).c_str(), Open(), std::nullopt, 3);
+    System::shown = 0;                                     // and back again before it is open
+    for (int k = 1; k <= 4; ++k) Shot(std::format("tab_system_turns_back_{}", k).c_str(), Open(), std::nullopt, 3);
+    g_state.system.Edit().disk = 7;
+    Shot(nullptr, Open());
     g_state.system.Edit().battery = -1;
     g_state.system.Edit().cpuName = L"Ultra 7 270K Plus", g_state.system.Edit().gpuName = L"RTX 5070 Ti", g_state.system.Edit().vramTotalGB = 16;
     Shot(nullptr, Open());
@@ -1998,7 +2027,7 @@ int main() {
     HDESK desk = CreateDesktopW(L"IslandShots", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
     if (!desk || !SetThreadDesktop(desk)) {
         std::printf("screenshot tests skipped: no desktop to run them on\n");
-        return 0;
+        return 2;
     }
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_wic));
@@ -2023,7 +2052,7 @@ int main() {
     g_renderer = &renderer;
     if (!g_wic || !renderer.Initialize(window)) {
         std::printf("screenshot tests skipped: can't draw here\n");
-        return 0;
+        return 2;
     }
     SomethingToShow();
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).

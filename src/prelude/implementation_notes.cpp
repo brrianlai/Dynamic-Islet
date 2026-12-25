@@ -13,12 +13,14 @@
 //   WH_MOUSE_LL, only while the pointer is over the expanded island: forwards the wheel, because some mouse drivers send
 //     it to the focused window instead.
 //   Raw Input for Caps Lock (while Show Caps Lock is on) and Previous/Next (while the media player is on, for the way a
-//     new song slides). Other keys are ignored. The Caps Lock state shown comes from GetKeyState.
+//     new song slides). The Caps Lock state shown comes from GetKeyState. After a click on the open island any other key
+//     says that somebody types elsewhere, and Tab, Space, and Page Up and Down are no longer the island's. Which key it was
+//     is neither kept nor passed on.
 //   SetWinEventHook (out of context) for foreground changes, used by Hide in full screen and the hidden-apps list.
 //   Media controls go through each player's GlobalSystemMediaTransportControlsSession; no keys are simulated.
 //
 // Undocumented or sensitive APIs.
-//   IPolicyConfig (undocumented COM, as used by the Sound control panel, SoundSwitch and EarTrumpet): sets the default
+//   IPolicyConfig (undocumented COM): sets the default
 //     output when one is picked from the output list. Nothing else calls it.
 //   NtQueryWnfStateData / RtlSubscribeWnfStateChangeNotification (ntdll): says when a notification arrives, as the
 //     listener's own event doesn't work for an app without a package, and reads the Do Not Disturb state. Windows
@@ -37,7 +39,6 @@
 //   HKLM\SYSTEM\CurrentControlSet\Control\RadioManagement\SystemRadioState is read, never written, to tell when
 //     airplane mode turns on or off. RegNotifyChangeKeyValue says when it may have.
 //   Reminders are kept in the mod's local storage (value "Reminders").
-
 
 #define NOMINMAX
 #ifndef UNICODE

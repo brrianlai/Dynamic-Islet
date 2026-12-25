@@ -7,7 +7,7 @@ class Loopback {
         Loopback loopback;
         const auto devices = DeviceEnumerator();
         ComPtr<IMMDevice> output;
-        constexpr REFERENCE_TIME kRoom = 200 * 10000;   // 200 ms
+        constexpr REFERENCE_TIME kRoom = 200 * kTicksPerMs;
         if (!devices || FAILED(devices->GetDefaultAudioEndpoint(eRender, eConsole, &output)) ||
             !(loopback.client_ = Activate<IAudioClient>(output.Get(), __uuidof(IAudioClient)))) return std::nullopt;
         // On its own: out_param only hands the format over at the end of the whole statement.
@@ -75,6 +75,7 @@ DWORD WINAPI AudioThreadProc(void*) {
         if (!g_audioCaptureNeeded.load()) continue;
         std::optional<Loopback> loopback = Loopback::Open();
         if (loopback) ListenTo(*loopback, spectrum);
+        else for (auto& band : g_bands) band.store(0.0f, std::memory_order_relaxed);   // or the bars would stand still as they were
         wait = loopback ? 0 : 2500;   // there may be no output at all
     }
     return 0;

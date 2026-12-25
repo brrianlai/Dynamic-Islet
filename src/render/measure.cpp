@@ -32,14 +32,7 @@ struct IdleStripMetrics {
     float totalWidth = IdleStripLayout::kMinWidth;
 };
 
-// Substitutes '0' for every decimal digit before measuring.
-//
-// Proportional faces give '1' a visibly narrower advance than '0', so measuring
-// the live clock would change the pill's width as the time changed. With
-// seconds on, that is a resize and reposition every second, and a visible
-// twitch. Normalising to the widest digit makes the width stable
-// for a given digit count, and since '0' is never narrower than the digit it
-// replaces, the real string is guaranteed to fit the box we reserve.
+// Every digit as a 0, the widest one, for measuring: the pill keeps its width as the time changes.
 std::wstring WidestDigitForm(std::wstring text) {
     for (wchar_t& c : text) {
         if (c >= L'0' && c <= L'9') {

@@ -1,10 +1,8 @@
 // The fonts of the pill and the player, and how wide their texts are.
 class Fonts {
    public:
-    // Keyed on the string alone. EnsureTextFormats invalidates both caches
-    // whenever it rebuilds the formats, so a cached width can never outlive the
-    // font size it was measured at. Comparing the IDWriteTextFormat pointer
-    // would not be enough, since a rebuilt format can land on the freed address.
+    // By the text alone: EnsureTextFormats empties them whenever it makes the formats anew. The format's address wouldn't do,
+    // since a new one can get the address of the old.
     struct TextWidthCache {
         std::wstring key;
         float width = 0.0f;
@@ -27,11 +25,9 @@ class Fonts {
         float width = 0.0f;
         if (fmt && dwriteFactory_ && !text.empty()) {
             ComPtr<IDWriteTextLayout> layout;
-            // Effectively unbounded wrap width: the idle formats are NO_WRAP, and
-            // we want the natural advance, not a wrapped block.
             if (SUCCEEDED(dwriteFactory_->CreateTextLayout(
                     text.c_str(), static_cast<UINT32>(text.size()), fmt,
-                    4096.0f, IdleStripLayout::kHeight, &layout)) &&
+                    TextCache::kNoEnd, IdleStripLayout::kHeight, &layout)) &&
                 layout) {
                 DWRITE_TEXT_METRICS tm = {};
                 if (SUCCEEDED(layout->GetMetrics(&tm))) {

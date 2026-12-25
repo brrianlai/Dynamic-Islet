@@ -57,7 +57,7 @@ class Glyphs {
     // Fills a transport glyph centred on `center`, shrunk by `sf`.
     void FillTransportGlyph(ID2D1Geometry* glyph, D2D1_POINT_2F center, float sf, float opacity, const D2D1_COLOR_F& color = IslandUI::White(1.0f)) {
         if (!glyph || opacity <= 0.0f) return;
-        ID2D1SolidColorBrush* ink = canvas_.AcquireBrush(SystemColor::A(color, Clamp(opacity, 0.0f, 1.0f)));
+        ID2D1SolidColorBrush* ink = canvas_.AcquireBrush(SystemColor::A(color, std::clamp(opacity, 0.0f, 1.0f)));
         if (!ink) return;
         const Transformed placed(canvas_.target_.Get(), D2D1::Matrix3x2F::Scale(sf, sf) *
                               D2D1::Matrix3x2F::Translation(center.x, center.y));

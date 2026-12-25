@@ -76,7 +76,7 @@ void ASong() {
     Media::Polled poll;
     Media::State& m = poll.media;
     m.available = Chance(85), m.playing.reported = Chance(70);
-    m.title = Words(), m.artist = Words(), m.albumTitle = Words(), m.sourceAppUserModelId = Words(), m.sourceName = Words();
+    m.title = Words(), m.artist = Words(), m.albumTitle = Words(), m.sourceAppUserModelId = Words(), m.sourceName = Words(), m.sourceTitle = Words();
     m.art = Picture(), m.sourceIcon = Picture();
     m.artGeneration = static_cast<uint64_t>(Any(0, 5)), m.sourceIconGeneration = static_cast<uint64_t>(Any(0, 5));
     m.endTicks = OneOfThese<int64_t>({0, 1, 2000000000, -5, INT64_MAX / 2});
@@ -195,7 +195,7 @@ void ASetting() {
         for (bool* on : {&s.expandOnHover, &s.clockFollowSystem, &s.use24HourClock, &s.amPmCollapsed, &s.amPmExpanded, &s.secondsCollapsed, &s.secondsExpanded, &s.mediaPillClock, &s.pillDateWhite, &s.dateFirst,
                          &s.media, &s.mediaAutoExpand, &s.keepPillTitle, &s.showTotalTime, &s.collapsedLyrics, &s.lyricsButton, &s.karaokeLyrics, &s.weather, &s.weatherInPill, &s.weatherRainNote,
                          &s.weatherFahrenheit, &s.weatherFeelsLike, &s.quickToggles, &s.controlCentre, &s.systemTab, &s.capsLock, &s.outputPill, &s.alertsInFullscreen}) if (Chance(12)) *on = !*on;
-        if (Chance(30)) s.position = OneOfThese({Position::TopCenter, Position::BottomLeft, Position::BottomRight, Position::TopLeft});
+        if (Chance(30)) s.position = OneOfThese({Position::TopCenter, Position::TopLeft, Position::TopRight, Position::BottomCenter, Position::BottomLeft, Position::BottomRight});
         if (Chance(20)) s.baseSizeScale = OneOfThese({0.75f, 1.0f, 2.0f});
         if (Chance(20)) s.fontFamily = OneOfThese<std::wstring>({L"", L"Georgia", L"No such font"});
         if (Chance(20)) s.batteryInPill = OneOfThese({PillBattery::Off, PillBattery::On, PillBattery::Charging});
@@ -335,7 +335,7 @@ int main() {
     g_desk = CreateDesktopW(std::format(L"IslandRandom-{}", GetCurrentProcessId()).c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
     if (!g_desk || !SetThreadDesktop(g_desk)) {
         std::printf("random test skipped: no desktop to run it on\n");
-        return 0;
+        return 2;
     }
     Tasks::stopping = true;   // nothing here may reach this PC's sound, radios, screen or apps
     g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -343,7 +343,8 @@ int main() {
     Tools::g_ui.loaded = true;
     Devices::g_toggles.refreshing = true;
     Tools::TabKey::pretend = true;
-    g_pretendTwoScreens = true;
+    g_pretendScreens = TwoScreens();
+    g_pretendScreens[1].scale = 1.5f;
     {
         auto first = std::make_shared<Settings>();
         first->toolSound = first->batteryAlerts = first->bluetoothAlerts = first->usbAlerts = false;
@@ -353,7 +354,7 @@ int main() {
     for (int i = 0; i < 1000 && !g_hwnd && WaitForSingleObject(loop, 10) == WAIT_TIMEOUT; ++i) {}
     if (!g_hwnd) {
         std::printf("random test skipped: can't draw here\n");
-        return 0;
+        return 2;
     }
     for (const double until = NowSeconds() + seconds; NowSeconds() < until;) {
         const int dice = Any(1, 100);

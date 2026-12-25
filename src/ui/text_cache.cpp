@@ -6,6 +6,7 @@
 // and alignment, and the box. Keyed by the format's properties, not its address, so a
 // rebuilt format at a reused address can never pick up a stale layout.
 namespace TextCache {
+constexpr float kNoEnd = 4096.0f;   // a line that is measured has all the room it wants
 struct Key {
     std::wstring text, family;
     float size = 0, w = 0, h = 0;
@@ -212,4 +213,3 @@ inline void Draw(ID2D1RenderTarget* rt, IDWriteFactory* dw, std::wstring_view s,
     }
 }
 }  // namespace TextCache
-

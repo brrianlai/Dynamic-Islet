@@ -1,7 +1,4 @@
 // Tests for src/core/part.cpp (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 struct Song { std::wstring title; };
 

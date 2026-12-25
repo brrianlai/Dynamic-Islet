@@ -1,7 +1,4 @@
 // Tests for src/media/window_choice.cpp (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 HWND H(int n) { return reinterpret_cast<HWND>(static_cast<INT_PTR>(n)); }
 

@@ -58,23 +58,23 @@ inline bool AtBottom(Position p) { return p == Position::BottomCenter || p == Po
 inline bool AtLeft(Position p) { return p == Position::TopLeft || p == Position::BottomLeft; }
 inline bool AtRight(Position p) { return p == Position::TopRight || p == Position::BottomRight; }
 
-constexpr int kSpectrumBands = 24;  // log-spaced bands from SpectrumAnalyzer, stored in g_bands
+constexpr int kSpectrumBands = 24;  // of Spectrum, in g_bands
 
 constexpr int kTabCount = 7;   // the expanded island's tabs (enum class Tab)
 
-// The settings as the rest of the mod uses them. SettingValues is made from mod/settings.yaml; the ones here are
-// worked out from what was typed in, by LoadSettings.
 // Another time zone on the clock tab.
 struct ZoneChoice {
     std::wstring id;     // as Windows calls it: "Tokyo Standard Time". Empty: none
     std::wstring city;   // what the island shows beside the time
     bool operator==(const ZoneChoice&) const = default;
 };
+// The settings as the rest of the mod uses them. SettingValues is made from mod/settings.yaml; the ones here are
+// worked out from what was typed in, by LoadSettings.
 struct Settings : SettingValues {
-    std::array<int, kTabCount> tabOrder{0, 1, 2, 3, 4, 6, 5};   // Island.TabOrder, as Tab values
+    std::array<int, kTabCount> tabOrder{0, 1, 2, 3, 4, 6, 5};   // Tabs.Order, as Tab values
     std::vector<int> weatherTabs{0, 1, 2, 3, 4, 5, 6};          // Weather.Tabs, as in Weather::mode
     UINT hideShowVk = 'D';               // Behavior.HotkeyKey
-    std::vector<ZoneChoice> zones;       // Clock.SecondZone
+    std::vector<ZoneChoice> zones;       // Clock.OtherZones
     std::wstring showOn;                 // picked in the right-click menu, instead of targetMonitor: see ShowOn
     std::vector<std::wstring> hiddenApps;             // Behavior.HiddenApps: names and whole paths, lower case
     std::vector<std::wstring> mediaExpandBlocklist;   // Media.IgnoredApps, lower case

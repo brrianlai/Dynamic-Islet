@@ -49,11 +49,11 @@ Outcome Apply(AppState& app, Devices::ToggleClicked&& e, double now) {
         p.Want(on ? 1 : 0, now);
         return on;
     };
-    if (e.index == 2) {
+    if (e.which == Devices::Toggle::Microphone) {
         if (app.audio->micMuted.Shown() < 0) return {};
         return {.changed = true, .effects = {SetMicMute{flip(app.audio.Edit().micMuted)}}};
     }
-    const bool bluetooth = e.index == 1;
+    const bool bluetooth = e.which == Devices::Toggle::Bluetooth;
     if ((bluetooth ? app.devices->bluetooth : app.devices->wifi).Shown() < 0) return {};
     Devices::State& devices = app.devices.Edit();
     return {.changed = true, .effects = {Devices::SetRadio{bluetooth, flip(bluetooth ? devices.bluetooth : devices.wifi)}}};
@@ -69,11 +69,15 @@ Outcome Apply(AppState& app, Devices::SoundDevicePicked&& e, double now) {
 }
 
 Outcome Apply(AppState& app, Devices::ToggleRefused&& e, double) {
-    if (e.index == 3) return {.changed = app.audio.Edit().outputs.inUse.GiveUp()};
-    if (e.index == 4) return {.changed = app.audio.Edit().inputs.inUse.GiveUp()};
-    if (e.index == 2) return {.changed = app.audio.Edit().micMuted.GiveUp()};
-    Devices::State& devices = app.devices.Edit();
-    return {.changed = (e.index == 1 ? devices.bluetooth : devices.wifi).GiveUp()};
+    using enum Devices::Toggle;
+    switch (e.which) {
+        case Wifi: return {.changed = app.devices.Edit().wifi.GiveUp()};
+        case Bluetooth: return {.changed = app.devices.Edit().bluetooth.GiveUp()};
+        case Microphone: return {.changed = app.audio.Edit().micMuted.GiveUp()};
+        case Output: return {.changed = app.audio.Edit().outputs.inUse.GiveUp()};
+        case Input: return {.changed = app.audio.Edit().inputs.inUse.GiveUp()};
+    }
+    return {};
 }
 
 Outcome Apply(AppState& app, Devices::BrightnessReported&& e, double now) {

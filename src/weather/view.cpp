@@ -20,7 +20,7 @@ class View {
     // slot in the next four hours is likely wet and it is dry now. wttr.in forecasts in
     // 3-hour steps, so this names the hour rather than counting minutes. Empty: no alert.
     std::wstring RainAlertLabel(const Snapshot& w, const Settings& settings, double now) {
-        if (!settings.weather || !settings.weatherInPill || !settings.weatherRainNote || !w.hasData || now - w.lastUpdated > 3600.0) return {};
+        if (!settings.weather || !settings.weatherInPill || !settings.weatherRainNote || !w.hasData || now - w.lastUpdated > kOldSec) return {};
         if (w.precipMm >= 0.2) return {};   // already wet: the icon says so
         const int nowMin = MinutesOf(w);
         for (int i = 0; i < w.hourCount; ++i) {
@@ -37,7 +37,7 @@ class View {
 
     // "9 PM" for the hourly strip ("21:00" stays as it is).
     std::wstring HourLabel(int minutes, const Settings& settings) {
-        std::wstring s = ClockLabel(minutes % 1440, settings);
+        std::wstring s = ClockLabel(minutes % kDayMin, settings);
         const size_t at = s.find(L":00 ");
         if (at != std::wstring::npos) s.erase(at, 3);
         return s;
@@ -55,7 +55,7 @@ class View {
         for (size_t i = 0; i < in.size(); ++i) {
             const double x = in[i];
             if (x < 0) continue;
-            const long whole = std::lround(i == 2 && imperial ? x * 0.621371 : x);
+            const long whole = std::lround(i == 2 && imperial ? x * kMilesPerKm : x);
             out[i].text = i == 1                ? std::format(L"{}%", whole)
                         : i == 3 && imperial    ? std::format(L"{:.2f}", x / 33.8639)
                         : whole >= 1000         ? std::format(L"{},{:03}", whole / 1000, whole % 1000)
@@ -95,7 +95,7 @@ class View {
     static constexpr const wchar_t* kUnknown = L"Not available";   // beside a detail's name, in place of its number
 
     // An old reading stays, with its age, when no newer one can be had. In that time some of its forecast is still to come.
-    static constexpr double kOldSec = 3600.0, kTooOldSec = 12 * 3600.0;
+    static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
 
     // `age`: of the reading, in seconds.
     Card BuildCard(const AppState& state, const Settings& settings, bool hasWeather, double age) {
@@ -106,7 +106,7 @@ class View {
         if (!hasWeather) return v;
         Snapshot w = *state.weather;
         if (age >= kOldSec) {
-            v.age = std::format(L"Updated {}h ago", static_cast<int>(age / 3600.0));
+            v.age = std::format(L"Updated {}h ago", static_cast<int>(age / kHourSec));
             w.ForgetHoursUntil(MinutesOf(w));
         }
         const bool imperial = settings.weatherFahrenheit;
@@ -117,7 +117,7 @@ class View {
         const IslandWeather::Look in = LookFor(w);
         v.look = in;
         v.city = w.city;
-        v.temp = std::format(L"{:.0f}\u00B0", w.Shown(settings.weatherFeelsLike));
+        v.temp = Degrees(w, settings.weatherFeelsLike);
         v.headline = Widen(IslandWeather::Headline(in.condition, in.phase));
         for (const auto& [name, at] : {std::pair{L"H:", w.maxTempC}, {L"L:", w.minTempC}}) {
             if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" ") + (name + deg(at));
@@ -125,7 +125,7 @@ class View {
 
         // What each of the other modes is about, as it is now.
         const auto now4 = Readings({w.uvIndex, w.humidityPct, w.visibilityKm, w.pressureHpa}, imperial);
-        const auto speed = [imperial](double kmph) { return std::to_wstring(std::lround(imperial ? kmph * 0.621371 : kmph)); };
+        const auto speed = [imperial](double kmph) { return std::to_wstring(std::lround(imperial ? kmph * kMilesPerKm : kmph)); };
         const std::wstring perHour = imperial ? L"mph" : L"km/h";
         v.details[0] = RainOrSnow(w, settings);
         v.details[1] = {.name = L"Wind"};
@@ -160,7 +160,7 @@ class View {
             IslandWeather::Conditions c;
             c.code = h.code;
             c.precipMm = h.precipMm;
-            const int m = h.minutes % 1440;
+            const int m = h.minutes % kDayMin;
             const DayPhase phase =
                 w.sunriseMin >= 0 && w.sunsetMin > w.sunriseMin
                     ? (m < w.sunriseMin - 30 || m > w.sunsetMin + 30 ? DayPhase::Night
@@ -194,13 +194,13 @@ class View {
             const int lastMin = v.hours.back().minutes;
             for (int day = 0; day < 3; ++day) {
                 for (int e = 1; e <= 2; ++e) {
-                    const int at = (e == 1 ? w.sunriseMin : w.sunsetMin) + day * 1440;
+                    const int at = (e == 1 ? w.sunriseMin : w.sunsetMin) + day * kDayMin;
                     if (at <= nowMin || at >= lastMin) continue;
                     HourView ev;
                     ev.look = in;
                     ev.minutes = at;
                     ev.event = e;
-                    ev.time = ClockLabel(at % 1440, settings);
+                    ev.time = ClockLabel(at % kDayMin, settings);
                     ev.temp = e == 1 ? L"Sunrise" : L"Sunset";
                     v.hours.push_back(ev);
                 }
@@ -246,14 +246,14 @@ class View {
             wxCardFrom_ = std::move(wxCard_);
             wxReadAt_ = here ? now : -10.0;
         }
-        const int mode = ShownMode(settings);
-        if (mode != wxMode_) {
-            const float mix = wxPrev_ == wxMode_ ? 1.0f : std::clamp(MotionSince(wxSwapAt_, now) / kChangeSec, 0.0f, 1.0f);
-            wxTurn_.Turn(wxMode_, mode, mix);
+        const int chosen = ShownMode(settings);
+        if (chosen != wxMode_) {
+            const float mix = wxPrev_ == wxMode_ ? 1.0f : std::clamp(MotionSince(wxSwapAt_, now) / Change::kSec, 0.0f, 1.0f);
+            wxTurn_.Turn(wxMode_, chosen, mix);
             wxFrame_ = here && mix < 1.0f ? wxDrawnFor_ : 0.0f;   // at rest there is no speed to keep
             wxGraphBefore_ = wxGraphLast_;
-            wxPrev_ = here ? wxTurn_.before : mode;
-            wxMode_ = mode;
+            wxPrev_ = here ? wxTurn_.before : chosen;
+            wxMode_ = chosen;
             wxSwapAt_ = now;
             wxFigureFrom_ = wxFigure_;
             wxHoursFrom_ = wxHours_;
@@ -263,7 +263,7 @@ class View {
         Chrome chrome;
         chrome.mode = wxMode_;
         chrome.tabs = settings.weatherTabs;
-        const float at = static_cast<float>(std::find(chrome.tabs.begin(), chrome.tabs.end(), mode) - chrome.tabs.begin());
+        const float at = static_cast<float>(std::find(chrome.tabs.begin(), chrome.tabs.end(), chosen) - chrome.tabs.begin());
         chrome.prevMode = wxPrev_;
         chrome.turn = wxTurn_;
         chrome.figureFrom = wxFigureFrom_;
@@ -273,7 +273,7 @@ class View {
         chrome.hourEnds = &wxHourEnds_;
         chrome.hourBars = &wxHourBars_;
         chrome.eventAt = &wxEventAt_;
-        chrome.mix = std::clamp(MotionSince(wxSwapAt_, now) / kChangeSec, 0.0f, 1.0f);
+        chrome.mix = std::clamp(MotionSince(wxSwapAt_, now) / Change::kSec, 0.0f, 1.0f);
         chrome.graphFrom = Further(wxGraphFrom_, wxGraphBefore_, Change::Onward(chrome.mix, wxFrame_));
         if (chrome.mix < 1.0f) KeepAnimating();
         chrome.selPos = wxSel_.To(at, Springs::kPick);
@@ -288,7 +288,7 @@ class View {
             if (card.hasData || !card.waiting.empty()) DrawCard(core_.IslandUiFor(settings, scale), rect, card, with);
             else if (!ReduceMotion()) DrawSpinner(core_, rect, 1.0f, much, now, scale);
         };
-        const float read = SmoothStep01(MotionSince(wxReadAt_, now) / 0.4f);
+        const float read = FadeIn(MotionSince(wxReadAt_, now), Fades::kSlowIn);
         if (read < 1.0f) {
             KeepAnimating();
             Chrome old = chrome;   // with copies of what moves, which is only to move once in a frame

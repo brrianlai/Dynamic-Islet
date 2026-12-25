@@ -193,7 +193,7 @@ class Menu {
             if (want.row >= 0) OpenSub(want.level, want.row);
         }
         for (MenuPanel& panel : panels_) {
-            if (panel.leaving && panel.goneAt == 0.0) panel.goneAt = now + kLeaveTime / MotionSpeed();
+            if (panel.leaving && panel.goneAt == 0.0) panel.goneAt = now + kLeaveTime / SpeedSet();
         }
         std::erase_if(panels_, [&](const MenuPanel& panel) { return panel.leaving && now >= panel.goneAt; });
     }

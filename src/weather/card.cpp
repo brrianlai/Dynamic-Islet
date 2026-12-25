@@ -67,12 +67,11 @@ inline float PrecipLevel(double mm) {
 }
 
 constexpr float kGraphBand = 29.0f;
-constexpr float kChangeSec = Change::kSec;   // from one mode to another
 
 // The graph of a mode: wind has the speed over the gusts, the others an area under a line, both coloured by height.
-GraphShape GraphOf(const Card& v, int mode) {
+GraphShape GraphOf(const Card& v, int which) {
     GraphShape out;
-    if (mode < 2) return out;
+    if (which < 2) return out;
     const size_t n = std::min<size_t>(v.hours.size(), 6);
     float fastest = 10.0f;
     for (size_t i = 0; i < n; ++i) fastest = std::max({fastest, float(v.hours[i].windKmph), float(v.hours[i].gustKmph)});
@@ -80,26 +79,26 @@ GraphShape GraphOf(const Card& v, int mode) {
     for (size_t i = 0; i < n; ++i) {
         const HourView& h = v.hours[i];
         const float at = (float(i) + 0.5f) / float(n);
-        if (mode == 2) {
+        if (which == 2) {
             if (h.windKmph < 0) continue;
             line.push_back({at, 1.0f + (kGraphBand - 1.0f) * float(h.windKmph) / fastest});
             area.push_back({at, 1.0f + (kGraphBand - 1.0f) * float(std::max(h.gustKmph, h.windKmph)) / fastest});
-        } else if (const float level = h.event ? -1.0f : h.readings[mode - 3].level; level >= 0.0f) {
+        } else if (const float level = h.event ? -1.0f : h.readings[which - 3].level; level >= 0.0f) {
             line.push_back({at, 1.0f + (kGraphBand - 1.0f) * level});
         }
     }
     if (line.size() < 2) return out;
     out.alpha = 1.0f;
-    out.areaAlpha = mode == 2 ? 0.28f : 0.34f;
+    out.areaAlpha = which == 2 ? 0.28f : 0.34f;
     out.line = CurveThrough(line, 1.0f);
     out.area = area.empty() ? out.line : CurveThrough(area, 1.0f);
 
     struct Stop { float at; D2D1_COLOR_F color; };
     const std::vector<Stop> stops =
-        mode == 2   ? std::vector<Stop>{{0.0f, kWindTeal}}
-        : mode == 3 ? std::vector<Stop>{{0.0f, SystemColor::kGreen}, {0.18f, Rgb(0x8FDB3F)}, {0.36f, SystemColor::kYellow}, {0.6f, SystemColor::kOrange}, {0.8f, SystemColor::kRed}, {1.0f, SystemColor::kPurple}}
-        : mode == 4 ? std::vector<Stop>{{0.0f, Rgb(0x30B14C)}, {0.25f, Rgb(0x35B0C4)}, {0.7f, SystemColor::kBlue}, {1.0f, Rgb(0xB26BFF)}}
-        : mode == 5 ? std::vector<Stop>{{0.0f, White(1)}}
+        which == 2   ? std::vector<Stop>{{0.0f, kWindTeal}}
+        : which == 3 ? std::vector<Stop>{{0.0f, SystemColor::kGreen}, {0.18f, Rgb(0x8FDB3F)}, {0.36f, SystemColor::kYellow}, {0.6f, SystemColor::kOrange}, {0.8f, SystemColor::kRed}, {1.0f, SystemColor::kPurple}}
+        : which == 4 ? std::vector<Stop>{{0.0f, Rgb(0x30B14C)}, {0.25f, Rgb(0x35B0C4)}, {0.7f, SystemColor::kBlue}, {1.0f, Rgb(0xB26BFF)}}
+        : which == 5 ? std::vector<Stop>{{0.0f, White(1)}}
                     : std::vector<Stop>{{0.0f, SystemColor::kPurple}};
     for (size_t i = 0; i < out.colors.size(); ++i) {
         const float at = static_cast<float>(i) / (GraphShape::kColors - 1);
@@ -183,31 +182,31 @@ class CardPainter {
         const float length = LengthOf(goal);
         const std::wstring& from = c_.figureFrom;
         const bool longer = length > LengthOf(from) + 1.0f;
-        const auto movedAt = [&](float mix) { return Change::MovedAt(WaitsForUnit(mix, longer, kChangeSec)); };
+        const auto movedAt = [&](float mix) { return Change::MovedAt(WaitsForUnit(mix, longer, Change::kSec)); };
         valueCounts_ = Counts(goal, movedAt(c_.mix));
         const auto width = [&](const std::wstring& text) { return WidthOf(ui_, text, kFigurePx, kBold, true); };
         const std::wstring wholeFrom = Decimals::Whole(from), wholeTo = Decimals::Whole(goal);
         const bool wider = width(wholeTo) > width(wholeFrom) + 1.0f;
-        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, Change::MovedAt(WaitsForUnit(c_.mix + sec / kChangeSec, wider, kChangeSec))); };
+        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, Change::MovedAt(WaitsForUnit(c_.mix + sec / Change::kSec, wider, Change::kSec))); };
         if (c_.decimals->Step(from, goal, valueCounts_, width, wholeAt)) {
             valueCounts_ = true;
             c_.figure = wholeAt(0.0f) + c_.decimals->Now();
             c_.unit->Step(length, [&](float sec) { return c_.decimals->LengthAt(sec, width(wholeAt(sec)), width); });
         } else if (changing_ && !valueCounts_) c_.unit->Put(length);
-        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figureFrom, goal, movedAt(c_.mix + sec / kChangeSec))) : length; });
+        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figureFrom, goal, movedAt(c_.mix + sec / Change::kSec))) : length; });
         glides_ = valueCounts_ || (!changing_ && c_.unit->Comes() < 1.0f);
     }
 
     // What it is now: the name and the large value at the left, and what goes with them under the switch.
-    void DrawNow(int mode, float alpha) {
-        if (alpha <= 0.003f && !(valueCounts_ && mode == c_.mode)) return;
-        const Card::Detail* detail = mode > 0 ? &v_.details[mode - 1] : nullptr;
+    void DrawNow(int which, float alpha) {
+        if (alpha <= 0.003f && !(valueCounts_ && which == c_.mode)) return;
+        const Card::Detail* detail = which > 0 ? &v_.details[which - 1] : nullptr;
         Text(ui_, detail ? detail->name : v_.city, 15, kBold, D2D1::RectF(left_, top_, right_ - S(switchWidth_), top_ + S(20)), White(alpha));
         const std::wstring& value = detail ? detail->value : v_.temp;
         const size_t end = NumberEnd(value);
         const std::wstring sign = end ? value.substr(end) : std::wstring();
-        const float unitAlpha = !glides_ ? alpha : mode == c_.mode ? c_.unit->Comes() : c_.unit->Goes(), start = left_ - S(2);
-        const float unit = mode == c_.mode ? c_.unit->At() : c_.unit->Before();
+        const float unitAlpha = !glides_ ? alpha : which == c_.mode ? c_.unit->Comes() : c_.unit->Goes(), start = left_ - S(2);
+        const float unit = which == c_.mode ? c_.unit->At() : c_.unit->Before();
         const auto figure = [&](const std::wstring& text, float at, float a) {
             Text(ui_, text, kFigurePx, kBold, D2D1::RectF(at, top_ + S(6), right_, top_ + S(80)), White(a), DWRITE_TEXT_ALIGNMENT_LEADING,
                  DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);   // digits of one width, so it doesn't wobble as it counts
@@ -215,7 +214,7 @@ class CardPainter {
         if (!glides_) {
             figure(value, start, alpha);
         } else {
-            if (mode == c_.mode) {
+            if (which == c_.mode) {
                 // On its way a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
                 // narrower then, so it stays clear of the unit.
                 const bool apart = c_.decimals->Apart();
@@ -274,28 +273,28 @@ class CardPainter {
     }
 
     // From the wind on, the hours have their number in the same place.
-    std::wstring FigureOf(const HourView& h, int mode) const {
-        if (mode < 2 || h.event) return {};
-        if (mode > 2) return h.readings[mode - 3].text;
-        return h.windKmph >= 0 ? std::to_wstring(static_cast<int>(std::lround(h.windKmph * (v_.imperial ? 0.621371 : 1.0)))) : std::wstring();
+    std::wstring FigureOf(const HourView& h, int which) const {
+        if (which < 2 || h.event) return {};
+        if (which > 2) return h.readings[which - 3].text;
+        return h.windKmph >= 0 ? std::to_wstring(static_cast<int>(std::lround(h.windKmph * (v_.imperial ? kMilesPerKm : 1.0)))) : std::wstring();
     }
     struct Column { float left, right, middle; };
     Column ColumnOf(size_t i) const {
         const float width = (right_ - left_) / static_cast<float>(hours_.size()), from = left_ + width * static_cast<float>(i);
         return {from, from + width, (from + from + width) * 0.5f};
     }
-    void DrawHours(int mode, float alpha) {
-        if (alpha <= 0.003f && mode != c_.mode) return;   // the current mode always draws the times
+    void DrawHours(int which, float alpha) {
+        if (alpha <= 0.003f && which != c_.mode) return;   // the current mode always draws the times
         for (size_t i = 0; i < hours_.size(); ++i) {
             const HourView& h = hours_[i];
             const Column at = ColumnOf(i);
             // The times are the same in every mode, so they stay put while the rest crossfades. Twice they would seem to glow.
-            if (mode == c_.mode) InColumn(at, h.time, 11.5f, 0, 15, SystemColor::kSecondaryLabel);
+            if (which == c_.mode) InColumn(at, h.time, 11.5f, 0, 15, SystemColor::kSecondaryLabel);
             if (h.event) continue;   // DrawEvents
-            if (mode == 0) DrawHourWeather(h, at, alpha);
-            if (mode == 1) DrawHourRain(i, at, alpha);
+            if (which == 0) DrawHourWeather(h, at, alpha);
+            if (which == 1) DrawHourRain(i, at, alpha);
         }
-        ID2D1SolidColorBrush* line = mode >= 3 && !hours_.empty() ? ui_.Color(White(Fill::kLine * alpha)) : nullptr;
+        ID2D1SolidColorBrush* line = which >= 3 && !hours_.empty() ? ui_.Color(White(Fill::kLine * alpha)) : nullptr;
         for (int k = 0; line && k <= 2; ++k) {
             const float y = rowTop_ + S(70) - S(29) * static_cast<float>(k) * 0.5f;
             ui_.rt->FillRectangle(D2D1::RectF(left_, y - S(0.35f), right_, y + S(0.35f)), line);
@@ -371,7 +370,7 @@ class CardPainter {
         if (c_.mode == 1) {
             if (ReduceMotion()) full = level;
             else if (changing_ && alpha <= 0.003f) full = 0.0f;   // out of sight still
-            else full.To(level, 0.55f);
+            else full.To(level, Springs::kLevel);
         }
         const bool snow = h.chanceSnow > std::max(h.chanceRain, 0);
         const D2D1_COLOR_F tint = snow ? White(1) : kRainBlue;

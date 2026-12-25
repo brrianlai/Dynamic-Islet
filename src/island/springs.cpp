@@ -46,19 +46,24 @@ class IslandSprings {
     bool Step(float dt) {
         dt = std::clamp(dt, 0.0f, 0.050f) * MotionSpeed();   // real time: a fast frame must not step the springs further
         if (ReduceMotion()) {
-            for (SpringValue* s : {&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centred_}) s->Reset(s->target);
+            for (SpringValue* s : {&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centred_, &asideX_, &asideY_}) s->Reset(s->target);
         }
         for (SpringValue* s : {&width_, &height_}) {
             const bool growing = s->target > s->value;
-            s->StepSpring(dt, growing ? Springs::kGrow.response : kShrink.response, growing ? Springs::kGrow.damping : kShrink.damping);
+            s->StepSpring(dt, growing ? Springs::kGrow.response : Springs::kShrink.response, growing ? Springs::kGrow.damping : Springs::kShrink.damping);
             if (s->value < 0.0f) s->value = s->velocity = 0.0f;
         }
         for (SpringValue* s : {&moreW_, &moreH_}) s->StepSpring(dt, 0.40f, 0.94f);
-        behind_.StepSpring(dt, kShrink.response, kShrink.damping);
-        centred_.StepSpring(dt, kShrink.response, 1.0f);
-        drop_.StepSpring(dt, 0.32f, 0.55f);
+        behind_.StepSpring(dt, Springs::kShrink.response, Springs::kShrink.damping);
+        centred_.StepSpring(dt, Springs::kShrink.response, 1.0f);
+        drop_.StepSpring(dt, Springs::kPush.response, Springs::kPush.damping);
+        for (SpringValue* s : {&asideX_, &asideY_}) {
+            s->StepSpring(dt, Springs::kMove.response, Springs::kMove.damping);
+            // It goes by whole pixels: on the last one, and slow, there is nothing more to see.
+            if (std::fabs(s->target - s->value) < 0.5f && std::fabs(s->velocity) < 10.0f) s->Reset(s->target);
+        }
         // Out of the way of an opening island it is quick. A wide alert that has had its time takes longer to go in.
-        out_.StepSpring(dt, sideWanted_ ? 0.46f : opening_ ? 0.20f : 0.32f, sideWanted_ ? 0.78f : 1.0f);
+        out_.StepSpring(dt, sideWanted_ ? Springs::kSidePill.response : opening_ ? 0.20f : 0.32f, sideWanted_ ? Springs::kSidePill.damping : 1.0f);
         if (!sideWanted_ && out_.value < 0.001f) {   // any sooner and the last of its width goes in one step
             out_.Reset(0.0f);
             side_.reset();
@@ -79,16 +84,23 @@ class IslandSprings {
     // Something arrives: a push of a few pixels, which it comes back from. `way`: 1 down, -1 up. Pushed again meanwhile, it
     // goes on from where it is.
     void Bounce(float way) {
-        constexpr float kPush = 150.0f;   // px a second, for some 4 px
+        constexpr float kPush = 170.0f;   // px a second, for some 4 px
         drop_.velocity = way * std::max(way * drop_.velocity, kPush);
     }
+    // How far it is to be from its place on the screen, in px. It glides there, or is there at once if nobody sees it.
+    void MoveAside(POINT to, bool atOnce) {
+        asideX_.target = static_cast<float>(to.x);
+        asideY_.target = static_cast<float>(to.y);
+        if (atOnce || Gone()) asideX_.Reset(asideX_.target), asideY_.Reset(asideY_.target);
+    }
+    POINT Aside() const { return {std::lround(asideX_.value), std::lround(asideY_.value)}; }   // whole pixels: the window itself moves
     // From nothing: at the start, and after being hidden.
     void Bloom() {
         width_.Reset(0.0f);
         height_.Reset(0.0f);
         out_.Reset(0.0f);
     }
-    bool Moving() const { return Moving(width_, 0.01f) || Moving(height_, 0.01f) || Moving(moreW_, 0.01f) || Moving(moreH_, 0.01f) || Moving(drop_, 0.01f) || Moving(behind_, 0.01f) || Moving(centred_, 0.001f) || out_.value != out_.target; }
+    bool Moving() const { return Moving(width_, 0.01f) || Moving(height_, 0.01f) || Moving(moreW_, 0.01f) || Moving(moreH_, 0.01f) || Moving(drop_, 0.01f) || Moving(behind_, 0.01f) || Moving(centred_, 0.001f) || Moving(asideX_, 0.01f) || Moving(asideY_, 0.01f) || out_.value != out_.target; }
     bool Gone() const { return width_.value < 0.5f && height_.value < 0.5f && std::fabs(width_.velocity) < 0.5f && std::fabs(height_.velocity) < 0.5f; }
     D2D1_SIZE_F Size() const { return {width_.value, height_.value}; }
     float Drop() const { return drop_.value; }                        // how far the push has it from its place, down
@@ -101,9 +113,8 @@ class IslandSprings {
     }
 
    private:
-    static constexpr Spring kShrink{0.36f, 0.94f};
     static bool Moving(const SpringValue& s, float by) { return std::fabs(s.velocity) > by || std::fabs(s.target - s.value) > by; }
-    SpringValue width_, height_, out_, drop_;
+    SpringValue width_, height_, out_, drop_, asideX_, asideY_;
     SpringValue moreW_, moreH_;   // how much larger the small pill still is than what it shows now
     bool opening_ = false;
     std::optional<Activity> side_;

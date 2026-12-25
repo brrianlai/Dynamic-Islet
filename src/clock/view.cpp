@@ -25,7 +25,7 @@ class View {
             r.cap = px * core_.CapMetricsFor(f).cap;   // cap / figure height
             f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
             f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-            if (FAILED(core_.dwriteFactory_->CreateTextLayout(s.c_str(), UINT32(s.size()), f, 4096.0f, 400.0f, &r.layout)))
+            if (FAILED(core_.dwriteFactory_->CreateTextLayout(s.c_str(), UINT32(s.size()), f, TextCache::kNoEnd, 400.0f, &r.layout)))
                 return r;
             r.layout->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             DWRITE_TEXT_METRICS tm{};
@@ -94,10 +94,8 @@ class View {
             SYSTEMTIME there = {};
             if (!TimeInZone(zone.id, &there)) continue;
             const auto minutes = [](SYSTEMTIME t) {
-                FILETIME f{};
                 t.wSecond = t.wMilliseconds = 0;
-                SystemTimeToFileTime(&t, &f);
-                return (static_cast<int64_t>(f.dwHighDateTime) << 32 | f.dwLowDateTime) / 600000000LL;
+                return TicksOf(t) / kTicksPerMinute;
             };
             const int64_t ahead = minutes(there) - minutes(local), away = std::abs(ahead);
             std::wstring offset = ahead == 0 ? L"" : std::format(L"{}{}h", ahead < 0 ? L"\u2212" : L"+", away / 60);

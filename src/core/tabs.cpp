@@ -3,6 +3,8 @@
 // One list, in the user's order, says which tabs exist right now. The renderer, the
 // wheel handler and the hit tests all read it, so they can never disagree.
 
+constexpr const wchar_t* kLastTabKey = L"LastTab";   // kept for the next start
+
 // "clock, media, weather" -> those first, then every tab left out, in the usual order.
 std::array<int, kTabCount> ParseTabOrder(std::wstring_view text) {
     std::array<int, kTabCount> order{};
@@ -82,7 +84,7 @@ void NoteIslandOpen() {
     g_store.tabs.forgotten = false;
 }
 // While the island is closed: picks the tab it will open on. That is the last one used, until it has been closed for
-// Behavior.RememberTab minutes; then the player, which gives way to the clock when there is no music or it has
+// Tabs.Remember minutes; then the player, which gives way to the clock when there is no music or it has
 // been paused for a while, unless the user went to it since. True when the last tab has just been forgotten.
 bool SettleClosedTab(const Settings& settings, double now) {
     auto& t = g_store.tabs;
@@ -105,13 +107,13 @@ bool SettleClosedTab(const Settings& settings, double now) {
     // Kept for the next start too.
     static int s_saved = -1;
     const int keep = t.playerSetAside ? static_cast<int>(Tab::Media) : t.current.Value();
-    if (std::exchange(s_saved, keep) != keep) Wh_SetIntValue(L"LastTab", keep);
+    if (std::exchange(s_saved, keep) != keep) Wh_SetIntValue(kLastTabKey, keep);
     return forget;
 }
 // At the start. Only "Always" outlives a restart.
 void LoadLastTab(const Settings& settings) {
     const int first = static_cast<int>(Tab::Media);
-    const int tab = settings.rememberTabMin < 0 ? Wh_GetIntValue(L"LastTab", first) : first;
+    const int tab = settings.rememberTabMin < 0 ? Wh_GetIntValue(kLastTabKey, first) : first;
     g_store.tabs.current = tab >= 0 && tab < kTabCount ? tab : first;
 }
 
@@ -136,6 +138,6 @@ void StepIdleTab(int direction, bool passing = false) {
     if (next < 0 || next >= static_cast<int>(tabs.size())) {
         return;
     }
+    g_store.keys.on = Spot{};   // its button stays behind
     GoToTab(tabs[next]);
 }
-

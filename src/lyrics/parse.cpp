@@ -25,18 +25,12 @@ std::optional<int64_t> TakeTime(std::wstring_view& line) {
     return parts[0] * 60000 + parts[1] * 1000 + fraction;
 }
 
-std::wstring_view Trimmed(std::wstring_view text) {
-    const auto space = [](wchar_t c) { return c == L' ' || c == L'\t' || c == L'\r'; };
-    while (!text.empty() && space(text.front())) text.remove_prefix(1);
-    while (!text.empty() && space(text.back())) text.remove_suffix(1);
-    return text;
-}
 
 // "[00:12.00] words", one to a line. A line that comes back can have several times in front.
 std::vector<LyricsLine> ParseSyncedLyrics(const std::wstring& text) {
     std::vector<LyricsLine> lines;
     for (const auto part : std::views::split(text, L'\n')) {
-        std::wstring_view line = Trimmed({part.begin(), part.end()});
+        std::wstring_view line = Trimmed(std::wstring_view(part.begin(), part.end()));
         std::vector<int64_t> times;
         while (const auto time = TakeTime(line)) times.push_back(*time);
         for (const int64_t time : times) lines.push_back({.timeMs = time, .text = std::wstring(Trimmed(line))});
@@ -203,7 +197,7 @@ std::vector<LyricsLine> ParseLyricsFile(const std::wstring& file) {
 std::vector<LyricsLine> ParsePlainLyrics(const std::wstring& text) {
     std::vector<LyricsLine> lines;
     for (const auto part : std::views::split(text, L'\n')) {
-        const std::wstring_view line = Trimmed({part.begin(), part.end()});
+        const std::wstring_view line = Trimmed(std::wstring_view(part.begin(), part.end()));
         if (!line.empty()) lines.push_back({.timeMs = -1, .text = std::wstring(line)});
     }
     return lines;

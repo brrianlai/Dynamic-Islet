@@ -18,7 +18,7 @@ void FoldTimeline(AppState& app, Media::Polled& poll) {
     next.lastUpdatedTicks = poll.tick;
 
     const int64_t reported = next.positionTicks;
-    const auto since = [&poll](int64_t tick, double rate) { return static_cast<int64_t>(static_cast<double>(poll.tick - tick) * 10000.0 * rate); };
+    const auto since = [&poll](int64_t tick, double rate) { return static_cast<int64_t>(static_cast<double>(poll.tick - tick) * kTicksPerMs * rate); };
     const int64_t predicted = cur.positionTicks + since(cur.lastUpdatedTicks, cur.rate);
     const bool sameSong = SameTrack(cur, next) && cur.playing.reported == next.playing.reported && cur.endTicks == next.endTicks, sameClock = sameSong && cur.rate == next.rate;
     const bool sameReport = poll.stamp == core.stamp && poll.rawPosition == core.rawPosition;

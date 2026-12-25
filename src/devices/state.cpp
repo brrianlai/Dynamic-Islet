@@ -19,9 +19,10 @@ struct DevicesRead {
     std::optional<std::wstring> bluetoothName;   // empty: not looked up this time
     std::vector<AudioOutput> outputs, inputs;
 };
-struct ToggleClicked { int index = 0; };         // 0 Wi-Fi, 1 Bluetooth, 2 microphone
+enum class Toggle { Wifi, Bluetooth, Microphone, Output, Input };
+struct ToggleClicked { Toggle which{}; };        // one of the first three
 struct SoundDevicePicked { bool input = false; std::wstring id; };
-struct ToggleRefused { int index = 0; };         // Windows said no. 3 is the output and 4 the input
+struct ToggleRefused { Toggle which{}; };        // Windows said no
 struct BrightnessReported { int level = 0; };
 struct BrightnessDragged { int level = 0; bool done = false; };
 using Event = std::variant<DevicesRead, ToggleClicked, SoundDevicePicked, ToggleRefused, BrightnessReported, BrightnessDragged>;

@@ -41,6 +41,7 @@ struct State {
     std::wstring matchedTitle;
     std::wstring matchedArtist;
     LyricsLines lines;
+    std::wstring Song() const { return matchedArtist + L"|" + matchedTitle; }   // whose they are, as one text
 };
 
 struct LyricsChanged { State lyrics; };   // counts only while matchedTitle / matchedArtist still play

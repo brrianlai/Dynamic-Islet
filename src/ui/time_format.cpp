@@ -17,22 +17,16 @@ bool TimeInZone(const std::wstring& zoneId, SYSTEMTIME* out) {
         for (DWORD i = 0; !zone.known && EnumDynamicTimeZoneInformation(i, &zone.rules) == ERROR_SUCCESS; ++i) zone.known = _wcsicmp(zone.rules.TimeZoneKeyName, zoneId.c_str()) == 0;
     }
     if (!zone.known) return false;
-    const auto ticks = [](const SYSTEMTIME& t) {
-        FILETIME f{};
-        SystemTimeToFileTime(&t, &f);
-        return static_cast<int64_t>(f.dwHighDateTime) << 32 | f.dwLowDateTime;
-    };
     SYSTEMTIME utc;
     GetSystemTime(&utc);
-    const int64_t now = ticks(utc), minute = now / 600000000LL;
+    const int64_t now = TicksOf(utc), minute = now / kTicksPerMinute;
     if (minute != zone.minute) {
         SYSTEMTIME there;
         if (!SystemTimeToTzSpecificLocalTimeEx(&zone.rules, &utc, &there)) return false;
         zone.minute = minute;
-        zone.ahead = ticks(there) - now;
+        zone.ahead = TicksOf(there) - now;
     }
-    const int64_t then = now + zone.ahead;
-    const FILETIME f{static_cast<DWORD>(then), static_cast<DWORD>(then >> 32)};
+    const FILETIME f = FileTimeOf(now + zone.ahead);
     return FileTimeToSystemTime(&f, out) != FALSE;
 }
 
@@ -94,9 +88,7 @@ std::wstring FormatIslandTime(const SYSTEMTIME& local, bool followSystem, bool u
         const size_t at = t.find(marker);
         if (at != std::wstring::npos) t.erase(at, wcslen(marker));
     }
-    while (!t.empty() && iswspace(t.back())) t.pop_back();
-    while (!t.empty() && iswspace(t.front())) t.erase(0, 1);
-    return t;
+    return std::wstring(Trimmed(t));
 }
 // The time on the collapsed island, and on the clock tab.
 std::wstring CollapsedTime(const SYSTEMTIME& local, const struct Settings& s);
@@ -109,9 +101,7 @@ std::wstring Capitals(const std::wstring& text) {
     return length > 0 ? capitals : text;
 }
 
-// Formats the date. A custom pattern is passed straight to Windows, which
-// already supports yyyy / MM / dd / MMM / MMMM / ddd / dddd and prints anything
-// else literally, so CJK patterns such as yyyy年MM月dd日 work as typed.
+// A custom pattern goes to Windows as it was typed.
 std::wstring FormatIslandDate(const SYSTEMTIME& local, const std::wstring& customFormat,
                               const wchar_t* fallbackPattern) {
     wchar_t buffer[128] = {};
@@ -131,7 +121,6 @@ std::wstring FormatIslandDate(const SYSTEMTIME& local, const std::wstring& custo
     }
     return std::wstring();
 }
-
 
 // The day a week starts on, 0 = Sunday: the Clock.FirstDayOfWeek setting, or Windows' own.
 int FirstWeekday(const Settings& settings) {

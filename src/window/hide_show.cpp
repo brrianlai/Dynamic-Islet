@@ -4,7 +4,7 @@
 void ApplyHideShowHotkey() {
     if (!g_hwnd) return;
     if (std::exchange(g_hotkeyRegistered, false)) UnregisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY);
-    if (const auto settings = CurrentSettings(); settings->hideShowHotkeyEnabled) {
+    if (const auto settings = CurrentSettings(); settings->hideShowModifiers != 0) {
         g_hotkeyRegistered = RegisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY, settings->hideShowModifiers, settings->hideShowVk);
         if (!g_hotkeyRegistered) Wh_Log(L"Failed to register hide/show hotkey (error %lu).", GetLastError());
     }

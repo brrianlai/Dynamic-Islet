@@ -5,18 +5,32 @@ HMONITOR PrimaryMonitor() { return MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRI
 // @testing
 std::optional<POINT> g_pretendPointer;   // the tests have a desktop, but no mouse on it. Window thread
 std::optional<DWORD> g_pretendInput;       // when a key or the mouse was last used: whoever runs the tests may be typing
-bool g_pretendTwoScreens = false;   // the halves of the primary one, as 1 and 2: most PCs that run the tests have one
+// Parts of the primary one that count as screens, from 1 on: most PCs that run the tests have one.
+struct Pretended { RECT work; float scale = 1.0f; };
+std::vector<Pretended> g_pretendScreens;
 HMONITOR PretendScreen(int which) { return reinterpret_cast<HMONITOR>(static_cast<INT_PTR>(which)); }
+const Pretended* PretendedAt(HMONITOR monitor) {
+    const auto which = reinterpret_cast<uintptr_t>(monitor);
+    return which >= 1 && which <= g_pretendScreens.size() ? &g_pretendScreens[which - 1] : nullptr;
+}
+RECT PrimaryWorkRect() {
+    MONITORINFO info = {.cbSize = sizeof(info)};
+    GetMonitorInfoW(PrimaryMonitor(), &info);
+    return info.rcWork;
+}
+// Its halves.
+std::vector<Pretended> TwoScreens() {
+    const RECT all = PrimaryWorkRect();
+    const LONG middle = (all.left + all.right) / 2;
+    return {{{all.left, all.top, middle, all.bottom}}, {{middle, all.top, all.right, all.bottom}}};
+}
 // @end testing
 // False for one that is no longer there.
 bool ScreenOf(HMONITOR monitor, MONITORINFO& info) {
     info = {.cbSize = sizeof(info)};
     // @testing
-    if (g_pretendTwoScreens && (monitor == PretendScreen(1) || monitor == PretendScreen(2))) {
-        GetMonitorInfoW(PrimaryMonitor(), &info);
-        const LONG middle = (info.rcWork.left + info.rcWork.right) / 2;
-        (monitor == PretendScreen(1) ? info.rcWork.right : info.rcWork.left) = middle;
-        info.rcMonitor = info.rcWork;
+    if (const Pretended* screen = PretendedAt(monitor)) {
+        info.rcMonitor = info.rcWork = screen->work;
         return true;
     }
     // @end testing
@@ -26,7 +40,11 @@ bool ScreenOf(HMONITOR monitor, MONITORINFO& info) {
 // All of them, in the order the setting counts them: Display 1 is the first.
 std::vector<HMONITOR> Screens() {
     // @testing
-    if (g_pretendTwoScreens) return {PretendScreen(1), PretendScreen(2)};
+    if (!g_pretendScreens.empty()) {
+        std::vector<HMONITOR> pretended;
+        for (size_t i = 1; i <= g_pretendScreens.size(); ++i) pretended.push_back(PretendScreen(static_cast<int>(i)));
+        return pretended;
+    }
     // @end testing
     std::vector<HMONITOR> all;
     EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM to) CALLBACK -> BOOL {
@@ -38,7 +56,7 @@ std::vector<HMONITOR> Screens() {
 // What a screen goes by from one start to the next, whatever its number is by then. Empty if Windows doesn't say.
 std::wstring ScreenId(HMONITOR monitor) {
     // @testing
-    if (g_pretendTwoScreens) return monitor == PretendScreen(1) ? L"pretend 1" : L"pretend 2";
+    if (PretendedAt(monitor)) return std::format(L"pretend {}", reinterpret_cast<uintptr_t>(monitor));
     // @end testing
     MONITORINFOEXW info = {};
     info.cbSize = sizeof(info);
@@ -93,15 +111,15 @@ HMONITOR GetAnchorMonitorFor(const Settings& settings) {
         // Something on the island is held: it stays where it is until that is let go of, wherever the pointer slips to.
         if (const HMONITOR last = g_followed; last && g_hwnd && GetCapture() == g_hwnd) return last;
         POINT pointer = {};
-        GetCursorPos(&pointer);
+        const bool known = GetCursorPos(&pointer) != FALSE;   // not on the lock screen
         // @testing
         if (g_pretendPointer) pointer = *g_pretendPointer;
-        if (g_pretendTwoScreens) {
-            MONITORINFO right;
-            ScreenOf(PretendScreen(2), right);
-            return g_followed = PretendScreen(pointer.x >= right.rcWork.left ? 2 : 1);
+        for (size_t i = g_pretendScreens.size(); i > 0; --i) {
+            if (i == 1 || PtInRect(&g_pretendScreens[i - 1].work, pointer)) return g_followed = PretendScreen(static_cast<int>(i));
         }
         // @end testing
+        MONITORINFO there = {.cbSize = sizeof(there)};
+        if (const HMONITOR last = g_followed; !known && last && GetMonitorInfoW(last, &there)) return last;   // unless it was unplugged
         return g_followed = MonitorFromPoint(pointer, MONITOR_DEFAULTTONEAREST);
     }
     if (settings.showOn.empty() ? settings.targetMonitor == 0 : settings.showOn == ShowOn::kPrimary) return PrimaryMonitor();
@@ -127,6 +145,9 @@ RECT GetAnchorWorkRect() {
 
 // Windows' scaling: 1.5 for 150 %.
 float GetMonitorDpiScale(HMONITOR monitor) {
+    // @testing
+    if (const Pretended* screen = PretendedAt(monitor)) return screen->scale;
+    // @end testing
     UINT across = 96, down = 96;
     GetDpiForMonitor(monitor ? monitor : PrimaryMonitor(), MDT_EFFECTIVE_DPI, &across, &down);
     return static_cast<float>(across) / 96.0f;

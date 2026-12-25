@@ -14,7 +14,7 @@ class TabStrip {
     void Draw(int tabIdx, const std::vector<Tab>& tabs, D2D1_RECT_F rect, DrawFn&& drawTab) {
         const int count = static_cast<int>(tabs.size());
         if (count <= 0) return Reset();
-        tabIdx = ClampInt(tabIdx, 0, count - 1);
+        tabIdx = std::clamp(tabIdx, 0, count - 1);
         TurnTo(tabIdx, tabs);
         canvas_.tabAnimating_ = tabPos_.Moving();
         if (!canvas_.tabAnimating_) {
@@ -59,20 +59,20 @@ class TabStrip {
         const bool here = dotsSeen_.Here();
         if (!here || tabPos_.Moving() || hide) dotsWokenAt_ = now;   // just opened, or on the way to another page
         if (!here) dotCount_ = static_cast<float>(tabCount);
-        dotCount_.To(static_cast<float>(tabCount), Springs::kSlide.response, 1.0f);
+        dotCount_.To(static_cast<float>(tabCount), Springs::kMark);
         const bool awake = now - dotsWokenAt_ < kDotsRestSec;
         if (awake && !hide) DrawAgainAt(dotsWokenAt_ + kDotsRestSec);
-        if (dotsShown_.To(awake && !hide ? 1.0f : 0.0f, awake ? 0.30f : 0.70f) < 0.01f) return;
-        constexpr float kDotR = 2.25f;     // 4.5 px dots
-        constexpr float kPitch = 8.5f;     // centre to centre
+        if (dotsShown_.To(awake && !hide ? 1.0f : 0.0f, awake ? Springs::kChange : Springs::kRest) < 0.01f) return;
+        constexpr float kDotR = 2.25f;
+        constexpr float kPitch = 8.5f;
         constexpr float kEdgeInset = 9.0f; // dot centre from the island edge
         const float dotX = rect.right - kEdgeInset;
         const float startY = (rect.top + rect.bottom) * 0.5f - kPitch * (dotCount_ - 1.0f) * 0.5f;
         const int left = standIn_ == kNone ? kNone : FindTab(tabs_, leaving_);
         for (int i = 0; static_cast<float>(i) < dotCount_; ++i) {
             const int place = standIn_ == kNone || i == goal_ ? i : i == left ? standIn_ : kNone;
-            const float onPage = SmoothStep01(Clamp(1.0f - std::fabs(tabPos_ - static_cast<float>(place)), 0.0f, 1.0f));
-            const float a = (0.30f + 0.70f * onPage) * Clamp(dotsShown_, 0.0f, 1.0f) * std::min(1.0f, dotCount_ - static_cast<float>(i));
+            const float onPage = SmoothStep01(std::clamp(1.0f - std::fabs(tabPos_ - static_cast<float>(place)), 0.0f, 1.0f));
+            const float a = (0.30f + 0.70f * onPage) * std::clamp<float>(dotsShown_, 0.0f, 1.0f) * std::min(1.0f, dotCount_ - static_cast<float>(i));
             canvas_.FillCircle(D2D1::Point2F(dotX, startY + kPitch * static_cast<float>(i)), kDotR, IslandUI::White(a));
         }
     }
@@ -145,7 +145,7 @@ class TabStrip {
     int          goal_ = 0;             // the tab it is on its way to
     int          standIn_ = kNone;      // during a jump: the place where the tab it leaves is drawn,
     Tab          leaving_ = Tab::Clock; // and that tab
-    Tab TabAt(int place) const { return place == standIn_ ? leaving_ : tabs_[ClampInt(place, 0, static_cast<int>(tabs_.size()) - 1)]; }
+    Tab TabAt(int place) const { return place == standIn_ ? leaving_ : tabs_[std::clamp(place, 0, static_cast<int>(tabs_.size()) - 1)]; }
     ComPtr<ID2D1Layer> tabLayer_;       // reused layer for the tab fade
     Canvas& canvas_;
 };

@@ -33,7 +33,7 @@ class LiveView : ToolPart {
             const TimerState& t = tools.timer;
             const float left01 = t.phase == TimerState::Phase::Idle ? 0.0f : t.total.count() > 0 ? static_cast<float>(t.Remaining(tnow).count()) / t.total.count() : 0.0f;
             kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, 1.0f, SystemColor::A(orange, Tint::kTrack));
-            kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, Clamp(left01, 0.0f, 1.0f), SystemColor::A(orange, 1.0f - 0.52f * paused));
+            kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, std::clamp(left01, 0.0f, 1.0f), SystemColor::A(orange, 1.0f - 0.52f * paused));
             if (paused > 0.01f) {
                 kit_.Icon(FluentGlyphs::kPause, D2D1::Point2F(left, cy), 10.0f * (0.6f + 0.4f * paused), SystemColor::A(orange, paused));
             }
@@ -83,7 +83,7 @@ class LiveView : ToolPart {
         const float smallW = kit_.WidthOfTime(ui, text, a.px, tabular), bigW = kit_.WidthOfTime(ui, text, b.px, tabular);
         const float px = along(a.px, b.px) * scale, w = along(smallW, bigW) * scale;
         const float x = along(a.left, b.left), y = std::min(along(a.middle, b.middle), floor - 0.36f * px - 11.0f * scale);
-        const D2D1_COLOR_F color = kit_.Between(a.color, b.color, Clamp(way, 0.0f, 1.0f));
+        const D2D1_COLOR_F color = IslandUI::Mix(a.color, b.color, std::clamp(way, 0.0f, 1.0f));
 
         D2D1_MATRIX_3X2_F old;
         core_.target_->GetTransform(&old);
@@ -108,7 +108,7 @@ class LiveView : ToolPart {
         IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
         const float age = MotionSince(tools.alertShownAt, now);
         if (age < 1.2f) KeepAnimating();
-        const float appear = SmoothStep01(Clamp(age / 0.2f, 0.0f, 1.0f));
+        const float appear = FadeIn(age, Fades::kIn);
         const float cy = (rect.top + rect.bottom) * 0.5f;
 
         const D2D1_COLOR_F tint = SystemColor::kOrange;

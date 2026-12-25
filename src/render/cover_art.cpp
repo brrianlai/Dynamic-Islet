@@ -8,15 +8,12 @@ class CoverArt {
         // art was decoded), and falls back to a neutral cyan with nothing playing.
         const auto [targetAccent, targetAccent2] = state.media->art ? state.media->art->colours : CoverColours{};
 
-        // The accent eases toward the target exponentially (~125 ms half-life).
-        // The first frame snaps, so startup doesn't fade
-        // in from the default color.
+        // They ease over to the new cover's. The first ones are simply there, so nothing fades in from the default at the start.
         if (!accentKnown_) {
             currentAccent_ = targetAccent;
             currentAccent2_ = targetAccent2;
             accentKnown_ = true;
         } else {
-            // k = 1 - exp(-dt / tau), tau = 0.18 s: 95% of the way in ~0.55 s
             const float k = 1.0f - static_cast<float>(std::exp(-g_frame.dt / 0.18));
             currentAccent_.r += (targetAccent.r - currentAccent_.r) * k;
             currentAccent_.g += (targetAccent.g - currentAccent_.g) * k;
@@ -27,11 +24,7 @@ class CoverArt {
             currentAccent2_.b += (targetAccent2.b - currentAccent2_.b) * k;
             currentAccent2_.a = 1.0f;
 
-            // The fade only moves when a frame is drawn, and the island stops
-            // drawing once nothing else changes. Without this, a cover that
-            // arrived while the island was otherwise still left the colours
-            // stuck partway (skipping tracks redraws enough to hide it). Keep
-            // drawing until the colours arrive, then land on them exactly.
+            // The fade only moves when a frame is drawn, so keep drawing until the colours arrive.
             auto apart = [](const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) {
                 return std::fabs(a.r - b.r) + std::fabs(a.g - b.g) + std::fabs(a.b - b.b) > 0.006f;
             };
@@ -115,8 +108,8 @@ class CoverArt {
         for (const CoverStack::Layer& layer : covers_.Layers()) {
             const float el = MotionSince(layer.at, now);
             const bool arriving = el < static_cast<float>(CoverStack::kArriveSec);
-            const float alpha = arriving ? SmoothStep01(el / 0.32f) : 1.0f;
-            const float zoom = arriving ? 0.90f + 0.10f * SpringCurve(std::max(el, 0.0f), 0.5f, 0.78f) : 1.0f;
+            const float alpha = arriving ? FadeIn(el, Fades::kCover) : 1.0f;
+            const float zoom = arriving ? 0.90f + 0.10f * SpringCurve(std::max(el, 0.0f), Springs::kArrive) : 1.0f;
             if (alpha <= 0.0f) continue;
             canvas_.target_->SetTransform(D2D1::Matrix3x2F::Scale(zoom, zoom, mid) * old);
             auto fill = [&](ID2D1Brush* brush) {
@@ -201,9 +194,9 @@ class CoverArt {
             const auto it = badgeImages_.find(layers[i].id);
             if (it == badgeImages_.end()) continue;
             const float in = MotionSince(layers[i].at, now);
-            const float out = i + 1 < layers.size() ? SmoothStep01(MotionSince(layers[i + 1].at, now) / 0.18f) : 0.0f;
-            const float a = alpha * SmoothStep01(in / 0.20f) * (1.0f - out);
-            const float r = radius * (0.5f + 0.5f * SpringCurve(in, 0.42f, 0.68f)) * (1.0f - 0.45f * out);
+            const float out = i + 1 < layers.size() ? FadeIn(MotionSince(layers[i + 1].at, now), Fades::kOut) : 0.0f;
+            const float a = alpha * FadeIn(in, Fades::kIn) * (1.0f - out);
+            const float r = radius * (0.5f + 0.5f * SpringCurve(in, Springs::kCover)) * (1.0f - 0.45f * out);
             if (a >= 0.01f) DrawBadge(it->second, c, r, a);
         }
         std::erase_if(badgeImages_, [&](const auto& image) {
@@ -324,8 +317,8 @@ class CoverArt {
     ComPtr<ID2D1Bitmap> mediaSourceIconBitmap_;
     uint64_t mediaSourceIconGeneration_ = 0;
     // The accent colours, on their way from the last cover's to this one's (StepAccent).
-    D2D1_COLOR_F currentAccent_ = D2D1::ColorF(0x4cc9f0);
-    D2D1_COLOR_F currentAccent2_ = D2D1::ColorF(0x9b8cff);
+    D2D1_COLOR_F currentAccent_ = CoverColours{}.accent;
+    D2D1_COLOR_F currentAccent2_ = CoverColours{}.accent2;
     bool         accentKnown_ = false;
     static constexpr float kArtPausedScale = 0.86f;
     // Cover scale, 1 playing and kArtPausedScale paused. Stepped once a frame by the shared art pass, and read by
@@ -333,7 +326,7 @@ class CoverArt {
     Animated artPause_{1.0f};
     // How dark the paused cover is drawn: stronger on the small collapsed cover (morph 0) than in the card (morph 1).
     static float PausedArtDim(float scale, float morph) {
-        const float paused = Clamp((1.0f - scale) / (1.0f - kArtPausedScale), 0.0f, 1.0f);
+        const float paused = std::clamp((1.0f - scale) / (1.0f - kArtPausedScale), 0.0f, 1.0f);
         return paused * (0.45f + (0.32f - 0.45f) * morph);
     }
     Animated     artBadgeAlpha_ = 1.0f; // source badge opacity on the expanded art

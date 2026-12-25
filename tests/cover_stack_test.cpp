@@ -1,7 +1,4 @@
 // Tests for src/render/cover_stack.cpp (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 std::vector<uint64_t> Ids(const CoverStack& s) {
     std::vector<uint64_t> ids;
@@ -18,7 +15,7 @@ void TheOldCoverStaysUnderTheNewOne() {
     CHECK(!s.Show(2, 11.0));
     CHECK((Ids(s) == V{2}));
 }
-// The flicker: a poll without a cover between the two used to show the icon, then the old cover again.
+// A poll without a cover between the two shows neither the icon nor the old cover again.
 void ALateCoverShowsNothingInBetween() {
     CoverStack s;
     s.Show(1, 0.0);

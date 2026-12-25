@@ -14,12 +14,13 @@ std::shared_ptr<const Settings> CurrentSettings() {
 std::array<std::atomic<float>, kSpectrumBands> g_bands{};
 std::atomic<uint64_t> g_artGenerationCounter = 0;
 
-HWND g_hwnd = nullptr;
+std::atomic<HWND> g_hwnd = nullptr;
 HANDLE g_stopEvent = nullptr;
 HANDLE g_renderThread = nullptr;
 HANDLE g_audioThread = nullptr;
 std::atomic<bool> g_bannersEnabled{true};
 std::atomic<bool> g_respectDnd{true};
+std::atomic<bool> g_isDnDActive{false};   // Do Not Disturb is on
 std::atomic<unsigned> g_audioEndpointVersion{0};
 
 // The audio device enumerator. Made anew each time: it belongs to the COM apartment that asked for it, and it is cheap.
@@ -64,33 +65,20 @@ void NeedAudio(bool need) {
 }
 bool g_hotkeyRegistered = false;
 
-
-std::atomic<bool> g_isDnDActive = false;
-void* g_wnfDndSubscription = nullptr;
-void* g_wnfToastSubscriptions[2] = {};
-
-constexpr GUID kSubTypeIeeeFloat = {
-    0x00000003,
-    0x0000,
-    0x0010,
-    {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71},
-};
-
 double NowSeconds() {
     using clock = std::chrono::steady_clock;
     static const auto start = clock::now();
     return std::chrono::duration<double>(clock::now() - start).count();
 }
 
-float Clamp(float v, float lo, float hi) {
-    return std::max(lo, std::min(hi, v));
-}
-
 // Smoothstep easing (ease in / ease out).
 float SmoothStep01(float t) {
-    t = Clamp(t, 0.0f, 1.0f);
+    t = std::clamp(t, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
+// How much there is to see of something, `since` seconds after it began to come or go.
+float FadeIn(float since, FadeTime time) { return SmoothStep01((since - time.after) / time.sec); }
+float FadeOut(float since, FadeTime time) { return 1.0f - FadeIn(since, time); }
 
 // A text that takes the place of another: the old one leaves and the new one rises after it, or both the other way with a `way`
 // of -1. They go half as far as the letters are large, but large ones no further than kMost.
@@ -102,13 +90,9 @@ struct TextTurn {
     static TextTurn At(float since, float px, float way = 1.0f) {
         if (since >= kSec) return {};
         const float reach = Shift(std::min(0.5f * px, kMost)) * way, slid = SpringCurve(since, Springs::kSlide);
-        return {1.0f - SmoothStep01(since / 0.14f), -reach * slid, SmoothStep01((since - 0.05f) / 0.22f), reach * (1.0f - slid)};
+        return {FadeOut(since, Fades::kOut), -reach * slid, FadeIn(since, Fades::kFollow), reach * (1.0f - slid)};
     }
 };
-
-int ClampInt(int v, int lo, int hi) {
-    return std::max(lo, std::min(hi, v));
-}
 
 // What Windows said may be different: the loop looks at it again on its next turn. Any thread.
 enum Look : uint32_t { kFrontWindow = 1, kMonitors = 2, kPower = 4, kEverything = 7 };

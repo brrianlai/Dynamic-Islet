@@ -28,4 +28,3 @@ void ForEachFile(const std::wstring& pattern, Each each) {
         if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) each(found);
     } while (FindNextFileW(find.get(), &found));
 }
-

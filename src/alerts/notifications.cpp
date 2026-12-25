@@ -40,6 +40,8 @@ constexpr ULONG64 kWnfToastPublished = 0xD83063EA3BD0035ULL, kWnfNotifications =
 std::atomic<bool> g_toastEvents{false};   // Windows says when one arrives
 
 std::atomic<bool> g_dndInitialized{false};
+void* g_wnfDndSubscription = nullptr;
+void* g_wnfToastSubscriptions[2] = {};
 
 // Do Not Disturb or airplane mode has been turned on or off.
 void ShowMode(StatusKind kind, bool on) {
@@ -50,9 +52,9 @@ void ShowMode(StatusKind kind, bool on) {
 
 NTSTATUS NTAPI WnfDndCallback(
     ULONG64 stateName,
-    ULONG changeStamp,
-    void* typeId,
-    void* callbackContext,
+    ULONG,
+    void*,
+    void*,
     const void* buffer,
     ULONG bufferSize
 ) {
@@ -193,7 +195,10 @@ class NotificationWatch {
         try {
             subscription = listener.NotificationChanged(winrt::auto_revoke, [](auto const&, auto const&) { g_notificationsWake.Set(); });
             subscribed = true;
-        } catch (...) {}
+        } catch (...) {
+            static bool logged = false;
+            if (!std::exchange(logged, true) && !g_toastEvents) Wh_Log(L"Windows doesn't tell of new notifications; they are looked for every moment.");
+        }
         bool followUp = false, missed = false;   // one arrived and no event said so: don't count on them
         for (bool woken = true; g_bannersEnabled.load() && !Tasks::Stopping();) {
             missed |= co_await ReadNew(listener, woken);
@@ -294,7 +299,7 @@ class NotificationWatch {
     static Task<PixelsRef> Logo(AppDisplayInfo app) {
         BitmapPixels pixels;
         try {
-            if (app && DecodeImage(co_await ReadWinRtStreamBytes(app.GetLogo({32.0f, 32.0f})), 384, &pixels)) co_return PixelsRef(Trimmed(std::move(pixels)));
+            if (app && DecodeImage(co_await ReadWinRtStreamBytes(app.GetLogo({32.0f, 32.0f})), 384, &pixels)) co_return PixelsRef(WithoutMargins(std::move(pixels)));
         } catch (...) {}
         co_return PixelsRef();
     }

@@ -11,7 +11,7 @@ UINT HotkeyKey(const std::wstring& typed, UINT fallback) {
     return fallback;
 }
 
-// Media.IgnoredApps: names with commas between them, in lower case. "C:\\...\\Firefox.exe" counts as "firefox", so it fits the
+// The rows of Media.IgnoredApps, joined: names with commas between them, in lower case. "C:\\...\\Firefox.exe" counts as "firefox", so it fits the
 // player's name and its app id too.
 std::vector<std::wstring> ParseIgnoredApps(const std::wstring& typed) {
     std::vector<std::wstring> apps;
@@ -21,6 +21,12 @@ std::vector<std::wstring> ParseIgnoredApps(const std::wstring& typed) {
         if (!app.empty()) apps.push_back(std::move(app));
     }
     return apps;
+}
+
+std::vector<std::wstring> ReadIgnoredApps() {
+    std::wstring all;
+    for (int row = 0; row < 128; ++row) all += GetStringSettingCopy(std::format(L"Media.IgnoredApps[{}]", row).c_str()) + L",";
+    return ParseIgnoredApps(all);
 }
 
 // Behavior.HiddenApps, a row for each: names and whole paths, in lower case.
@@ -58,12 +64,12 @@ Settings ReadSettings() {
     Settings read;
     ReadSettingValues(WindhawkSettings{}, read);
     read.fontFamily = TrimmedSetting(read.fontFamily);
-    read.hideShowModifiers |= MOD_NOREPEAT;
+    if (read.hideShowModifiers) read.hideShowModifiers |= MOD_NOREPEAT;
     read.hideShowVk = HotkeyKey(GetStringSettingCopy(L"Behavior.HotkeyKey"), 'D');
-    read.tabOrder = ParseTabOrder(GetStringSettingCopy(L"Island.TabOrder"));
+    read.tabOrder = ParseTabOrder(GetStringSettingCopy(L"Tabs.Order"));
     read.weatherTabs = Weather::ParseTabs(GetStringSettingCopy(L"Weather.Tabs"));
-    read.zones = FindZones(GetStringSettingCopy(L"Clock.SecondZone"));
-    read.mediaExpandBlocklist = ParseIgnoredApps(GetStringSettingCopy(L"Media.IgnoredApps"));
+    read.zones = FindZones(GetStringSettingCopy(L"Clock.OtherZones"));
+    read.mediaExpandBlocklist = ReadIgnoredApps();
     read.hiddenApps = ReadHiddenApps();
     read.showOn = ReadShowOn(read.targetMonitor);
     return read;
@@ -91,9 +97,10 @@ void LoadSettings() {
     PostEvent(Alerts::AlertTimesSet{{now->quickAlertSec, now->readingAlertSec}});
     if (!now->notificationBanners) PostEvent(Alerts::NotificationsCleared{});
     if (changed(&Settings::weather, &Settings::weatherCity, &Settings::weatherFahrenheit)) Weather::SettingsChanged();
+    if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
     if (changed(&Settings::capsLock, &Settings::media)) NotifyInputThreadSettingChanged();
     g_notificationsWake.Set();
     Lyrics::g_lyricsWake.Set();
     // Posted: a hot key can only be changed on its window's thread.
-    if (g_hwnd && changed(&Settings::hideShowHotkeyEnabled, &Settings::hideShowModifiers, &Settings::hideShowVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
+    if (g_hwnd && changed(&Settings::hideShowModifiers, &Settings::hideShowVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
 }

@@ -31,18 +31,12 @@ DWORD WINAPI RenderThreadProc(void*) {
     SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
     ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
-    g_store.view.pinnedExpanded.store(Wh_GetIntValue(L"PinnedExpanded", 0) != 0);
+    g_store.view.pinnedExpanded.store(Wh_GetIntValue(kPinnedKey, 0) != 0);
     LoadLastTab(*CurrentSettings());
     ApplyHideShowHotkey();
     ReadReduceMotion();
 
-    g_store.view.manuallyHidden = false;  // A previous session may have had no working unhide hotkey.
-
-    // Windows 11 treats this process (no ordinary window) as background work: it may
-    // run it on efficiency cores at low clocks (EcoQoS) and ignore its timer-resolution
-    // requests, which stretches every short sleep to ~15.6 ms. Either one turns a
-    // 165 Hz animation into a ~60 Hz one, and whether it kicks in depends on what else
-    // is running. The process is the island's own, so opt it out of both.
+    // Without an ordinary window Windows 11 slows the process down, and the animations with it.
     {
         PROCESS_POWER_THROTTLING_STATE throttling = {};
         throttling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
@@ -70,4 +64,3 @@ DWORD WINAPI RenderThreadProc(void*) {
 
     return 0;
 }
-

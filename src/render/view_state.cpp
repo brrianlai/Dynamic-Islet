@@ -18,10 +18,10 @@ struct Journey {
     bool grown = false;   // the island is past kEndHeight, though `at` may still be landing
     // `flies`: false if it has nowhere to go just now.
     float To(float height, bool flies) {
-        const float raw = Clamp((height - kPillHeight) / (kEndHeight - kPillHeight), 0.0f, 1.0f), here = SmoothStep01(raw);
+        const float raw = std::clamp((height - kPillHeight) / (kEndHeight - kPillHeight), 0.0f, 1.0f), here = SmoothStep01(raw);
         grown = raw >= 1.0f;
         if (!seen.Here() || !flies || ReduceMotion() || (!grown && at.value >= here)) at = here;
-        else if (at.Step(here, g_frame.dt, 0.40f, 0.80f)) KeepAnimating();
+        else if (at.Step(here, g_frame.dt, Springs::kFly.response, Springs::kFly.damping)) KeepAnimating();
         return at;
     }
 };
@@ -43,4 +43,3 @@ struct PlayerFrame {
     float expandedArtRadius = 0.0f;
     TitleTrip title;
 };
-

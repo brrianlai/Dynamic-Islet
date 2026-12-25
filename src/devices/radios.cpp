@@ -63,15 +63,17 @@ Task<> ReadAll() {
     int& wifi = read.wifi;
     int& bluetooth = read.bluetooth;
     try {
-        if (co_await Radio::RequestAccessAsync() == winrt::Windows::Devices::Radios::RadioAccessStatus::Allowed) {
-            const auto radios = co_await Radio::GetRadiosAsync();
-            for (const Radio& r : radios) {
+        if (co_await Answered(Radio::RequestAccessAsync()) == winrt::Windows::Devices::Radios::RadioAccessStatus::Allowed) {
+            const auto radios = co_await Answered(Radio::GetRadiosAsync());
+            if (radios) for (const Radio& r : radios) {
                 const int on = r.State() == RadioState::On ? 1 : 0;
                 if (r.Kind() == RadioKind::WiFi) wifi = std::max(wifi, on);
                 else if (r.Kind() == RadioKind::Bluetooth) bluetooth = std::max(bluetooth, on);
             }
         }
     } catch (...) {
+        static bool logged = false;   // it is read every few seconds
+        if (!std::exchange(logged, true)) Wh_Log(L"The radios can't be read; Wi-Fi and Bluetooth show as not there.");
     }
     if (ComPtr<IAudioEndpointVolume> v = VolumeOf(eCapture)) {
         BOOL m = FALSE;
@@ -88,14 +90,16 @@ Task<> ReadAll() {
             for (const winrt::hstring& sel : {
                      Bluetooth::BluetoothDevice::GetDeviceSelectorFromConnectionStatus(Bluetooth::BluetoothConnectionStatus::Connected),
                      Bluetooth::BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(Bluetooth::BluetoothConnectionStatus::Connected)}) {
-                const auto found = co_await Enumeration::DeviceInformation::FindAllAsync(sel);
-                for (const auto& d : found) {
+                const auto found = co_await Answered(Enumeration::DeviceInformation::FindAllAsync(sel));
+                if (found) for (const auto& d : found) {
                     std::wstring n(d.Name());
                     if (!n.empty() && std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
                 }
             }
             if (!names.empty()) btName = names.size() == 1 ? names[0] : std::format(L"{} +{}", names[0], names.size() - 1);
         } catch (...) {
+            static bool logged = false;
+            if (!std::exchange(logged, true)) Wh_Log(L"The names of the Bluetooth devices can't be read.");
         }
     }
     read.outputs = ListAudioDevices(eRender);
@@ -107,10 +111,11 @@ Task<> ReadAll() {
 Task<> SetRadio(RadioKind kind, bool on) {
     bool refused = false;
     try {
-        const auto radios = co_await Radio::GetRadiosAsync();
-        for (const Radio& r : radios) {
+        const auto radios = co_await Answered(Radio::GetRadiosAsync());
+        refused = !radios;
+        if (radios) for (const Radio& r : radios) {
             if (r.Kind() != kind) continue;
-            const auto answer = co_await r.SetStateAsync(on ? RadioState::On : RadioState::Off);
+            const auto answer = co_await Answered(r.SetStateAsync(on ? RadioState::On : RadioState::Off));
             if (answer != winrt::Windows::Devices::Radios::RadioAccessStatus::Allowed) refused = true;
         }
     } catch (...) {
@@ -118,7 +123,7 @@ Task<> SetRadio(RadioKind kind, bool on) {
     }
     if (refused) {
         Wh_Log(L"Couldn't switch a radio");
-        PostEvent(ToggleRefused{kind == RadioKind::Bluetooth ? 1 : 0});
+        PostEvent(ToggleRefused{kind == RadioKind::Bluetooth ? Toggle::Bluetooth : Toggle::Wifi});
     }
 }
 }  // namespace QuickTogglesImpl
@@ -142,13 +147,13 @@ void SwitchRadio(bool bluetooth, bool on) {
 void SwitchMicMute(bool muted) {
     g_toggleWork.Post([muted]() -> Task<> {
         const ComPtr<IAudioEndpointVolume> v = VolumeOf(eCapture);
-        if (!v || FAILED(v->SetMute(muted ? TRUE : FALSE, nullptr))) PostEvent(ToggleRefused{2});
+        if (!v || FAILED(v->SetMute(muted ? TRUE : FALSE, nullptr))) PostEvent(ToggleRefused{Toggle::Microphone});
         co_await QuickTogglesImpl::ReadAll();
     });
 }
 void SwitchSoundDevice(bool input, const std::wstring& id) {
     g_toggleWork.Post([input, id]() -> Task<> {
-        if (!SetDefaultSoundDevice(id)) PostEvent(ToggleRefused{input ? 4 : 3});
+        if (!SetDefaultSoundDevice(id)) PostEvent(ToggleRefused{input ? Toggle::Input : Toggle::Output});
         co_await QuickTogglesImpl::ReadAll();
     });
 }
@@ -169,7 +174,7 @@ MenuItems DeviceItems(bool input) {
         const std::wstring& id = devices.list[i].id;
         items.push_back({.label = names[i], .run = [input, id] { Send(SoundDevicePicked{input, id}); }, .checked = id == inUse});
     }
-    if (items.empty()) items.push_back({.label = input ? L"No microphones" : L"No audio outputs", .enabled = false});
+    if (items.empty()) items.push_back({.label = input ? L"No microphone" : L"No output", .enabled = false});
     return items;
 }
 // The same with mute under them.
@@ -177,7 +182,7 @@ MenuItems SoundItems(bool input) {
     const auto audio = CurrentState()->audio;
     MenuItems items = DeviceItems(input);
     items.push_back(MenuLine());
-    if (input) items.push_back({.label = audio->micMuted.Shown() > 0 ? L"Unmute" : L"Mute", .run = [] { Send(ToggleClicked{2}); }, .enabled = audio->micMuted.Shown() >= 0});
+    if (input) items.push_back({.label = audio->micMuted.Shown() > 0 ? L"Unmute" : L"Mute", .run = [] { Send(ToggleClicked{Toggle::Microphone}); }, .enabled = audio->micMuted.Shown() >= 0});
     else items.push_back({.label = audio->muted.Shown() ? L"Unmute" : L"Mute", .run = [] { Send(MuteToggled{}); }});
     return items;
 }
@@ -195,8 +200,9 @@ void RunToggleHit(int id) {
         OpenMenu(MenuPlace(), [input = id == kMic] { return SoundItems(input); });
     }
     else if (id == kMute) Send(MuteToggled{});
-    else if (id == kMicMute) Send(ToggleClicked{2});
-    else if (id == kWifi || id == kBluetooth) Send(ToggleClicked{id});
+    else if (id == kMicMute) Send(ToggleClicked{Toggle::Microphone});
+    else if (id == kWifi) Send(ToggleClicked{Toggle::Wifi});
+    else if (id == kBluetooth) Send(ToggleClicked{Toggle::Bluetooth});
 }
 
 }  // namespace Devices

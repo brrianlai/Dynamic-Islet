@@ -1,7 +1,9 @@
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"DynamicIslet.Island";
-constexpr UINT WM_APP_NEW_EVENT = WM_APP + 0x443;
+// The window's own messages. The numbers are its own only by not being anybody else's.
+constexpr UINT WM_APP_NEW_EVENT = WM_APP + 0x443, WM_APP_CAPSLOCK = WM_APP + 0x444, WM_APP_OTHER_KEY = WM_APP + 0x445;
+constexpr UINT WM_APP_STATE_EVENTS = WM_APP + 0x449;   // events are waiting
 // RegisterHotKey cannot associate a hot key with a window created by another
 // thread, and the same applies to tearing one down. LoadSettings runs on
 // Windhawk's settings thread while the overlay window belongs to the render

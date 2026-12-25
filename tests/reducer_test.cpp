@@ -1,8 +1,5 @@
-// Tests for src/app/reducer.cpp. build/build.py --test stitches the manifest up to the reducer,
+// Tests for src/core/reducer.cpp. build/build.py --test stitches the manifest up to the reducer,
 // adds this file and runs the result, so what is tested is the code that ships.
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 constexpr int64_t kSec = 10000000;   // media ticks
 Outcome Send(AppState& app, StateEvent e, double now) {

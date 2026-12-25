@@ -75,12 +75,12 @@ struct Battery {
     bool operator==(const Battery&) const = default;
 };
 
-// Each kind has one place, and notifications can wait behind the one on screen.
 // How long an alert stays, in seconds: one that is seen at a glance, and one that has to be read.
 struct Times {
     double quick = 3.5, toRead = 6.0;   // as in the settings, until those are read
     bool operator==(const Times&) const = default;
 };
+// Each kind has one place, and notifications can wait behind the one on screen.
 struct State {
     Times times;
     NotificationSnapshot notification;

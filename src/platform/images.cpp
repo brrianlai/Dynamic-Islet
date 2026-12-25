@@ -84,7 +84,7 @@ Task<std::vector<uint8_t>> ReadWinRtStreamBytes(winrt::Windows::Storage::Streams
     const winrt::Windows::Storage::Streams::DataReader reader(stream.GetInputStreamAt(0));
     // Fewer than it said, if the player is still writing: then it isn't a picture yet.
     const uint32_t size = static_cast<uint32_t>(stream.Size());
-    if (co_await reader.LoadAsync(size) < size) co_return bytes;
+    if (co_await Answered<uint32_t>(reader.LoadAsync(size)) < size) co_return bytes;
     bytes.resize(size);
     reader.ReadBytes(bytes);
     co_return bytes;

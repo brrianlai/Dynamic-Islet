@@ -1,5 +1,8 @@
 // How loud each part of the sound is, for the bars beside the cover.
 
+// KSDATAFORMAT_SUBTYPE_IEEE_FLOAT
+constexpr GUID kSubTypeIeeeFloat = {0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
+
 // What an audio device sends: channels side by side, in one of a few formats.
 class Samples {
    public:
@@ -47,10 +50,10 @@ class Spectrum {
 
     Spectrum() {
         for (size_t i = 0; i < kWindow; ++i) {
-            fade_[i] = 0.5f - 0.5f * std::cos(kTurn * static_cast<float>(i) / (kWindow - 1));   // Hann
+            fade_[i] = 0.5f - 0.5f * std::cos(kTau * static_cast<float>(i) / (kWindow - 1));   // Hann
             for (size_t bit = 1, to = kWindow / 2; to > 0; bit <<= 1, to >>= 1) if (i & bit) order_[i] |= static_cast<uint16_t>(to);
         }
-        for (size_t i = 0; i < turns_.size(); ++i) turns_[i] = std::polar(1.0f, -kTurn * static_cast<float>(i) / kWindow);
+        for (size_t i = 0; i < turns_.size(); ++i) turns_[i] = std::polar(1.0f, -kTau * static_cast<float>(i) / kWindow);
     }
 
     const Bands& Now() const { return bands_; }
@@ -78,7 +81,6 @@ class Spectrum {
 
    private:
     static constexpr size_t kWindow = 1024;   // samples at a time, 21 ms. Each half is used twice.
-    static constexpr float kTurn = 6.2831853f;
     using Wave = std::array<std::complex<float>, kWindow>;
 
     // From 50 Hz to 14 kHz, each band as much higher than the one before as it is above the one before that. A band has at

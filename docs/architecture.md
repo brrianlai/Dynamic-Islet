@@ -11,7 +11,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 | `python build/build.py` | writes `dist/` |
 | `python build/build.py --check` | compiles and links it for x86, x64 and ARM64, and checks the rules below |
 | `python build/build.py --test` | runs the tests in `tests/`. With `--quick`, only those that need no screen, with `--x86` as 32-bit programs, and with names after it (`--test clicks loop`) only those |
-| `python build/build.py --shots` | draws the pictures in `tests/local/shots`: once on a new PC, before changing anything, and again after a change that is meant to show |
+| `python build/build.py --shots` | draws the pictures in `tests/shots`: once on a new PC, before changing anything. After that it lists the ones that look different, with before and after, and keeps none; `--shots NAME` keeps those named, `"alert_*"` too |
 | `python build/build.py --readmes` | draws the pictures in `docs/images` again, for the readmes. The animations need ffmpeg. With names, such as `--readmes tabs weather-pages`, only those |
 | `python build/build.py --fuzz 60` | feeds the lyrics and weather parsers made-up input, 60 seconds each |
 
@@ -54,7 +54,7 @@ Most have the same files:
 - `view.cpp`: the drawing. `tools` has a file for each page instead, over the shared controls in `tool_kit.cpp`.
 - `module.cpp`: its activities and tabs, and `Start` if it has a task.
 
-A module reads another one through the state (`state.weather->temperature`) and never says its namespace. `--check` stops on a line that does. One may, one way only: the player draws the lyrics (`USES` in `build/build.py`).
+A module reads another one through the state (`state.weather->temperature`) and never says its namespace. `--check` and `--test` stop on a line that does. One may, one way only: the player draws the lyrics (`USES` in `build/build.py`).
 
 The other folders are shared: `core`, `ui`, `render`, `island`, `window`, `input`, `menus`, `audio`, `platform`, `net` and `util`. `activities` has the idle strip, which is the clock and the weather together. Code that two modules need belongs in one of these, such as the dates in `src/util/dates.cpp`, which the calendar and the reminders share.
 
@@ -68,7 +68,7 @@ An activity is what the closed island can be, and a tab is a page of the open on
 
 ## Drawing
 
-- Views take their colours, sizes and springs from the kit: `src/ui/tokens.cpp`, `src/ui/island_ui.cpp`. `--check` stops on a colour made in a view.
+- Views take their colours, sizes and springs from the kit: `src/ui/tokens.cpp`, `src/ui/island_ui.cpp`. `--check` and `--test` stop on a colour made in a view.
 - Icons and weather symbols are path data, which `src/ui/svg_path.cpp` turns into shapes.
 - `Transformed` moves or scales what is drawn while it is alive, and `Fade` makes it fainter. Both put things back by themselves.
 - `src/ui/layout.cpp` has `Box`, which strips can be cut from, and `Columns`, `Rows` and `Cell`. The tabs lay themselves out on a card of 380 by 184, which `CardSpace` stretches over the island.
@@ -118,7 +118,7 @@ At rest the mod draws nothing.
 ## Tests
 
 - The pure parts have unit tests: the reducer, the timer and reminders, whose music is shown, which window the cover opens, the island's size and when it shows.
-- `tests/shots_test.cpp` draws the pills, tabs and tools with Windows' software renderer at a fixed date and compares them with `tests/local/shots`. They depend on Windows' fonts and language, so they aren't in git: each PC draws its own with `--shots`. The same file plays each transition picture by picture, also with another pick half way, and stops on one that changes far more than those around it (`MovesEvenly`). With `ISLAND_FRAMES` set to a folder it leaves the pictures there.
+- `tests/shots_test.cpp` draws the pills, tabs and tools with Windows' software renderer at a fixed date and compares them with `tests/shots`. They depend on Windows' fonts and language, so they aren't in git: each PC draws its own with `--shots`. The same file plays each transition picture by picture, also with another pick half way, and stops on one that changes far more than those around it (`MovesEvenly`). With `ISLAND_FRAMES` set to a folder it leaves the pictures there.
 - `tests/clicks_test.cpp` draws the island on a desktop of its own and clicks through it. Its first part draws with the graphics card, the others with Windows' software renderer, so they don't wait for each other.
 - `tests/loop_test.cpp` runs the loop on a desktop nobody sees and counts its frames: none at rest or with a paused player open, one a second for a running timer. It also starts itself once more as another app, to see which window is in front.
 - `tests/random_test.cpp` clicks, drags, types, opens menus, and sends alerts, songs and settings in an order drawn by lot, with the compiler's checks for bad indexes and arithmetic on. Afterwards the island has to be closed and at rest. `--seed=` and `--seconds=` go to the program itself.

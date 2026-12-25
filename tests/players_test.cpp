@@ -1,7 +1,4 @@
 // Tests for what players are called and which programs count as which app (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 using namespace Media;
 
@@ -81,7 +78,8 @@ struct GoneSession : winrt::implements<GoneSession, winrt::Windows::Media::Contr
     template <class T> using Asked = winrt::Windows::Foundation::IAsyncOperation<T>;
     template <class E> using Handler = winrt::Windows::Foundation::TypedEventHandler<Session, E>;
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo playback{nullptr};
-    winrt::hstring SourceAppUserModelId() { return L"Clock"; }
+    winrt::hstring id = L"Clock";
+    winrt::hstring SourceAppUserModelId() { return id; }
     Asked<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties> TryGetMediaPropertiesAsync() { return nullptr; }
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionTimelineProperties GetTimelineProperties() { return nullptr; }
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo GetPlaybackInfo() { return playback; }
@@ -126,6 +124,56 @@ void APlayerThatIsClosingIsNoPlayer() {
     }(watch, gone, poll, done));
     CHECK(WaitForSingleObject(Tasks::idle.get(), 5000) == WAIT_OBJECT_0 && done && !poll.media.available);
 }
+Session SessionFrom(const wchar_t* id, bool plays) {
+    const auto made = winrt::make_self<GoneSession>();
+    made->id = id;
+    if (plays) made->playback = winrt::make<PlaysOn>().as<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo>();
+    return made.as<Session>();
+}
+// Snipping Tool has a session for the recording it shows. It is no source, also when it is the one Windows calls current.
+void SnippingToolIsNoPlayer() {
+    const wchar_t* const kSnip = L"Microsoft.ScreenSketch_8wekyb3d8bbwe!App";
+    CHECK(!IsPlayer(kSnip) && !IsPlayer(L"C:\\Windows\\System32\\SnippingTool.exe"));
+    CHECK(IsPlayer(L"Spotify.exe") && IsPlayer(L"Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic") && IsPlayer(L"Clipchamp.Clipchamp_yxz26nhyzhsrt!App"));
+    CHECK(IsPlayer(L""));   // one that doesn't say
+    const Session snip = SessionFrom(kSnip, true), music = SessionFrom(L"Spotify.exe", false);
+    const std::vector<Session> players = PlayersAmong({snip, music});
+    CHECK(players.size() == 1 && players[0] == music && SourcesOf(players).size() == 1);
+    CHECK(!PlayerOrNone(snip) && PlayerOrNone(music) == music && !PlayerOrNone(nullptr));
+    // The paused player shows, though Windows names none that counts.
+    CHECK(SessionToShow(players, PlayerOrNone(snip), L"") == music && !SessionToShow({}, PlayerOrNone(snip), L""));
+}
+// An ignored app that starts playing leaves the player that was there.
+void AnIgnoredAppTakesNothingOver() {
+    const auto kept = g_publishedSettings;
+    const auto ignore = [](std::vector<std::wstring> names) {
+        Settings settings;
+        settings.mediaExpandBlocklist = std::move(names);
+        g_publishedSettings = std::make_shared<Settings>(settings);
+    };
+    const Session music = SessionFrom(L"Spotify.exe", true), browser = SessionFrom(L"308046B0AF4A39CB", true);
+    const auto sources = [](const Polled& poll) { return poll.sources ? poll.sources->size() : 99; };
+    ignore({L"firefox"});   // by its name: the id has none
+    PlayerWatch watch;
+    Polled poll;
+    CHECK(watch.PlayerOf({{music}}, music, poll) == music);
+    CHECK(watch.PlayerOf({{music, browser}}, browser, poll) == music && sources(poll) == 1);
+    CHECK(!watch.PlayerOf({{browser}}, browser, poll) && sources(poll) == 0);
+    CHECK(!watch.PlayerOf(std::nullopt, browser, poll) && watch.PlayerOf(std::nullopt, music, poll) == music);
+    ignore({L"308046b0"});
+    CHECK(watch.PlayerOf({{music, browser}}, browser, poll) == music);
+    ignore({L"a song"});    // the title of one: only what plays can say
+    CHECK(watch.PlayerOf({{music, browser}}, browser, poll) == browser && sources(poll) == 2);
+    CHECK(MediaExpandBlocked({.title = L"A Song", .sourceName = L"Firefox"}) && !MediaExpandBlocked({.title = L"Another", .sourceName = L"Firefox"}));
+    // A site is named by its window, unless another tab is in front there.
+    ignore({L"youtube", L"tiktok"});
+    const HWND a = reinterpret_cast<HWND>(1), b = reinterpret_cast<HWND>(2);
+    const auto blocked = [](std::vector<MediaWindow> windows) { return MediaExpandBlocked({.title = L"A Song", .sourceName = L"Firefox", .sourceTitle = TitleNaming(windows, L"A Song")}); };
+    CHECK(blocked({{a, L"News"}, {b, L"A Song - YouTube \u2014 Mozilla Firefox"}}) && blocked({{a, L"A Song | TikTok"}}));
+    CHECK(!blocked({{a, L"Another - YouTube"}, {b, L"A Song - My Radio"}}) && !blocked({{a, L"Another - YouTube"}}) && !blocked({}));
+    CHECK(!MediaExpandBlocked({.title = L"A Song", .sourceName = L"Spotify"}));
+    g_publishedSettings = kept;
+}
 
 int main() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -138,6 +186,8 @@ int main() {
     IgnoredAppsAreRead();
     WindowsAreAsked();
     APlayerThatIsClosingIsNoPlayer();
+    SnippingToolIsNoPlayer();
+    AnIgnoredAppTakesNothingOver();
     std::printf(g_failures ? "%d check(s) failed\n" : "all player tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

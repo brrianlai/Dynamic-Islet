@@ -7,8 +7,8 @@ constexpr float kRight = kIslandWidth - IslandSpacing::kEdge;
 constexpr Box kPage{IslandSpacing::kEdge, 23.0f, kRight, 162.0f};
 constexpr float kRound = 22.0f;   // the radius of the round Start and Reset buttons
 constexpr Box kHeader = kPage.Top(26.0f);
-// Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below.
-enum : int { kMixTimer = -11, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixBubblePaused, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps };
+// Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below, all of them less than 0.
+enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixBubblePaused, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps };
 // Places for text that changes; buttons use their own id.
 enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapCardName = -20, kSwapCardValue = -21, kSwapWeekday = -30, kSwapDay = -31 };
 // The timer and the stopwatch have their time and their buttons in the same place.
@@ -48,13 +48,13 @@ class ToolKit {
         struct Look { float alpha, dx; };
         Look In(double now) const {
             const float el = MotionSince(at, now);
-            if (way == 0.0f) return {SmoothStep01(el / 0.22f), 0.0f};
-            return {SmoothStep01((el - 0.03f) / 0.22f), kSlide * way * (1.0f - SpringCurve(el, Springs::kSlide))};
+            if (way == 0.0f) return {FadeIn(el, Fades::kIn), 0.0f};
+            return {FadeIn(el, Fades::kFollow), kSlide * way * (1.0f - SpringCurve(el, Springs::kSlide))};
         }
         Look Out(double now) const {
             const float el = MotionSince(at, now);
-            if (way == 0.0f) return {beforeAlpha * (1.0f - SmoothStep01(el / 0.22f)), beforeDx};
-            return {beforeAlpha * (1.0f - SmoothStep01(el / 0.16f)), beforeDx - kSlide * way * SpringCurve(el, Springs::kSlide)};
+            if (way == 0.0f) return {beforeAlpha * FadeOut(el, Fades::kIn), beforeDx};
+            return {beforeAlpha * FadeOut(el, Fades::kOut), beforeDx - kSlide * way * SpringCurve(el, Springs::kSlide)};
         }
     };
 
@@ -96,18 +96,15 @@ class ToolKit {
 
     // Started and not reset, going or paused.
     static bool LiveTimer(const State& tools) { return tools.timer.phase != TimerState::Phase::Idle; }
-    float Mix(int key, bool on) { return Clamp(mix_[key].To(on ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f); }
-    static D2D1_COLOR_F Between(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float t) {
-        return IslandUI::Mix(a, b, t);
-    }
+    float Mix(int key, bool on) { return std::clamp(mix_[key].To(on ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f); }
 
     // `button`: one that lies on it. With the pointer there, it is still on this.
     float Hover(int id, int button = -1) {
         const int on = g_store.pointer.Hovered(HitKind::Tool);
-        return Clamp(PointerMotion::Hover(hover_[id], on >= 0 && (on == id || on == button)), 0.0f, 1.0f);
+        return std::clamp(PointerMotion::Hover(hover_[id], on >= 0 && (on == id || on == button)), 0.0f, 1.0f);
     }
     float Press(int id) {
-        return 2.0f * Clamp(PointerMotion::Press(press_[id], id == g_store.pointer.Pressed(HitKind::Tool)), 0.0f, 1.0f);
+        return 2.0f * std::clamp(PointerMotion::Press(press_[id], id == g_store.pointer.Pressed(HitKind::Tool)), 0.0f, 1.0f);
     }
 
     // One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centres the line, which leaves
@@ -212,7 +209,7 @@ class ToolKit {
     void DrawCard(IslandUI::Ui& ui, int id, const char* icon, const Box& card, const CardText& text, float lit, const D2D1_COLOR_F& ink, bool live) {
         const float solid = FillCard(id, card, live);
         const float left = card.left + 12.0f, right = card.right - 10.0f;
-        const D2D1_COLOR_F head = SystemColor::A(Between(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), solid);
+        const D2D1_COLOR_F head = SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), solid);
         Icon(icon, {left + 8.0f, card.top + 19.0f}, 16.0f, head);
         const Box name{left + 22.0f, card.top + 11.0f, right, card.top + 27.0f};
         const bool time = text.size > 16.0f;   // the others hold words, which fade into each other. There is one of those
@@ -228,7 +225,7 @@ class ToolKit {
     void CardButton(int id, const Box& card, float lit, float runs, bool live) {
         const D2D1_POINT_2F c{card.left + 88.0f, card.top + 52.0f};
         const Pushed p = RoundButton(id, c, 11.0f, SystemColor::A(SystemColor::kOrange, 1.0f - 0.72f * lit), live);
-        PlayPause(c, 0.42f * p.size, runs, SystemColor::A(Between(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, lit), p.alpha));
+        PlayPause(c, 0.42f * p.size, runs, SystemColor::A(IslandUI::Mix(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, lit), p.alpha));
     }
 
     // A time on a card, smaller from an hour on so that it stays clear of the button.

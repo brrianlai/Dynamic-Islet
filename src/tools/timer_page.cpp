@@ -13,10 +13,10 @@ class TimerPage : ToolPart {
         const std::wstring time = FormatDuration(t.Remaining(ToolClock::now()) + (on ? ToolMs(999) : ToolMs(0)));
         const std::wstring note = !on ? L"Ready" : paused ? L"Paused" : !t.message.empty() ? t.message : L"Running";
         kit_.DrawCard(ui, ToolHit::kTimer, FluentGlyphs::kTimer, card, {L"Timer", time, note, kit_.CardTimeSize(time)}, lit,
-                      SystemColor::A(kit_.Between(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * dim * lit), live);
+                      SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * dim * lit), live);
         kit_.CardButton(ToolHit::kTimerStart, card, lit, kit_.Mix(kMixTimerRuns, t.phase == TimerState::Phase::Running), live);
     }
-    void DrawTimerPage(const State& tools, IslandUI::Ui& ui, double, bool live) {
+    void DrawTimerPage(const State& tools, IslandUI::Ui& ui, bool live) {
         const TimerState& t = tools.timer;
         const TimerDial& dial = g_ui.dial;
         const auto tnow = ToolClock::now();
@@ -38,7 +38,7 @@ class TimerPage : ToolPart {
                                      : OnItsWay(remaining, at, end_);
         const std::wstring text = FormatDuration(shown + (idle || dragged ? ToolMs(0) : ToolMs(999)));
         const float over = idle ? kit_.Hover(ToolHit::kCustom) : 0.0f;
-        kit_.BigTime(ui, text, SystemColor::A(kit_.Between(IslandUI::White(0.92f + 0.08f * over), SystemColor::kOrange, going), 1.0f - 0.35f * dim));
+        kit_.BigTime(ui, text, SystemColor::A(IslandUI::Mix(IslandUI::White(0.92f + 0.08f * over), SystemColor::kOrange, going), 1.0f - 0.35f * dim));
         if (live && idle) core_.AddHit(HitKind::Tool, ToolHit::kCustom, Box{kPage.left - 4.0f, kTimeY - 22.0f, kPage.left + 128.0f, kTimeY + 22.0f});
 
         // At the right, when it ends.
@@ -53,7 +53,7 @@ class TimerPage : ToolPart {
             }
             const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, going);
             // Another time is put in place at once; only "Paused" and the time fade into each other.
-            if (std::wstring& shown = kit_.swaps_[kSwapNote].text; shown.starts_with(L"Ends") && timerNote_.starts_with(L"Ends")) shown = timerNote_;
+            if (std::wstring& there = kit_.swaps_[kSwapNote].text; there.starts_with(L"Ends") && timerNote_.starts_with(L"Ends")) there = timerNote_;
             kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink);
         }
 
@@ -67,13 +67,13 @@ class TimerPage : ToolPart {
         }
         const Pushed b = kit_.RoundButton(ToolHit::kTimerStart, kMain, kRound - 5.0f * going, SystemColor::A(SystemColor::kOrange, 1.0f - 0.70f * run), live);
         kit_.PlayPause(kMain, (0.87f - 0.12f * going) * b.size, run,
-                       SystemColor::A(kit_.Between(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, run), b.alpha));
-        const float frac = idle || dragged || t.total.count() <= 0 ? 1.0f : Clamp(static_cast<float>(remaining.count()) / t.total.count(), 0.0f, 1.0f);
+                       SystemColor::A(IslandUI::Mix(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, run), b.alpha));
+        const float frac = idle || dragged || t.total.count() <= 0 ? 1.0f : std::clamp(static_cast<float>(remaining.count()) / t.total.count(), 0.0f, 1.0f);
         if (std::fabs(ring_ - frac) > 0.012f) ring_.To(frac, 0.5f);
         else ring_ = frac;
         if (going > 0.01f) {
             kit_.DrawRing(kMain, kRound - 1.5f, 3.0f, 1.0f, SystemColor::A(SystemColor::kOrange, Tint::kTrack * going));
-            kit_.DrawRing(kMain, kRound - 1.5f, 3.0f, Clamp(ring_, 0.0f, 1.0f), SystemColor::A(SystemColor::kOrange, going * (1.0f - 0.45f * dim)));
+            kit_.DrawRing(kMain, kRound - 1.5f, 3.0f, std::clamp<float>(ring_, 0.0f, 1.0f), SystemColor::A(SystemColor::kOrange, going * (1.0f - 0.45f * dim)));
         }
 
         DrawDial(ui, at, 1.0f - 0.45f * dim, live);
@@ -81,7 +81,7 @@ class TimerPage : ToolPart {
         // Lengths to pick from and one to type, which is lit for any that isn't among the others. While it runs, ways to give
         // it more time. The one row drops out of the way, and the other rises into its place.
         if (idle) length_ = remaining;   // on its way out the row stays as it was
-        const float way = Clamp(row_.To(idle ? 0.0f : 1.0f, Springs::kSlide.response), 0.0f, 1.0f), drop = Shift(16.0f);
+        const float way = std::clamp(row_.To(idle ? 0.0f : 1.0f, Springs::kSlide.response), 0.0f, 1.0f), drop = Shift(16.0f);
         DrawFaded(core_, 1.0f - SmoothStep01(way / 0.42f), 0.0f, [&] { DrawLengths(ui, length_, live && idle); }, drop * way);
         DrawFaded(core_, SmoothStep01((way - 0.38f) / 0.5f), 0.0f, [&] {
             for (int k = 0; k < 3; ++k) {
@@ -97,7 +97,7 @@ class TimerPage : ToolPart {
         while (picked < ToolHit::kPresetCount && length != std::chrono::minutes(kTimerPresetsMin[picked])) ++picked;
         const Box row = kLastRow.Inset(2.0f, 2.0f), first = Cell(row, kCount, 1, 0);
         kit_.FillPill(kLastRow, IslandUI::White(Fill::kCard));
-        const float at = Clamp(picked_.To(static_cast<float>(picked), Springs::kPick), 0.0f, static_cast<float>(kCount - 1));
+        const float at = std::clamp(picked_.To(static_cast<float>(picked), Springs::kPick), 0.0f, static_cast<float>(kCount - 1));
         kit_.FillPill(first.Moved(first.W() * at, 0.0f), SystemColor::A(SystemColor::kOrange, Tint::kSelected));
         for (int k = 0; k < kCount; ++k) {
             const bool custom = k == ToolHit::kPresetCount;
@@ -105,7 +105,7 @@ class TimerPage : ToolPart {
             const Box box = Cell(row, kCount, 1, k);
             const float on = kit_.Mix(id * 4 + 2, k == picked), over = kit_.Hover(id) * (1.0f - on);
             if (over > 0.003f) kit_.FillPill(box, IslandUI::White(Fill::kHover * over));
-            const D2D1_COLOR_F ink = kit_.Between(kit_.Between(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), over), SystemColor::kOrange, on);
+            const D2D1_COLOR_F ink = IslandUI::Mix(IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), over), SystemColor::kOrange, on);
             kit_.Label(ui, custom ? std::wstring(L"Custom") : std::format(L"{} min", kTimerPresetsMin[k]), 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, box,
                        SystemColor::A(ink, 1.0f - Ink::kPressed * kit_.Press(id)), DWRITE_TEXT_ALIGNMENT_CENTER);
             if (live) core_.AddHit(HitKind::Tool, id, box.Inset(0.0f, -2.0f), 0, RenderCore::Pill(box));

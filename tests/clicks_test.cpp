@@ -1,8 +1,5 @@
 // Draws the island for real and clicks on it through its window procedure (see build/build.py --test).
 // Runs on a desktop of its own, so nothing shows on the screen.
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 // The timer, stopwatch and reminders are in the state the clicks change.
 Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
 
@@ -35,7 +32,7 @@ bool Click(int id) {
     return false;
 }
 
-// With music on, its small pill sits beside the alert. Drawing it used to turn off the clicks of the alert too.
+// With music on, its small pill sits beside the alert. Drawing it leaves the clicks of the alert alone.
 void AnAlertCanBeAnswered(bool music) {
     AppState state;
     const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
@@ -222,7 +219,6 @@ void TheTogglesAnswerClicks() {
     StateStore::app.devices.Edit() = {};
 }
 
-// The open pill springs past its size on the way. What is on a tab must not move or stretch with that.
 // Pressed, and then swept to the next tab: it was no click, and nothing stays held.
 void ASwipeLetsGoOfWhatItStartedOn() {
     AppState state;
@@ -315,13 +311,13 @@ void SideSwipesTurnTheTabs() {
     g_onIsland.kinds = {IslandKind::Idle};
     GoToTab(static_cast<Tab>(before));
 }
-// An alert is flicked away towards the edge of the screen it is at. Whatever else is done with it that isn't a click on the
-// spot is no click, and turns no tab under it.
 Settings OnScreen(int target) {
     Settings settings;
     settings.targetMonitor = target;
     return settings;
 }
+// An alert is flicked away towards the edge of the screen it is at. Whatever else is done with it that isn't a click on the
+// spot is no click, and turns no tab under it.
 void AnAlertIsFlickedAway() {
     const auto drag = [](int dx, int dy, int ms = 0) {
         OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, MAKELPARAM(100, 60));
@@ -364,7 +360,7 @@ void AnAlertIsFlickedAway() {
     g_followed = reinterpret_cast<HMONITOR>(0x123);
     CHECK(GetAnchorMonitorFor(OnScreen(-1)) != reinterpret_cast<HMONITOR>(0x123));
     g_followed = reinterpret_cast<HMONITOR>(0x123);
-    const HWND window = std::exchange(g_hwnd, g_testWindow);
+    const HWND window = g_hwnd.exchange(g_testWindow);
     SetCapture(g_testWindow);
     CHECK(GetAnchorMonitorFor(OnScreen(-1)) == reinterpret_cast<HMONITOR>(0x123));
     ReleaseCapture();
@@ -678,6 +674,20 @@ void TheDateComesAndGoesOnTheClosedIsland() {
     settle(PillDate::After);
     settings.batteryInPill = PillBattery::On;
     settle(PillDate::Before);
+    // Another colour fades in, and is turned around halfway.
+    float whitest = 0.0f, step1 = 0.0f, last = idle.dateWhite_;
+    const auto colour = [&](bool white, int frames) {
+        settings.pillDateWhite = white;
+        for (int i = 0; i < frames; ++i) step(), step1 = std::max(step1, std::fabs(idle.dateWhite_ - std::exchange(last, idle.dateWhite_.value))), whitest = std::max(whitest, last);
+    };
+    CHECK(last == 0.0f);
+    colour(true, 8);
+    CHECK(last > 0.1f && last < 0.95f);
+    colour(false, 90);
+    CHECK(last == 0.0f && whitest < 1.0f);
+    colour(true, 90);
+    CHECK(last == 1.0f && step1 < 0.2f);
+    colour(false, 90);
     settings.pillDateFormat = L"M/d";   // another format, while it shows
     CHECK(settle(PillDate::Before) < with - 10.0f && idle.dateBefore_ != idle.date_);
     settings.pillDateFormat = L"dddd, MMMM d, yyyy, dddd, MMMM d, yyyy, dddd, MMMM d, yyyy";   // more than there is room for
@@ -802,6 +812,7 @@ void UsbDevicesHaveOnePill() {
     CHECK(Alerts::UsbWatch::Say({L"", L""}).empty());                       // the hubs inside the PC
 }
 
+// The open pill springs past its size on the way. What is on a tab must not move or stretch with that.
 void ATabStaysPutWhileTheIslandOpens() {
     AppState state;
     state.media.Edit().available = state.weather.Edit().hasData = true;
@@ -959,7 +970,7 @@ void MutingFadesTheVolume() {
     for (int i = 0; i < 60; ++i) Draw(state, open, std::nullopt);
     CHECK(fade.value == 1.0f);
 }
-// Opening the player, the cover lands with the island. It used to stop dead while the island still moved.
+// Opening the player, the cover lands with the island.
 void TheCoverLandsWithTheIsland() {
     AppState state;
     state.media.Edit().available = true;
@@ -1166,7 +1177,6 @@ void ALongTitleTravelsWithoutAJump() {
         CHECK(fly(L"A video whose title is a good deal longer than the pill is wide", false, rest) == 1.0f);
     }
 }
-// Nothing on screen may keep the island drawing once it has settled, and a change after a long rest still moves.
 // Beside the lyrics the play buttons sit next to the title. The speaker and the lyrics button stay where they were, so
 // the same spot leads back.
 void TheLyricsHaveTheirOwnControls() {
@@ -1455,6 +1465,7 @@ void TheWheelLeavesTheCalendar() {
     CHECK(Tools::ListUnder(Tools::ToolHit::kReminderTick) == nullptr);
     Tools::g_ui.reminderScroll = {};
 }
+// Nothing on screen may keep the island drawing once it has settled, and a change after a long rest still moves.
 void AStillIslandStopsDrawing() {
     AppState state;
     state.tools = StateStore::app.tools;   // as Draw() has them
@@ -1883,7 +1894,7 @@ void AlertsHandOverSmoothly(int part) {   // a quarter of them
                 if (what && now > most) most = now, at = frame;
                 if (what && frame < 2) start = std::max(start, now);
             }
-            // The widest one sliding out is 519 in a frame. Swapped at once, as it used to be, it was 1687, in the first two.
+            // The widest one sliding out is 519 in a frame. Swapped at once it would be 1687, in the first two.
             if (most < 560.0f && (!music || start < 180.0f)) return;
             ++g_failures;
             std::printf("  FAILED %.0f in one frame (%d)  %s%s%s, %s %s\n", most, at, music ? "music, " : "", stopwatch ? "stopwatch, " : "", first ? first->name : "", second.name, what);
@@ -2204,7 +2215,6 @@ void TheEndMovesWithTheRuler() {
     Tools::g_ui.page = Tools::ToolPage::kGrid;
 }
 
-// Every page has its own items first, then a line, then the ones that are the same everywhere.
 // Show on lists the screens by name, and ticks the one that counts.
 void TheScreensAreInTheMenu() {
     const std::shared_ptr<const Settings> before = g_publishedSettings;
@@ -2249,6 +2259,7 @@ void TheScreensAreInTheMenu() {
     if (!screens.empty() && !names.empty()) CHECK(names.contains(ToLowerCopy(ScreenId(screens.front()))));
     if (std::getenv("ISLAND_SAY")) for (const auto& [id, name] : names) std::printf("SCREEN %ls = %ls (%.3f ms)\n", id.c_str(), name.c_str(), took * 10.0);
 }
+// Every page has its own items first, then a line, then the ones that are the same everywhere.
 void EachPageHasItsOwnMenu() {
     std::shared_ptr<const Settings> before = g_publishedSettings;
     Settings settings = g_testSettings;
@@ -2517,7 +2528,7 @@ void DismissAlertComesWithAnAlert() {
 
 // The island goes back on top when another app's window covers it, and its menu has to stay in front of it then.
 void TheMenuStaysInFrontOfTheIsland() {
-    const HWND before = std::exchange(g_hwnd, g_testWindow);
+    const HWND before = g_hwnd.exchange(g_testWindow);
     MenuWindow menu;
     if (menu.Prepare(*g_testRenderer, {200, 200}, [] { return ContextMenuItems({}); }, {})) {
         const HWND window = FindWindowW(L"DynamicIslet.Menu", nullptr);
@@ -2533,6 +2544,7 @@ void TheMenuStaysInFrontOfTheIsland() {
         CHECK(inFront());
     } else {
         std::printf("menu test skipped: no compositor\n");
+        ++g_failures;
     }
     menu.CloseNow();
     ShowWindow(g_testWindow, SW_HIDE);
@@ -2732,6 +2744,86 @@ void TheMousesBackButtonLeavesAPage() {
     CHECK(Tools::g_ui.page == Tools::ToolPage::kTimer);   // closed there is no page to leave
     Tools::g_ui.page = Tools::ToolPage::kGrid;
 }
+// Picture by picture: the light closes in on its button as it comes, and only ever gets smaller as it goes, also when it is
+// called back half way or the island has been still for long. With less motion it keeps its size.
+void TheLightComesAndGoes() {
+    AppState state;
+    Settings settings = g_testSettings;
+    settings.quickToggles = settings.systemTab = settings.controlCentre = true;
+    g_publishedSettings = std::make_shared<Settings>(settings);
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    g_store.view.open = true;
+    g_onIsland.kinds = {IslandKind::Idle};
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    IslandKeys::active = g_store.keys.browsing = true;
+    const Spot timer{HitKind::Tool, Tools::ToolHit::kTimer};
+    const auto shown = [] { return static_cast<float>(g_testRenderer->lightShown_); };
+    const auto out = [] { return static_cast<float>(g_testRenderer->lightOut_); };
+    const auto frame = [&](double sec = 1.0 / 60.0) {
+        g_testNow += sec;
+        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, false, false, g_testNow);
+    };
+    const auto rest = [&] { for (int i = 0; i < 90; ++i) frame(); };
+    for (const bool less : {false, true}) {
+        g_reduceMotion = less;
+        for (const double still : {0.0, 5.0}) {
+            g_store.keys.on = Spot{};
+            rest();
+            g_testNow += still;
+            g_store.keys.on = timer;
+            bool closesIn = false;
+            float before = 3.0f;
+            for (int i = 0; i < 90; ++i) {
+                frame();
+                if (shown() > 0.05f && shown() < 0.95f) {
+                    closesIn |= out() > 0.2f;
+                    CHECK(less ? out() == 0.0f : out() >= -0.01f && out() <= before + 0.01f);
+                }
+                before = out();
+            }
+            CHECK(closesIn == !less && shown() > 0.99f && std::fabs(out()) < 0.05f);
+            g_testNow += still;
+            g_store.keys.on = Spot{};
+            before = out();
+            for (int i = 0; i < 90; ++i) {
+                frame();
+                if (shown() <= 0.01f) break;
+                CHECK(less ? out() == 0.0f : out() <= before + 0.01f && out() > before - 1.2f);
+                before = out();
+            }
+            CHECK(shown() <= 0.01f);
+        }
+    }
+    g_reduceMotion = false;
+    // Called back half way, and sent off again.
+    g_store.keys.on = timer;
+    rest();
+    for (int turn = 0; turn < 6; ++turn) {
+        g_store.keys.on = turn % 2 ? timer : Spot{};
+        for (int i = 0; i < 5; ++i) {
+            const float before = out();
+            frame();
+            CHECK(std::fabs(out() - before) < 1.2f && std::fabs(out()) <= 3.01f);
+        }
+    }
+    // On a page inside a tab the tabs don't turn, so it stays there too.
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimerStart};
+    rest();
+    for (const WPARAM key : {VK_NEXT, VK_PRIOR}) OverlayWndProc(g_testWindow, WM_KEYDOWN, key, 0);
+    CHECK((g_store.keys.on == Spot{HitKind::Tool, Tools::ToolHit::kTimerStart}) && CurrentTab(settings) == Tab::Control);
+    // At the first tab as at the last.
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    GoToTab(TabList(settings).front());
+    g_store.keys.on = timer;
+    OverlayWndProc(g_testWindow, WM_KEYDOWN, VK_PRIOR, 0);
+    CHECK(g_store.keys.on == timer);
+    IslandKeys::active = g_store.keys.browsing = g_store.view.open = false;
+    g_store.keys.on = Spot{};
+    rest();
+    g_publishedSettings = std::make_shared<Settings>(g_testSettings);
+}
 // After a click on the island Tab goes through all that can be clicked, row by row, and Enter does what a click does.
 void TabGoesThroughTheButtons() {
     AppState state;
@@ -2767,6 +2859,8 @@ void TabGoesThroughTheButtons() {
     CHECK(g_testRenderer->lightShown_ > 0.9f && std::fabs((g_testRenderer->light_[2] - g_testRenderer->light_[0]) / (g_testRenderer->light_[3] - g_testRenderer->light_[1]) - 107.0f / 84.0f) < 0.1f);   // around the card
     key(VK_RETURN);
     CHECK(Tools::g_ui.page == Tools::ToolPage::kTimer);
+    Draw(state, open, std::nullopt);
+    CHECK(g_testRenderer->lightShown_ > 0.05f && g_testRenderer->lightShown_ < 0.95f && g_testRenderer->lightOut_ < 0.0f);   // smaller as it goes
     for (int i = 0; i < 4; ++i) draw();
     CHECK(g_testRenderer->lightShown_ < 0.05f);
     key(VK_TAB);
@@ -2921,6 +3015,20 @@ void TheTimelineCanBeMoved() {
     Sleep(250);   // the wheel's last test
     for (int i = 0; i < 2; ++i) TurnWheel(static_cast<int>(g_pillClientRect.left) + 40, static_cast<int>(g_pillClientRect.top) + 20, -WHEEL_DELTA, false, g_testSettings);
     CHECK(CurrentTab(g_testSettings) != Tab::Media && g_store.keys.browsing);
+    // Past the last tab there is nowhere to go, so the keys stay where they are.
+    GoToTab(TabList(g_testSettings).back());
+    const Spot stays{HitKind::Tool, Tools::ToolHit::kTimer};
+    g_store.keys.on = stays;
+    Sleep(250);
+    TurnWheel(static_cast<int>(g_pillClientRect.left) + 40, static_cast<int>(g_pillClientRect.top) + 20, -WHEEL_DELTA, false, g_testSettings);
+    CHECK(g_store.keys.on == stays);
+    Sleep(250);
+    TurnWheel(static_cast<int>(g_pillClientRect.left) + 40, static_cast<int>(g_pillClientRect.top) + 20, WHEEL_DELTA, true, g_testSettings);
+    CHECK(g_store.keys.on == stays);
+    OverlayWndProc(g_testWindow, WM_KEYDOWN, VK_NEXT, 0);
+    CHECK(g_store.keys.on == stays && CurrentTab(g_testSettings) == TabList(g_testSettings).back());
+    OverlayWndProc(g_testWindow, WM_KEYDOWN, VK_PRIOR, 0);
+    CHECK(g_store.keys.on == Spot{} && CurrentTab(g_testSettings) != TabList(g_testSettings).back());
     OverlayWndProc(g_testWindow, WM_HOTKEY, ID_SPACE_HOTKEY, 0);
     CHECK(!plays());   // only on the player
     GoToTab(Tab::Media);
@@ -3049,7 +3157,7 @@ void TheMenusAndTheWindow() {
     TheMenuStaysInFrontOfTheIsland();
     TypingGoesOnUnderAnAlert();
     TheMousesBackButtonLeavesAPage();
-    TabGoesThroughTheButtons();
+    TheLightComesAndGoes(), TabGoesThroughTheButtons();
     EnterOpensTheVolumeSlider();
     TheTimelineCanBeMoved();
     WindowsTellsWhenToLookAgain();
@@ -3061,7 +3169,7 @@ int main() {
     HDESK desk = CreateDesktopW(L"IslandTest", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
     if (!desk || !SetThreadDesktop(desk)) {
         std::printf("click tests skipped: no desktop to run them on\n");
-        return 0;
+        return 2;
     }
     Tasks::stopping = true;   // no click here may reach this PC's sound, radios, screen or apps
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -3084,7 +3192,7 @@ int main() {
     g_testRenderer = &renderer;
     if (!renderer.Initialize(g_testWindow)) {
         std::printf("click tests skipped: no graphics device\n");
-        return 0;
+        return 2;
     }
     for (int i = 0; i < 4; ++i) if (only < 0 || only == i + 1) AlertsHandOverSmoothly(i);
     if (only > 0 && only < 5) return g_failures ? 1 : 0;

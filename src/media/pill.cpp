@@ -32,7 +32,7 @@ PillText PillTextNow(const AppState& state, const Settings& settings, float over
     const State& media = *state.media;
     if (!settings.media || !media.available || media.title.empty()) return PillText::None;
     // Stopped at the very end, by the sleep timer or for want of another song: its last line doesn't stay behind.
-    const bool over = !media.playing.Shown() && media.endTicks > 0 && static_cast<double>(media.endTicks) / 1e7 - ShownPositionSec(media) < 3.0;
+    const bool over = !media.playing.Shown() && media.endTicks > 0 && SecondsOf(media.endTicks) - ShownPositionSec(media) < 3.0;
     const bool lyrics = settings.collapsedLyrics && Lyrics::HasSyncedLyrics(state) && !over;
     if (now < PillTitleEnds(state, settings, overflow)) return PillText::Title;
     return lyrics ? PillText::Lyrics : settings.keepPillTitle ? PillText::Title : PillText::None;

@@ -33,12 +33,12 @@ class SongEnd {
         const bool another = here && media.title != title_;
         const bool back = here && !another && media.seeks == seeks_ && left <= kAtEnd && LeftOf(media, tick) > left + 5.0;
         // One song fades into the next some seconds early.
-        if (another ? left <= kFading && tick - skippedAt_ > 5000 : playing_ && end_ > 0 && left <= kAtEnd && (!playing || back)) endedAt_ = tick;
+        if (another ? left <= kFading && tick - skippedAt_ > kMomentMs : playing_ && end_ > 0 && left <= kAtEnd && (!playing || back)) endedAt_ = tick;
         // Between two songs there may be nothing for a moment.
         if (endedAt_ > 0) {
-            if (tick - endedAt_ > 5000) return Clear(), false;
+            if (tick - endedAt_ > kMomentMs) return Clear(), false;
             if (playing && (another || back || !playing_)) return Clear(), true;
-        } else if (tick - heardAt_ > (here_ ? 5 * 60 * 1000 : 5000)) {
+        } else if (tick - heardAt_ > (here_ ? 5 * 60 * 1000 : kMomentMs)) {
             return Clear(), false;
         }
         if (playing) heardAt_ = tick;
@@ -56,11 +56,12 @@ class SongEnd {
     }
 
    private:
+    static constexpr int64_t kMomentMs = 5000;   // how long nothing may play between two songs, and a skip counts
     static constexpr double kEarly = 0.8;   // seconds, like the others
     static constexpr double kAtEnd = 3.0, kFading = 15.0;
     static double LeftOf(const State& media, int64_t tick) {
         if (media.endTicks <= 0) return 0.0;   // it doesn't say: any end will do
-        return static_cast<double>(media.endTicks - media.positionTicks) / 1e7 / media.rate - (media.playing.reported ? static_cast<double>(tick - media.lastUpdatedTicks) / 1000.0 : 0.0);
+        return SecondsOf(media.endTicks - media.positionTicks) / media.rate - (media.playing.reported ? static_cast<double>(tick - media.lastUpdatedTicks) / 1000.0 : 0.0);
     }
     // Of the song as it was last seen.
     double Left(int64_t tick) const { return left_ - (playing_ ? static_cast<double>(tick - lookedAt_) / 1000.0 : 0.0); }

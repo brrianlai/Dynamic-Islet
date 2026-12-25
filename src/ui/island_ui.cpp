@@ -76,8 +76,8 @@ struct Ui {
     struct Ramp { uint32_t rgb = 0; Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush; };
     std::vector<Ramp> fades;   // a colour to clear, for text that is too long
     ID2D1RenderTarget* fadeTarget = nullptr;
-    struct Format { int key = 0; Microsoft::WRL::ComPtr<IDWriteTextFormat> f; std::optional<float> capHeight; };
-    std::vector<Format> formats;   // by size and weight
+    struct Format { std::array<int, 3> key{}; Microsoft::WRL::ComPtr<IDWriteTextFormat> f; std::optional<float> capHeight; };
+    std::vector<Format> formats;   // by size, the size its cut is for, and weight
     std::wstring builtFamily;
     float builtSize = 0.0f;
 
@@ -88,7 +88,7 @@ struct Ui {
             builtFamily = family;
             builtSize = size;
         }
-        const int key = int(px * scale * 10.0f) * 1000 + int(weight);
+        const std::array key{int(px * scale * 10.0f), int(px * size * 10.0f), int(weight)};
         for (const Format& f : formats) {
             if (f.key == key) return f.f.Get();
         }
@@ -147,7 +147,6 @@ inline D2D1_COLOR_F Black(float a) { return D2D1::ColorF(0, 0, 0, a); }
 inline D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
     return D2D1::ColorF(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
 }
-// Secondary text: white at reduced strength.
 // Precipitation blue and sun yellow of the weather glyphs.
 const D2D1_COLOR_F kRainBlue = SystemColor::kCyan;
 const D2D1_COLOR_F kSunYellow = SystemColor::kYellow;
@@ -184,24 +183,28 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
     TextCache::Draw(ui.rt, ui.dw, s, f, r, fade, D2D1_DRAW_TEXT_OPTIONS_CLIP, tabular);
 }
 
-// How wide a line of text is.
-inline float WidthOf(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, bool tabular = false) {
+// The font for measuring one line, from its top left.
+inline IDWriteTextFormat* LineFont(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
     IDWriteTextFormat* f = ui.Font(px, weight);
-    if (!f) return 0.0f;
+    if (!f) return nullptr;
     f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
     f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    return LineWidth(TextCache::Get(ui.dw, s, f, 4096.0f, 40.0f, tabular));
+    return f;
+}
+
+// How wide a line of text is.
+inline float WidthOf(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, bool tabular = false) {
+    IDWriteTextFormat* f = LineFont(ui, px, weight);
+    if (!f) return 0.0f;
+    return LineWidth(TextCache::Get(ui.dw, s, f, TextCache::kNoEnd, 40.0f, tabular));
 }
 
 // How far a line's baseline lies below its middle, to put two sizes of text on one baseline.
 inline float BaselineFromMiddle(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
-    IDWriteTextFormat* f = ui.Font(px, weight);
+    IDWriteTextFormat* f = LineFont(ui, px, weight);
     if (!f) return 0.0f;
-    f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-    f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-    f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-    IDWriteTextLayout* layout = TextCache::Get(ui.dw, L"0", f, 4096.0f, 40.0f);
+    IDWriteTextLayout* layout = TextCache::Get(ui.dw, L"0", f, TextCache::kNoEnd, 40.0f);
     DWRITE_LINE_METRICS m{};
     UINT32 lines = 0;
     return layout && SUCCEEDED(layout->GetLineMetrics(&m, 1, &lines)) ? m.baseline - m.height * 0.5f : 0.0f;
@@ -327,15 +330,14 @@ inline Microsoft::WRL::ComPtr<ID2D1PathGeometry> BuildSymbolPath(ID2D1Factory* f
     return geo;
 }
 
-// Draws the condition symbol centred in `box`, sized so the symbols share one scale (as glyphs
-// of one font size do). Returns false when there is no symbol for it.
+// How large a condition symbol is in a square box: they all share one scale, as the letters of a font do.
 inline D2D1_SIZE_F SymbolSize(int which, float box) {
     if (which < 0) return D2D1::SizeF(box * 0.8f, box * 0.6f);
     const WeatherSymbols::Symbol& sym = WeatherSymbols::kSymbols[which];
     const float k = box / 80.0f;
     return D2D1::SizeF((sym.x1 - sym.x0) * k, (sym.y1 - sym.y0) * k);
 }
-// alpha fades it; tint, if given, paints every layer that colour.
+// Draws it in the middle of `box`. `tint`, if given, paints every layer that colour. False when there is no such symbol.
 inline bool SymbolById(Ui& ui, D2D1_RECT_F box, int which, float alpha = 1.0f, const D2D1_COLOR_F* tint = nullptr) {
     if (which < 0 || !ui.rt || !ui.factory) return false;
     constexpr int kCount = static_cast<int>(WeatherSymbols::Id::Count);

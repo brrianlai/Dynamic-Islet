@@ -1,33 +1,27 @@
-constexpr UINT WM_APP_CAPSLOCK = WM_APP + 0x444, WM_APP_OTHER_KEY = WM_APP + 0x445;
 HANDLE g_inputThread = nullptr;
-DWORD g_inputThreadId = 0;
+std::atomic<DWORD> g_inputThreadId = 0;
 
-// Caps Lock is only ever posted to the window (WM_APP_CAPSLOCK), which checks the
-// setting and records the pill on its own thread. Nothing here takes a lock.
-static int ReadLockToggles() {
-    return GetKeyState(VK_CAPITAL) & 1;
-}
-// The pill always shows Windows' own Caps Lock state, read here, never a count of
-// presses: a count drifts as soon as one press is missed or lands out of order,
-// which left the pill saying "off" with Caps Lock on after fast presses. A press
-// only says when to look. GetKeyState on this thread follows the real toggle
-// within milliseconds, even though the thread gets no keyboard focus.
-static int lastLockToggles = -1;     // input thread only: last state posted
-static bool capsKeyDown = false;     // input thread only: held, so auto-repeat isn't a press
-static bool capsPressed = false;     // input thread only: a press waiting to be shown
-static ULONGLONG capsSettleAt = 0;   // when to look after a press or release, 0 = nothing to wait for
-static void PublishLockToggles(bool force) {
+// The input thread's own.
+int g_lastLockToggles = -1;       // the state that was posted last
+bool g_capsKeyDown = false;       // held, so auto-repeat isn't a press
+bool g_capsPressed = false;       // a press waiting to be shown
+ULONGLONG g_capsSettleAt = 0;     // when to look after a press or release, 0 = nothing to wait for
+
+// Windows' own state, never a count of presses: one that is missed would leave the pill wrong for good. This works on this
+// thread though it gets no keyboard focus.
+int ReadLockToggles() { return GetKeyState(VK_CAPITAL) & 1; }
+void PublishLockToggles(bool force) {
     const int state = ReadLockToggles();
-    const int previous = std::exchange(lastLockToggles, state);
+    const int previous = std::exchange(g_lastLockToggles, state);
     if (previous < 0 || (!force && previous == state)) return;
-    capsPressed = false;   // this shows it: not again once it settles
+    g_capsPressed = false;   // this shows it: not again once it settles
     if (HWND hwnd = g_hwnd) PostMessageW(hwnd, WM_APP_CAPSLOCK, VK_CAPITAL, state);
 }
 // Raw Input can tell of a press before Windows flips the state, so look once it has had a moment. The release
 // looks again: the last one of many fast presses leaves the pill right.
-static void LookOnceCapsSettles() { capsSettleAt = GetTickCount64() + 30; }
+void LookOnceCapsSettles() { g_capsSettleAt = GetTickCount64() + 30; }
 // Not during a game: those have uses of their own for the key.
-static bool CapsLockWanted() { return CurrentSettings()->capsLock && !BehindFullScreen(); }
+bool CapsLockWanted() { return CurrentSettings()->capsLock && !BehindFullScreen(); }
 
 // Caps Lock, and Previous and Next so the new song slides the right way. They come through Raw Input, not a hook: it
 // holds up nobody's typing, and is queued like any message, so a press can arrive late but is never lost.
@@ -38,8 +32,8 @@ void RawKey(USHORT key, bool released) {
     if (!released && !media && g_store.keys.armed && !std::ranges::contains(kIslands, key)) PostMessageW(g_hwnd, WM_APP_OTHER_KEY, 0, 0);
 
     if (key == VK_CAPITAL) {
-        const bool wasDown = std::exchange(capsKeyDown, !released);
-        if (!released && !wasDown) capsPressed = true;   // held keys repeat: one press
+        const bool wasDown = std::exchange(g_capsKeyDown, !released);
+        if (!released && !wasDown) g_capsPressed = true;   // held keys repeat: one press
         if (released || !wasDown) LookOnceCapsSettles();
     } else if (!released && (key == VK_MEDIA_NEXT_TRACK || key == VK_MEDIA_PREV_TRACK)) {
         PostEvent(Media::KeySkipped{key == VK_MEDIA_NEXT_TRACK});
@@ -63,7 +57,6 @@ void NotifyInputThreadSettingChanged() {
         PostThreadMessageW(g_inputThreadId, WM_NULL, 0, 0);
     }
 }
-
 
 // A driver can route the wheel to the focused window even over a no-activate dashboard.
 HHOOK g_mouseHook = nullptr;
@@ -89,13 +82,12 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM msg, LPARAM param) {
 
 DWORD WINAPI InputThreadProc(void*) {
     SetThreadDescription(GetCurrentThread(), L"Island: input");
-    // Bounded by the stop event rather than an open-ended Sleep loop, so an early
-    // unload cannot leave this spinning while waiting for a window that is never
-    // going to appear.
+    g_inputThreadId = GetCurrentThreadId();   // before it first looks at what is wanted, so no change after that is missed
+    // The window may never come.
     while (!g_hwnd && WaitForSingleObject(g_stopEvent, 10) == WAIT_TIMEOUT) {
     }
 
-    lastLockToggles = ReadLockToggles();
+    g_lastLockToggles = ReadLockToggles();
     WNDCLASSEXW rawClass = {sizeof(rawClass)};
     rawClass.lpfnWndProc = RawKeysWndProc;
     rawClass.hInstance = GetModuleHandleW(nullptr);
@@ -107,7 +99,7 @@ DWORD WINAPI InputThreadProc(void*) {
     bool quit = false;
     while (!quit && WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
         const bool capsWanted = CapsLockWanted();
-        const bool keysWanted = capsWanted || CurrentSettings()->media;
+        const bool keysWanted = capsWanted || CurrentSettings()->media || g_store.keys.armed;   // armed: any other key ends it
         if (rawWnd && keysWanted != rawRegistered) {
             RAWINPUTDEVICE dev = {0x01, 0x06, keysWanted ? DWORD(RIDEV_INPUTSINK) : DWORD(RIDEV_REMOVE),
                                   keysWanted ? rawWnd : nullptr};   // generic desktop / keyboard
@@ -151,14 +143,14 @@ DWORD WINAPI InputThreadProc(void*) {
         DWORD waitMs = INFINITE;
         if (capsWanted) {
             const ULONGLONG nowMs = GetTickCount64();
-            const bool settled = capsSettleAt != 0 && nowMs >= capsSettleAt;
-            if (settled) capsSettleAt = 0;
-            PublishLockToggles(settled && capsPressed);
-            if (capsSettleAt != 0) waitMs = static_cast<DWORD>(capsSettleAt - nowMs);
+            const bool settled = g_capsSettleAt != 0 && nowMs >= g_capsSettleAt;
+            if (settled) g_capsSettleAt = 0;
+            PublishLockToggles(settled && g_capsPressed);
+            if (g_capsSettleAt != 0) waitMs = static_cast<DWORD>(g_capsSettleAt - nowMs);
         } else {
-            lastLockToggles = -1;
-            capsPressed = false;
-            capsSettleAt = 0;
+            g_lastLockToggles = -1;
+            g_capsPressed = false;
+            g_capsSettleAt = 0;
         }
         MsgWaitForMultipleObjects(1, &g_stopEvent, FALSE, waitMs, QS_ALLINPUT);
     }

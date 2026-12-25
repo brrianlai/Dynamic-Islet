@@ -19,7 +19,6 @@ class View {
         DrawToggles(state, ui);
     }
 
-
    private:
     // @testing
    public:   // the tests look at how it moves
@@ -29,10 +28,10 @@ class View {
     Presence seen_;
     std::unordered_map<int, Animated> hover_, press_;
     float Hover(int id) {
-        return Clamp(PointerMotion::Hover(hover_[id], id == g_store.pointer.Hovered(HitKind::Toggle)), 0.0f, 1.0f);
+        return std::clamp(PointerMotion::Hover(hover_[id], id == g_store.pointer.Hovered(HitKind::Toggle)), 0.0f, 1.0f);
     }
     float Press(int id) {
-        return Clamp(PointerMotion::Press(press_[id], id == g_store.pointer.Pressed(HitKind::Toggle)), 0.0f, 1.0f);
+        return std::clamp(PointerMotion::Press(press_[id], id == g_store.pointer.Pressed(HitKind::Toggle)), 0.0f, 1.0f);
     }
 
     void DrawToggles(const AppState& state, IslandUI::Ui& ui) {
@@ -40,7 +39,7 @@ class View {
         const AudioState& audio = *state.audio;
         const State& devices = *state.devices;
         const bool muted = audio.muted.Shown();
-        const float level = Clamp(audio.level.Shown(), 0.0f, 1.0f);
+        const float level = std::clamp(audio.level.Shown(), 0.0f, 1.0f);
         const int states[3] = {devices.wifi.Shown(), devices.bluetooth.Shown(), audio.micMuted.Shown()};
         // The first look at them finds out how they are. Nothing was turned on or off, so that is simply there.
         const bool first = std::exchange(read_, devices.read) != devices.read, firstBright = std::exchange(brightnessRead_, devices.brightnessRead) != devices.brightnessRead;
@@ -63,7 +62,7 @@ class View {
         const Box rows = left.Inset(kInset, kInset);
         for (int i = 0; i < 3; ++i) {
             const bool present = states[i] >= 0, known = present || !devices.read;   // not known yet it isn't dimmed as if there were none
-            const float on = Clamp(on_[i], 0.0f, 1.0f);
+            const float on = std::clamp<float>(on_[i], 0.0f, 1.0f);
             const Box row = Cell(rows, 1, 3, i, 0.0f);
             const D2D1_POINT_2F round{row.left + 21.0f, row.Centre().y};
             const float lit = present ? Hover(i) + 0.4f * Press(i) : 0.0f;
@@ -84,9 +83,9 @@ class View {
             const Box words{row.left + 44.0f, row.top, menu ? arrow.x - 7.0f : row.right - 6.0f, row.bottom};
             IslandUI::Text(ui, kNames[i], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Moved(0.0f, -7.5f), IslandUI::White(known ? Ink::kPrimary : 0.45f));
             const std::wstring status = i == kWifi ? connected(states[i], devices.wifiName) : i == kBluetooth ? connected(states[i], devices.bluetoothName)
-                                      : present ? device(states[i] > 0, audio.inputs.Name(), L"No mic") : devices.read ? L"No mic" : L"";
+                                      : present ? device(states[i] > 0, audio.inputs.Name(), L"No microphone") : devices.read ? L"No microphone" : L"";
             DrawStatus(ui, i, status, on > 0.5f, words.Moved(0.0f, 8.0f), SystemColor::kSecondaryLabel);
-            if (menu) DrawChevron(arrow, IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), Clamp(lit, 0.0f, 1.0f)));
+            if (menu) DrawChevron(arrow, IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f)));
             if (present) core_.AddHit(HitKind::Toggle, i, row, 0, RenderCore::Whole(row, kRadius - kInset));
             if (i == kMic && present) core_.AddHit(HitKind::Toggle, kMicMute, Around(round, 17.0f), 0, RenderCore::Round(round, 14.0f));
         }
@@ -100,8 +99,8 @@ class View {
         if (firstBright) brightnessShown_.Snap(devices.brightness.Shown() / 100.0f);
         brightnessShown_.Glide(devices.brightness.Shown() / 100.0f, devices.brightnessDrag);
         volumeShown_.Glide(level, audio.dragging);
-        const float bright = Clamp(brightnessShown_.shown, 0.0f, 1.0f), loud = Clamp(volumeShown_.shown, 0.0f, 1.0f);
-        const float dim = Clamp(volumeMuted_.To(muted ? 1.0f : 0.0f, 0.36f), 0.0f, 1.0f);
+        const float bright = std::clamp<float>(brightnessShown_.shown, 0.0f, 1.0f), loud = std::clamp<float>(volumeShown_.shown, 0.0f, 1.0f);
+        const float dim = std::clamp(volumeMuted_.To(muted || audio.outputs.Name().empty() ? 1.0f : 0.0f, Springs::kCross.response), 0.0f, 1.0f);   // nor is there a volume without an output
 
         // What stands beside a name is smaller, and on the same baseline.
         const float drop = IslandUI::BaselineFromMiddle(ui, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, 11, DWRITE_FONT_WEIGHT_NORMAL);
@@ -112,7 +111,7 @@ class View {
         const float name = IslandUI::WidthOf(ui, L"Sound", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD), lit = Hover(kSound) + 0.4f * Press(kSound);
         const Box output{sound.left + 5.0f, sound.top + 5.0f, sound.right - 5.0f, soundHead.bottom + 4.0f};
         if (lit > 0.003f) core_.FillRound(output, output.H() * 0.5f, IslandUI::White(Fill::kHover * lit));
-        const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), Clamp(lit, 0.0f, 1.0f));
+        const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f));
         const Box says = Box{soundHead.left + name + 8.0f, soundHead.top, soundHead.right - 10.0f, soundHead.bottom}.Moved(0.0f, drop);
         DrawStatus(ui, kSound, device(muted, audio.outputs.Name(), L"No output"), muted, says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
         DrawChevron({sound.right - kArrowIn, soundHead.Centre().y + drop}, quiet);
@@ -273,9 +272,9 @@ class View {
     void DrawToggleGlyph(int i, D2D1_POINT_2F c, float alpha, float slash, float size) {
         const float scale = (i == 1 ? kBluetoothPxPerUnit : kPxPerUnit) * size;
         ToggleGlyph* g = Glyph(i);
-        ID2D1SolidColorBrush* ink = core_.AcquireBrush(IslandUI::White(Clamp(alpha, 0.0f, 1.0f)));
+        ID2D1SolidColorBrush* ink = core_.AcquireBrush(IslandUI::White(std::clamp(alpha, 0.0f, 1.0f)));
         if (!g || !ink) return;
-        slash = Clamp(slash, 0.0f, 1.0f);
+        slash = std::clamp(slash, 0.0f, 1.0f);
         if (slash < 0.002f) slash = 0.0f;
         if (slash > 0.998f) slash = 1.0f;
         const D2D1_POINT_2F end = D2D1::Point2F(g->s0.x + (g->s1.x - g->s0.x) * slash, g->s0.y + (g->s1.y - g->s0.y) * slash);

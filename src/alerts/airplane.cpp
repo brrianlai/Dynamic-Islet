@@ -20,7 +20,10 @@ Task<> Follow(HKEY root = HKEY_LOCAL_MACHINE, std::wstring path = kRadios) {
     std::optional<bool> known = Read(key);
     while (!Tasks::Stopping()) {
         // It tells once, whichever thread asked. Asked first and read after that, so no change falls in between.
-        if (RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, changed.Handle(), TRUE) != ERROR_SUCCESS) co_return;
+        if (RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, changed.Handle(), TRUE) != ERROR_SUCCESS) {
+            Wh_Log(L"Windows doesn't tell when airplane mode changes; there are no alerts for it");
+            co_return;
+        }
         const std::optional<bool> now = Read(key);
         if (now && known && *now != *known) ShowMode(StatusKind::Airplane, *now);
         if (now) known = now;

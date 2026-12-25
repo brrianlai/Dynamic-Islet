@@ -80,13 +80,13 @@ void StepKeyRow(int way) {
 bool NudgeWithKeys(const Spot& on, int by, bool upright) {
     const auto state = CurrentState();
     const bool speaker = upright && IsSpeaker(on.kind, on.index);
-    if (speaker) g_store.pointer.volumeHoldUntil = NowSeconds() + 1.6;   // its slider shows meanwhile
+    if (speaker) g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec;   // its slider shows meanwhile
     if (speaker || on.kind == HitKind::Volume || (on.kind == HitKind::Toggle && on.index == Devices::ToggleHit::kVolume)) {
-        Send(VolumeDragged{Clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true});
+        Send(VolumeDragged{std::clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true});
     } else if (on.kind == HitKind::Toggle && on.index == Devices::ToggleHit::kBrightness) {
         Send(Devices::BrightnessDragged{std::clamp(state->devices->brightness.Shown() + 5 * by, 0, 100), true});
     } else if (on.kind == HitKind::Scrubber && state->media->CanSeek()) {
-        Media::SeekTicks(std::clamp<int64_t>(static_cast<int64_t>((ShownPositionSec(*state->media) + 5.0 * by) * 1e7), 0, state->media->endTicks));
+        Media::SeekTicks(std::clamp<int64_t>(static_cast<int64_t>((ShownPositionSec(*state->media) + 5.0 * by) * kTicksPerSecond), 0, state->media->endTicks));
     } else if (on.kind == HitKind::Tool && on.index == Tools::ToolHit::kDial) {
         Tools::NudgeTimer(by);
     } else {
@@ -101,11 +101,6 @@ bool PlayPauseWithKeys(const Settings& settings) {
     Media::Press(Media::Button::PlayPause);
     return true;
 }
-void TurnTabWithKeys(int by) {
-    g_store.keys.on = Spot{};
-    StepIdleTab(by);
-}
-
 // The mouse's back button and Esc: out of a page inside a tab, like the arrow at its top. False if it is on none.
 bool LeavePage(const Settings& settings) {
     if (!g_store.view.open || g_onIsland.Covered()) return false;
@@ -132,9 +127,9 @@ void ClickWithKeys(const Settings& settings) {
 void BrowseKey(WPARAM key, bool ctrl, bool shift, bool again, const Settings& settings) {
     const Spot on = g_store.keys.on;
     switch (key) {
-        case VK_TAB: return ctrl ? TurnTabWithKeys(shift ? -1 : 1) : StepKeyFocus(shift ? -1 : 1);
-        case VK_PRIOR: return TurnTabWithKeys(-1);
-        case VK_NEXT: return TurnTabWithKeys(1);
+        case VK_TAB: return ctrl ? StepIdleTab(shift ? -1 : 1) : StepKeyFocus(shift ? -1 : 1);
+        case VK_PRIOR: return StepIdleTab(-1);
+        case VK_NEXT: return StepIdleTab(1);
         case VK_LEFT:
         case VK_RIGHT:
             if (!NudgeWithKeys(on, key == VK_RIGHT ? 1 : -1, false)) StepKeyFocus(key == VK_RIGHT ? 1 : -1);

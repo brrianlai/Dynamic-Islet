@@ -66,7 +66,7 @@ class IslandShadow {
                 const float d = std::sqrt(ox * ox + oy * oy) + std::min(std::max(qx, qy), 0.0f) - r;
                 const float e = d * k;   // past 4 either way, erfc is 0 or 2 as far as a byte can tell
                 const float a = kShadowAlpha * 0.5f * (e > 4.0f ? 0.0f : e < -4.0f ? 2.0f : static_cast<float>(std::erfc(e)));
-                const uint32_t a8 = static_cast<uint32_t>(std::lround(Clamp(a, 0.0f, 1.0f) * 255.0f));
+                const uint32_t a8 = static_cast<uint32_t>(std::lround(std::clamp(a, 0.0f, 1.0f) * 255.0f));
                 const int fx = size - 1 - x, fy = size - 1 - y;
                 for (const auto [i, j] : {std::pair{x, y}, {fx, y}, {x, fy}, {fx, fy}, {y, x}, {fy, x}, {y, fx}, {fy, fx}}) {
                     px[static_cast<size_t>(j) * size + i] = a8 << 24;  // premultiplied black

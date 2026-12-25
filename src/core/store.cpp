@@ -181,6 +181,8 @@ struct IslandStore {
     } hits;
 };
 IslandStore g_store;
+constexpr double kVolumeStaysSec = 1.6;   // the player's volume slider, after a key or its menu
+constexpr const wchar_t* kPinnedKey = L"PinnedExpanded";   // kept for the next start
 
 // Where a button's menu goes: to the pointer, or under the button if a key was pressed.
 POINT MenuPlace() {

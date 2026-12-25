@@ -27,9 +27,14 @@ struct Box : D2D1_RECT_F {
         const D2D1_POINT_2F c = Centre();
         return {c.x - w * 0.5f, c.y - h * 0.5f, c.x + w * 0.5f, c.y + h * 0.5f};
     }
+    constexpr Box Scaled(float by) const { return Middle(W() * by, H() * by); }
     constexpr Box MiddleRow(float h) const { return Middle(W(), h); }
 };
 constexpr Box Around(D2D1_POINT_2F c, float halfW, float halfH) { return {c.x - halfW, c.y - halfH, c.x + halfW, c.y + halfH}; }
+// Part of the way from one to the other.
+constexpr Box Between(const Box& a, const Box& b, float t) {
+    return {std::lerp(a.left, b.left, t), std::lerp(a.top, b.top, t), std::lerp(a.right, b.right, t), std::lerp(a.bottom, b.bottom, t)};
+}
 constexpr Box Around(D2D1_POINT_2F c, float half) { return Around(c, half, half); }
 
 // How wide a column is (or how tall a row): so many pixels, or a share of what the fixed ones leave.

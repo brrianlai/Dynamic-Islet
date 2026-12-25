@@ -91,18 +91,12 @@ winrt::fire_and_forget Run(Task<> task) {
 }
 }  // namespace Tasks
 
-// The answer to something that Windows was asked for. What it is about may have just gone: then there can be nothing to wait
-// for, without any error, and the answer is nothing or false.
+// The answer to something that Windows, a player or a device was asked for. What it is about may have just gone: then there can
+// be nothing to wait for, without any error, and the answer is nothing or false. So it is after `ms` without one: what hangs
+// never answers, and what comes after has to go on.
+constexpr int kAnswerMs = 5000;
 template <class T>
-Task<T> Answered(winrt::Windows::Foundation::IAsyncOperation<T> asked) {
-    if (asked) co_return co_await asked;
-    if constexpr (std::is_base_of_v<winrt::Windows::Foundation::IUnknown, T>) co_return T{nullptr};
-    else co_return T{};
-}
-
-// The same, but it waits `ms` at most, and an answer that takes longer is none: a player that hangs never answers.
-template <class T>
-Task<T> AnsweredWithin(winrt::Windows::Foundation::IAsyncOperation<T> asked, int ms) {
+Task<T> Answered(winrt::Windows::Foundation::IAsyncOperation<T> asked, int ms = kAnswerMs) {
     using winrt::Windows::Foundation::AsyncStatus;
     if (asked) {
         const auto done = std::make_shared<winrt::handle>(CreateEventW(nullptr, TRUE, FALSE, nullptr));   // the answer may come when nobody waits any more

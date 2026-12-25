@@ -19,7 +19,7 @@ ComPtr<IWbemServices> ConnectWmi() {
                                 reinterpret_cast<void**>(locator.GetAddressOf())))) {
         return nullptr;
     }
-    if (FAILED(locator->ConnectServer(Bstr(L"ROOT\\WMI").get(), nullptr, nullptr, nullptr, 0, nullptr, nullptr, &services))) {
+    if (FAILED(locator->ConnectServer(Bstr(L"ROOT\\WMI").get(), nullptr, nullptr, nullptr, WBEM_FLAG_CONNECT_USE_MAX_WAIT, nullptr, nullptr, &services))) {
         return nullptr;
     }
     CoSetProxyBlanket(services.Get(), RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL,

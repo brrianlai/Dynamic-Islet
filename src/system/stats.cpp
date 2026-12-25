@@ -47,7 +47,7 @@ std::wstring FindGpuLuid(const std::wstring& want, std::wstring* name, LUID* lui
     const std::wstring wanted = ToLowerCopy(want);
     std::wstring chosen;
     ComPtr<IDXGIAdapter1> adapter;
-    for (UINT i = 0; factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
+    for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); ++i) {
         DXGI_ADAPTER_DESC1 d = {};
         if (FAILED(adapter->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
         const bool match = !wanted.empty() && ToLowerCopy(d.Description).contains(wanted);
@@ -218,7 +218,7 @@ class Sampler {
 
    private:
     static constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
-    static float Percent(double value) { return static_cast<float>(Clamp(value, 0.0, 100.0)); }
+    static float Percent(double value) { return static_cast<float>(std::clamp(value, 0.0, 100.0)); }
 
     void FindGpu(const std::wstring& wanted) {
         if (wantedGpu_ == wanted) return;

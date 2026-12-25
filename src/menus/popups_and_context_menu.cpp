@@ -122,7 +122,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
     items.push_back({.label = L"Keep expanded", .run = [] {
         const bool pinned = !g_store.view.pinnedExpanded.load();
         g_store.view.pinnedExpanded.store(pinned);
-        Wh_SetIntValue(L"PinnedExpanded", pinned ? 1 : 0);
+        Wh_SetIntValue(kPinnedKey, pinned ? 1 : 0);
     }, .checked = g_store.view.pinnedExpanded.load()});
     if (g_hotkeyRegistered) {   // without the shortcut there would be no way back
         items.push_back({.label = g_store.view.manuallyHidden ? L"Show island" : L"Hide island", .run = [] {

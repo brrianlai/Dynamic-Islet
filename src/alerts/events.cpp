@@ -190,8 +190,7 @@ Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
 Outcome Apply(AppState& app, Alerts::CapsLockPressed&& e, double now) {
     Alerts::State& alerts = app.alerts.Edit();
     Alerts::CapsLockSnapshot& caps = alerts.capsLock;
-    // Already showing (rapid presses): just flip the state and extend the
-    // timer. Replaying the pop-in on every press made it stutter.
+    // Already showing (rapid presses): it stays, and only its state changes.
     const bool fresh = !caps.active || now >= caps.expiresAt;
     caps.active = true;
     caps.capsOn = e.on;

@@ -37,9 +37,9 @@ class ScrollingText {
         if (el < 0.0f || el >= 0.9f) { m = SongTextMotion{}; return false; }
         const float slide = SpringCurve(el, Springs::kLyrics);
         const float d = Shift(distance) * static_cast<float>(sw.dir);
-        m.outA = 1.0f - SmoothStep01(el / 0.24f);
+        m.outA = FadeOut(el, Fades::kSlowOut);
         m.outDx = -d * slide;
-        m.inA = SmoothStep01((el - 0.06f) / 0.34f);
+        m.inA = FadeIn(el, Fades::kSlowIn);
         m.inDx = d * (1.0f - slide);
         KeepAnimating();
         return true;
@@ -68,7 +68,7 @@ class ScrollingText {
             ComPtr<IDWriteTextLayout> layout;
             DWRITE_TEXT_METRICS m{};
             if (format && SUCCEEDED(canvas_.dwriteFactory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format,
-                                                                     4096.0f, 40.0f, &layout)) && layout) {
+                                                                     TextCache::kNoEnd, 40.0f, &layout)) && layout) {
                 layout->GetMetrics(&m);
             }
             titleScroll_.trip = m.widthIncludingTrailingWhitespace + kMarqueeGap;
@@ -158,7 +158,7 @@ class ScrollingText {
             if (cache.startedAt < 0.0) cache.startedAt = now;
             if (look.mode != Marquee::Frozen) {
                 const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
-                cache.moved = Clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
+                cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
                 const float at = (trips - std::floor(trips)) * cycle;
                 // Where all of it shows it stands at its start: the nearer one, its own or the one that comes round.
                 if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
@@ -173,8 +173,8 @@ class ScrollingText {
             brush->SetOpacity(1.0f);
             // The right edge fades, and the left one once the text is moving. Only on this line: another one is close by.
             const float edge = kMarqueeEdge * look.px, end = x + width + (cache.forward ? cycle : 0.0f);
-            const float cutLeft = Clamp(std::min(cache.offset, width - cache.offset) / (10.0f * look.px), 0.0f, 1.0f);
-            const float cutRight = Clamp((end - (rect.right - rect.left)) / edge, 0.0f, 1.0f);
+            const float cutLeft = std::clamp(std::min(cache.offset, width - cache.offset) / (10.0f * look.px), 0.0f, 1.0f);
+            const float cutRight = std::clamp((end - (rect.right - rect.left)) / edge, 0.0f, 1.0f);
             DrawMarqueeEdges(rect, rect.top, rect.bottom, std::max(cache.moved * look.scrolls, cutLeft), std::max(look.scrolls, cutRight), edge);
             if (look.mode != Marquee::Frozen) KeepScrolling(look.mode == Marquee::Title ? titleScroll_.startedAt : cache.startedAt, now);
         }

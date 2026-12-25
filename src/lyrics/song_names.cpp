@@ -1,12 +1,6 @@
 // Song names as LRCLIB knows them. Players add a lot to them: who else sings, the year it was remastered, the channel.
 namespace Lyrics {
 
-std::wstring Cropped(std::wstring_view text) {
-    constexpr const wchar_t* kSpace = L" \t\r\n";
-    const size_t first = text.find_first_not_of(kSpace);
-    if (first == std::wstring_view::npos) return {};
-    return std::wstring(text.substr(first, text.find_last_not_of(kSpace) - first + 1));
-}
 
 // Whether what is in brackets or after a dash says something about the recording, and isn't part of the title.
 bool AboutTheRecording(std::wstring_view text) {
@@ -33,12 +27,12 @@ std::wstring CleanTitle(std::wstring title) {
     }
     if (const size_t bar = title.find(L" | "); bar != npos && bar > 0) title.resize(bar);
     for (size_t dash; (dash = title.rfind(L" - ")) != npos && dash > 0 && AboutTheRecording(std::wstring_view(title).substr(dash + 3));) title.resize(dash);
-    return Cropped(title);
+    return std::wstring(Trimmed(title));
 }
 
 // "A, B", "A feat. B", "A - Topic" and "A — Album", as Apple Music has it: "A".
 std::wstring MainArtist(std::wstring artist) {
-    artist = Cropped(artist);
+    artist = std::wstring(Trimmed(artist));
     std::wstring lower = ToLowerCopy(artist);
     for (const std::wstring_view end : {L" - topic", L"vevo", L" official"}) {   // names of channels
         if (lower.size() <= end.size() || !lower.ends_with(end)) continue;
@@ -50,7 +44,7 @@ std::wstring MainArtist(std::wstring artist) {
         if (const size_t at = lower.find(between); at != std::wstring::npos && at > 0) length = std::min(length, at);
     }
     artist.resize(length);
-    return Cropped(artist);
+    return std::wstring(Trimmed(artist));
 }
 
 enum class Alike { No, Partly, Same };   // Partly: one name has the other in it

@@ -72,12 +72,13 @@ class Renderer : public RenderCore {
         media_.StepClock(settings);
         cover_.StepAccent(state);
         const float hoverScale = settings.expandOnHover && (hover || pinned) ? 1.025f : 1.0f;
-        DrawPills(state, settings, primary, secondary, at, hoverSpring_.To(hoverScale, 0.30f, 0.72f, 0.0005f), now);
+        DrawPills(state, settings, primary, secondary, at, hoverSpring_.To(hoverScale, Springs::kLift, 0.0005f), now);
         return EndPicture() && Present(at, full, now);
     }
 
     std::array<Animated, 5> light_;   // where the keys' light is, in client px: left, top, right, bottom and its corners
     Animated lightShown_;
+    float lightOut_ = 0.0f;   // how much larger than at rest it is, in content px
     float tabsAhead_ = 0.0f;   // how far down the tabs still have to go, in client px
     float drop_ = 0.0f;   // how far down it is from its place, for the push when something arrives (IslandSprings)
     SidePill livePill_;       // the timer's or stopwatch's small pill, also while it is hidden (IslandSprings)
@@ -133,7 +134,7 @@ class Renderer : public RenderCore {
         islandResizing_ = moving || hoverSpring_.velocity != 0.0f;
         // Over a full-screen app Windows takes the picture another way. It resizes only for a moment.
         const bool overFullScreen = moving && g_store.view.isFullscreen.load(std::memory_order_relaxed);
-        return !kUseDirtyRect || !stageValid_ || at.resized || at.moved || now - lastFullPaint_ > 1.0 || forced || changed || settled || overFullScreen;
+        return !stageValid_ || at.resized || at.moved || now - lastFullPaint_ > 1.0 || forced || changed || settled || overFullScreen;
     }
 
     void BeginPicture(const Placed& at, double now) {
@@ -198,7 +199,7 @@ class Renderer : public RenderCore {
         const TextCache::Ahead rest({middle});
         DrawPill(state, settings, primary, pill, scale, now);
     }
-    // The light on the button that Tab has reached. It glides from one to the next with a touch of give, also through a form,
+    // The light on the button that Tab has reached. It glides from one to the next, also through a form,
     // and fades with a page that goes. While the key is held it jumps.
     void DrawKeyLight(const Settings& settings) {
         std::optional<Outline> at = frameKeys_;
@@ -207,16 +208,21 @@ class Renderer : public RenderCore {
             const HitRegion* region = RegionOf(frameHits_, g_store.keys.browsing ? g_store.keys.on.Value() : Spot{});
             at = region ? std::optional(Outline{region->outline, region->radius}) : std::nullopt;
         }
-        const float shown = Clamp(lightShown_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
+        const float before = std::clamp<float>(lightShown_, 0.0f, 1.0f);
+        const float shown = std::clamp(lightShown_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
         if (at) {
             const float to[] = {at->box.left, at->box.top, at->box.right, at->box.bottom, at->radius};
             for (size_t i = 0; i < light_.size(); ++i) {
                 if (shown < 0.15f || g_store.keys.held) light_[i] = to[i];
-                else light_[i].To(to[i], 0.34f, 0.76f, 0.05f);
+                else light_[i].Travel(to[i], Springs::kFocus, 0.05f);
             }
         }
+        // It closes in on its button as it comes, and shrinks as it goes. In step with the fade, so it can turn round half way.
+        if (before <= 0.01f) lightOut_ = Shift(3.0f);
+        if (at) lightOut_ *= before < 1.0f ? std::clamp((1.0f - shown) / (1.0f - before), 0.0f, 1.0f) : 0.0f;
+        else lightOut_ -= Shift(3.0f) * std::max(0.0f, before - shown);
         if (shown <= 0.01f) return;
-        const float out = (KeyLight::kReach + 3.0f * (1.0f - shown)) * SizeScale(settings);
+        const float out = (KeyLight::kReach + lightOut_) * SizeScale(settings);
         const Box box = Box{light_[0], light_[1], light_[2], light_[3]}.Inset(-out, -out);
         FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown));
     }
@@ -347,4 +353,3 @@ class Renderer : public RenderCore {
     Animated     titleTrips_;           // 1 = the title comes along with it
     Journey      timeTrip_;             // the running timer's or stopwatch's way from its small pill to its page
 };
-

@@ -19,3 +19,10 @@ bool HasWords(std::wstring_view text, std::wstring_view words) {
     }
     return false;
 }
+// Without the space at both ends, and without any of `also`. A view into `text`.
+std::wstring_view Trimmed(std::wstring_view text, std::wstring_view also = {}) {
+    const auto goes = [also](wchar_t c) { return iswspace(c) || also.contains(c); };
+    while (!text.empty() && goes(text.front())) text.remove_prefix(1);
+    while (!text.empty() && goes(text.back())) text.remove_suffix(1);
+    return text;
+}

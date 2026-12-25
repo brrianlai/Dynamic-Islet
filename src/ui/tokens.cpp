@@ -36,11 +36,52 @@ constexpr float kPillTextPx = 13.0f;   // the time and the weather on the closed
 // How things move: the spring's period in seconds, and its damping (1 = no overshoot).
 struct Spring { float response, damping = 1.0f; };
 namespace Springs {
-    constexpr Spring kChange{0.30f};           // a state that changes: on and off, ready, dimmed
-    constexpr Spring kSwell{0.32f, 0.86f};     // a control that opens or thickens under the pointer
-    constexpr Spring kPick{0.36f, 0.80f};      // a marker that moves to what was picked, a title that rises
-    constexpr Spring kPop{0.40f, 0.56f};       // an icon that arrives
+    // SwiftUI's three, by how much they bounce (1 - damping): not at all, 0.15, and 0.3.
+    constexpr Spring Smooth(float response) { return {response, 1.0f}; }
+    constexpr Spring Snappy(float response) { return {response, 0.85f}; }
+    constexpr Spring Bouncy(float response) { return {response, 0.70f}; }
+
+    constexpr Spring kChange = Smooth(0.30f);  // a state that changes: on and off, ready, dimmed
+    constexpr Spring kQuick = Smooth(0.20f);   // something small that comes or goes at once
+    constexpr Spring kRest = Smooth(0.70f);    // what goes because nobody needs it any more: the tab dots
+    constexpr Spring kFocus = Smooth(0.24f);   // what the keys are on. They step through things quickly
+    constexpr Spring kMark = Smooth(0.40f);    // the day that is picked, the row of tab dots
+    constexpr Spring kOpen = Smooth(0.42f);    // a page that opens out of a part of another: one of the system's, the lyrics
+    constexpr Spring kLevel = Smooth(0.55f);   // a bar that glides to a new reading
+    constexpr Spring kSwell = Snappy(0.32f);   // a control that opens or thickens under the pointer
+    constexpr Spring kMenu = Snappy(0.34f);    // a menu that opens
+    constexpr Spring kArrive = Snappy(0.45f);  // what the island shows next, a new cover
+    constexpr Spring kLift = Snappy(0.30f);    // the island under the pointer, the speaker's waves
+    constexpr Spring kPick = Snappy(0.36f);    // a marker that moves to what was picked, a title that rises
+    constexpr Spring kPop = Bouncy(0.40f);     // an icon that arrives, the dot of an app that plays
+    constexpr Spring kCross = Bouncy(0.36f);   // the speaker's cross
+    constexpr Spring kPush = Bouncy(0.32f);    // the island, when something arrives
+    constexpr Spring kCover = Bouncy(0.42f);   // the cover as the music plays on, and the app's badge on it
+
+    // The island's own character.
     constexpr Spring kSlide{0.40f, 0.90f};     // pages, words and rows that move aside
     constexpr Spring kLyrics{0.50f, 0.90f};    // lines and songs
     constexpr Spring kGrow{0.44f, 0.74f};      // the island itself as it gets larger, and what moves along with that
+    constexpr Spring kShrink{0.36f, 0.94f};    // the same as it gets smaller
+    constexpr Spring kMove = Smooth(0.50f);    // the whole island, to another place on the screen
+    constexpr Spring kFly{0.40f, 0.80f};       // the cover and the title into the player. They follow the island, and settle when it does
+    constexpr Spring kSidePill{0.46f, 0.78f};  // the timer's pill as it comes out, which takes as long as the island
+}
+
+// How long things take to fade, in seconds, and how long they wait first. Drawn with FadeIn and FadeOut. What fades with something
+// that moves goes by how far that has got, and needs none of these.
+struct FadeTime { float sec, after = 0.0f; };
+namespace Fades {
+    constexpr FadeTime kGone{0.10f};           // out of the way at once, for what takes its place
+    constexpr FadeTime kOut{0.16f};            // leaves; also an icon that arrives with a pop
+    constexpr FadeTime kIn{0.22f};             // arrives, or one word turns into another in place
+    constexpr FadeTime kFollow{0.22f, 0.05f};  // arrives where something else has just left
+    constexpr FadeTime kAfter{0.24f, 0.10f};   // the same with words over words: the old ones are nearly gone by then
+    constexpr FadeTime kSlowOut{0.24f}, kSlowIn{0.34f, 0.06f};   // a song's title, all of the lyrics, the island's content
+
+    constexpr FadeTime kCover{0.32f};          // a new cover over the last
+    constexpr FadeTime kLight{0.45f};          // a lyric line lights up, the first numbers come
+    constexpr FadeTime kDim{0.40f};            // a line that has been sung
+    constexpr FadeTime kRow{0.35f};            // reminders that are done
+    constexpr FadeTime kHint{0.80f, 0.60f};    // a hint that was loud calms down
 }

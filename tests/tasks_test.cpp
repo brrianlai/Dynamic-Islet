@@ -1,7 +1,4 @@
 // Tests for background work: tasks, signals and queues (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 bool Within(int ms, auto done) {
     for (int i = 0; i < ms && !done(); ++i) Sleep(1);
@@ -91,7 +88,7 @@ struct Operation : winrt::implements<Operation, winrt::Windows::Foundation::IAsy
 void WhatHangsIsGivenUp() {
     static std::atomic<int> count{0}, answers{0};
     const auto ask = [](winrt::Windows::Foundation::IAsyncOperation<bool> asked, int ms) -> Task<> {
-        if (co_await AnsweredWithin(asked, ms)) ++answers;
+        if (co_await Answered(asked, ms)) ++answers;
         ++count;
     };
     const auto hangs = winrt::make_self<Operation>(), answered = winrt::make_self<Operation>();

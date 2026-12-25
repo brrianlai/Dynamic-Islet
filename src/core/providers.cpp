@@ -64,7 +64,7 @@ const ActivityProvider& ProviderFor(IslandKind kind) {
     return it != all.end() ? **it : *all.back();
 }
 
-// The tabs of the open island. The values are saved (Island.TabOrder, the last tab), so new ones go at the end.
+// The tabs of the open island. The values are saved (Tabs.Order, the last tab), so new ones go at the end.
 enum class Tab : int { Clock, Media, Calendar, Weather, Toggles, System, Control, Count };
 static_assert(static_cast<int>(Tab::Count) == kTabCount);
 
@@ -72,7 +72,7 @@ class TabProvider {
    public:
     TabProvider(Tab tab, const wchar_t* name);
     TabProvider(const TabProvider&) = delete;
-    const wchar_t* const name;   // as Island.TabOrder spells it
+    const wchar_t* const name;   // as Tabs.Order spells it
     virtual bool Enabled(const Settings&) const { return true; }
     virtual void Draw(const PillContext& c, D2D1_RECT_F rect) const = 0;
     virtual MenuItems Menu(const Settings&) const { return {}; }   // its own part of the right-click menu

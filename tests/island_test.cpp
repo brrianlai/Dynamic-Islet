@@ -1,8 +1,5 @@
 // Tests for what the render loop decides: hover, hiding, sizes and when to draw (see build/build.py --test).
-int g_failures = 0;
 void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // the window it opens isn't in this test
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 bool Near(double a, double b, double by = 1e-6) { return std::fabs(a - b) < by; }
 
@@ -142,6 +139,27 @@ void AnArrivalNudgesTheIsland() {
     run(10);
     CHECK(s.Drop() < -2.0f);
 }
+// Moved aside it draws until it is on its last pixel, and no longer. Called back on the way it doesn't stop as it passes.
+void AMoveEndsOnItsLastPixel() {
+    for (const LONG by : {3L, 60L, 500L}) {
+        IslandSprings s;
+        for (int i = 0; i < 300; ++i) s.Aim({150.0f, 44.0f}, std::nullopt, 1.0f), s.Step(0.006f);
+        s.MoveAside({by, 0}, false);
+        int there = 0, frames = 0;   // since when it is seen where it belongs, and how long it goes on
+        for (; frames < 400 && s.Step(0.006f); ++frames) if (!there && s.Aside().x == by) there = frames;
+        if (!there) there = frames;   // it stopped as it got there
+        CHECK(s.Aside().x == by && frames - there < 25 && frames > 20 && frames < 140);
+    }
+    IslandSprings s;
+    for (int i = 0; i < 300; ++i) s.Aim({150.0f, 44.0f}, std::nullopt, 1.0f), s.Step(0.006f);
+    s.MoveAside({500, 0}, false);
+    for (int i = 0; i < 15; ++i) s.Step(0.006f);
+    const LONG at = s.Aside().x;
+    s.MoveAside({at + 20, 0}, false);
+    LONG last = at, most = 0;
+    while (s.Step(0.006f)) most = std::max(most, std::abs(s.Aside().x - std::exchange(last, s.Aside().x)));
+    CHECK(s.Aside().x == at + 20 && most < 25);
+}
 void TheSmallPillWaitsForTheIslandToClose() {
     IslandSprings s;
     const Activity timer{.kind = IslandKind::ToolLive, .width = 104.0f, .height = 36.0f};
@@ -219,11 +237,12 @@ void WithAnimationsOffNothingTravels() {
     s.Aim({150.0f, 44.0f}, std::nullopt, 1.0f), s.Step(0.006f);
     CHECK(!s.Beside() && !s.Moving());
 
-    Animated place, fade;
+    Animated place, fade, smooth;
     BeginFrame(500.0);
     BeginFrame(500.01);
-    place = 0.0f, fade = 0.0f;                               // on screen the frame before
+    place = 0.0f, fade = 0.0f, smooth = 0.0f;                               // on screen the frame before
     CHECK(place.To(10.0f, 0.40f, 0.88f) == 10.0f && !place.Moving());
+    CHECK(smooth.Travel(10.0f, Springs::kFocus) == 10.0f && !smooth.Moving());   // it has no bounce, but it does travel
     CHECK(fade.To(1.0f, 0.30f) < 0.5f && fade.Moving());
     CHECK(SpringCurve(0.01f, 0.40f, 0.56f) == 1.0f && Shift(14.0f) == 0.0f);
     g_reduceMotion = false;
@@ -358,6 +377,7 @@ int main() {
     ALargeAlertOpensInPlace();
     ItGrowsWithABounceAndShrinksWithout();
     AnArrivalNudgesTheIsland();
+    AMoveEndsOnItsLastPixel();
     TheSmallPillWaitsForTheIslandToClose();
     TheSmallPillGetsNoTallerThanMusic();
     TheSmallPillNeverJumps();

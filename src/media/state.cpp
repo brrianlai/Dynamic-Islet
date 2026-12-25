@@ -17,6 +17,7 @@ struct State {
     std::wstring sourceAppUserModelId;
     std::wstring sourceName;
     std::wstring sourceBadge;
+    std::wstring sourceTitle;      // in a browser: of the window that names the song, which names the site too. Empty until one has
     PixelsRef art;
     PixelsRef sourceIcon;
     uint64_t artGeneration = 0;

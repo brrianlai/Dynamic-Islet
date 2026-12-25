@@ -57,10 +57,9 @@ Snapshot::Hour ReadHour(const Json& from, int minutes) {
 // that clock; when it rises by UTC is maths. The two may disagree by some minutes, and clocks go by quarters of an hour.
 int ZoneOf(int sunriseMin, double lat, double lon, double nowUtc) {
     const IslandWeather::Sun sun = IslandWeather::SolarPosition(lat, lon, nowUtc);
-    constexpr int kDay = 1440;
     int zone = static_cast<int>(std::lround((sunriseMin - sun.sunriseUtcMin) / 15.0)) * 15;
-    zone = ((zone + kDay / 2) % kDay + kDay) % kDay - kDay / 2;
-    return zone <= -10 * 60 && lon > 0 ? zone + kDay : zone;   // up to +14 in the far east
+    zone = ((zone + kDayMin / 2) % kDayMin + kDayMin) % kDayMin - kDayMin / 2;
+    return zone <= -10 * 60 && lon > 0 ? zone + kDayMin : zone;   // up to +14 in the far east
 }
 
 // Three days in steps of three hours: the gusts of the step it is now, and the steps that are still to come.
@@ -70,7 +69,7 @@ void ReadHours(std::span<const Json> days, int now, Snapshot& w) {
         for (const Json& hour : days[day].Items("hourly")) {
             const double time = Read(hour, "time", 0, 2400);   // "300" is three o'clock
             if (time < 0) continue;
-            const int minutes = static_cast<int>(time) / 100 * 60 + static_cast<int>(day) * 1440;
+            const int minutes = static_cast<int>(time) / 100 * 60 + static_cast<int>(day) * kDayMin;
             if (day == 0 && (minutes <= now || !gusts)) gusts = Read(hour, "WindGustKmph", 0, 500);
             if (minutes > now && w.hourCount < static_cast<int>(w.hours.size())) w.hours[static_cast<size_t>(w.hourCount++)] = ReadHour(hour, minutes);
         }

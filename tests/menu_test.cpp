@@ -1,7 +1,4 @@
 // Tests for the island's own menu: where panels go, and the pointer and keys in them (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 const Box kScreen{0.0f, 0.0f, 1000.0f, 800.0f};
 float Wide(const std::wstring& s) { return static_cast<float>(s.size()) * 7.0f; }
@@ -86,6 +83,24 @@ void ASubmenuCanComeBack() {
     menu.Step(1.5);
     CHECK(menu.Panels().size() == 2);
 }
+// The test menu slows down the island, not the menu. The setting is for both.
+void TheTestSpeedIsNotForTheMenu() {
+    const auto goes = [] {   // seconds until a submenu that was left has gone
+        Menu menu = Opened(100, 100);
+        menu.Click(Row(menu, 0, 3));
+        menu.Click(Row(menu, 0, 4));
+        menu.Step(1.0);
+        double now = 1.0;
+        while (menu.Panels().size() > 2 && now < 20.0) menu.Step(now += 0.01);
+        return now - 1.0;
+    };
+    const double usual = goes();
+    g_testSpeed = 0.1f;
+    CHECK(goes() == usual && MotionSpeed() < 0.2f);
+    g_motionSpeed = 0.5f;
+    CHECK(std::fabs(goes() - 2.0 * usual) < 0.03);
+    g_testSpeed = g_motionSpeed = 1.0f;
+}
 void ClicksChooseOrClose() {
     Menu menu = Opened(100, 100);
     CHECK(menu.Click(Row(menu, 0, 0)).chosen->label == L"Alpha");
@@ -152,6 +167,7 @@ int main() {
     TheMenuIsCompact();
     HoveringOpensASubmenu();
     ASubmenuCanComeBack();
+    TheTestSpeedIsNotForTheMenu();
     ClicksChooseOrClose();
     TheKeysGoEverywhere();
     TabGoesThroughAMenu();

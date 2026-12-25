@@ -35,8 +35,8 @@ struct PageTurn {
         const bool sheet = where(way > 0.0f ? shown : before).sheet;
         const float gone = Shift(sheet && way > 0.0f ? 0.0f : sheet ? 34.0f : -18.0f * way) * slide;
         const float yet = (sheet && way < 0.0f ? 0.0f : sheet ? 34.0f : 26.0f * way) * (1.0f - slide);
-        DrawFaded(core, 1.0f - SmoothStep01(el / 0.16f), sheet ? 0.0f : gone, [&] { draw(before, false); }, sheet ? gone : 0.0f);
-        DrawFaded(core, SmoothStep01((el - 0.05f) / 0.24f), sheet ? 0.0f : yet, [&] { draw(shown, true); }, sheet ? yet : 0.0f);
+        DrawFaded(core, FadeOut(el, Fades::kOut), sheet ? 0.0f : gone, [&] { draw(before, false); }, sheet ? gone : 0.0f);
+        DrawFaded(core, FadeIn(el, Fades::kFollow), sheet ? 0.0f : yet, [&] { draw(shown, true); }, sheet ? yet : 0.0f);
         return true;
     }
 };

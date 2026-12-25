@@ -28,8 +28,8 @@ std::wstring Say(const std::vector<std::wstring>& names) {
 // Empty for a part of the PC itself, like the hub inside it.
 Task<std::wstring> NameOf(winrt::hstring id) {
     try {
-        const auto device = co_await Enumeration::DeviceInformation::CreateFromIdAsync(id, {winrt::hstring(kContainer)});
-        if (winrt::unbox_value_or<winrt::guid>(device.Properties().TryLookup(kContainer), {}) == kThisPc) co_return std::wstring();
+        const auto device = co_await Answered(Enumeration::DeviceInformation::CreateFromIdAsync(id, {winrt::hstring(kContainer)}));
+        if (!device || winrt::unbox_value_or<winrt::guid>(device.Properties().TryLookup(kContainer), {}) == kThisPc) co_return std::wstring();
         co_return std::wstring(device.Name());
     } catch (...) {
         co_return std::wstring();   // gone again

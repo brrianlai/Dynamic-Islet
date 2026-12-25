@@ -1,22 +1,33 @@
 // Dates
 //
 // Local time and Unix seconds, and counting days in between.
-int64_t UnixNowSeconds() {
+constexpr int64_t kTicksPerMs = 10'000, kTicksPerSecond = 1000 * kTicksPerMs, kTicksPerMinute = 60 * kTicksPerSecond;
+constexpr int64_t kUnixEpochTicks = 116'444'736'000'000'000;
+constexpr int kHourSec = 3600, kDaySec = 24 * kHourSec, kDayMin = 24 * 60;
+
+int64_t TicksOf(const FILETIME& time) { return static_cast<int64_t>(time.dwHighDateTime) << 32 | time.dwLowDateTime; }
+int64_t TicksOf(const SYSTEMTIME& time) {
+    FILETIME ft{};
+    SystemTimeToFileTime(&time, &ft);
+    return TicksOf(ft);
+}
+FILETIME FileTimeOf(int64_t ticks) { return {static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)}; }
+double SecondsOf(int64_t ticks) { return static_cast<double>(ticks) / kTicksPerSecond; }
+
+int64_t UnixNowTicks() {
     FILETIME ft;
     GetSystemTimeAsFileTime(&ft);
-    const int64_t t = (static_cast<int64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-    return (t - 116444736000000000LL) / 10000000LL;
+    return TicksOf(ft) - kUnixEpochTicks;
 }
+int64_t UnixNowSeconds() { return UnixNowTicks() / kTicksPerSecond; }
 int64_t UnixFromLocal(const SYSTEMTIME& local) {
     SYSTEMTIME utc;
     FILETIME ft;
     if (!TzSpecificLocalTimeToSystemTime(nullptr, &local, &utc) || !SystemTimeToFileTime(&utc, &ft)) return 0;
-    const int64_t t = (static_cast<int64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
-    return (t - 116444736000000000LL) / 10000000LL;
+    return (TicksOf(ft) - kUnixEpochTicks) / kTicksPerSecond;
 }
 SYSTEMTIME LocalFromUnix(int64_t unix) {
-    const int64_t t = unix * 10000000LL + 116444736000000000LL;
-    FILETIME ft{static_cast<DWORD>(t), static_cast<DWORD>(t >> 32)};
+    const FILETIME ft = FileTimeOf(unix * kTicksPerSecond + kUnixEpochTicks);
     SYSTEMTIME utc{}, local{};
     FileTimeToSystemTime(&ft, &utc);
     SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local);
@@ -26,7 +37,7 @@ SYSTEMTIME LocalFromUnix(int64_t unix) {
 SYSTEMTIME AddDays(SYSTEMTIME date, int days) {
     date.wHour = 12;
     date.wMinute = date.wSecond = date.wMilliseconds = 0;
-    return LocalFromUnix(UnixFromLocal(date) + days * 86400LL);
+    return LocalFromUnix(UnixFromLocal(date) + static_cast<int64_t>(days) * kDaySec);
 }
 bool SameDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
     return a.wYear == b.wYear && a.wMonth == b.wMonth && a.wDay == b.wDay;

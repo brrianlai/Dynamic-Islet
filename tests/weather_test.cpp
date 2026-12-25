@@ -1,7 +1,4 @@
 // Tests for reading wttr.in's answer (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 // `extra`: more of the current reading. The second day's hours are always still to come.
 Weather::Snapshot Read(const std::string& extra, bool fahrenheit = false) {

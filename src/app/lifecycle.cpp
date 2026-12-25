@@ -8,7 +8,9 @@ bool StartThreads() {
     // Capturing sound can't wait its turn, and neither can input: while the pointer is on the open island, every turn
     // of the wheel on the PC passes through its hook.
     g_audioThread = CreateThread(nullptr, 0, AudioThreadProc, nullptr, 0, nullptr);
-    g_inputThread = CreateThread(nullptr, 0, InputThreadProc, nullptr, 0, &g_inputThreadId);
+    if (!g_audioThread) Wh_Log(L"No thread to capture the sound (%lu); the waveform stays still.", GetLastError());
+    g_inputThread = CreateThread(nullptr, 0, InputThreadProc, nullptr, 0, nullptr);
+    if (!g_inputThread) Wh_Log(L"No input thread (%lu); there is no Caps Lock alert.", GetLastError());
     FollowOutput(false);
     Media::Start();
     Weather::Start();
@@ -75,4 +77,3 @@ void WhTool_ModUninit() {
     // media session can wait for good for an answer that needs one of the others.
     TerminateProcess(GetCurrentProcess(), 0);
 }
-

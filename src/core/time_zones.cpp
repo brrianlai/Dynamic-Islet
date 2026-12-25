@@ -74,7 +74,7 @@ ZoneChoice FindZone(const std::wstring& typed) {
     const std::wstring text = TrimmedSetting(typed);
     if (text.empty() || EqualsNoCase(text, L"none") || EqualsNoCase(text, L"off")) return {};
     for (const CityZone& known : kCityZones) if (SameName(text, known.city)) return {known.zone, known.city};
-    // The setting was once a list of zones: those are shown by their best-known city.
+    // A zone's own name is shown as its best-known city.
     for (const CityZone& known : kCityZones) if (EqualsNoCase(text, known.zone)) return {known.zone, known.city};
     if (std::wstring zone = ZoneWith(text); !zone.empty()) return {std::move(zone), text};
     Wh_Log(L"Other time zones: there is none by the name of %s.", text.c_str());

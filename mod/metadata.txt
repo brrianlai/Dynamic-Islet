@@ -1,8 +1,8 @@
 @id              dynamic-islet
 @name            Dynamic Islet
-@description     A dynamic island for Windows: music, lyrics, weather, reminders, timers, and alerts at the top of the screen.
+@description     A dynamic island for Windows: music, lyrics, weather, reminders, timers, and alerts at the top or bottom of the screen.
 @version         0.9.0
-@author          brrianlai
+@author          Brian
 @homepage        https://github.com/brrianlai/dynamic-islet
 @github          https://github.com/brrianlai
 @include         windhawk.exe

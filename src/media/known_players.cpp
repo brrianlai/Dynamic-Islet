@@ -48,6 +48,14 @@ bool IsBrowser(const std::wstring& id) {
     return known && known->browser;
 }
 
+// Snipping Tool has a media session for the recording it shows, but nobody means that as a player. By the names of its app
+// and its program.
+constexpr std::wstring_view kNoPlayers[] = {L"screensketch", L"snippingtool"};
+bool IsPlayer(const std::wstring& id) {
+    const std::wstring lower = ToLowerCopy(id);
+    return std::ranges::none_of(kNoPlayers, [&](std::wstring_view name) { return lower.contains(name); });
+}
+
 // The id is a program's path or name, or "Publisher.App_hash!Part" for one from the Store. `asked` is what Windows calls
 // it, if it knows.
 std::wstring PlayerName(const std::wstring& id, const std::wstring& asked = {}) {
@@ -85,12 +93,14 @@ bool IsProgramOf(const std::wstring& program, const std::wstring& id) {
     return other && other->name == known->name;
 }
 
-// Apps, sites or titles that shouldn't open the island by themselves (the "Ignored apps" setting). Asked for every frame.
-bool MediaExpandBlocked(const State& media) {
+// Whether the "Ignore these apps" setting names it. An ignored app is no source at all (PlayerWatch); a site shows only in the
+// titles of what plays and of its window, so the player that was chosen is asked about again, for every frame.
+bool Ignored(const std::wstring& name, const std::wstring& id, const std::wstring& title = {}) {
     const auto settings = CurrentSettings();
     if (settings->mediaExpandBlocklist.empty()) return false;
-    const std::wstring all = ToLowerCopy(media.sourceName + L"\n" + media.sourceAppUserModelId + L"\n" + media.title);
-    return std::ranges::any_of(settings->mediaExpandBlocklist, [&](const std::wstring& name) { return all.contains(name); });
+    const std::wstring all = ToLowerCopy(name + L"\n" + id + L"\n" + title);
+    return std::ranges::any_of(settings->mediaExpandBlocklist, [&](const std::wstring& ignored) { return all.contains(ignored); });
 }
+bool MediaExpandBlocked(const State& media) { return Ignored(media.sourceName, media.sourceAppUserModelId, media.title + L"\n" + media.sourceTitle); }
 
 }  // namespace Media

@@ -1,7 +1,4 @@
 // Tests for how long the background tasks sleep when nobody wakes them (see build/build.py --test).
-int g_failures = 0;
-#define CHECK(cond) \
-    do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s\n", __func__, __LINE__, #cond); } } while (0)
 
 bool Rings(Signal& signal, int ms = 50) {
     static std::atomic<int> answer;

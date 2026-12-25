@@ -43,7 +43,7 @@ struct Change {
     // as if that were this many times their difference further on.
     static float Onward(float mix, float frame) {
         const float sec = mix * kSec;
-        return frame > 0.0f && !ReduceMotion() ? sec / (1.0f + 6.2831853f / kSpring.response * sec) / frame : 0.0f;
+        return frame > 0.0f && !ReduceMotion() ? sec / (1.0f + kTau / kSpring.response * sec) / frame : 0.0f;
     }
 };
 // The graph to go on from, for that.
@@ -131,8 +131,8 @@ struct UnitPlace {
     // How long after the change the new one starts to come, in seconds.
     float StartsAfter() const { return std::max(clearAt_, soonest_); }
     // How much there is to see of the new one, and of the one before.
-    float Comes() const { return SmoothStep01((MotionSince(since_, g_frame.now) - StartsAfter()) / 0.18f); }
-    float Goes() const { return goneFrom_ * (1.0f - SmoothStep01(MotionSince(since_, g_frame.now) / kGoes)); }
+    float Comes() const { return FadeIn(MotionSince(since_, g_frame.now) - StartsAfter(), Fades::kOut); }
+    float Goes() const { return goneFrom_ * FadeOut(MotionSince(since_, g_frame.now), Fades::kGone); }
     // How long it has been coming.
     float ComingFor() const { return std::max(0.0f, MotionSince(since_, g_frame.now) - StartsAfter()); }
 
@@ -273,6 +273,106 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
         if (area) ui.rt->FillGeometry(shape.Get(), brush.Get());
         else ui.rt->DrawGeometry(shape.Get(), brush.Get(), ui.S(2));
     }
+}
+
+// A bar that unfolds into a graph of one colour, and folds up again. It is one shape all the way: the bar gets as thin as the
+// line while its colour runs on to the right, and only then bends. So the area comes to light under it as it rises.
+struct Unfolding {
+    static constexpr float kBar = 4.0f, kLine = 2.0f, kSoft = 110.0f;
+    float open = 1.0f;    // 0 the bar .. 1 the graph
+    float level = 0.0f;   // how far the bar is filled, 0..1
+    float track = 0.0f;   // how much white there is in the rest of it
+
+    // How far a bar is filled, in design pixels.
+    static float BarEnd(float width, float level) { return level > 0.004f ? std::max(kBar, width * level) : 0.0f; }
+    float Thickness() const { return std::lerp(kBar, kLine, SmoothStep01(open / 0.4f)); }
+    // It starts gently, and lands along with what else is opening.
+    float Bend() const {
+        const float t = std::clamp((open - 0.2f) / 0.8f, 0.0f, 1.0f);
+        return t * t * (2.0f - t);
+    }
+    float Run() const { return SmoothStep01(open / 0.65f); }
+    // Where the colour ends, and over how much before that it fades. A short one stays full at its start.
+    struct Fill { float end, soft; };
+    Fill Colored(float width) const {
+        const float soft = kSoft * SmoothStep01(open / 0.3f), run = Run();
+        const float end = std::lerp(BarEnd(width, level), width + soft, run) + 0.35f * soft * (1.0f - run);
+        return {end, std::min(soft, std::max(0.0f, end - kBar))};
+    }
+};
+void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const Unfolding& u, float alpha) {
+    const float width = (band.right - band.left) / ui.S(1), thick = u.Thickness(), half = thick * 0.5f, bend = u.Bend();
+    // A graph that isn't there yet is still a bar.
+    const float line = alpha * std::lerp(1.0f, g.alpha, SmoothStep01(u.open * 4.0f));
+    if (!ui.factory || width <= thick || line <= 0.003f) return;
+    const D2D1_COLOR_F color = g.colors.front();
+    const auto [end, soft] = u.Colored(width);
+
+    const auto heightOf = [&](size_t i) { return std::lerp(Unfolding::kBar * 0.5f, g.line[i], bend); };
+    const auto at = [&](float x, float height) { return D2D1::Point2F(band.left + ui.S(x), band.bottom - ui.S(height)); };
+    // The line from one place to another, in design pixels from the left, `under` it.
+    const auto points = [&](float from, float to, float under) {
+        std::vector<D2D1_POINT_2F> out;
+        out.reserve(GraphShape::kSteps + 1);
+        const auto put = [&](float x, float height) { out.push_back(at(x, std::max(0.0f, height - under))); };
+        for (size_t i = 0; i < GraphShape::kSteps; ++i) {
+            const float x0 = PlaceOf(i, g.shift) * width, x1 = PlaceOf(i + 1, g.shift) * width;
+            if (x1 <= x0 || x1 < from || x0 > to) continue;
+            const float y0 = heightOf(i), y1 = heightOf(i + 1), a = std::max(x0, from), b = std::min(x1, to);
+            if (out.empty()) put(a, std::lerp(y0, y1, (a - x0) / (x1 - x0)));
+            put(b, std::lerp(y0, y1, (b - x0) / (x1 - x0)));
+        }
+        return out;
+    };
+    const auto shapeOf = [&](const std::vector<D2D1_POINT_2F>& p, bool filled) {
+        Microsoft::WRL::ComPtr<ID2D1PathGeometry> shape;
+        Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
+        if (p.empty() || FAILED(ui.factory->CreatePathGeometry(&shape)) || FAILED(shape->Open(&sink))) return Microsoft::WRL::ComPtr<ID2D1PathGeometry>();
+        sink->BeginFigure(filled ? D2D1::Point2F(p.front().x, band.bottom) : p.front(), filled ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddLines(p.data(), UINT32(p.size()));
+        if (filled) sink->AddLine(D2D1::Point2F(p.back().x, band.bottom));
+        sink->EndFigure(filled ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+        return SUCCEEDED(sink->Close()) ? shape : Microsoft::WRL::ComPtr<ID2D1PathGeometry>();
+    };
+    // Its ends are round, and lie within the band.
+    const auto stroke = [&](float to, ID2D1Brush* brush) {
+        if (const auto shape = shapeOf(points(half, std::max(half + 0.01f, std::min(to, width) - half), 0.0f), false)) {
+            ui.rt->DrawGeometry(shape.Get(), brush, ui.S(thick), ui.Round());
+        }
+    };
+
+    if (const float left = u.track * (1.0f - SmoothStep01((u.Run() - 0.5f) * 2.0f)) * line; left > 0.003f) {
+        if (ID2D1SolidColorBrush* b = ui.Color(White(left))) stroke(width, b);
+    }
+    // At 0% there is no dot to start from: it comes along with the colour.
+    const float ink = line * std::clamp(end / Unfolding::kBar, 0.0f, 1.0f);
+    if (ink <= 0.003f) return;
+    std::array<D2D1_GRADIENT_STOP, 9> stops;
+    for (size_t i = 0; i < stops.size(); ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(stops.size() - 1);
+        stops[i] = {t, SystemColor::A(color, 1.0f - SmoothStep01(t))};
+    }
+    Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> fading;
+    ID2D1Brush* brush = nullptr;
+    if (soft < 0.5f || end - soft >= width) {
+        brush = ui.Color(color);
+    } else if (SUCCEEDED(ui.rt->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors)) &&
+               SUCCEEDED(ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(at(end - soft, 0.0f), at(end, 0.0f)), colors.Get(), &fading))) {
+        brush = fading.Get();
+    }
+    if (!brush) return;
+    const float before = brush->GetOpacity(), area = g.areaAlpha * SmoothStep01(u.open * 6.0f) * alpha * g.alpha;
+    if (area > 0.003f) {
+        // Up to the lower edge of the line, or it would show through where that fades.
+        if (const auto shape = shapeOf(points(0.0f, width, half - 0.2f), true)) {
+            brush->SetOpacity(before * area);
+            ui.rt->FillGeometry(shape.Get(), brush);
+        }
+    }
+    brush->SetOpacity(before * ink);
+    stroke(end, brush);
+    brush->SetOpacity(before);
 }
 
 // The switch at the top right of a page: a capsule of segments, the selected one lit. `selected` is a place between two of

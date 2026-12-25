@@ -16,7 +16,7 @@ class RemindersPage : ToolPart {
             if (was != now.end()) row = was->second;
             else if (known) row.shown = 0.0f;
             row.place.To(place, Springs::kSlide, 0.05f);
-            row.shown.To(1.0f, 0.55f);
+            row.shown.To(1.0f, Springs::kLevel);
             return row;
         }
         void Done() {
@@ -31,7 +31,7 @@ class RemindersPage : ToolPart {
     // how far the day has to make room, 0..1.
     float DrawUpcoming(const State& tools, D2D1_RECT_F rect, const Settings& settings, double now) {
         const std::vector<Reminder> list = settings.controlCentre ? UpcomingReminders(tools) : std::vector<Reminder>{};
-        const float room = Clamp(packed_.To(list.empty() ? 0.0f : 1.0f, Springs::kSlide), 0.0f, 1.0f);
+        const float room = std::clamp(packed_.To(list.empty() ? 0.0f : 1.0f, Springs::kSlide), 0.0f, 1.0f);
         const RenderCore::CardSpace card(core_.target_.Get(), rect);
         IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
         constexpr size_t kMost = ToolHit::kUpcomingCount;
@@ -40,7 +40,7 @@ class RemindersPage : ToolPart {
         const size_t rows = std::min(list.size(), kMost);
         constexpr float kFrom = 76.0f, kTo = 171.0f, kPad = 6.0f;
         const float high = std::min(kWords + 2.0f * kPad, (kTo - kFrom - 1.0f * (std::max<size_t>(rows, 1) - 1)) / std::max<size_t>(rows, 1));
-        const float gap = Clamp((kTo - kFrom - high * rows) / (rows + 1), rows > 2 ? 1.0f : 0.0f, kApart), before = rows > 2 ? 0.0f : gap;
+        const float gap = std::clamp((kTo - kFrom - high * rows) / (rows + 1), rows > 2 ? 1.0f : 0.0f, kApart), before = rows > 2 ? 0.0f : gap;
         for (size_t i = 0; i < rows; ++i) {
             const Reminder& r = list[i];
             Row& row = upcoming_.Step(r.id, kFrom + before + static_cast<float>(i) * (high + gap));
@@ -99,24 +99,23 @@ class RemindersPage : ToolPart {
 
         // The circles are in line with the arrow at the top, and the names with the page's.
         const auto settings = CurrentSettings();
-        constexpr float kRowH = kReminderRowH;
-        const Box view{kPage.left - kBeyond, 55.0f, kRight + kBeyond, 55.0f + 3.0f * kRowH};
+        const Box view{kPage.left - kBeyond, 55.0f, kRight + kBeyond, 55.0f + 3.0f * kReminderRowH};
         ScrollList& scroll = g_ui.reminderScroll;
         if (live && !list.empty()) core_.AddHit(HitKind::Tool, ToolHit::kReminderList, view);   // empty, the button is there
-        BeginList(core_, scroll, view, kRowH * list.size());
+        BeginList(core_, scroll, view, kReminderRowH * list.size());
         for (size_t i = 0; i < list.size(); ++i) {
             const Reminder& r = list[i];
-            Row& row = rows_.Step(r.id, static_cast<float>(i) * kRowH);
+            Row& row = rows_.Step(r.id, static_cast<float>(i) * kReminderRowH);
             const float y = view.top + row.place - scroll.at;
             const int id = ToolHit::kReminderFirst + static_cast<int>(i), tickId = ToolHit::kReminderTick + static_cast<int>(i);
-            const Box box = Box{view.left, y, view.right, y + kRowH}.Inset(0.0f, 1.0f);
+            const Box box = Box{view.left, y, view.right, y + kReminderRowH}.Inset(0.0f, 1.0f);
             const auto [tick, words] = Columns(box.Inset(kBeyond, 0.0f), {Fixed(kBackIndent), Share()});
             const D2D1_POINT_2F circle{tick.left + 8.0f, box.Centre().y};
             if (live) {
                 ListHit(view, id, box, RenderCore::Whole(box, kRowRound));
                 if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->partOf = id;
             }
-            if (y > view.bottom || y + kRowH < view.top) continue;
+            if (y > view.bottom || y + kReminderRowH < view.top) continue;
             const auto [ticked, a] = Ticking(tools, r, row, now);
             DrawRow(ui, r, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings);
         }
@@ -133,7 +132,7 @@ class RemindersPage : ToolPart {
         DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);
         const D2D1_COLOR_F gray = SystemColor::A(SystemColor::kSecondaryLabel, alpha);
         kit_.Label(ui, r.message.empty() ? std::wstring(L"Reminder") : r.message, 12, DWRITE_FONT_WEIGHT_NORMAL, words.Top(14.0f).Inset(0.0f, -1.5f),
-                   kit_.Between(IslandUI::White((Ink::kPrimary + (1.0f - Ink::kPrimary) * lit) * alpha), gray, ticked));
+                   IslandUI::Mix(IslandUI::White((Ink::kPrimary + (1.0f - Ink::kPrimary) * lit) * alpha), gray, ticked));
         const std::wstring wait = DescribeWait(r.dueUnix);
         const std::wstring when = wait.empty() ? due : FormatIslandTime(LocalFromUnix(r.dueUnix), settings.clockFollowSystem, settings.use24HourClock, false);
         kit_.Label(ui, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
@@ -142,13 +141,12 @@ class RemindersPage : ToolPart {
     }
 
     Ticked Ticking(const State& tools, const Reminder& r, Row& row, double now) {
-        const float on = SmoothStep01(row.tick.Ramp(r.tickedAt > 0.0 ? 1.0f : 0.0f, 0.22f));
-        float alpha = Clamp(row.shown, 0.0f, 1.0f);
+        const float on = SmoothStep01(row.tick.Ramp(r.tickedAt > 0.0 ? 1.0f : 0.0f, Fades::kIn.sec));
+        float alpha = std::clamp<float>(row.shown, 0.0f, 1.0f);
         if (r.tickedAt > 0.0) {
-            constexpr double kFade = 0.35;
             const double left = tools.LastTick() + kTickSec - now;
-            alpha *= SmoothStep01(static_cast<float>(left / kFade));
-            if (left > kFade) DrawAgainAt(now + left - kFade);
+            alpha *= FadeIn(static_cast<float>(left), Fades::kRow);
+            if (left > Fades::kRow.sec) DrawAgainAt(now + left - Fades::kRow.sec);
             else KeepAnimating();
         }
         return {on, alpha};
@@ -157,7 +155,7 @@ class RemindersPage : ToolPart {
     // The circle in front of a reminder. Done: a dot grows inside the ring while the ring takes its colour. Undone: the dot is gone at once and the ring fades
     // back. Pointing at it shows where the dot goes.
     void DrawTick(D2D1_POINT_2F c, float r, bool done, float on, float hover, float alpha) {
-        if (ID2D1SolidColorBrush* b = core_.AcquireBrush(kit_.Between(IslandUI::White((0.35f + 0.15f * hover) * alpha), SystemColor::A(SystemColor::kOrange, alpha), on))) {
+        if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::Mix(IslandUI::White((0.35f + 0.15f * hover) * alpha), SystemColor::A(SystemColor::kOrange, alpha), on))) {
             core_.target_->DrawEllipse(D2D1::Ellipse(c, r, r), b, 1.4f);
         }
         constexpr float kDot = 0.64f, kFirst = 0.34f;   // of the ring

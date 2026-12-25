@@ -1,11 +1,10 @@
 // System view
 //
 // All of it at once: a name, how busy it is, a line about it and a bar for each. Or one of them, with a large figure and a
-// graph of the last minute. A bar grows into its graph as it opens, and from one to the next the graph bends and the figure counts.
+// graph of the last minute. A bar unfolds into its graph as it opens, and from one to the next the graph bends and the figure counts.
 // A battery changes too slowly for a graph: its bar only gets larger.
 namespace System {
 
-constexpr float kChangeSec = FigureUI::Change::kSec;   // from one to another
 
 class View {
    public:
@@ -20,11 +19,11 @@ class View {
         const std::array<Stat, kStats> stats = Describe(st);
         const int count = StatCount(st);
         // The first numbers fade in over the dashes that were there, while the bars grow.
-        const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, 0.5f);
+        const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, Fades::kLight.sec);
         const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}) : stats;
         const bool here = seen_.Here();
         Choose(shown > count ? 0 : shown.Value(), here, now);
-        const float open = Clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, 0.42f, 1.0f, 0.0005f), 0.0f, 1.0f);
+        const float open = std::clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, Springs::kOpen, 0.0005f), 0.0f, 1.0f);
         const float mix = MixAt(now);
         if (mix < 1.0f) KeepAnimating();
 
@@ -34,7 +33,7 @@ class View {
         if (all > 0.0f) IslandUI::Text(ui, L"System", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, TitleBox(count), IslandUI::White(all));
         for (int i = 0; i < count; ++i) {
             const Stat& s = stats[static_cast<size_t>(i)];
-            fill_[i].To(st.valid && s.level >= 0.0f ? Clamp(s.level, 0.0f, 1.0f) : 0.0f, 0.55f);
+            fill_[i].To(st.valid && s.level >= 0.0f ? std::clamp(s.level, 0.0f, 1.0f) : 0.0f, Springs::kLevel);
             const Box cell = CellOf(i, count);
             const float hover = PointerMotion::Hover(hover_[kCells + i], g_store.pointer.Hovered(HitKind::Stat) == kCells + i);
             const float press = PointerMotion::Press(press_[kCells + i], g_store.pointer.Pressed(HitKind::Stat) == kCells + i);
@@ -77,7 +76,7 @@ class View {
 
     static constexpr float kLeft = IslandSpacing::kEdge, kRight = kIslandWidth - IslandSpacing::kEdge;
     static constexpr float kGraphTop = 112.0f, kGraphBottom = 165.0f, kHighest = kGraphBottom - kGraphTop - 5.0f;
-    static constexpr float kBar = 4.0f, kLevelTop = 122.0f, kLevelBottom = 154.0f;
+    static constexpr float kBar = FigureUI::Unfolding::kBar, kLevelTop = 122.0f, kLevelBottom = 154.0f;
     static constexpr const char* kIcons[] = {FluentGlyphs::kGrid, FluentGlyphs::kProcessor, FluentGlyphs::kDesktop,
                                              FluentGlyphs::kMemory, FluentGlyphs::kHardDrive, FluentGlyphs::kGlobe};
 
@@ -175,11 +174,9 @@ class View {
     // Its lines and bar, from the top of the cell.
     static constexpr float kNameAt = 8.0f, kValueAt = 28.0f, kBarAt = 42.0f;
 
-    // How far a bar is filled. An open graph turns gray from there on.
-    static float BarEnd(float width, float level) { return level > 0.004f ? std::max(kBar, width * level) : 0.0f; }
     void Bar(const Box& bar, const D2D1_COLOR_F& color, float level, float alpha, float hover = 0.0f) {
         core_.FillRound(bar, bar.H() * 0.5f, IslandUI::White((Fill::kButton + Fill::kHover * hover) * alpha));
-        if (level > 0.004f) core_.FillRound(bar.Left(BarEnd(bar.W(), level)), bar.H() * 0.5f, SystemColor::A(color, alpha));
+        if (level > 0.004f) core_.FillRound(bar.Left(FigureUI::Unfolding::BarEnd(bar.W(), level)), bar.H() * 0.5f, SystemColor::A(color, alpha));
     }
     // The same, but its fill stays a rounded box at a low charge, cut off by the end of the bar.
     void Level(const Box& bar, const D2D1_COLOR_F& color, float level, float alpha) {
@@ -235,7 +232,7 @@ class View {
         }
         tab_ = tab;
     }
-    float MixAt(double now) const { return Clamp(MotionSince(swapAt_, now) / kChangeSec, 0.0f, 1.0f); }
+    float MixAt(double now) const { return std::clamp(MotionSince(swapAt_, now) / FigureUI::Change::kSec, 0.0f, 1.0f); }
 
    public:
     // The last minute, ending two readings ago: the curve up to a point also depends on the two that follow, and must not
@@ -244,7 +241,7 @@ class View {
         FigureUI::GraphShape out;
         const double end = now - 2.3, span = st.past.empty() ? 4.0 : std::clamp(end - st.past.front().at, 4.0, kMinute);
         if (stat == kNet) netTop_.To(static_cast<float>(std::max(Busiest(st), 125000.0)), 0.6f, 1.0f, 100.0f);
-        const auto high = [&](float level) { return 1.0f + (kHighest - 1.0f) * Clamp(stat == kNet ? level / std::max<float>(netTop_, 1.0f) : level / 100.0f, 0.0f, 1.0f); };
+        const auto high = [&](float level) { return 1.0f + (kHighest - 1.0f) * std::clamp(stat == kNet ? level / std::max<float>(netTop_, 1.0f) : level / 100.0f, 0.0f, 1.0f); };
         std::vector<D2D1_POINT_2F> line;
         for (const Past& p : st.past) line.push_back({1.0f - static_cast<float>((end - p.at) / span), high(p.level[static_cast<size_t>(stat)])});
         if (line.empty()) return out;
@@ -285,10 +282,6 @@ class View {
         Box cell;                // where it comes from and goes back to
         float fill = 0.0f;       // of the bar there
     };
-    static float Between(float a, float b, float t) { return a + (b - a) * t; }
-    static Box Between(const Box& a, const Box& b, float t) {
-        return {Between(a.left, b.left, t), Between(a.top, b.top, t), Between(a.right, b.right, t), Between(a.bottom, b.bottom, t)};
-    }
     // Text of a size of its own, drawn smaller about the left end of its middle line.
     template <class Draw>
     void At(D2D1_POINT_2F spot, float scale, const Draw& draw) {
@@ -303,7 +296,7 @@ class View {
         if (o.old) {
             const float onward = 1.0f + FigureUI::Change::Onward(mix, frame_);
             o.cell = Between(Between(cellBefore_, cellFrom_, onward), o.cell, o.moved);
-            o.fill = Between(Between(fillBefore_, fillFrom_, onward), o.fill, o.moved);
+            o.fill = std::lerp(std::lerp(fillBefore_, fillFrom_, onward), o.fill, o.moved);
         }
         cellLast_ = std::exchange(cell_, o.cell), levelLast_ = std::exchange(level_, o.fill), drawnFor_ = g_frame.dt;
         DrawName(ui, o, TitleBox(count).W() - kBackIndent);
@@ -317,11 +310,11 @@ class View {
     // drawn to one width on the way, and the one gives way to the other.
     void DrawName(IslandUI::Ui& ui, const Opening& o, float room) {
         constexpr float kSmallPx = 11.5f, kLargePx = 15.0f;
-        const float px = Between(kSmallPx, kLargePx, o.grown);
-        const D2D1_POINT_2F spot{Between(o.cell.left, kLeft + kBackIndent, o.grown), Between(o.cell.top + kNameAt, 36.0f, o.grown)};
+        const float px = std::lerp(kSmallPx, kLargePx, o.grown);
+        const D2D1_POINT_2F spot{std::lerp(o.cell.left, kLeft + kBackIndent, o.grown), std::lerp(o.cell.top + kNameAt, 36.0f, o.grown)};
         const auto name = [&](const Stat& of, float alpha) {
             const auto widthAt = [&](float size, float most) { return std::max(1.0f, std::min(most, IslandUI::WidthOf(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD))); };
-            const float small = widthAt(kSmallPx, o.cell.W()), large = widthAt(kLargePx, room), width = Between(small, large, o.grown);
+            const float small = widthAt(kSmallPx, o.cell.W()), large = widthAt(kLargePx, room), width = std::lerp(small, large, o.grown);
             const auto cut = [&](float size, float own, float most, float strength) {
                 if (strength <= 0.003f) return;
                 const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(width / own, px / size) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
@@ -342,14 +335,14 @@ class View {
         const auto width = [&](const std::wstring& text) { return IslandUI::WidthOf(ui, text, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true); };
         const std::wstring last = goal.substr(0, FigureUI::NumberEnd(goal)), sign = signOf(goal);
         const bool longer = o.old && width(last) > width(figureFrom_.substr(0, FigureUI::NumberEnd(figureFrom_))) + 1.0f;
-        const auto movedAt = [&](float mix) { return FigureUI::Change::MovedAt(FigureUI::WaitsForUnit(mix, longer, kChangeSec)); };
+        const auto movedAt = [&](float mix) { return FigureUI::Change::MovedAt(FigureUI::WaitsForUnit(mix, longer, FigureUI::Change::kSec)); };
         std::wstring counted;   // the figure on its way, if it counts
         if (o.old && !o.still) counted = FigureUI::Counted(figureFrom_, goal, movedAt(o.mix));
         else if (!o.old && o.grown < 1.0f && o.s.value != goal) counted = FigureUI::Counted(o.s.value, goal, o.grown);
         // Decimals that only one of the two has come and go on their own.
         const std::wstring wholeFrom = FigureUI::Decimals::Whole(figureFrom_), wholeTo = FigureUI::Decimals::Whole(goal);
         const bool wider = o.old && width(wholeTo) > width(wholeFrom) + 1.0f;
-        const auto wholeAt = [&](float sec) { return FigureUI::Counted(wholeFrom, wholeTo, FigureUI::Change::MovedAt(FigureUI::WaitsForUnit(o.mix + sec / kChangeSec, wider, kChangeSec))); };
+        const auto wholeAt = [&](float sec) { return FigureUI::Counted(wholeFrom, wholeTo, FigureUI::Change::MovedAt(FigureUI::WaitsForUnit(o.mix + sec / FigureUI::Change::kSec, wider, FigureUI::Change::kSec))); };
         if (unitTurns_ && o.old) decimals_.Changes();
         const bool apart = decimals_.Step(figureFrom_, goal, o.old && !counted.empty(), width, wholeAt);
         if (apart) counted = wholeAt(0.0f);
@@ -360,7 +353,7 @@ class View {
         if (std::exchange(unitTurns_, false) && o.old) unitAt_.Changes(sign == signOf(o.old->large) && o.s.unit == o.old->unit);
         if (o.still) unitAt_.Put(width(last));
         else if (apart) unitAt_.Step(width(last), [&](float sec) { return decimals_.LengthAt(sec, width(wholeAt(sec)), width); });
-        else if (o.old || unitAt_.Comes() < 1.0f) unitAt_.Step(width(last), [&](float sec) { return counted.empty() ? length : width(FigureUI::Counted(figureFrom_, goal, movedAt(o.mix + sec / kChangeSec))); });
+        else if (o.old || unitAt_.Comes() < 1.0f) unitAt_.Step(width(last), [&](float sec) { return counted.empty() ? length : width(FigureUI::Counted(figureFrom_, goal, movedAt(o.mix + sec / FigureUI::Change::kSec))); });
         else unitAt_.Put(length);
 
         const float unitY = IslandUI::BaselineFromMiddle(ui, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, kFigureUnitPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -379,7 +372,7 @@ class View {
         };
         const float at = unitAt_.At(), comes = o.still ? o.arriving : unitAt_.Comes(), goes = o.still ? o.leaving : unitAt_.Goes();
         float end = 0.0f;
-        At({Between(o.cell.left, kLeft - 2.0f, o.grown), Between(o.cell.top + kValueAt, 79.0f, o.grown)}, Between(20.0f / kFigurePx, 1.0f, o.grown), [&] {
+        At({std::lerp(o.cell.left, kLeft - 2.0f, o.grown), std::lerp(o.cell.top + kValueAt, 79.0f, o.grown)}, std::lerp(20.0f / kFigurePx, 1.0f, o.grown), [&] {
             const bool swaps = o.old && counted.empty();
             if (swaps) large(o.old->large, 0.0f, o.leaving);
             large(digits, 0.0f, swaps ? o.arriving : 1.0f);
@@ -401,22 +394,24 @@ class View {
     }
 
     // At the right, on the line of the figure and above it. It comes from beside the small value and grows on the way. What
-    // it says there and here can differ; then the one fades into the other as both move.
+    // it says there and here can differ; then the one is gone before the other comes, or they would show through each other.
     void DrawNote(IslandUI::Ui& ui, const Opening& o, const Stat& of, bool plugged, float unitEnd, float alpha) {
         constexpr float kPx = 13.0f;
         if (alpha <= 0.003f) return;
         const AsideSize small = AsideOf(ui, of, o.cell);
-        const float px = Between(small.px, kPx, o.grown), right = Between(o.cell.right, kRight, o.grown);
-        const float base = Between(o.cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD),
+        const float px = std::lerp(small.px, kPx, o.grown), right = std::lerp(o.cell.right, kRight, o.grown);
+        const float base = std::lerp(o.cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD),
                                    79.0f + IslandUI::BaselineFromMiddle(ui, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD), o.grown);
         // The same words are drawn to one width, so that the light cut turns into the bold one in place.
         const bool same = of.aside == of.note;
         const float light = std::max(1.0f, IslandUI::WidthOf(ui, of.aside, small.px, DWRITE_FONT_WEIGHT_NORMAL, true));
-        const float bold = std::max(1.0f, IslandUI::WidthOf(ui, of.note, kPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true)), width = Between(light, bold, o.grown);
+        const float bold = std::max(1.0f, IslandUI::WidthOf(ui, of.note, kPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true)), width = std::lerp(light, bold, o.grown);
         const auto placed = [&](float own, float size) {
             return D2D1::Matrix3x2F::Scale(same ? width / own : px / size, px / size) * D2D1::Matrix3x2F::Translation(right, base);
         };
-        const float comes = o.still ? o.late : SmoothStep01((o.grown - 0.15f) / 0.55f), goes = o.still ? 0.0f : 1.0f - comes;
+        const float turned = SmoothStep01((o.grown - 0.15f) / 0.55f);
+        const float comes = o.still ? o.late : same ? turned : SmoothStep01((o.grown - 0.3f) / 0.4f);
+        const float goes = o.still ? 0.0f : same ? 1.0f - turned : 1.0f - SmoothStep01(o.grown / 0.3f);
         if (goes > 0.003f && !of.aside.empty()) {
             const Transformed there(core_.target_.Get(), placed(light, small.px));
             const float y = -IslandUI::BaselineFromMiddle(ui, small.px, DWRITE_FONT_WEIGHT_NORMAL);
@@ -427,7 +422,7 @@ class View {
         if (alpha <= 0.003f) return;
         const Transformed here(core_.target_.Get(), placed(bold, kPx));
         const float y = -IslandUI::BaselineFromMiddle(ui, kPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        const float room = Between(same ? bold + 1.0f : small.room * kPx / px, kRight - kLeft - unitEnd - 10.0f, o.grown);
+        const float room = std::lerp(same ? bold + 1.0f : small.room * kPx / px, kRight - kLeft - unitEnd - 10.0f, o.grown);
         const Box line{-room, y - 9.0f, 0.0f, y + 9.0f};
         IslandUI::Text(ui, of.note, kPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, IslandUI::White(alpha),
                        DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
@@ -440,7 +435,7 @@ class View {
         core_.glyphs_.DrawBattery({-length - 14.0f, line.Centre().y - (above ? 18.0f : 0.0f)}, 19.0f, of.level, plugged, SystemColor::A(of.color, late));
     }
 
-    // The graph, between two lines. It starts out as the bar. The battery has a large bar instead.
+    // The graph, between two lines. It unfolds from the bar. The battery has a large bar instead.
     void DrawOpenGraph(IslandUI::Ui& ui, const Readings& st, const Opening& o, int count, double now) {
         const auto isLevel = [](const Stat& of) { return !of.state.empty(); };
         const float level = isLevel(o.s) ? o.arriving : o.old && isLevel(*o.old) ? o.leaving : 0.0f;
@@ -460,31 +455,9 @@ class View {
         if (o.old) graph_ = FigureUI::Between(FigureUI::Further(graphFrom_, graphBefore_, FigureUI::Change::Onward(o.mix, frame_)), graph_, o.moved, SmoothStep01(o.mix * 1.6f), o.still);
         const Box small{o.cell.left, o.cell.top + kBarAt, o.cell.right, o.cell.top + kBarAt + kBar};
         const Box band = Between(small, Box{kLeft, kGraphTop, kRight, kGraphBottom}, o.grown);
-        FigureUI::GraphShape shape = graph_;
-        if (o.grown < 1.0f && !isLevel(o.s)) {
-            // Small it lies flat along the middle of the bar, which takes its place there: the line fades as one, from end to end.
-            const float line = SmoothStep01(o.grown * 4.0f);
-            for (size_t i = 0; i < shape.line.size(); ++i) {
-                shape.line[i] = Between(kBar * 0.5f, shape.line[i], o.grown);
-                shape.area[i] = Between(kBar * 0.5f, shape.area[i], o.grown);
-            }
-            shape.areaAlpha *= o.grown;
-            shape.alpha *= line;
-            Bar({band.left, band.bottom - kBar, band.right, band.bottom}, o.s.color, o.fill, 1.0f - line);
-        }
-        shape.alpha *= o.seen;
-        if (o.grown >= 1.0f || isLevel(o.s)) return FigureUI::DrawGraph(ui, shape, band);
-        // On its way it turns gray past the level, like the bar that it becomes.
-        const float gray = 1.0f - SmoothStep01((o.grown - 0.12f) / 0.88f), out = 4.0f, end = band.left + BarEnd(band.W(), o.fill);
-        FigureUI::GraphShape past = shape;
-        for (D2D1_COLOR_F& color : past.colors) color = IslandUI::Mix(color, IslandUI::White(Fill::kButton), gray);
-        const auto part = [&](const FigureUI::GraphShape& of, float from, float to) {
-            core_.target_->PushAxisAlignedClip(D2D1::RectF(from, band.top - kGraphBottom, to, band.bottom + out), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-            FigureUI::DrawGraph(ui, of, band);
-            core_.target_->PopAxisAlignedClip();
-        };
-        part(shape, band.left - out, end);
-        part(past, end, band.right + out);
+        // The pointer is often still on the bar that opens: its light goes along with that of the cell.
+        const float light = hover_[kCells + stat_ - 1].value * (1.0f - SmoothStep01(o.grown * 2.0f));
+        FigureUI::DrawUnfolding(ui, graph_, band, {isLevel(o.s) ? 1.0f : o.grown, o.fill, Fill::kButton + Fill::kHover * light}, o.seen);
     }
 
     Presence seen_;

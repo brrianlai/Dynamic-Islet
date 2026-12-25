@@ -42,23 +42,28 @@ class PlayerLooks {
     };
     // `search` also when it was looked for just now.
     const Look& Of(const std::wstring& id, bool search = false) {
-        auto [at, isNew] = looks_.try_emplace(id);
-        Look& look = at->second;
-        if (isNew) {
-            look.name = PlayerName(id, FindKnownPlayer(id) ? L"" : NameOfApp(id));
-            look.badge = PlayerBadge(id, look.name);
-        }
+        Look& look = Named(id);
         if (!look.icon && (search || look.wait-- <= 0)) {
             look.icon = FindIcon(id);
             look.wait = 8;
         }
         return look;
     }
-    void Forget(const std::vector<SourcePicker::Source>& there) {
-        std::erase_if(looks_, [&](const auto& look) { return !std::ranges::contains(there, look.first, &SourcePicker::Source::aumid); });
+    const std::wstring& NameOf(const std::wstring& id) { return Named(id).name; }
+    void Forget(const std::vector<Session>& there) {
+        std::erase_if(looks_, [&](const auto& look) { return !std::ranges::contains(there, look.first, IdOf); });
     }
 
    private:
+    Look& Named(const std::wstring& id) {
+        auto [at, isNew] = looks_.try_emplace(id);
+        Look& look = at->second;
+        if (isNew) {
+            look.name = PlayerName(id, FindKnownPlayer(id) ? L"" : NameOfApp(id));
+            look.badge = PlayerBadge(id, look.name);
+        }
+        return look;
+    }
     static PixelsRef FindIcon(const std::wstring& id) {
         const HWND window = FindWindowThat([&](HWND hwnd) { return IsProgramOf(ProgramName(ProgramPath(hwnd)), id); });
         // Windows' Media Player, as some others from the Store, has no icon in its program but only beside it.
@@ -81,6 +86,12 @@ std::wstring SiteOf(const std::vector<MediaWindow>& windows, const std::wstring&
     return badge.empty() ? L"WEB" : badge;
 }
 
+// The title of the window that names the song, or nothing: its tab may be behind another one.
+std::wstring TitleNaming(const std::vector<MediaWindow>& windows, const std::wstring& song) {
+    const auto named = std::ranges::find_if(windows, [&](const MediaWindow& w) { return NamesSong(w, song); });
+    return named == windows.end() ? std::wstring() : named->title;
+}
+
 // Follows the players Windows knows about, one look at a time.
 class PlayerWatch {
     using Properties = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties;
@@ -92,7 +103,7 @@ class PlayerWatch {
         Polled poll;
         titleFromWindow_ = false;
         try {
-            if (!manager_) manager_ = co_await SessionManager::RequestAsync();
+            if (!manager_) manager_ = co_await Answered(SessionManager::RequestAsync());
             if (manager_) co_await Read(poll);
         } catch (...) {
             manager_ = nullptr;
@@ -111,18 +122,26 @@ class PlayerWatch {
         try {
             events_.Follow(manager_);
         } catch (...) {}
-        const Session current = CurrentOf(manager_);
-        std::wstring chosen = GetPreferredMediaSource();
-        const auto sessions = SessionsOf(manager_);
-        if (sessions) {
-            chosen = Choose(*sessions, current, chosen);
-            poll.sources = Sources();   // else the switcher keeps what it has
-        }
-        const Session session = SessionToShow(sessions.value_or(std::vector<Session>()), current, chosen);
-        if (session) co_await ReadPlayer(session, poll);
+        if (const Session session = PlayerOf(SessionsOf(manager_), CurrentOf(manager_), poll)) co_await ReadPlayer(session, poll);
     }
 
    public:
+    // The session to show, or none. `sessions`: nothing if Windows didn't answer.
+    Session PlayerOf(std::optional<std::vector<Session>> sessions, Session current, Polled& poll) {
+        const auto ignored = [this](const Session& session) {
+            const std::wstring id = IdOf(session);
+            return !id.empty() && Ignored(looks_.NameOf(id), id);
+        };
+        std::wstring chosen = GetPreferredMediaSource();
+        if (ignored(current)) current = nullptr;
+        if (sessions) {
+            looks_.Forget(*sessions);
+            std::erase_if(*sessions, ignored);
+            chosen = Choose(*sessions, current, chosen);
+            poll.sources = Sources();   // else the switcher keeps what it has
+        }
+        return SessionToShow(sessions.value_or(std::vector<Session>()), current, chosen);
+    }
     // Leaves `poll` as it is, without a player, if that one has just gone.
     Task<> ReadPlayer(const Session& session, Polled& poll) {
         State& next = poll.media;
@@ -140,7 +159,6 @@ class PlayerWatch {
    private:
     std::wstring Choose(const std::vector<Session>& sessions, const Session& current, const std::wstring& locked) {
         picker_.Observe(SourcesOf(sessions), IdOf(current), NowSeconds());
-        looks_.Forget(picker_.Sources());
         // A new pick from the switcher, or a reset from the menu.
         if (const unsigned picks = g_dockOverrideRev.load(); std::exchange(picksSeen_, picks) != picks) {
             std::lock_guard lock(g_mediaSourceMutex);
@@ -184,8 +202,21 @@ class PlayerWatch {
         const PlayerLooks::Look& look = looks_.Of(id, !same);
         next.sourceName = look.name;
         next.sourceBadge = !IsBrowser(id) ? look.badge : same && !OtherSong(next, last_) ? last_.sourceBadge : SiteOf(MediaWindowsOf(id), next.title, SeenMediaWindow(id));
+        FindTitle(next);
         next.sourceIcon = look.icon;
         next.sourceIconGeneration = next.sourceIcon->generation;
+    }
+
+    // For the sites among the "Ignore these apps". What was seen for a song stays, also once another tab is in front. The browser
+    // may be a moment behind with the title, and doesn't say when it has changed.
+    void FindTitle(State& next) {
+        constexpr double kLateSec = 10.0;
+        if (!IsBrowser(next.sourceAppUserModelId) || CurrentSettings()->mediaExpandBlocklist.empty()) return;
+        const double now = NowSeconds();
+        if (OtherSong(next, last_) || next.sourceAppUserModelId != last_.sourceAppUserModelId) songSeenAt_ = now;
+        else next.sourceTitle = last_.sourceTitle;
+        if (next.sourceTitle.empty()) next.sourceTitle = TitleNaming(MediaWindowsOf(next.sourceAppUserModelId), next.title);
+        if (next.sourceTitle.empty() && now - songSeenAt_ < kLateSec) titleFromWindow_ = true;
     }
 
     static void ReadTimeline(const Session& session, Polled& poll) {
@@ -223,6 +254,7 @@ class PlayerWatch {
         co_return std::vector<uint8_t>();
     }
 
+    double songSeenAt_ = -100.0;
     SessionManager manager_{nullptr};
     SessionEvents events_;
     SourcePicker picker_;

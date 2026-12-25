@@ -37,9 +37,9 @@ void Stop() {
 
 // Measured: what the compositor calls the period is one radian of the swing, where `response` is the whole of it.
 winrt::Windows::Foundation::TimeSpan PeriodOf(float response) {
-    return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<float>(response / (2.0f * 3.14159265f * MotionSpeed())));
+    return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<float>(response / (kTau * SpeedSet())));
 }
-// The same springs as in motion.cpp, run by DWM. One that is already moving carries on from where it is, at its speed.
+// The same springs as in motion.cpp, run by DWM, for the menu. The test menu's speed is for the island, so it isn't slowed down by that. One that is already moving carries on from where it is, at its speed.
 void Spring(const CompositionObject& object, const wchar_t* property, float to, float response, float damping) {
     auto spring = compositor.CreateSpringScalarAnimation();
     spring.Period(PeriodOf(response));

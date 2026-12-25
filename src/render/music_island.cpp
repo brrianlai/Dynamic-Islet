@@ -18,14 +18,10 @@ struct Renderer::MusicFrame {
     PlayerFrame player;
 };
 
-D2D1_RECT_F Between(const D2D1_RECT_F& a, const D2D1_RECT_F& b, float t) {
-    return D2D1::RectF(a.left + (b.left - a.left) * t, a.top + (b.top - a.top) * t, a.right + (b.right - a.right) * t, a.bottom + (b.bottom - a.bottom) * t);
-}
-
 void Renderer::DrawMusicIsland(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now, bool beside) {
     MusicFrame m{.rect = rect, .height = rect.bottom - rect.top, .beside = beside};
-    m.openAlpha = Clamp((m.height - MediaLayout::kExpandedMinHeight) / 60.0f, 0.0f, 1.0f);
-    m.pillAlpha = Clamp((80.0f - m.height) / 30.0f, 0.0f, 1.0f);
+    m.openAlpha = std::clamp((m.height - MediaLayout::kExpandedMinHeight) / 60.0f, 0.0f, 1.0f);
+    m.pillAlpha = std::clamp((80.0f - m.height) / 30.0f, 0.0f, 1.0f);
     m.mask = GetShapeGeometry(rect, ContentIslandRadius(m.height));
     hitsEnabled_ = m.height > MediaLayout::kExpandedMinHeight;
     // 0 = normal player, 1 = lyrics pane open (always 0 unless the Lyrics button setting is on).
@@ -52,7 +48,7 @@ void Renderer::PlaceCover(MusicFrame& m, const Settings& settings) {
 
     // The source badge fades in as the cover lands.
     if (m.player.drawsCover && m.player.artMorph > 0.9f) {
-        cover_.artBadgeAlpha_.Ramp(1.0f, 0.20f);
+        cover_.artBadgeAlpha_.Ramp(1.0f, Fades::kIn.sec);
     } else {
         cover_.artBadgeAlpha_ = 0.0f;
     }
@@ -82,13 +78,13 @@ void Renderer::PlaceTitle(MusicFrame& m, const AppState& state, const Settings& 
     if (!m.onMediaTab || !textFormat_) return;
     TitleTrip& title = m.player.title;
     const bool comes = m.text == Media::PillText::Title && !Media::g_ui.idle && !islandHiding_;
-    if (m.player.artMorph > 0.001f && !(m.player.drawsCover && m.player.artMorph == 1.0f)) titleTrips_.To(comes ? 1.0f : 0.0f, 0.20f);
+    if (m.player.artMorph > 0.001f && !(m.player.drawsCover && m.player.artMorph == 1.0f)) titleTrips_.To(comes ? 1.0f : 0.0f, Springs::kQuick);
     else titleTrips_ = comes ? 1.0f : 0.0f;
     const float room = media_.PillTextRoom(settings), length = media_.PillTitleLength(state, settings);
     const float wide = std::min(m.rect.right - m.rect.left, 1.03f * media_.PillWidth(state, settings, now));
-    const float mid = (m.pillCover.right + 10.0f + m.rect.left + wide - 52.0f) * 0.5f;
+    const float mid = (m.pillCover.right + 10.0f + m.rect.left + wide - MediaPillLayout::kTextRight) * 0.5f;
     const float line = textFormat_->GetFontSize() * 1.33f;
-    title.by = m.player.artMorph > 0.001f ? Clamp(titleTrips_, 0.0f, 1.0f) : 0.0f;
+    title.by = m.player.artMorph > 0.001f ? std::clamp<float>(titleTrips_, 0.0f, 1.0f) : 0.0f;
     title.at = m.player.artMorph;
     title.length = length;
     title.left = mid - std::min(length, room) * 0.5f;
@@ -135,7 +131,7 @@ void Renderer::DrawClosedMusic(const MusicFrame& m, const AppState& state, const
     const bool collapsedClip = PushContentClip(m.rect, m.mask.Get(), m.pillAlpha, layer);
 
     // Music idle: the pill turns into the clock strip, cross-fading in place.
-    const float idle = SmoothStep01(idleMix_.Ramp(Media::g_ui.idle ? 1.0f : 0.0f, 0.30f));
+    const float idle = SmoothStep01(idleMix_.Ramp(Media::g_ui.idle ? 1.0f : 0.0f, Fades::kSlowIn.sec));
     if (idle > 0.01f) {
         const Fade fade(*this, idle);
         idle_.Draw(state, m.rect, settings, now);
@@ -160,7 +156,7 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
     // The title or the lyrics between the cover and the waveform. It is laid out for all the room there can be,
     // so it stays put while the pill grows and shrinks around it, and fades with the room it has.
     if (settings.collapsedLyrics) Lyrics::LyricsOnScreen(state, now);
-    const float shown = pillText_.To(m.text != Media::PillText::None ? 1.0f : 0.0f, m.text != Media::PillText::None ? 0.35f : 0.22f);
+    const float shown = pillText_.To(m.text != Media::PillText::None ? 1.0f : 0.0f, m.text != Media::PillText::None ? Springs::kChange : Springs::kQuick);
     if (m.text != Media::PillText::None) pillSaysTitle_ = m.text == Media::PillText::Title;   // what leaves stays what it was
     const float left = m.pillCover.right + 10.0f, right = ringLeft - 10.0f;
     const float room = media_.PillTextRoom(settings);
@@ -178,9 +174,7 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
     // idle strip. On hover the collapsed layer fades out and the normal
     // player shows.
     if (m.clock.sectionWidth > 0.0f) {
-        SYSTEMTIME local = {};
-        GetLocalTime(&local);
-        const std::wstring clockText = CollapsedTime(local, settings);
+        const std::wstring clockText = CollapsedTime(LocalTimeNow(), settings);
         // It comes in from the left behind the cover that makes way for it, and is seen once there is room for it.
         const float seen = SmoothStep01(m.clock.shown * 2.0f - 1.0f), clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft - 0.35f * (m.clock.fullWidth - m.clock.sectionWidth);
         IslandUI::PillText(IslandUiFor(settings, 1.0f), clockText, D2D1::RectF(clockLeft, m.rect.top, clockLeft + m.clock.clockWidth, m.rect.bottom),
@@ -215,7 +209,7 @@ void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, d
     if (m.player.drawsCover || !m.onMediaTab) {
         artOuterAlpha_ = targetAlpha;
     } else {
-        artOuterAlpha_.To(targetAlpha, 0.18f);
+        artOuterAlpha_.To(targetAlpha, Springs::kQuick);
     }
 
     // While the island is hiding, the art follows the pill: it shrinks
@@ -230,42 +224,22 @@ void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, d
     // On the Media tab the cover grows into its place in the player. On any other tab it stays small, in the middle of
     // the pill's height like all else on it, however tall the pill still is.
     const float cy = (m.rect.top + m.rect.bottom) * 0.5f;
-    D2D1_RECT_F artBaseRect = m.onMediaTab ? m.player.expandedArtRect
+    const D2D1_RECT_F artBaseRect = m.onMediaTab ? m.player.expandedArtRect
                                            : D2D1::RectF(m.pillCover.left, cy - kPillCoverSize * 0.5f, m.pillCover.right, cy + kPillCoverSize * 0.5f);
-    float artBaseRadius = m.onMediaTab ? m.player.expandedArtRadius : kPillCoverRadius;
+    const float artBaseRadius = m.onMediaTab ? m.player.expandedArtRadius : kPillCoverRadius;
     // Paused, the cover shrinks and darkens. The same spring drives the collapsed cover, the morph and the
     // expanded card, so a pause or play mid-expand carries straight through the handover.
     {
         const float target = state.media->playing.Shown() ? 1.0f : cover_.kArtPausedScale;
         const bool growing = target > cover_.artPause_.value;
-        cover_.artPause_.To(target, growing ? 0.42f : 0.50f, growing ? 0.68f : 0.92f, 0.0005f);
+        cover_.artPause_.To(target, growing ? Springs::kCover : Spring{0.50f, 0.92f}, 0.0005f);
     }
     const float pauseScale = cover_.artPause_.value;
     const float morphForDim = m.onMediaTab ? m.player.artMorph : 0.0f;
-    {
-        const float s = pauseScale;
-        const float acx = (artBaseRect.left + artBaseRect.right) * 0.5f;
-        const float acy = (artBaseRect.top + artBaseRect.bottom) * 0.5f;
-        const float hw = (artBaseRect.right - artBaseRect.left) * 0.5f * s;
-        const float hh = (artBaseRect.bottom - artBaseRect.top) * 0.5f * s;
-        artBaseRect = D2D1::RectF(acx - hw, acy - hh, acx + hw, acy + hh);
-        artBaseRadius *= s;
-    }
-
-    D2D1_RECT_F artDrawRect = artBaseRect;
-    float artDrawRadius = artBaseRadius;
-    if (hideS < 1.0f) {
-        const float pcx = (m.rect.left + m.rect.right) * 0.5f;
-        const float pcy = (m.rect.top + m.rect.bottom) * 0.5f;
-        const float acx = (artBaseRect.left + artBaseRect.right) * 0.5f;
-        const float acy = (artBaseRect.top + artBaseRect.bottom) * 0.5f;
-        const float ncx = pcx + (acx - pcx) * hideS;
-        const float ncy = pcy + (acy - pcy) * hideS;
-        const float hw = (artBaseRect.right - artBaseRect.left) * 0.5f * hideS;
-        const float hh = (artBaseRect.bottom - artBaseRect.top) * 0.5f * hideS;
-        artDrawRect = D2D1::RectF(ncx - hw, ncy - hh, ncx + hw, ncy + hh);
-        artDrawRadius = artBaseRadius * hideS;
-    }
+    const Box cover = Box(artBaseRect).Scaled(pauseScale);
+    // As the island hides it goes to the middle of the pill, which is a box without a size.
+    const D2D1_RECT_F artDrawRect = hideS < 1.0f ? Between(Around(Box(m.rect).Centre(), 0.0f), cover, hideS) : cover;
+    const float artDrawRadius = artBaseRadius * pauseScale * std::min(hideS, 1.0f);
     const float artAlphaEff = artOuterAlpha_ * hideS;
 
     if (!m.player.drawsCover && artAlphaEff > 0.01f) {
@@ -279,7 +253,7 @@ void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, d
             target_->PushLayer(
                 D2D1::LayerParameters(artDrawRect, m.mask.Get(),
                                       D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
-                                      Clamp(artAlphaEff, 0.0f, 1.0f), nullptr,
+                                      std::clamp(artAlphaEff, 0.0f, 1.0f), nullptr,
                                       D2D1_LAYER_OPTIONS_NONE),
                 artLayer);
         }

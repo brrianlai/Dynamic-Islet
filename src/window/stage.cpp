@@ -6,9 +6,6 @@
 constexpr float kStageContentWidth = 880.0f;   // content px, before the scale
 constexpr float kStageContentHeight = 320.0f;
 
-// Set to false to force a full repaint every frame (useful if you ever see ghosting).
-constexpr bool kUseDirtyRect = true;
-
 struct StageLayout {
     POINT origin = {0, 0};   // screen position of the window
     int width = 0;           // window size in px
@@ -86,9 +83,11 @@ PairLayout LayOutPair(float left, float top, float mainW, float mainH, float sid
 }
 
 // Puts the island in front, but not of the Snipping Tool's overlay. (No SWP_NOOWNERZORDER: with it, the island would cover
-// its own menu.)
-void RaiseIsland(HWND hwnd) {
-    if (!ClipUi::ClipUiActiveCached()) SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+// its own menu.) If its recording bar lies over `pill`, right behind that.
+void RaiseIsland(HWND hwnd, const RECT& pill = {}) {
+    RECT place;
+    const HWND bar = IsRectEmpty(&pill) ? nullptr : ClipUi::BarOver(pill, place);
+    if (!ClipUi::ClipUiActiveCached()) SetWindowPos(hwnd, bar ? bar : HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 }
 
 // Windows' own surfaces belong above the island: Start, its menus, the taskbar. So does one that won't say what it is.
@@ -113,11 +112,12 @@ bool BelongsAbove(HWND hwnd) {
 bool IsCovered(HWND island, const RECT& pill) {
     const auto area = [](const RECT& r) { return static_cast<int64_t>(r.right - r.left) * (r.bottom - r.top); };
     const int64_t enough = std::max<int64_t>(256, area(pill) / 8);
-    for (HWND above = GetWindow(island, GW_HWNDPREV); above; above = GetWindow(above, GW_HWNDPREV)) {
+    int most = 1000;   // windows that change places meanwhile could lead it round in circles
+    for (HWND above = GetWindow(island, GW_HWNDPREV); above && most-- > 0; above = GetWindow(above, GW_HWNDPREV)) {
         if (!(GetWindowLongW(above, GWL_EXSTYLE) & WS_EX_TOPMOST)) return false;   // only those can be above it
         if (ProcessOf(above) == GetCurrentProcessId() || !IsWindowVisible(above) || IsIconic(above) || BelongsAbove(above)) continue;
         RECT other = {}, both = {};
-        if (GetWindowRect(above, &other) && IntersectRect(&both, &pill, &other) && area(both) >= enough) return true;
+        if (GetWindowRect(above, &other) && IntersectRect(&both, &pill, &other) && area(both) >= enough && !ClipUi::IsSnippingTool(above)) return true;
     }
     return false;
 }
@@ -126,7 +126,7 @@ bool IsCovered(HWND island, const RECT& pill) {
 // the island stays there. `pill`: where it is, or will be once it has grown.
 void EnsureTopmost(HWND hwnd, const RECT& pill) {
     if (!IsWindowVisible(hwnd) || IsRectEmpty(&pill)) return;
-    if (!(GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) || IsCovered(hwnd, pill)) RaiseIsland(hwnd);
+    if (!(GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) || IsCovered(hwnd, pill)) RaiseIsland(hwnd, pill);
 }
 
 // Whether clicks go to what is behind the island's window.

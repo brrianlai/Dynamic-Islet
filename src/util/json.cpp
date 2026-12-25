@@ -14,9 +14,10 @@ std::string ToUtf8(std::wstring_view text) {
     return narrow;
 }
 
+constexpr std::string_view kInNumbers = "+-0123456789.eE";
 // All of `text` as a number, or nothing.
 std::optional<double> ToNumber(std::string_view text) {
-    if (text.empty() || text.find_first_not_of("+-0123456789.eE") != text.npos) return std::nullopt;
+    if (text.empty() || text.find_first_not_of(kInNumbers) != text.npos) return std::nullopt;
     const std::string digits(text);
     char* end = nullptr;
     const double number = strtod(digits.c_str(), &end);
@@ -119,7 +120,7 @@ class JsonReader {
             out.value = yes;
             return true;
         }
-        const std::string_view digits = rest_.substr(0, rest_.find_first_not_of("+-0123456789.eE"));
+        const std::string_view digits = rest_.substr(0, rest_.find_first_not_of(kInNumbers));
         const auto number = ToNumber(digits);
         if (!number) return false;
         rest_.remove_prefix(digits.size());
