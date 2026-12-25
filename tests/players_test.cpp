@@ -62,7 +62,9 @@ void WindowsAreAsked() {
     const PixelsRef explorer = g_programIcons.Of(std::wstring(folder) + L"\\explorer.exe");
     CHECK(HasIcon(std::wstring(folder) + L"\\explorer.exe") && !HasIcon(L"") && !HasIcon(std::wstring(folder) + L"\\System32\\where.exe"));
     CHECK(explorer && explorer->width == kIconSide && explorer == g_programIcons.Of(std::wstring(folder) + L"\\explorer.exe"));
-    CHECK(GetMonitorDpiScale(nullptr) >= 1.0f && GetMonitorRefreshRate(PrimaryMonitor()) >= 24 && GetAnchorMonitorFor(99) == PrimaryMonitor());
+    Settings unplugged;
+    unplugged.targetMonitor = 99;
+    CHECK(GetMonitorDpiScale(nullptr) >= 1.0f && GetMonitorRefreshRate(PrimaryMonitor()) >= 24 && GetAnchorMonitorFor(unplugged) == PrimaryMonitor());
 }
 
 // An app that is closing: Windows still has its session, and answers nothing to every question. That is no error to catch.

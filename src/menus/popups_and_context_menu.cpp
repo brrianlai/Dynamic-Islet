@@ -75,13 +75,47 @@ bool AnAlertIsUp(const Settings& settings) {
     return std::any_of(all.begin(), all.end(), [&](const ActivityProvider* a) { return a->Passing() && a->Active(*state, settings, now); });
 }
 
+// The screens the island can be on, by name. They are asked for once, as a menu opens, so its rows stay as they are.
+struct NamedScreen { std::wstring id, name; };
+std::vector<NamedScreen> NamedScreens() {
+    const std::vector<HMONITOR> screens = Screens();
+    if (screens.size() < 2) return {};
+    const std::map<std::wstring, std::wstring> names = ScreenNames();
+    std::vector<NamedScreen> named;
+    for (HMONITOR screen : screens) {
+        const std::wstring id = ScreenId(screen);
+        const auto name = names.find(ToLowerCopy(id));
+        named.push_back({id, name == names.end() ? L"" : name->second});
+    }
+    return named;
+}
+MenuItem ShowOnItem(const std::vector<NamedScreen>& screens) {
+    const auto settings = CurrentSettings();
+    const bool follows = ShowOn::FollowsPointer(*settings);
+    int place = -1;   // of the chosen one. An unplugged one has none: the island is on the primary one then
+    for (int i = 0; i < static_cast<int>(screens.size()); ++i) {
+        if (settings->showOn.empty() ? settings->targetMonitor == i + 1 : EqualsNoCase(settings->showOn, screens[static_cast<size_t>(i)].id)) place = i;
+    }
+    const auto pick = [](const std::wstring& what) { return [what] { PickShowOn(what); }; };
+    MenuItems items = {{.label = L"Primary monitor", .run = pick(ShowOn::kPrimary), .checked = !follows && place < 0},
+                       {.label = L"Follow the mouse", .run = pick(ShowOn::kPointer), .checked = follows}, MenuLine()};
+    for (int i = 0; i < static_cast<int>(screens.size()); ++i) {
+        const auto& [id, name] = screens[static_cast<size_t>(i)];
+        const std::wstring number = std::format(L"Display {}", i + 1);
+        items.push_back({.label = name.empty() ? number : name, .detail = name.empty() ? L"" : number, .run = pick(id), .checked = place == i, .enabled = !id.empty()});
+    }
+    const std::wstring now = std::ranges::find_if(items, &MenuItem::checked)->label;
+    return {.label = L"Show on", .detail = now, .sub = std::move(items)};
+}
+
 // @testing
 MenuItems TestAlertItems();   // in test_menu.cpp
 MenuItems PretendBatteryItems();
+MenuItems AnimationSpeedItems();
 // @end testing
 
-// The whole menu: what `page` has, then what is there everywhere. `alert`: there is one to dismiss.
-MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = false) {
+// The whole menu: what `page` has, then what is there everywhere. `alert`: there is one to dismiss. `screens`: to choose from.
+MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = false, const std::vector<NamedScreen>& screens = {}) {
     MenuItems items;
     if (page) items = page();
     if (!items.empty()) items.push_back(MenuLine());
@@ -95,6 +129,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
             if (g_hotkeyRegistered) g_store.view.manuallyHidden = !g_store.view.manuallyHidden;
         }});
     }
+    if (screens.size() > 1) items.push_back(ShowOnItem(screens));
     if (alert) {
         items.push_back({.label = L"Dismiss alert", .run = [] {
             PostEvent(Alerts::AlertsDismissed{});
@@ -105,12 +140,13 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
     // @testing
     items.push_back({.label = L"Test alerts", .sub = TestAlertItems()});
     items.push_back({.label = L"Pretend battery", .sub = PretendBatteryItems()});
+    items.push_back({.label = L"Animation speed", .sub = AnimationSpeedItems()});
     // @end testing
-    items.push_back({.label = L"Windhawk settings...", .run = OpenWindhawk});
+    items.push_back({.label = L"Windhawk settings", .run = OpenWindhawk});
     return items;
 }
 void ShowContextMenu(POINT at, std::function<MenuItems()> page) {
     // Settled when the menu opens: an alert that ends meanwhile must not change its rows.
     const bool alert = AnAlertIsUp(*CurrentSettings());
-    OpenMenu(at, [page = std::move(page), alert] { return ContextMenuItems(page, alert); });
+    OpenMenu(at, [page = std::move(page), alert, screens = NamedScreens()] { return ContextMenuItems(page, alert, screens); });
 }

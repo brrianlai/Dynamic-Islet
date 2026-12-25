@@ -17,8 +17,8 @@ constexpr float kRenderPadY = 22.0f;
 // offset from the content rect it is handed; each control publishes its click area
 // as it is drawn (see HitRegion).
 namespace MediaLayout {
-    constexpr float kExpandedWidth = 380.0f;
-    constexpr float kExpandedHeight = 184.0f;
+    constexpr float kExpandedWidth = kIslandWidth;
+    constexpr float kExpandedHeight = kIslandHeight;
 
     // Rows: cover (kEdge..kEdge+64), scrubber, controls, each 22 apart, with
     // the controls' glyphs ending kEdge above the bottom.

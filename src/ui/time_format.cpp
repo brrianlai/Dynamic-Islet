@@ -102,6 +102,13 @@ std::wstring FormatIslandTime(const SYSTEMTIME& local, bool followSystem, bool u
 std::wstring CollapsedTime(const SYSTEMTIME& local, const struct Settings& s);
 std::wstring ExpandedTime(const SYSTEMTIME& local, const struct Settings& s);
 
+// By the rules of the language: a Turkish i keeps its dot.
+std::wstring Capitals(const std::wstring& text) {
+    wchar_t capitals[64] = {};
+    const int length = LCMapStringEx(LOCALE_NAME_USER_DEFAULT, LCMAP_UPPERCASE | LCMAP_LINGUISTIC_CASING, text.c_str(), -1, capitals, ARRAYSIZE(capitals), nullptr, nullptr, 0);
+    return length > 0 ? capitals : text;
+}
+
 // Formats the date. A custom pattern is passed straight to Windows, which
 // already supports yyyy / MM / dd / MMM / MMMM / ddd / dddd and prints anything
 // else literally, so CJK patterns such as yyyy年MM月dd日 work as typed.

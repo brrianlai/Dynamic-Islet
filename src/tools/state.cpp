@@ -90,7 +90,7 @@ struct State {
 struct TimerStarted { ToolMs duration{0}; std::wstring message; };
 struct TimerToggled {};                 // start, pause or resume
 struct TimerExtended { ToolMs more{0}; };
-struct TimerScrubbed { ToolMs length{0}; };   // the dial: what is left, or the length to start with
+struct TimerScrubbed { ToolMs length{0}; std::optional<std::wstring> message; };   // what is left, or the length to start with. Without a message it keeps its name
 struct TimerCancelled {};
 struct StopwatchToggled {};
 struct StopwatchLapped {};              // a lap while it runs, a reset while it is stopped

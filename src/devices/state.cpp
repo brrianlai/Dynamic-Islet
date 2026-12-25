@@ -2,10 +2,12 @@
 namespace Devices {
 
 struct State {
+    bool read = false;                                              // looked at once. Until then nothing is known of what follows
     Pending<int> wifi{.reported = -1}, bluetooth{.reported = -1};   // -1 no such radio, 0 off, 1 on
     int wifiSignal = -1;                                            // 0..100, -1 not connected
     std::wstring wifiName, bluetoothName;                           // what they are connected to, or empty
     Pending<int> brightness{.reported = 50};                        // 0..100
+    bool brightnessRead = false;
     bool brightnessDrag = false;                                    // its slider is held
     bool operator==(const State&) const = default;
 };

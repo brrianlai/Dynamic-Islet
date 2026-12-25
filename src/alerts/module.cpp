@@ -30,7 +30,7 @@ const struct CapsLockActivity : PassingAlert {
     bool Showing(const AppState& state, const Settings& settings, double now) const override {
         return settings.capsLock && !InTheWay() && Up(state.alerts->capsLock, now);
     }
-    D2D1_SIZE_F Size(const PillContext&, bool) const override { return {180.0f, 42.0f}; }
+    D2D1_SIZE_F Size(const PillContext&, bool) const override { return {180.0f, kPillHeight}; }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawCapsLock(c.state, rect); }
     bool Pops(const AppState& state) const override { return state.alerts->capsLock.capsOn; }   // only when it turns on
     bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->capsLock, now); }
@@ -42,7 +42,7 @@ const struct OutputActivity : PassingAlert {
     bool Showing(const AppState& state, const Settings& settings, double now) const override {
         return settings.outputPill && !InTheWay() && Up(state.alerts->output, now);
     }
-    D2D1_SIZE_F Size(const PillContext& c, bool) const override { return {IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->output.name), 42.0f}; }
+    D2D1_SIZE_F Size(const PillContext& c, bool) const override { return {IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->output.name), kPillHeight}; }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawOutputPill(c.state, rect); }
     double Item(const AppState& state) const override { return state.alerts->output.changedAt; }
     bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->output, now); }
@@ -69,8 +69,8 @@ const struct StatusActivity : PassingAlert {
     }
     D2D1_SIZE_F Size(const PillContext& c, bool) const override {
         if (IsLow(Kind(c.state))) return {330.0f, 80.0f};
-        if (IsMode(Kind(c.state))) return {210.0f, 42.0f};
-        return {IsDevice(Kind(c.state)) ? IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->status.detail) : 250.0f, 42.0f};
+        if (IsMode(Kind(c.state))) return {210.0f, kPillHeight};
+        return {IsDevice(Kind(c.state)) ? IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->status.detail) : 250.0f, kPillHeight};
     }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
         c.renderer.alerts_.DrawStatusPill(c.state, rect);

@@ -31,6 +31,31 @@ GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool 
     return to;
 }
 
+// One page's figures and graph turning into another's, on a spring. `mix`: how much of kSec has gone by, 0..1.
+struct Change {
+    static constexpr float kSec = 0.48f;
+    static constexpr Spring kSpring{0.34f, 1.0f};   // a number that went past its end would count back
+    static float MovedAt(float mix) {
+        if (mix >= 1.0f) return 1.0f;
+        return ReduceMotion() ? SmoothStep01(mix) : SpringCurve(mix * kSec, kSpring);
+    }
+    // Changed again on the way, it keeps its speed. Of the last two frames `frame` seconds apart, it goes on from the last one
+    // as if that were this many times their difference further on.
+    static float Onward(float mix, float frame) {
+        const float sec = mix * kSec;
+        return frame > 0.0f && !ReduceMotion() ? sec / (1.0f + 6.2831853f / kSpring.response * sec) / frame : 0.0f;
+    }
+};
+// The graph to go on from, for that.
+GraphShape Further(GraphShape last, const GraphShape& before, float onward) {
+    if (onward <= 0.0f || last.alpha <= 0.0f || before.alpha <= 0.0f || std::fabs(last.shift - before.shift) > 0.5f) return last;
+    for (size_t i = 0; i < last.line.size(); ++i) {
+        last.line[i] += (last.line[i] - before.line[i]) * onward;
+        last.area[i] += (last.area[i] - before.area[i]) * onward;
+    }
+    return last;
+}
+
 // Where the number at the start of a text ends, and its sign (%, a degree) begins. 0: it doesn't start with one.
 size_t NumberEnd(const std::wstring& s) {
     const auto digit = [&](size_t i) { return i < s.size() && s[i] >= L'0' && s[i] <= L'9'; };
@@ -89,12 +114,13 @@ struct UnitPlace {
             before_ = at_;
             at_ = end;
             since_ = g_frame.now;
-            // A longer number can be a little longer still on its way there, and is drawn narrower then.
+            // A number can be longer on its way than where it ends, also one that gets longer: it may still be on its way from
+            // something else. A little is fine, and is drawn narrower then.
             clearAt_ = 0.0f;
             // One that gets longer has to be about there first: "5" on its way to "1,030" would be far from its "hPa".
             for (float sec = 0.0f; sec < kLooks; sec += 0.01f) {
                 const float length = lengthIn(sec);
-                if (end < before_ ? length > end + 1.5f : length < 0.85f * end) clearAt_ = sec + 0.01f;
+                if (length > end + 1.5f || (end >= before_ && length < 0.85f * end)) clearAt_ = sec + 0.01f;
             }
         }
         at_ = end;
@@ -203,6 +229,23 @@ std::array<float, GraphShape::kSteps + 1> CurveThrough(std::vector<D2D1_POINT_2F
     }
     return out;
 }
+
+// One page's texts giving way to another's. Changed again on the way, it carries on from what there is to see: whichever of the
+// two shows more is the one that leaves.
+struct Handover {
+    int before = 0;                          // the one that leaves
+    float beforeFrom = 1.0f, nowFrom = 0.0f; // how much there was to see of each as it began
+    // `mix`: how far it has come, 0..1.
+    float Leaving(float mix) const { return beforeFrom * (1.0f - SmoothStep01(mix * 2.4f)); }
+    float Arriving(float mix) const { return nowFrom + (1.0f - nowFrom) * SmoothStep01((mix - 0.25f) * 2.0f); }
+    // From `now`, `mix` of the way there, on to `next`.
+    void Turn(int now, int next, float mix) {
+        const float seen = mix < 1.0f ? Arriving(mix) : 1.0f, old = mix < 1.0f ? Leaving(mix) : 0.0f;
+        if (mix < 1.0f && next == before) *this = {now, seen, old};
+        else if (seen >= old) *this = {now, seen, 0.0f};
+        else *this = {before, old, 0.0f};
+    }
+};
 
 void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
     if (g.alpha <= 0.003f || !ui.factory) return;

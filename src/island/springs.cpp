@@ -1,21 +1,39 @@
+// The timer's or stopwatch's small pill. `rest`: its height, but for what it still has of the pill it was before.
+// `centred`: 0 level with the end of the main pill that stays put .. 1 in its middle.
+struct SidePill { float width = 0.0f, height = 0.0f, rest = 0.0f, centred = 0.0f; };
+
 // The island's size, and the small pill beside it. Growing is a touch bouncy, so it blooms open; shrinking settles
 // without going past, so the pill never dips below its resting size.
 class IslandSprings {
    public:
+    static constexpr float kClosedMost = 76.0f;   // px. An island that is to be this tall opens
     void Aim(D2D1_SIZE_F main, const std::optional<Activity>& side, float scale) {
         width_.target = main.width;
         height_.target = main.height;
         // Closing, the small pill waits for the main one to be nearly down before it comes out again.
         // Opening it goes at once, or the main one would give way to it first and then come back.
-        opening_ = main.height >= 76.0f * scale;
-        sideWanted_ = side && !opening_ && height_.value < 76.0f * scale;
+        opening_ = main.height >= kClosedMost * scale;
+        sideMost_ = kPillHeight * scale;
+        const bool wasWanted = std::exchange(sideWanted_, side && !opening_ && height_.value < kClosedMost * scale);
+        if (side && ProviderFor(side->kind).place == Place::Beside) {
+            sideWidth_ = side->width;
+            if (sideHeight_ <= 0.0f) sideHeight_ = side->height;
+            // It comes out of an island that is still closing with the height it went in with, and from there to the main pill's.
+            if (sideWanted_ && !wasWanted) {
+                const bool taller = height_.value > sideHeight_;
+                behind_.value = taller ? sideHeight_ - height_.value : 0.0f;
+                behind_.velocity = taller ? -height_.velocity : 0.0f;
+            }
+        }
+        // Beside a taller alert it is in the middle. An island that opens has it at the end that stays put.
+        centred_.target = !opening_ && main.height > sideMost_ + 0.5f ? 1.0f : 0.0f;
         if (sideWanted_) {
             // It turns into the next thing from the size it has.
             if (side_ && out_.value > 0.0f) {
                 const D2D1_SIZE_F was = side_->Rest();
                 const bool other = side_->kind != side->kind;
                 moreW_.value += was.width - side->width;
-                if (other || ProviderFor(side->kind).place != Place::Beside) moreH_.value += was.height - (ProviderFor(side->kind).place == Place::Beside ? height_.value : side->height);
+                if (other || ProviderFor(side->kind).place != Place::Beside) moreH_.value += was.height - (ProviderFor(side->kind).place == Place::Beside ? std::min(height_.value + behind_.value, sideMost_) : side->height);
             } else {
                 moreW_.Reset(0.0f);
                 moreH_.Reset(0.0f);
@@ -28,14 +46,16 @@ class IslandSprings {
     bool Step(float dt) {
         dt = std::clamp(dt, 0.0f, 0.050f) * MotionSpeed();   // real time: a fast frame must not step the springs further
         if (ReduceMotion()) {
-            for (SpringValue* s : {&width_, &height_, &out_, &moreW_, &moreH_, &drop_}) s->Reset(s->target);
+            for (SpringValue* s : {&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centred_}) s->Reset(s->target);
         }
         for (SpringValue* s : {&width_, &height_}) {
             const bool growing = s->target > s->value;
-            s->StepSpring(dt, growing ? Springs::kGrow.response : 0.36f, growing ? Springs::kGrow.damping : 0.94f);
+            s->StepSpring(dt, growing ? Springs::kGrow.response : kShrink.response, growing ? Springs::kGrow.damping : kShrink.damping);
             if (s->value < 0.0f) s->value = s->velocity = 0.0f;
         }
         for (SpringValue* s : {&moreW_, &moreH_}) s->StepSpring(dt, 0.40f, 0.94f);
+        behind_.StepSpring(dt, kShrink.response, kShrink.damping);
+        centred_.StepSpring(dt, kShrink.response, 1.0f);
         drop_.StepSpring(dt, 0.32f, 0.55f);
         // Out of the way of an opening island it is quick. A wide alert that has had its time takes longer to go in.
         out_.StepSpring(dt, sideWanted_ ? 0.46f : opening_ ? 0.20f : 0.32f, sideWanted_ ? 0.78f : 1.0f);
@@ -46,9 +66,9 @@ class IslandSprings {
         if (side_) {
             D2D1_SIZE_F rest = side_->Rest();
             if (ProviderFor(side_->kind).place == Place::Beside) {
-                // As tall as the main pill, on the same spring, so the two grow and shrink together. While the island is
-                // open it stops at the height it had, and slides in behind.
-                rest.height = sideHeight_ = sideWanted_ ? height_.value : std::min(height_.value, sideHeight_);
+                // As tall as the main pill, on the same spring, so the two grow and shrink together, but no taller than
+                // music. While the island is open it stops at the height it had, and slides in behind.
+                rest.height = sideHeight_ = std::min(sideWanted_ ? height_.value + behind_.value : std::min(height_.value, sideHeight_), sideMost_);
             }
             side_->rest = rest;
             side_->width = rest.width + moreW_.value;
@@ -68,19 +88,27 @@ class IslandSprings {
         height_.Reset(0.0f);
         out_.Reset(0.0f);
     }
-    bool Moving() const { return Moving(width_, 0.01f) || Moving(height_, 0.01f) || Moving(moreW_, 0.01f) || Moving(moreH_, 0.01f) || Moving(drop_, 0.01f) || out_.value != out_.target; }
+    bool Moving() const { return Moving(width_, 0.01f) || Moving(height_, 0.01f) || Moving(moreW_, 0.01f) || Moving(moreH_, 0.01f) || Moving(drop_, 0.01f) || Moving(behind_, 0.01f) || Moving(centred_, 0.001f) || out_.value != out_.target; }
     bool Gone() const { return width_.value < 0.5f && height_.value < 0.5f && std::fabs(width_.velocity) < 0.5f && std::fabs(height_.velocity) < 0.5f; }
     D2D1_SIZE_F Size() const { return {width_.value, height_.value}; }
     float Drop() const { return drop_.value; }                        // how far the push has it from its place, down
     float Side() const { return out_.value; }                         // how far the small pill is out, 0..1
     const std::optional<Activity>& Beside() const { return side_; }   // kept while it leaves
+    // The timer's or stopwatch's pill, also while it is hidden: its time on the way to it or from it needs a place to aim at.
+    SidePill LivePill() const {
+        const bool there = side_ && ProviderFor(side_->kind).place == Place::Beside;
+        return there ? SidePill{side_->width, side_->height, side_->Rest().height, centred_.value} : SidePill{sideWidth_, sideHeight_, sideHeight_, centred_.value};
+    }
 
    private:
+    static constexpr Spring kShrink{0.36f, 0.94f};
     static bool Moving(const SpringValue& s, float by) { return std::fabs(s.velocity) > by || std::fabs(s.target - s.value) > by; }
     SpringValue width_, height_, out_, drop_;
     SpringValue moreW_, moreH_;   // how much larger the small pill still is than what it shows now
     bool opening_ = false;
     std::optional<Activity> side_;
     bool sideWanted_ = false;
-    float sideHeight_ = 0.0f;
+    float sideWidth_ = 0.0f, sideHeight_ = 0.0f, sideMost_ = kPillHeight;
+    SpringValue behind_;    // how much taller the small pill is than the main one, while that still closes: less than 0
+    SpringValue centred_;   // as in SidePill
 };

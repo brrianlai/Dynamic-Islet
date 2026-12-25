@@ -2,7 +2,7 @@
 
 // The small cover sits a little in from the pill's rounded end, with more room beside it than above.
 constexpr float kPillCoverPadX = 10.0f, kPillCoverPadY = 8.0f, kPillCoverRadius = 7.0f;
-constexpr float kPillCoverSize = Journey::kPillHeight - kPillCoverPadY * 2.0f;
+constexpr float kPillCoverSize = kPillHeight - kPillCoverPadY * 2.0f;
 
 // What the steps below share, for one frame.
 struct Renderer::MusicFrame {
@@ -93,7 +93,7 @@ void Renderer::PlaceTitle(MusicFrame& m, const AppState& state, const Settings& 
     title.length = length;
     title.left = mid - std::min(length, room) * 0.5f;
     title.right = length > room ? mid + room * 0.5f : title.left + length + 4.0f;
-    title.top = m.rect.top + (std::min(m.height, 1.03f * Journey::kPillHeight) - line) * 0.5f;
+    title.top = m.rect.top + (std::min(m.height, 1.03f * kPillHeight) - line) * 0.5f;
     title.opacity = state.media->playing.Shown() ? 0.90f : 0.45f;
 }
 
@@ -189,7 +189,7 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
         if (ID2D1SolidColorBrush* divider =
                 AcquireBrush(SystemColor::A(SystemColor::kSeparator, seen))) {
             const float divX = clockLeft + m.clock.clockWidth + MediaPillLayout::kSlotGap;
-            const float divW = MediaPillLayout::kDividerWidth, divH = Journey::kPillHeight * 0.5f - MediaPillLayout::kDividerInsetY;
+            const float divW = MediaPillLayout::kDividerWidth, divH = kPillHeight * 0.5f - MediaPillLayout::kDividerInsetY;
             target_->FillRoundedRectangle(
                 D2D1::RoundedRect(D2D1::RectF(divX, cy - divH,
                                               divX + divW, cy + divH),
@@ -225,7 +225,7 @@ void Renderer::DrawTravellingCover(const MusicFrame& m, const AppState& state, d
     if (islandHiding_) {
         const float needW = m.clock.sectionWidth + kPillCoverPadX * 2.0f + kPillCoverSize;
         const float curW = m.rect.right - m.rect.left;
-        hideS = SmoothStep01(std::min(m.height / Journey::kPillHeight, curW / needW));
+        hideS = SmoothStep01(std::min(m.height / kPillHeight, curW / needW));
     }
     // On the Media tab the cover grows into its place in the player. On any other tab it stays small, in the middle of
     // the pill's height like all else on it, however tall the pill still is.

@@ -30,6 +30,7 @@ Outcome Apply(AppState& app, Devices::DevicesRead&& e, double now) {
         if (value < 0) p.wanted.reset();   // it is gone: nothing to wait for
         p.Report(value, now, kTogglePatience);
     };
+    devices.read = true;
     read(devices.wifi, e.wifi);
     read(devices.bluetooth, e.bluetooth);
     read(audio.micMuted, e.micMuted);
@@ -77,11 +78,12 @@ Outcome Apply(AppState& app, Devices::ToggleRefused&& e, double) {
 
 Outcome Apply(AppState& app, Devices::BrightnessReported&& e, double now) {
     Devices::State& devices = app.devices.Edit();
+    const bool first = !std::exchange(devices.brightnessRead, true);
     if (devices.brightnessDrag) {
         devices.brightness.reported = e.level;
         return {};
     }
-    return {.changed = devices.brightness.Report(e.level, now, kBrightnessPatience)};
+    return {.changed = devices.brightness.Report(e.level, now, kBrightnessPatience) || first};
 }
 
 Outcome Apply(AppState& app, Devices::BrightnessDragged&& e, double now) {

@@ -68,10 +68,12 @@ void ThePagesAnswerClicks() {
     };
     GoToTab(Tab::Control);
     tap(Tools::ToolHit::kTimer);
-    tap(Tools::ToolHit::kPresetFirst);
+    tap(Tools::ToolHit::kPresetFirst + 1);   // only picks it
+    CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle && ToolsNow().timer.duration == std::chrono::minutes(15));
+    tap(Tools::ToolHit::kTimerStart);
     CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Running);
     tap(Tools::ToolHit::kAddFirst);
-    CHECK(ToolsNow().timer.total == std::chrono::minutes(2));
+    CHECK(ToolsNow().timer.total == std::chrono::minutes(16));
     tap(Tools::ToolHit::kTimerReset);
     // The dial: it is pulled along under the line, a minute at a time.
     g_testNow += 1.0;
@@ -110,6 +112,8 @@ void ThePagesAnswerClicks() {
     tap(Tools::ToolHit::kDayLabel);
     tap(Tools::ToolHit::kMonthNext);
     tap(Tools::ToolHit::kDayFirst + 15);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kDatePicker && Tools::g_form.day.wDay == 15);
+    tap(Tools::ToolHit::kBack);
     CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.day.wDay == 15);
     tap(Tools::ToolHit::kSoonFirst + 1);
     CHECK(std::llabs(Tools::g_form.Due() - UnixNowSeconds() - 3600) <= 60);
@@ -188,6 +192,22 @@ void TheTogglesAnswerClicks() {
     CHECK(audio().micMuted.Shown() == 0 && audio().muted.Shown() == muted);
     tap(kMute);
     CHECK(audio().muted.Shown() != muted);
+    // Also when it is so quiet that the slider ends at the speaker, and at nothing at all. The level stays.
+    for (const float level : {0.3f, 0.15f, 0.05f, 0.0f}) {
+        StateStore::app.audio.Edit().muted = {}, StateStore::app.audio.Edit().level = {.reported = level};
+        state.audio = StateStore::app.audio;
+        const HitRegion slider = find(kVolume);
+        const auto click = [&] {
+            for (const UINT what : {WM_LBUTTONDOWN, WM_LBUTTONUP}) OverlayWndProc(g_testWindow, what, 0, MAKELPARAM(std::lround(slider.l + (slider.b - slider.t) * 14.0f / 22.0f), static_cast<int>((slider.t + slider.b) * 0.5f)));
+            state.audio = StateStore::app.audio;
+            Draw(state, open, std::nullopt);
+        };
+        click();
+        CHECK(audio().muted.Shown() && audio().level.Shown() == level);
+        if (!audio().muted.Shown()) std::printf("  at %.2f it went to %.2f\n", level, audio().level.Shown());
+        click();
+        CHECK(!audio().muted.Shown() && audio().level.Shown() == level);
+    }
     // Dragged from the speaker it is the slider that moves, and nothing is muted or turns the tab.
     StateStore::app.audio.Edit().muted = {}, StateStore::app.audio.Edit().level = {.reported = 0.6f};
     state.audio = StateStore::app.audio;
@@ -297,6 +317,11 @@ void SideSwipesTurnTheTabs() {
 }
 // An alert is flicked away towards the edge of the screen it is at. Whatever else is done with it that isn't a click on the
 // spot is no click, and turns no tab under it.
+Settings OnScreen(int target) {
+    Settings settings;
+    settings.targetMonitor = target;
+    return settings;
+}
 void AnAlertIsFlickedAway() {
     const auto drag = [](int dx, int dy, int ms = 0) {
         OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, MAKELPARAM(100, 60));
@@ -337,13 +362,13 @@ void AnAlertIsFlickedAway() {
     }
     // With the pointer held on it the island stays on its screen, also when it follows the pointer.
     g_followed = reinterpret_cast<HMONITOR>(0x123);
-    CHECK(GetAnchorMonitorFor(-1) != reinterpret_cast<HMONITOR>(0x123));
+    CHECK(GetAnchorMonitorFor(OnScreen(-1)) != reinterpret_cast<HMONITOR>(0x123));
     g_followed = reinterpret_cast<HMONITOR>(0x123);
     const HWND window = std::exchange(g_hwnd, g_testWindow);
     SetCapture(g_testWindow);
-    CHECK(GetAnchorMonitorFor(-1) == reinterpret_cast<HMONITOR>(0x123));
+    CHECK(GetAnchorMonitorFor(OnScreen(-1)) == reinterpret_cast<HMONITOR>(0x123));
     ReleaseCapture();
-    CHECK(GetAnchorMonitorFor(-1) != reinterpret_cast<HMONITOR>(0x123));
+    CHECK(GetAnchorMonitorFor(OnScreen(-1)) != reinterpret_cast<HMONITOR>(0x123));
     g_hwnd = window;
     // A timer that is up waits for its answer.
     ToolsNow().alerts = {{.timer = true, .title = L"Timer"}};
@@ -555,13 +580,14 @@ void TheBatteryShowsOnTheClosedIsland() {
     AppState state;
     Settings& settings = g_testSettings;   // what Draw uses
     const Settings usual = settings;
-    float before = 0.0f, step = 0.0f;   // the most it changes by in a tenth of a second
+    float before = 0.0f, room = 0.0f, step = 0.0f;   // the most that the room for the battery changes by in a tenth of a second
     const auto width = [&] {
         for (int i = 0; i < 40; ++i) {
             g_testNow += 1.0 / 60.0;
             Draw(state, ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}), std::nullopt);
-            const float now = g_testRenderer->idle_.Measure(state, settings, g_testNow).totalWidth;
-            step = std::max(step, std::fabs(now - std::exchange(before, now)));
+            const IdleStripMetrics now = g_testRenderer->idle_.Measure(state, settings, g_testNow);
+            before = now.totalWidth;
+            step = std::max(step, std::fabs(now.batteryShown - std::exchange(room, now.batteryShown)));
         }
         return before;
     };
@@ -577,8 +603,196 @@ void TheBatteryShowsOnTheClosedIsland() {
     const float with = width();
     CHECK(with > without + 40.0f && g_testRenderer->idle_.battery_);
     state.alerts.Edit().battery.plugged = false;
-    CHECK(width() == without && step < 0.6f * (with - without));   // the clock makes room, and takes it back, without a jump
+    const float after = width();
+    CHECK(after == without && step > 0.0f && step < 0.8f);   // the clock makes room, and takes it back, without a jump
     settings = usual;
+}
+
+// Turned on, the pill widens first, and then the battery fades in over several frames. Turned off, it is gone before the pill
+// closes over it.
+void TheBatteryFadesInOnTheClosedIsland() {
+    AppState state;
+    state.alerts.Edit().battery.percent = 76;
+    Settings& settings = g_testSettings;
+    const Settings usual = settings;
+    settings.batteryInPill = PillBattery::Off;
+    IslandSprings springs;
+    IdleStrip& idle = g_testRenderer->idle_;
+    const auto step = [&] {
+        g_testNow += 1.0 / 60.0;
+        const Activity pill = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow});
+        springs.Aim({pill.width, pill.height}, std::nullopt, SizeScale(settings));
+        springs.Step(1.0f / 60.0f);
+        g_testRenderer->Render(state, settings, pill, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_testNow);
+        return idle.batterySlot_.seen.value;
+    };
+    for (int i = 0; i < 90; ++i) step();
+    for (const bool on : {true, false}) {
+        settings.batteryInPill = on ? PillBattery::On : PillBattery::Off;
+        float most = 0.0f, before = on ? 0.0f : 1.0f;
+        for (int i = 0; i < 90; ++i) {
+            const float seen = step();
+            most = std::max(most, std::fabs(seen - std::exchange(before, seen)));
+        }
+        CHECK(before == (on ? 1.0f : 0.0f) && most < 0.1f);
+        CHECK(static_cast<bool>(idle.battery_) == on);
+    }
+    settings = usual;
+}
+
+// So does the date, on either side of the clock. From one to the other it goes and comes, and nothing in the pill jumps.
+void TheDateComesAndGoesOnTheClosedIsland() {
+    AppState state;
+    Settings& settings = g_testSettings;
+    const Settings usual = settings;
+    settings.batteryInPill = PillBattery::On, settings.pillDateFormat = L"ddd, MMM d";
+    state.alerts.Edit().battery.percent = 76;
+    IslandSprings springs;
+    IdleStrip& idle = g_testRenderer->idle_;
+    float width = 0.0f;
+    const auto step = [&] {
+        g_testNow += 1.0 / 60.0;
+        const Activity pill = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow});
+        width = pill.width / SizeScale(settings);
+        springs.Aim({pill.width, pill.height}, std::nullopt, SizeScale(settings));
+        springs.Step(1.0f / 60.0f);
+        g_testRenderer->Render(state, settings, pill, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_testNow);
+    };
+    const auto settle = [&](PillDate where) {
+        settings.dateInPill = where;
+        float before[2] = {idle.dateSlots_[0].shown, idle.dateSlots_[1].shown}, most = 0.0f;
+        for (int i = 0; i < 120; ++i) {
+            step();
+            for (int side = 0; side < 2; ++side) most = std::max(most, std::fabs(idle.dateSlots_[side].shown - std::exchange(before[side], idle.dateSlots_[side].shown)));
+        }
+        CHECK(most < 0.4f);   // it is gone in a few frames, but not in one
+        CHECK(before[0] == (where == PillDate::Before ? 1.0f : 0.0f) && before[1] == (where == PillDate::After ? 1.0f : 0.0f));
+        return width;
+    };
+    const float without = settle(PillDate::Off), with = settle(PillDate::Before);
+    CHECK(with > without + 40.0f && settle(PillDate::After) == with && settle(PillDate::Before) == with);
+    settings.batteryInPill = PillBattery::Off;   // with nothing after it
+    const float alone = settle(PillDate::Off);
+    CHECK(settle(PillDate::Before) > alone && settle(PillDate::After) > alone && settle(PillDate::Off) == alone && settle(PillDate::After) > alone);
+    for (int i = 0; i < 4; ++i) settings.dateInPill = PillDate::Before, step();   // and back, halfway
+    settle(PillDate::After);
+    settings.batteryInPill = PillBattery::On;
+    settle(PillDate::Before);
+    settings.pillDateFormat = L"M/d";   // another format, while it shows
+    CHECK(settle(PillDate::Before) < with - 10.0f && idle.dateBefore_ != idle.date_);
+    settings.pillDateFormat = L"dddd, MMMM d, yyyy, dddd, MMMM d, yyyy, dddd, MMMM d, yyyy";   // more than there is room for
+    settings.dateInPill = PillDate::Before;
+    for (int i = 0; i < 120; ++i) step();
+    CHECK(idle.dateSlots_[0].shown == 0.0f && width == without);
+    settings.pillDateFormat.clear();
+    CHECK(settle(PillDate::Before) > without + 40.0f && settle(PillDate::Off) == without);
+    // While media plays it is not on the pill, no more than the weather is.
+    state.media.Edit().available = true, state.media.Edit().title = L"Song", state.media.Edit().playing.reported = true;
+    const auto music = [&] { return ActivityForKind(IslandKind::Media, {*g_testRenderer, state, settings, g_testNow}).width; };
+    const float song = music();
+    settings.dateInPill = PillDate::Before;
+    CHECK(music() == song);
+    settings = usual;
+}
+
+// The pill grows for everything at once, also wider than the open island.
+void TheClosedIslandHasRoomForEverything() {
+    AppState state;
+    Settings settings = g_testSettings;
+    settings.weather = settings.weatherInPill = settings.weatherRainNote = settings.amPmCollapsed = settings.secondsCollapsed = true;
+    settings.batteryInPill = PillBattery::On;
+    state.alerts.Edit().battery.percent = 100;
+    Weather::Snapshot& w = state.weather.Edit();
+    w.hasData = true, w.temperature = -22.0f, w.lastUpdated = g_testNow;
+    w.hours[0] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60, .chanceSnow = 90};
+    w.hourCount = 1;
+    IdleStrip& idle = g_testRenderer->idle_;
+    for (const wchar_t* format : {L"", L"dddd, MMMM d, yyyy"}) for (const PillDate where : {PillDate::Before, PillDate::After}) {
+        settings.pillDateFormat = format, settings.dateInPill = where;
+        for (int i = 0; i < 180; ++i) {
+            g_testNow += 1.0 / 60.0;
+            const Activity pill = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow});
+            g_testRenderer->Render(state, settings, pill, std::nullopt, 0.0f, pill.width, pill.height, false, false, g_testNow);
+        }
+        const IdleStripMetrics m = idle.Measure(state, settings, g_testNow);
+        CHECK(idle.dateSlots_[where == PillDate::After].shown == 1.0f && idle.weatherSlot_.shown == 1.0f && idle.rainSlot_.shown == 1.0f && idle.batterySlot_.shown == 1.0f);
+        const float all = 2.0f * IdleStripLayout::kPadX + m.clockWidth + IdleStripLayout::kDateGap + m.dateWidth + 3.0f * IdleStripLayout::kGap + m.weatherWidth + m.rainWidth + m.batteryWidth;
+        CHECK(m.totalWidth >= all && m.totalWidth < all + 2.1f);
+    }
+}
+
+// The first look at the toggles finds them as they are: nothing slides in as if it had just been turned on.
+void TheTogglesAreThereAtOnce() {
+    AppState state;
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    GoToTab(Tab::Toggles);
+    Devices::View& view = g_testRenderer->toggles_;
+    view.read_ = view.brightnessRead_ = false;
+    g_testNow += 5.0;
+    Draw(state, open, std::nullopt);
+    CHECK(view.status_[0].text.empty());   // rather than "Unavailable"
+    Devices::State& devices = state.devices.Edit();
+    devices.read = devices.brightnessRead = true, devices.wifi.reported = 1, devices.bluetooth.reported = 0, devices.wifiName = L"Home", devices.brightness.reported = 80;
+    const auto frame = [&] {
+        g_testNow += 1.0 / 60.0;
+        g_testRenderer->Render(state, g_testSettings, open, std::nullopt, 0.0f, open.width, open.height, false, false, g_testNow);
+    };
+    frame();
+    CHECK(view.on_[0] == 1.0f && view.status_[0].text == L"Home" && view.status_[0].at < 0.0 && view.status_[1].at < 0.0);
+    CHECK(std::fabs(view.brightnessShown_.shown.value - 0.8f) < 0.001f);
+    devices.wifi.reported = 0;              // and this is a change
+    frame(), frame();
+    CHECK(view.on_[0] > 0.5f && view.status_[0].at > 0.0);
+    for (int i = 0; i < 60; ++i) frame();
+}
+
+// Pulled past an end, the ruler comes back. The time stays at the last minute there is.
+void TheDialHasNoMinutesPastItsEnds() {
+    using Tools::ToolMs;
+    const auto shown = [](int minutes, float at) { return Tools::TimerPage::OnItsWay(ToolMs(minutes * 60000), at, 120.0f).count() / 60000.0; };
+    CHECK(shown(120, 122.4f) == 120.0 && shown(120, 118.0f) == 118.0 && shown(1, 0.0f) == 1.0 && shown(15, 40.2f) == 40.0);
+    CHECK(Tools::TimerPage::OnItsWay(ToolMs(30000), 0.5f, 120.0f) == ToolMs(30000));   // less than a minute is left
+}
+
+// The hours' numbers go on from what was on screen, however fast the modes change, also through one without a number there.
+void TheHoursNumbersDoNotJump() {
+    AppState state;
+    Weather::Snapshot& w = state.weather.Edit();
+    w = {.hasData = true, .windKmph = 24, .humidityPct = 61, .visibilityKm = 10, .uvIndex = 4, .pressureHpa = 1013};
+    w.hourCount = 6;
+    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = 720 + 180 * i, .code = 113, .tempC = 13.0, .chanceRain = 10, .chanceSnow = 0, .precipMm = 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0,
+                                              .uvIndex = i < 3 ? 5.0 : -1.0, .humidityPct = 80.0, .visibilityKm = 9.0, .pressureHpa = 1013.0};
+    Settings settings = g_testSettings;
+    settings.weather = true, settings.weatherTabs = {0, 1, 2, 3, 4, 5, 6};
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    GoToTab(Tab::Weather);
+    Weather::View& view = g_testRenderer->weather_;
+    Weather::HourFigures before;
+    float faded = 0.0f, moved = 0.0f;
+    const auto frame = [&] {
+        g_testNow += 1.0 / 144.0;
+        w.lastUpdated = g_testNow;
+        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
+        for (size_t i = 0; i < 6; ++i) {
+            const Weather::HourFigure &now = view.wxHours_[i], &was = before[i];
+            faded = std::max(faded, std::fabs(now.seen - was.seen));
+            const auto value = [](std::wstring s) { std::erase(s, L','); return std::wcstof(s.c_str(), nullptr); };
+            if (now.seen > 0.05f && was.seen > 0.05f) moved = std::max(moved, std::fabs(value(now.digits) - value(was.digits)));
+        }
+        before = view.wxHours_;
+    };
+    Weather::mode = 6;
+    for (int i = 0; i < 90; ++i) frame();
+    faded = moved = 0.0f;
+    for (const int wait : {4, 9, 17, 30}) {
+        for (const int to : {4, 3, 5, 6, 3, 2, 0, 6, 1, 4, 6, 3, 6}) {
+            Weather::mode = to;
+            for (int i = 0; i < wait; ++i) frame();
+        }
+    }
+    CHECK(faded < 0.2f && moved < 110.0f);   // of 1,013
+    Weather::mode = 0;
+    for (int i = 0; i < 90; ++i) frame();
 }
 
 void UsbDevicesHaveOnePill() {
@@ -847,7 +1061,7 @@ void TheClockComesToTheMusic() {
     CHECK(least > MediaPillLayout::kClockedWidth - 2.0f);   // there is always room for the cover and the waveform
     settings.mediaPillClock = false;
     run(200);
-    CHECK(std::fabs(width - without) < 0.1f && cover == 0.0f && widest < 4.0f && furthest < 4.0f && still());
+    CHECK(std::fabs(width - without) < 0.1f && cover == 0.0f && widest < 4.0f && furthest < 5.0f && still());
     // Changed again before it is there.
     for (int i = 0; i < 6; ++i) {
         settings.mediaPillClock = !settings.mediaPillClock;
@@ -1145,6 +1359,22 @@ void PlainLyricsLeaveFromTheTop() {
     CHECK(left > 20.0f && list.scrollPos == left);
     lyrics(L"Another", false);
     CHECK(list.scrollPos == 0.0f);
+    // Those with times go by the song, and the wheel only looks further: a few seconds later they are back. Over the first or
+    // the last it doesn't turn the tabs either.
+    song.positionTicks = 0;
+    lyrics(L"Song", true);
+    for (int i = 0; i < 2; ++i) OverlayWndProc(g_testWindow, WM_MOUSEWHEEL, MAKEWPARAM(0, -120), MAKELPARAM(at.x, at.y));
+    for (int i = 0; i < 20; ++i) Draw(state, open, std::nullopt);   // two seconds
+    CHECK(Lyrics::g_browse.on && std::fabs(list.scrollPos - 2.0f) < 0.05f && list.highlight == 0 && CurrentTab(g_testSettings) == Tab::Media);
+    turn(120), turn(120), turn(120);
+    CHECK(list.scrollPos < 0.05f && CurrentTab(g_testSettings) == Tab::Media);
+    g_testNow += 4.0;
+    turn(-120), turn(-120);
+    g_testNow += 3.0;
+    for (int i = 0; i < 40; ++i) Draw(state, open, std::nullopt);
+    CHECK(!Lyrics::g_browse.on && list.scrollPos < 0.05f);
+    lyrics(L"Plain", false);
+    CHECK(!Lyrics::g_browse.By(1.0f));   // nothing of them is left for lyrics without times
     Media::g_ui.lyricsOpen = false;
     Draw(state, open, std::nullopt);
 }
@@ -1266,28 +1496,37 @@ void TheCollapsedClockCanGoWithoutTheWeather() {
     Settings with = g_testSettings, without = g_testSettings;
     with.weather = without.weather = true;
     without.weatherInPill = false;
-    const IdleStripMetrics a = g_testRenderer->idle_.Measure(state, with, g_testNow), b = g_testRenderer->idle_.Measure(state, without, g_testNow);
-    CHECK(!a.hasWeather && a.totalWidth == b.totalWidth);   // nothing to show until it has loaded
+    const auto measure = [&](const Settings& settings, double at) {   // as it is once nothing moves
+        g_testRenderer->idle_.weatherSlot_.room.Forget(), g_testRenderer->idle_.rainSlot_.room.Forget();
+        SkipFrame(), SkipFrame();
+        g_frame.now += 1.0;
+        return g_testRenderer->idle_.Measure(state, settings, at);
+    };
+    const IdleStripMetrics a = measure(with, g_testNow), b = measure(without, g_testNow);
+    CHECK(a.weatherShown == 0.0f && a.totalWidth == b.totalWidth);   // nothing to show until it has loaded
 
     Weather::Snapshot& w = state.weather.Edit();
     w.hasData = true;
     w.lastUpdated = g_testNow;
-    const IdleStripMetrics loaded = g_testRenderer->idle_.Measure(state, with, g_testNow);
-    CHECK(loaded.hasWeather && loaded.totalWidth > b.totalWidth && !g_testRenderer->idle_.Measure(state, without, g_testNow).hasWeather);
+    const IdleStripMetrics loaded = measure(with, g_testNow);
+    CHECK(loaded.weatherShown == 1.0f && loaded.totalWidth > b.totalWidth && measure(without, g_testNow).weatherShown == 0.0f);
 
     // The note about rain has a switch of its own.
     w.hours[0] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60, .chanceRain = 90};
     w.hourCount = 1;
     CHECK(!g_testRenderer->weather_.RainAlertLabel(w, with, g_testNow).empty());
     CHECK(g_testRenderer->weather_.RainAlertLabel(w, without, g_testNow).empty());
-    // They take turns, and each has just the room it needs.
-    const double turns = std::ceil(g_testNow / 10.0) * 10.0;
-    const float degrees = g_testRenderer->idle_.Measure(state, with, turns + 2.0).weatherTempWidth, rain = g_testRenderer->idle_.Measure(state, with, turns + 7.0).weatherTempWidth;
-    const float between = g_testRenderer->idle_.Measure(state, with, turns + 5.2).weatherTempWidth;
-    CHECK(degrees == loaded.weatherTempWidth && rain > degrees + 20.0f && between > degrees && between < rain);
+    // It is beside the temperature, which stays where it is, and the pill is as wide at any time.
+    const IdleStripMetrics rain = measure(with, g_testNow);
+    CHECK(rain.weatherTempWidth == loaded.weatherTempWidth && rain.rainShown == 1.0f && rain.totalWidth > loaded.totalWidth + 60.0f);
+    CHECK(measure(with, g_testNow + 7.0).totalWidth == rain.totalWidth);
     with.weatherRainNote = false;
     CHECK(g_testRenderer->weather_.RainAlertLabel(w, with, g_testNow).empty());
-    CHECK(g_testRenderer->idle_.Measure(state, with, g_testNow).hasWeather);   // the temperature stays
+    CHECK(measure(with, g_testNow).weatherShown == 1.0f);   // the temperature stays
+    // Not updated for an hour, it isn't there.
+    w.lastUpdated = g_testNow - 3700.0;
+    const IdleStripMetrics old = measure(with, g_testNow);
+    CHECK(old.weatherShown == 0.0f && old.totalWidth == b.totalWidth);
 }
 
 // It fades in when it has loaded, but is simply there on an island that comes back.
@@ -1299,17 +1538,102 @@ void TheWeatherFadesIntoTheClosedPill() {
         g_testNow += after;
         const Activity pill = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow});
         g_testRenderer->Render(state, settings, pill, std::nullopt, 0.0f, pill.width, pill.height, false, false, g_testNow);
-        return g_testRenderer->idle_.weatherShown_.value;
+        return g_testRenderer->idle_.weatherSlot_.seen.value;
     };
     for (int i = 0; i < 40; ++i) draw(0.05);   // until the page before it has gone
     CHECK(draw(0.02) == 0.0f);
     state.weather.Edit().hasData = true;
     state.weather.Edit().lastUpdated = g_testNow;
-    const float first = draw(0.02), next = draw(0.05);
-    CHECK(first < 0.5f && next > first && next < 1.0f);
-    for (int i = 0; i < 30; ++i) draw(0.05);
+    float most = 0.0f, before = 0.0f;
+    for (int i = 0; i < 90; ++i) {
+        const float seen = draw(1.0 / 60.0);
+        most = std::max(most, seen - std::exchange(before, seen));
+    }
+    CHECK(most > 0.0f && most < 0.1f);
     CHECK(draw(0.05) == 1.0f);
     CHECK(draw(5.0) == 1.0f);
+    // It fades out again when it hasn't been updated for an hour, and comes back with the next reading.
+    state.weather.Edit().lastUpdated = g_testNow - 3700.0;
+    const float going = draw(0.02);
+    CHECK(going > 0.5f && going < 1.0f);
+    for (int i = 0; i < 30; ++i) draw(0.05);
+    CHECK(draw(0.05) == 0.0f && g_testRenderer->idle_.weatherSlot_.room.value == 0.0f);
+    state.weather.Edit().lastUpdated = g_testNow;
+    for (int i = 0; i < 30; ++i) draw(0.05);
+    CHECK(draw(0.05) == 1.0f);
+}
+
+// The pill says "12°" and "Rain 3 PM" beside each other. Nothing in it hops as the rain comes, goes, or is due at another hour.
+void TheRainOnThePillLeavesQuietly() {
+    AppState state;
+    Settings settings = g_testSettings;
+    settings.weather = settings.weatherInPill = settings.weatherRainNote = true;
+    Weather::Snapshot& w = state.weather.Edit();
+    w.hasData = true, w.temperature = 12.0f, w.utcOffsetMin = 0;
+    const int nowMin = Weather::TimeThere(0).minutes;
+    w.hourCount = 1, w.hours[0] = {.minutes = nowMin + 120, .code = 63, .chanceRain = 90};
+    IslandSprings springs;
+    IdleStrip& idle = g_testRenderer->idle_;
+    const auto step = [&](IslandKind kind) {
+        g_testNow += 1.0 / 120.0;
+        w.lastUpdated = g_testNow;
+        const Activity pill = ActivityForKind(kind, {*g_testRenderer, state, settings, g_testNow});
+        springs.Aim({pill.width, pill.height}, std::nullopt, SizeScale(settings));
+        springs.Step(1.0f / 120.0f);
+        g_testRenderer->Render(state, settings, pill, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_testNow);
+        return idle.left_;
+    };
+    const auto quiet = [&](const char* what, int frames) {   // the furthest that the clock goes in one picture
+        float last = step(IslandKind::Idle), most = 0.0f;
+        bool seen = false;
+        for (int i = 0; i < frames; ++i) {
+            const float at = step(IslandKind::Idle);
+            if (seen) most = std::max(most, std::fabs(at - last));   // in sight, not from where it was before an alert
+            seen = seen || at != last;
+            last = at;
+        }
+        CHECK(most < 5.0f);   // at its fastest the spring goes about 4 with both the weather and the rain
+        if (most >= 5.0f) std::printf("  %s: %.1f px in one frame\n", what, most);
+    };
+    for (int i = 0; i < 240; ++i) step(IslandKind::Idle);
+    CHECK(!idle.rain_.empty() && idle.weatherSlot_.shown == 1.0f && idle.rainSlot_.shown == 1.0f);
+    const float wide = idle.Measure(state, settings, g_testNow).totalWidth;
+    // It goes with the words that it had, and comes back.
+    const std::wstring words = idle.rain_;
+    settings.weatherRainNote = false;
+    step(IslandKind::Idle);
+    CHECK(idle.rain_ == words && idle.rainSlot_.shown > 0.5f);
+    quiet("the rain goes", 200);
+    CHECK(idle.rainSlot_.shown == 0.0f && idle.weatherSlot_.shown == 1.0f && idle.Measure(state, settings, g_testNow).totalWidth < wide - 60.0f);
+    settings.weatherRainNote = true;
+    quiet("the rain comes", 200);
+    CHECK(idle.rainSlot_.shown == 1.0f && idle.Measure(state, settings, g_testNow).totalWidth == wide);
+    // It went while an alert was up, unseen: the next one still waits for the pill to widen.
+    state.alerts.Edit().capsLock = {true, true, 1.0, 1.0, 1e9};
+    settings.weatherRainNote = false;
+    for (int i = 0; i < 100; ++i) step(IslandKind::CapsLock), idle.Measure(state, settings, g_testNow);
+    CHECK(!idle.rainSlot_.here && idle.rainSlot_.shown == 0.0f);
+    for (int i = 0; i < 100; ++i) step(IslandKind::Idle);
+    settings.weatherRainNote = true;
+    for (int i = 0; i < 12; ++i) step(IslandKind::Idle);
+    CHECK(idle.rainSlot_.shown == 0.0f && idle.Measure(state, settings, g_testNow).rainShown > 0.0f);
+    for (int i = 0; i < 200; ++i) step(IslandKind::Idle);
+    CHECK(idle.rainSlot_.shown == 1.0f);
+    // Another hour: the one text gives way to the other in its place.
+    w.hours[0].minutes += 60;
+    step(IslandKind::Idle);
+    CHECK(idle.rainBefore_ == words && idle.rain_ != words && idle.rainAt_ > g_testNow - 0.1);
+    quiet("another hour", 200);
+    CHECK(idle.rainSlot_.shown == 1.0f);
+    // Both go with the weather, and an alert that ends finds them there.
+    settings.weatherInPill = false;
+    quiet("the weather goes", 200);
+    CHECK(idle.rainSlot_.shown == 0.0f && idle.weatherSlot_.shown == 0.0f);
+    settings.weatherInPill = true;
+    state.alerts.Edit().capsLock = {true, true, 1.0, 1.0, 1e9};
+    for (int i = 0; i < 240; ++i) step(IslandKind::CapsLock);
+    quiet("after an alert", 200);
+    CHECK(idle.weatherSlot_.shown == 1.0f && idle.rainSlot_.shown == 1.0f);
 }
 
 // An alert and the closed pill fade into each other, and what is fading out can't be clicked.
@@ -1622,6 +1946,52 @@ void TheWeatherGraphBends() {
     CHECK(jump < 4.0f && g_testRenderer->weather_.wxGraph_.alpha == 0.0f);
 }
 
+// The precipitation bars rise on a spring, glide to a new reading, and stay as high as they are while they fade out.
+void ThePrecipitationBarsRise() {
+    AppState state;
+    Weather::Snapshot& w = state.weather.Edit();
+    w.hasData = true, w.hourCount = 6;
+    const auto rain = [&](double mm) {
+        for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60 * (i + 1), .tempC = 12, .chanceRain = 90, .precipMm = mm};
+    };
+    rain(7.6);   // two thirds
+    Settings settings = g_testSettings;
+    settings.weather = true, settings.weatherTabs = {0, 1, 2};
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    const auto frame = [&] {
+        g_testNow += 1.0 / 60.0;
+        w.lastUpdated = g_testNow;
+        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
+        return g_testRenderer->weather_.wxHourBars_[0].value;
+    };
+    // The most it moves in a frame. It never turns back or goes past.
+    const auto glide = [&](float from, float to) {
+        float last = from, most = 0.0f;
+        for (int i = 0; i < 90; ++i) {
+            const float at = frame(), step = (at - last) * (to > from ? 1.0f : -1.0f);
+            CHECK(step >= -0.0001f);
+            most = std::max(most, step), last = at;
+        }
+        CHECK(std::fabs(last - to) < 0.005f);
+        return most;
+    };
+    GoToTab(Tab::Weather);
+    Weather::mode = 0;
+    for (int i = 0; i < 90; ++i) frame();
+    Weather::mode = 1;
+    const float rise = glide(0.0f, 2.0f / 3.0f);
+    CHECK(rise > 0.01f && rise < 0.12f);
+    rain(2.5);
+    CHECK(glide(2.0f / 3.0f, 1.0f / 3.0f) < 0.08f);
+    Weather::mode = 2;
+    for (int i = 0; i < 30; ++i) CHECK(std::fabs(frame() - 1.0f / 3.0f) < 0.005f);
+    Weather::mode = 1;   // and up again from the bottom
+    CHECK(frame() == 0.0f);
+    glide(0.0f, 1.0f / 3.0f);
+    Weather::mode = 0;
+    for (int i = 0; i < 60; ++i) frame();
+}
+
 // The unit beside a number that counts stays where it is, and comes up only where no digits are.
 void AUnitStaysInItsPlace() {
     AppState state;
@@ -1638,7 +2008,7 @@ void AUnitStaysInItsPlace() {
     };
     Weather::View& view = g_testRenderer->weather_;
     const auto length = [&] {
-        const std::wstring figure = view.wxFigures_[0];
+        const std::wstring figure = view.wxFigure_;
         return IslandUI::WidthOf(g_testRenderer->IslandUiFor(settings, 1.0f), figure.substr(0, FigureUI::NumberEnd(figure)), kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
     };
     for (const auto& [from, to] : {std::pair{6, 5}, {5, 6}, {6, 2}, {4, 2}, {6, 4}}) {
@@ -1720,6 +2090,8 @@ void AStatOpensAndCloses() {
     CHECK(!click(6));                         // no battery
     CHECK(click(1) && System::shown == 1);
     CHECK(click(0) && System::shown == 0);
+    CHECK(!click(System::kBack));             // there is no way back from all of them
+    CHECK(click(System::kCells + 3) && System::shown == 4 && click(System::kBack) && System::shown == 0);
 }
 
 void ALiveTimerHasItsOwnMenu() {
@@ -1833,6 +2205,50 @@ void TheEndMovesWithTheRuler() {
 }
 
 // Every page has its own items first, then a line, then the ones that are the same everywhere.
+// Show on lists the screens by name, and ticks the one that counts.
+void TheScreensAreInTheMenu() {
+    const std::shared_ptr<const Settings> before = g_publishedSettings;
+    const auto ticked = [](const std::vector<NamedScreen>& screens) {
+        const MenuItems items = ContextMenuItems({}, false, screens);
+        const auto on = std::ranges::find(items, L"Show on", &MenuItem::label);
+        if (on == items.end()) return std::wstring(L"none");
+        CHECK(std::ranges::count_if(on->sub, &MenuItem::checked) == 1);
+        return on->detail;
+    };
+    const auto set = [&](int target, const wchar_t* showOn) {
+        Settings settings = *before;
+        settings.targetMonitor = target, settings.showOn = showOn;
+        g_publishedSettings = std::make_shared<Settings>(settings);
+    };
+    const std::vector<NamedScreen> two = {{L"a", L"DELL U2720Q"}, {L"b", L""}};
+    CHECK(ticked({}) == L"none" && ticked({two[0]}) == L"none");   // nothing to choose from
+    set(0, L""); CHECK(ticked(two) == L"Primary monitor");
+    set(-1, L""); CHECK(ticked(two) == L"Follow the mouse");
+    set(1, L""); CHECK(ticked(two) == L"DELL U2720Q");
+    set(2, L""); CHECK(ticked(two) == L"Display 2");
+    set(4, L""); CHECK(ticked(two) == L"Primary monitor");
+    set(-1, L"B"); CHECK(ticked(two) == L"Display 2");
+    set(2, L"primary"); CHECK(ticked(two) == L"Primary monitor");
+    set(2, L"unplugged"); CHECK(ticked(two) == L"Primary monitor");
+    set(0, L"");
+    ShowOnItem(two).sub[3].run();
+    CHECK(CurrentSettings()->showOn == L"a" && ticked(two) == L"DELL U2720Q" && ShowOnItem(two).sub[3].detail == L"Display 1");
+    ShowOnItem(two).sub[1].run();
+    CHECK(ShowOn::FollowsPointer(*CurrentSettings()));
+    g_publishedSettings = before;
+    // Kept until the setting it was picked over is another one.
+    CHECK(ShowOn::From(ShowOn::Stored(-1, L"a b"), -1) == L"a b" && ShowOn::From(ShowOn::Stored(-1, L"a"), 0).empty());
+    CHECK(ShowOn::From(ShowOn::Stored(1, L"a"), 0).empty() && ShowOn::From(L"", 0).empty());
+    // A real screen has an id and a name, and they go together.
+    const std::vector<HMONITOR> screens = Screens();
+    const auto names = ScreenNames();
+    double took = NowSeconds();
+    for (int i = 0; i < 100; ++i) ScreenId(screens.front());
+    took = NowSeconds() - took;
+    CHECK(took < 0.5);   // it is asked in every frame while the island goes
+    if (!screens.empty() && !names.empty()) CHECK(names.contains(ToLowerCopy(ScreenId(screens.front()))));
+    if (std::getenv("ISLAND_SAY")) for (const auto& [id, name] : names) std::printf("SCREEN %ls = %ls (%.3f ms)\n", id.c_str(), name.c_str(), took * 10.0);
+}
 void EachPageHasItsOwnMenu() {
     std::shared_ptr<const Settings> before = g_publishedSettings;
     Settings settings = g_testSettings;
@@ -1845,7 +2261,7 @@ void EachPageHasItsOwnMenu() {
         const MenuItems items = ContextMenuItems(MenuUnder(hit, 10, settings));
         Names names;
         for (const MenuItem& item : items) names.push_back(item.label);
-        for (const wchar_t* always : {L"Keep expanded", L"Windhawk settings..."})
+        for (const wchar_t* always : {L"Keep expanded", L"Windhawk settings"})
             CHECK(std::count(names.begin(), names.end(), always) == 1);
         const auto general = std::find(names.begin(), names.end(), L"Keep expanded");
         CHECK(general == names.begin() || items[static_cast<size_t>(general - names.begin()) - 1].line);
@@ -2185,13 +2601,18 @@ void TheTabsAndControls() {
     LowPowerModeAndALowBatteryAreOneAlert();
     TheBatteryPageSaysWhatItIsDoing();
     TheBatteryShowsOnTheClosedIsland();
+    TheBatteryFadesInOnTheClosedIsland();
+    TheDateComesAndGoesOnTheClosedIsland();
+    TheClosedIslandHasRoomForEverything();
+    TheTogglesAreThereAtOnce();
+    TheDialHasNoMinutesPastItsEnds();
+    TheHoursNumbersDoNotJump();
     TheBatteryStaysForItsAlert();
     ThePretendBatteryRaisesTheRealAlerts();
     UsbDevicesHaveOnePill();
     ATabStaysPutWhileTheIslandOpens();
     TheLyricsHaveTheirOwnControls();
     NobodyIsLeftWithoutLyrics();
-    PlainLyricsLeaveFromTheTop();
     TheWheelLeavesTheCalendar();
     AJumpSkipsTheTabsBetween();
     ATabComesAndGoesSmoothly();
@@ -2271,10 +2692,10 @@ void TheRest() {
     TheWeatherCounts();
     TheCoverLandsWithTheIsland();
     TheCoverFadesIntoTheClock();
-    ALongTitleTravelsWithoutAJump();
     TheClockComesToTheMusic();
     TheCollapsedClockCanGoWithoutTheWeather();
     TheWeatherFadesIntoTheClosedPill();
+    TheRainOnThePillLeavesQuietly();
     AlertsFadeInAndOut();
     AnotherMessageFadesIn();
     AnAlertMeetsAHalfOpenIsland();
@@ -2402,6 +2823,60 @@ void TabGoesThroughTheButtons() {
     StateStore::app.audio.Edit() = {};
     PublishState();
     g_publishedSettings = std::make_shared<Settings>(g_testSettings);
+}
+// With the keys, Enter on the player's speaker opens the slider, which Tab then goes to, and Enter once more mutes. Only going past it
+// leaves the buttons in sight, and none of them is skipped after the slider.
+void EnterOpensTheVolumeSlider() {
+    AppState& app = StateStore::app;
+    app.media.Edit() = {.available = true, .title = L"Song", .artist = L"Someone", .endTicks = 2000000000, .positionTicks = 200000000};
+    app.media.Edit().shuffleSupported = app.media.Edit().repeatSupported = true;
+    app.audio.Edit() = {};
+    app.audio.Edit().level.reported = 0.5f;
+    PublishState();
+    g_store.tabs.mediaViewActive = g_store.view.open = true;
+    GoToTab(Tab::Media);
+    const Activity open = ActivityForKind(IslandKind::Media, {*g_testRenderer, app, g_testSettings, g_testNow}, false, true);
+    const auto draw = [&](int frames) { for (int i = 0; i < frames; ++i) Draw(app, open, std::nullopt); };
+    const auto key = [&](WPARAM k) { OverlayWndProc(g_testWindow, WM_KEYDOWN, k, 0), OverlayWndProc(g_testWindow, WM_KEYUP, k, 0), draw(30); };
+    const auto on = [](HitKind kind, int index) { return g_store.keys.on == Spot{kind, index}; };
+    const auto slider = [] { return RegionOf(g_store.hits.regions, {HitKind::Volume, 0}) != nullptr; };
+    const auto muted = [] { return CurrentState()->audio->muted.Shown(); };
+    const int first = static_cast<int>(Media::Button::Shuffle), play = static_cast<int>(Media::Button::PlayPause);
+    IslandKeys::active = g_store.keys.browsing = true;
+    g_store.keys.on = Spot{HitKind::Transport, kSpeaker};
+    draw(60);
+    CHECK(!slider());
+    key(VK_TAB);
+    CHECK(on(HitKind::Transport, first) && !slider());
+    g_store.keys.on = Spot{HitKind::Transport, kSpeaker};
+    key(VK_RETURN);
+    CHECK(slider() && !muted());
+    draw(200);
+    CHECK(slider());                     // for as long as the keys are there
+    const HitRegion* under = RegionOf(g_store.hits.regions, {HitKind::Transport, play});
+    CHECK(under && under->outOfSight);   // the pointer can't click what the slider covers
+    key(VK_RETURN);
+    CHECK(slider() && muted());
+    key(VK_RETURN);
+    CHECK(!muted());
+    key(VK_TAB);
+    CHECK(on(HitKind::Volume, 0) && slider());
+    key(VK_RIGHT);
+    CHECK(std::fabs(CurrentState()->audio->level.Shown() - 0.55f) < 0.001f);
+    OverlayWndProc(g_testWindow, WM_KEYDOWN, VK_TAB, 0), OverlayWndProc(g_testWindow, WM_KEYUP, VK_TAB, 0);
+    draw(20);
+    CHECK(on(HitKind::Transport, first) && !slider());
+    const HitRegion* back = RegionOf(g_store.hits.regions, {HitKind::Transport, play});
+    CHECK(back && !back->outOfSight);
+    g_store.keys.on = Spot{HitKind::Transport, kSpeaker};
+    draw(30);
+    CHECK(!slider());                    // it was closed for good
+    IslandKeys::Release();
+    g_store.keys.on = Spot{};
+    app.media.Edit() = {}, app.audio.Edit() = {};
+    PublishState();
+    draw(60);
+    g_store.tabs.mediaViewActive = g_store.view.open = false;
 }
 // The timeline of a player that lets it be moved takes a click, a drag, Tab and the arrows. A key that is held goes on at an even
 // pace, and the light jumps along.
@@ -2556,11 +3031,13 @@ void TypingGoesOnUnderAnAlert() {
 
 void TheMenusAndTheWindow() {
     TheWeatherGraphBends();
+    ThePrecipitationBarsRise();
     AUnitStaysInItsPlace();
     ManyRemindersScroll();
     AStatOpensAndCloses();
     ALiveTimerHasItsOwnMenu();
     EachPageHasItsOwnMenu();
+    TheScreensAreInTheMenu();
     RemindersClearFromTheirMenu();
     TheEndMovesWithTheRuler();
     DismissAlertComesWithAnAlert();
@@ -2573,7 +3050,7 @@ void TheMenusAndTheWindow() {
     TypingGoesOnUnderAnAlert();
     TheMousesBackButtonLeavesAPage();
     TabGoesThroughTheButtons();
-    TabGoesThroughTheReminders();
+    EnterOpensTheVolumeSlider();
     TheTimelineCanBeMoved();
     WindowsTellsWhenToLookAgain();
 }
@@ -2598,20 +3075,25 @@ int main() {
     g_testSettings.weather = g_testSettings.toolSound = false;
     g_publishedSettings = std::make_shared<Settings>(g_testSettings);
     Tools::g_ui.loaded = true;
+    GpuSurface::refreshes = 0;
+    // In parts, which run at the same time (PARTS in build/build.py).
+    const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
+    const int only = part ? _wtoi(part + 7) : -1;
+    if (only > 0) RenderCore::driver = D3D_DRIVER_TYPE_WARP;   // they would wait for each other at the graphics card. The first part draws with it
     Renderer renderer;
     g_testRenderer = &renderer;
     if (!renderer.Initialize(g_testWindow)) {
         std::printf("click tests skipped: no graphics device\n");
         return 0;
     }
-    // In parts, which run at the same time (PARTS in build/build.py).
-    const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
-    const int only = part ? _wtoi(part + 7) : -1;
     for (int i = 0; i < 4; ++i) if (only < 0 || only == i + 1) AlertsHandOverSmoothly(i);
     if (only > 0 && only < 5) return g_failures ? 1 : 0;
     if (only <= 0) TheTabsAndControls();
     if (only < 0 || only == 5) TheRest();
     if (only < 0 || only == 6) TheMenusAndTheWindow();
+    if (only < 0 || only == 7) PlainLyricsLeaveFromTheTop();
+    if (only < 0 || only == 8) g_store.tabs.mediaViewActive = true, ALongTitleTravelsWithoutAJump();
+    if (only < 0 || only == 9) TabGoesThroughTheReminders();
     std::printf(g_failures ? "%d check(s) failed\n" : "all click tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

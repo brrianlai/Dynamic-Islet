@@ -36,7 +36,7 @@ class View {
             return r;
         };
 
-        constexpr float kMaxW = 380.0f - 2.0f * IslandSpacing::kEdge;
+        constexpr float kMaxW = kIslandWidth - 2.0f * IslandSpacing::kEdge;
         float px = 80.0f;
         Run time;
         for (int pass = 0; pass < 2; ++pass) {
@@ -62,14 +62,14 @@ class View {
         const float zoneCap = columns ? kColumns : zone.cap;
 
         const float dateCap = date.cap, timeCap = time.cap, gap = 20.0f;
-        const float top = (184.0f - (dateCap + gap + timeCap + zoneGap + zoneCap)) * 0.5f;
+        const float top = (kIslandHeight - (dateCap + gap + timeCap + zoneGap + zoneCap)) * 0.5f;
         const float dateCapTop = settings.dateFirst ? top : top + timeCap + gap;
         const float timeCapTop = settings.dateFirst ? top + dateCap + gap : top;
 
-        const float tx = (380.0f - time.width) * 0.5f;
+        const float tx = (kIslandWidth - time.width) * 0.5f;
         const float timeBaseline = timeCapTop + timeCap;
         if (ID2D1SolidColorBrush* b = ui.Color(IslandUI::White(0.85f)); b && date.layout) {
-            TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F((380.0f - date.width) * 0.5f, dateCapTop + dateCap - date.baseline),
+            TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F((kIslandWidth - date.width) * 0.5f, dateCapTop + dateCap - date.baseline),
                                     date.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[0]);
         }
         if (ID2D1SolidColorBrush* b = ui.Color(IslandUI::White(1.0f)); b && time.layout) {
@@ -78,11 +78,11 @@ class View {
         if (zone.layout) {
             const float zoneCapTop = top + dateCap + gap + timeCap + zoneGap;
             if (ID2D1SolidColorBrush* b = ui.Color(SystemColor::kSecondaryLabel)) {
-                TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F((380.0f - zone.width) * 0.5f, zoneCapTop + zoneCap - zone.baseline),
+                TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F((kIslandWidth - zone.width) * 0.5f, zoneCapTop + zoneCap - zone.baseline),
                                         zone.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, &kLines[2]);
             }
         }
-        if (columns) DrawColumns(ui, others, Box{IslandSpacing::kEdge, top + dateCap + gap + timeCap + zoneGap, 380.0f - IslandSpacing::kEdge, top + dateCap + gap + timeCap + zoneGap + kColumns});
+        if (columns) DrawColumns(ui, others, Box{IslandSpacing::kEdge, top + dateCap + gap + timeCap + zoneGap, kIslandWidth - IslandSpacing::kEdge, top + dateCap + gap + timeCap + zoneGap + kColumns});
     }
 
    private:

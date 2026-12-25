@@ -18,6 +18,22 @@ class HoverIntent {
     double changedAt_ = 0.0;
 };
 
+// Open, the island can be narrower than the closed pill was: with a lot beside the clock, or a timer beside the pill. A pointer
+// that came to the end of that would be off the island by opening it, which would close and open it again and again. So where
+// the pill was still counts, until the pointer has left.
+class OpenedFrom {
+   public:
+    // `opens`: the pointer has just come to mean the island. `meant`: it does.
+    void Step(bool opens, bool meant, const RECT& pill) {
+        if (opens) was_ = pill;
+        else if (!meant) was_ = {};
+    }
+    bool Has(const RECT& pill, POINT at) const { return PtInRect(&pill, at) || PtInRect(&was_, at); }
+
+   private:
+    RECT was_ = {};
+};
+
 // Music that has been paused for some minutes gives the pill back to the clock, until it plays again.
 class IdleMusic {
    public:

@@ -2,6 +2,7 @@
 import contextlib
 import io
 import os
+import re
 import sys
 import unittest
 import unittest.mock
@@ -40,13 +41,74 @@ class DrawingKitTest(unittest.TestCase):
 
 class QuickTests(unittest.TestCase):
     def test_only_those_that_need_a_screen_are_left_out(self):
-        self.assertEqual(set(build.TESTS) - set(build.quick_tests()), {"tests/shots_test.cpp", "tests/loop_test.cpp", "tests/clicks_test.cpp"})
+        self.assertEqual(set(build.TESTS) - set(build.quick_tests()), {"tests/shots_test.cpp", "tests/loop_test.cpp", "tests/clicks_test.cpp", "tests/random_test.cpp"})
+
+
+class Stages(unittest.TestCase):
+    def test_what_is_compiled_ahead_and_the_rest_are_all_a_test_needs(self):
+        order = build.manifest()
+        self.assertEqual(sorted(build.STAGES, key=order.index), list(build.STAGES))
+        for test, last in build.TESTS.items():
+            if stage := build.stage_for(test):
+                ahead = build.joined(order[: order.index(stage) + 1], testing=True)
+                self.assertEqual(ahead + build.sources_for(test, last, stage).removeprefix("namespace {\n"), build.sources_for(test, last), test)
+
+
+class Arguments(unittest.TestCase):
+    def test_what_does_not_go_together_writes_nothing(self):
+        for line in ("--quick", "--x86", "--fuzz 0", "--test --shots", "--verify --check", "--test menu --quick"):
+            with self.subTest(line), unittest.mock.patch.object(sys, "argv", ["build.py", *line.split()]), \
+                 unittest.mock.patch.object(build, "stitch") as stitch, contextlib.redirect_stderr(io.StringIO()):
+                self.assertRaises(SystemExit, build.main)
+                stitch.assert_not_called()
+
+
+class Parts(unittest.TestCase):
+    def test_every_part_is_run(self):
+        loop = build.read("tests/loop_test.cpp").split("kParts[])() = {", 1)[1].split("};", 1)[0]
+        self.assertEqual(build.PARTS["tests/loop_test.cpp"], len(loop.split(",")))
+        clicks = re.findall(r"only == (\d+)\)", build.read("tests/clicks_test.cpp"))
+        self.assertEqual(build.PARTS["tests/clicks_test.cpp"], max(map(int, clicks)) + 1)
+        shots = build.read("tests/shots_test.cpp").split("kParts[] = {{", 1)[1].split("{TheReadmes}", 1)[0]
+        self.assertEqual(build.PARTS["tests/shots_test.cpp"], shots.count("}"))
+        every = build.read("tests/shots_test.cpp").split("kParts[] = {", 1)[1].split("};", 1)[0]
+        with unittest.mock.patch.dict(build.PARTS), unittest.mock.patch.object(build, "run_tests", return_value=False), \
+             unittest.mock.patch.object(build.shutil, "rmtree"):
+            build.draw_readmes()
+            self.assertEqual(build.PARTS["tests/shots_test.cpp"], every.count("}"))
+
+
+class Flags(unittest.TestCase):
+    def test_the_mod_is_built_with_all_that_its_header_asks_for(self):
+        with unittest.mock.patch.object(build.os.path, "exists", return_value=True):
+            _, flags, libs = build.toolchain()
+        asked = next(line for line in build.read("mod/metadata.txt").splitlines() if "@compilerOptions" in line).split()[1:]
+        self.assertEqual(sorted(flags[2:] + libs), sorted(asked))
+
+    def test_without_the_compiler_nothing_passes(self):
+        with unittest.mock.patch.object(build, "toolchain", return_value=None):
+            self.assertFalse(build.compiles([build.OUT]))
+
+
+class LocalPictures(unittest.TestCase):
+    def test_all_mean_the_same_folder(self):
+        folder = os.path.relpath(build.SHOTS, build.ROOT)
+        self.assertIn('L"' + folder.replace(os.sep, "\\\\") + '\\\\"', build.read("tests/shots_test.cpp"))
+        self.assertIn("/" + folder.replace(os.sep, "/") + "/", build.read(".gitignore").splitlines())
+
+    def test_a_new_copy_has_none(self):
+        with unittest.mock.patch.object(build, "SHOTS", os.path.join(build.ROOT, "no such folder")):
+            self.assertFalse(build.has_shots())
 
 
 class ReadmePictures(unittest.TestCase):
     def test_every_picture_there_is_can_be_drawn_by_name(self):
         there = {os.path.splitext(name)[0] for name in os.listdir(os.path.join(build.ROOT, "docs", "images"))}
         self.assertEqual(build.readme_pictures(), there)
+
+    def test_only_still_ones_leave_no_films_to_join(self):
+        with unittest.mock.patch.object(build.shutil, "which", return_value="ffmpeg"):
+            self.assertTrue(build.join_films(os.path.join(build.ROOT, "no such folder")))
 
     def test_a_name_that_is_not_one_draws_nothing(self):
         with unittest.mock.patch.object(build, "run_tests") as run, contextlib.redirect_stdout(io.StringIO()) as said:
@@ -64,7 +126,7 @@ class TestMenu(unittest.TestCase):
 
     def test_the_published_mod_has_no_trace_of_it(self):
         self.assertIn("Test alerts", build.stitch(testing=True))
-        for word in ("Test alerts", "TestAlertItems", "AlertTried", "test_menu", "@testing"):
+        for word in ("Test alerts", "TestAlertItems", "AlertTried", "AnimationSpeedItems", "g_testSpeed", "test_menu", "@testing"):
             self.assertNotIn(word, build.stitch())
 
 

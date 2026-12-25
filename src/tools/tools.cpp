@@ -8,7 +8,7 @@ namespace Tools {
 namespace ToolHit {
     constexpr int kScreenshot = 0, kCalculator = 1, kReminders = 2, kTimer = 3, kStopwatch = 4;
     constexpr int kBack = 20;
-    constexpr int kPresetFirst = 21, kPresetCount = 5;   // 21..25: the timer presets in kTimerPresetsMin order
+    constexpr int kPresetFirst = 21, kPresetCount = 3;   // 21..23: the timer presets in kTimerPresetsMin order
     constexpr int kCustom = 27;
     constexpr int kTimerStart = 30, kTimerReset = 31, kDial = 32;
     constexpr int kSwStart = 40, kSwLap = 41;
@@ -30,7 +30,7 @@ namespace ToolHit {
     constexpr int kReminderTick = 2000;
     constexpr bool IsPlainArea(int id) { return id == kLapList || id == kReminderList; }
 }
-constexpr int kTimerPresetsMin[ToolHit::kPresetCount] = {1, 5, 10, 15, 30};
+constexpr int kTimerPresetsMin[ToolHit::kPresetCount] = {5, 15, 30};
 constexpr int kAddMin[3] = {1, 5, 10};
 
 // The control centre's pages.
@@ -47,7 +47,7 @@ namespace ToolPage {
 // A ruler with a tick for every minute that is pulled along under a line in the middle, to the left for more time. It
 // comes to rest on a whole minute, and runs on a little when it is let go of in a swing.
 struct TimerDial {
-    static constexpr float kSpan = 30.0f, kMost = 120.0f;   // in minutes; kSpan is how many show
+    static constexpr float kSpan = 30.0f, kMost = 120.0f, kGives = 3.0f;   // in minutes; kSpan is how many show, kGives how far it goes past its ends
     struct Spot { double at = 0.0; float minutes = 0.0f; };
     bool held = false, dragged = false;
     float minutes = 0.0f;          // under the line while it is held
@@ -68,7 +68,7 @@ struct TimerDial {
         if (!held || !dragged) return;
         const float to = from - (x - grabX) / pxPerMinute;
         const float past = to < 1.0f ? to - 1.0f : to > Most() ? to - Most() : 0.0f;
-        minutes = std::max(0.0f, to - past * 0.7f);   // it gives a little past the ends
+        minutes = std::max(0.0f, to - past + std::copysign(kGives * (1.0f - std::exp(-std::fabs(past) / 10.0f)), past));   // it gives less and less past the ends
         if (now - last.at >= 0.03) before = std::exchange(last, {now, minutes});
         movedAt = now;
     }
@@ -94,7 +94,7 @@ struct Ui {
     Drawn<int> page{ToolPage::kGrid};
     ScrollList lapScroll, reminderScroll;
     bool holdClosed = false;   // an alert was answered: stay small until the pointer has left
-    int visitPage = 0, formBehind = -1;   // the page that pointing at the timer led to, and the form it took the place of, or -1
+    int visitPage = 0, pageBehind = -1;   // the page that pointing at the timer led to, and the one it took the place of, or -1
     bool loaded = false;       // the reminders have been read from storage
 };
 Ui g_ui;
@@ -147,6 +147,7 @@ void ToggleTimer() { Do(TimerToggled{}); }
 void AddTimerTime(ToolMs more) { Do(TimerExtended{more}); }
 float TimerMinutes() { return static_cast<float>(Latest().timer.Remaining(ToolClock::now()).count()) / 60000.0f; }
 void SetTimerMinutes(float minutes) { Do(TimerScrubbed{ToolMs(std::llround(minutes * 60000.0f))}); }
+void SetTimer(ToolMs length, std::wstring message) { Do(TimerScrubbed{length, std::move(message)}); }   // it waits for Start
 void NudgeTimer(int by) {   // to the next whole minute
     const float at = TimerMinutes();
     SetTimerMinutes(std::clamp(by > 0 ? std::floor(at + 0.02f) + 1.0f : std::ceil(at - 0.02f) - 1.0f, 1.0f, std::max(TimerDial::kMost, at)));

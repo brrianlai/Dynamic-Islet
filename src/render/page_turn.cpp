@@ -70,3 +70,16 @@ void DrawBackArrow(RenderCore& core, D2D1_POINT_2F c, float hover, float press) 
     if (hover > 0.003f) core.FillCircle(c, 14.0f * size, IslandUI::White(Fill::kButton * hover));
     core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 20.0f * size, IslandUI::White(0.9f + 0.1f * hover));
 }
+
+// Something is on its way. Fluent's progress ring: an arc that grows to half the circle and shrinks again while it goes round. It
+// goes by the clock alone, so it turns on evenly while it comes and goes. `much`: how much of it there is, 0..1.
+void DrawSpinner(RenderCore& core, D2D1_RECT_F rect, float alpha, float much, double now, float scale = 1.0f) {
+    constexpr double kRound = 2.0;
+    constexpr float kRadius = 11.0f, kStroke = 3.0f, kTurns = 2.5f, kLongest = 0.5f, kShortest = 0.04f;
+    const float t = static_cast<float>(std::fmod(now, kRound) / kRound);
+    const float head = kLongest * SmoothStep01(t * 2.0f), tail = kLongest * SmoothStep01(t * 2.0f - 1.0f);
+    const float size = (0.7f + 0.3f * much) * scale;
+    core.DrawArc(D2D1::Point2F((rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f), kRadius * size, kStroke * size,
+                 kTurns * t + tail, head - tail + kShortest, IslandUI::White(Ink::kPrimary * alpha));
+    KeepAnimating();
+}

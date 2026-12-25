@@ -1,3 +1,7 @@
+// How tall the closed island is with something on it: music or a small alert. A timer beside it gets no taller either, and
+// the open island's content starts out from here.
+constexpr float kPillHeight = 44.0f;
+
 // Layout for the collapsed idle strip (the clock, and optionally a weather
 // reading beside it).
 //
@@ -6,15 +10,16 @@
 namespace IdleStripLayout {
     constexpr float kPadX = 14.0f;         // inner padding at each end
     constexpr float kGap = 19.0f;          // between the clock, the weather and the battery
+    constexpr float kDateGap = 10.0f;      // between the date and the clock, which belong together
     constexpr float kIconGap = 5.0f;       // from an icon to its text
 
     constexpr float kHeight = 36.0f;
 
     // The stadium cap is kHeight/2 at each end, so anything below ~2x the height
-    // stops reading as a pill. The ceiling keeps a long localized string from
-    // turning the island into a bar.
+    // stops reading as a pill. The ceiling has room for everything at once, and
+    // only keeps a very long date format from turning the island into a bar.
     constexpr float kMinWidth = 72.0f;
-    constexpr float kMaxWidth = 340.0f;
+    constexpr float kMaxWidth = 560.0f;
 
     // Measured widths are rounded up to this so sub-pixel text metrics can't
     // resize the island every frame.
@@ -70,6 +75,7 @@ struct Settings : SettingValues {
     std::vector<int> weatherTabs{0, 1, 2, 3, 4, 5, 6};          // Weather.Tabs, as in Weather::mode
     UINT hideShowVk = 'D';               // Behavior.HotkeyKey
     std::vector<ZoneChoice> zones;       // Clock.SecondZone
+    std::wstring showOn;                 // picked in the right-click menu, instead of targetMonitor: see ShowOn
     std::vector<std::wstring> hiddenApps;             // Behavior.HiddenApps: names and whole paths, lower case
     std::vector<std::wstring> mediaExpandBlocklist;   // Media.IgnoredApps, lower case
 };

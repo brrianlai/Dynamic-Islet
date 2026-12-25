@@ -45,9 +45,9 @@ struct Snapshot {
     float Shown(bool feels) const { return feels && feelsLike == feelsLike ? feelsLike : temperature; }
 };
 
-// An amount of rain in mm or inches, without the unit: "4.5", "14", "0.57".
+// An amount of rain in mm or inches, without the unit: "4.5", "14", "0.57". Empty when it is unknown.
 std::wstring RainAmount(double mm, bool imperial) {
-    if (mm < 0) return L"--";
+    if (mm < 0) return {};
     const double amount = imperial ? mm / 25.4 : mm;
     std::wstring text = imperial ? std::format(L"{:.2f}", amount) : amount < 9.95 ? std::format(L"{:.1f}", amount) : std::format(L"{:.0f}", amount);
     if (text.find(L'.') != text.npos) {

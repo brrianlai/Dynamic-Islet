@@ -1,14 +1,18 @@
 // Named values: what the views fill, tint and move with. Views use these instead of numbers of their own.
 
-// White over the island's black, by what it is for.
+// White over the island's black, by what it is for. Over it they are Apple's greys for a dark surface.
 namespace Fill {
-    constexpr float kCard = 0.11f;      // cards, chips, fields, arrows, the weather switch
-    constexpr float kButton = 0.15f;    // round buttons and tiles, slider tracks
+    constexpr float kCard = 0.11f;      // Gray 6: cards, chips, fields, arrows, the weather switch
+    constexpr float kButton = 0.173f;   // Gray 5: round buttons and tiles, slider tracks
     constexpr float kHover = 0.08f;     // comes on top while pointed at
-    constexpr float kLine = 0.10f;      // separators
+    constexpr float kLit = 0.23f;       // Gray 4: a tile or a day while pointed at
+    constexpr float kLine = 0.196f;     // separators
 }
 namespace Ink {
     constexpr float kPrimary = 0.94f;   // text and icons; titles are plain white
+    constexpr float kPill = 0.96f;      // the same on the closed island
+    constexpr float kOnTint = 0.9f;     // black, over orange
+    constexpr float kPressed = 0.14f;   // how much of itself a button's text loses while it is pressed
 }
 // Orange, by what it is for.
 namespace Tint {
@@ -18,6 +22,14 @@ namespace Tint {
 
 // The one large figure of a page: the temperature, the time on a timer or stopwatch.
 constexpr float kFigurePx = 48.0f;
+constexpr float kFigureUnitPx = 22.0f;   // the unit after it
+
+// The open island, and the round corners of the cards in it.
+constexpr float kIslandWidth = 380.0f, kIslandHeight = 184.0f;
+constexpr float kCardRound = 18.0f;
+
+// A month, on the calendar and where a reminder's day is picked: where it begins, and the size of its days and of the weekdays over them.
+constexpr float kMonthLeft = 146.0f, kMonthDayPx = 11.5f, kWeekdayPx = 10.5f;
 
 constexpr float kPillTextPx = 13.0f;   // the time and the weather on the closed island
 

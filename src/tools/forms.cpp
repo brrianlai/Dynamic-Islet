@@ -12,17 +12,23 @@ std::wstring DescribeDay(const SYSTEMTIME& day) {
     if (SameDay(day, AddDays(today, 1))) return L"Tomorrow";
     return FormatIslandDate(day, L"", day.wYear == today.wYear ? L"ddd, MMM d" : L"MMM d, yyyy");
 }
-// When a reminder is due, in the list: "In 12 min", "5:44 PM", "Tomorrow, 1:11 PM".
-std::wstring DescribeDue(int64_t unix, const Settings& settings) {
+// How long until a reminder is due, once that is within the hour: "In 12 min". Before that nothing.
+std::wstring DescribeWait(int64_t unix) {
     const int64_t wait = unix - UnixNowSeconds();
     if (wait <= 0) return L"Now";
-    if (wait < 3600) return wait > 59 * 60 ? std::wstring(L"In 1 hour") : std::format(L"In {} min", (wait + 59) / 60);
-    const SYSTEMTIME due = LocalFromUnix(unix);
-    const std::wstring time = FormatIslandTime(due, settings.clockFollowSystem, settings.use24HourClock, false);
-    return SameDay(due, Today()) ? time : DescribeDay(due) + L", " + time;
+    if (wait >= 3600) return {};
+    return wait > 59 * 60 ? std::wstring(L"In 1 hour") : std::format(L"In {} min", (wait + 59) / 60);
 }
-// The same beside the calendar, where there is less room: another day than tomorrow goes without the time.
+// When it is due: "Today, 5:44 PM", "Tomorrow, 1:11 PM".
+std::wstring DescribeDue(int64_t unix, const Settings& settings) {
+    const SYSTEMTIME due = LocalFromUnix(unix);
+    return DescribeDay(due) + L", " + FormatIslandTime(due, settings.clockFollowSystem, settings.use24HourClock, false);
+}
+// Where there is less room: how long until then once it is soon, and another day than tomorrow goes without the time,
+// and today without the day.
 std::wstring DescribeDueShort(int64_t unix, const Settings& settings) {
+    if (std::wstring wait = DescribeWait(unix); !wait.empty()) return wait;
+    if (SameDay(LocalFromUnix(unix), Today())) return FormatIslandTime(LocalFromUnix(unix), settings.clockFollowSystem, settings.use24HourClock, false);
     return EarlierDay(AddDays(Today(), 1), LocalFromUnix(unix)) ? DescribeDay(LocalFromUnix(unix)) : DescribeDue(unix, settings);
 }
 
@@ -80,6 +86,7 @@ struct ToolForm {
     bool use12 = false, pm = false;
     double refusedAt = -10.0;    // Enter was pressed with nothing to start or save: the fields shake
     SYSTEMTIME picking{};        // the day the date picker is on; its month is the one shown
+    bool pickingByKeys = false;  // the keys are on the days, so the light shows which one Enter picks
     int pickerFocus = ToolHit::kDayFirst;   // which of its buttons Tab has reached there. kDayFirst: the days, which the arrows go through
 
     bool ForReminder() const { return g_ui.page == ToolPage::kReminderForm || g_ui.page == ToolPage::kDatePicker; }
@@ -215,7 +222,7 @@ void FocusNextField(int by) {
 
 void ResetForm(int page) {
     if (g_form.unsent && g_form.Begun()) g_draft = std::move(g_form);
-    g_ui.formBehind = -1;
+    g_ui.pageBehind = -1;
     g_form = ToolForm{};
     g_form.minutes.most = g_form.seconds.most = 59;
     g_ui.page = page;
@@ -226,6 +233,7 @@ void OpenTimerForm() {
     g_form.hours.Set(std::to_wstring(std::min<int64_t>(s / 3600, 99)));
     g_form.minutes.Set(std::to_wstring(s / 60 % 60));
     g_form.seconds.Set(std::to_wstring(s % 60));
+    g_form.message.Set(Latest().timer.message);
     FocusField(ToolHit::kFieldMinutes);
 }
 void OpenReminderForm(int64_t id, const Settings& settings) {
@@ -269,11 +277,19 @@ void SubmitForm() {
         return;
     }
     if (!g_form.ForReminder()) {
-        StartTimer(g_form.Length(), g_form.message.text);
+        SetTimer(g_form.Length(), g_form.message.text);
     } else {
         Do(ReminderSaved{g_form.reminderId, g_form.Due(), g_form.message.text});
     }
     CloseForm();
+}
+// Enter. A timer waits for Start after that, so the keys go on to it: once more starts it.
+void SubmitWithKeys() {
+    const bool stay = !g_form.ForReminder() && IslandKeys::active, browsing = g_store.keys.browsing;
+    if (stay) g_store.keys.browsing = true;   // or closing the form gives the keyboard back
+    SubmitForm();
+    if (OnToolForm()) g_store.keys.browsing = browsing;
+    else if (stay) g_store.keys.on = Spot{HitKind::Tool, ToolHit::kTimerStart};
 }
 void DeleteFormReminder() {
     Do(ReminderDeleted{g_form.reminderId});
@@ -312,6 +328,7 @@ void OpenDatePicker() {
     g_ui.page = ToolPage::kDatePicker;
     g_form.focus = ToolHit::kDayLabel;   // where the keys go again afterwards
     g_form.pickerFocus = ToolHit::kDayFirst;
+    g_form.pickingByKeys = false;
     IslandKeys::Take();
 }
 // Moves the picker by days, never into the past.
@@ -331,21 +348,26 @@ bool PickerAtFirstMonth() {
     const SYSTEMTIME today = Today();
     return g_form.picking.wYear == today.wYear && g_form.picking.wMonth == today.wMonth;
 }
+// The month stays, to see the day in it: the arrow or Esc goes back to the reminder.
 void PickFromPicker(const SYSTEMTIME& day) {
     PickDay(day);
-    GoBack();
+    g_form.picking = g_form.day;
 }
-// Its buttons along the top, and then the days.
+// Its buttons, and then the days.
 std::vector<int> PickerOrder() {
     using namespace ToolHit;
-    std::vector<int> order = {kBack, kMonthToday, kMonthBack, kMonthNext, kDayFirst};
+    std::vector<int> order = {kBack, kMonthBack, kMonthNext, kMonthToday, kDayFirst};
     if (PickerAtFirstMonth()) std::erase(order, kMonthBack);
     return order;
 }
-void FocusNextInPicker(int by) { g_form.pickerFocus = NextInOrder(PickerOrder(), g_form.pickerFocus, by); }
+void FocusNextInPicker(int by) {
+    g_form.pickerFocus = NextInOrder(PickerOrder(), g_form.pickerFocus, by);
+    g_form.pickingByKeys |= g_form.pickerFocus == ToolHit::kDayFirst;
+}
 void StepPickerButton(int by) {   // not past the ends of the row
     std::vector<int> row = PickerOrder();
     row.pop_back();
+    if (g_form.pickerFocus == (by > 0 ? ToolHit::kMonthNext : ToolHit::kMonthToday)) return;   // Today is not beside it
     const auto at = std::ranges::find(row, g_form.pickerFocus);
     if (at != row.end() && (by < 0 ? at != row.begin() : at + 1 != row.end())) g_form.pickerFocus = *(at + by);
 }
@@ -492,12 +514,17 @@ void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
             if (g_form.pickerFocus == ToolHit::kMonthBack && PickerAtFirstMonth()) g_form.pickerFocus = ToolHit::kMonthNext;   // it goes no further back
             return;
         }
-        // On a button at the top, left and right go to the one beside it, and down to the days, where they were left.
+        // On a button, left and right go to the one beside it, and down to the days, where they were left.
         if (g_form.pickerFocus != ToolHit::kDayFirst && key >= VK_LEFT && key <= VK_DOWN) {
-            if (key == VK_DOWN) g_form.pickerFocus = ToolHit::kDayFirst;
+            const bool today = g_form.pickerFocus == ToolHit::kMonthToday;   // that is under the others, beside the days
+            if (key == VK_DOWN || (today && key == VK_RIGHT)) g_form.pickerFocus = ToolHit::kDayFirst, g_form.pickingByKeys = true;
+            else if (today && key == VK_UP) g_form.pickerFocus = ToolHit::kBack;
             else if (key != VK_UP && KeysMoveNow()) StepPickerButton(key == VK_RIGHT ? 1 : -1);
             return;
         }
+        if (key == VK_RETURN || key == VK_SPACE) return PickFromPicker(g_form.picking);
+        if ((key < VK_PRIOR || key > VK_DOWN) || key == VK_END) return;
+        g_form.pickingByKeys = true;
         switch (key) {
             case VK_LEFT: MovePicker(-1); break;
             case VK_RIGHT: MovePicker(1); break;
@@ -506,13 +533,11 @@ void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
             case VK_PRIOR: MovePickerMonth(-1); break;
             case VK_NEXT: MovePickerMonth(1); break;
             case VK_HOME: g_form.picking = Today(); break;
-            case VK_RETURN:
-            case VK_SPACE: PickFromPicker(g_form.picking); break;
         }
         return;
     }
     if (key == VK_TAB) return KeysMoveNow() ? FocusNextField(shift ? -1 : 1) : void();
-    if (key == VK_RETURN && (f || number || half)) return SubmitForm();
+    if (key == VK_RETURN && (f || number || half)) return SubmitWithKeys();
     if (number && NumberKey(key, ctrl)) return;
     if (half && key == VK_BACK) return TakeBack();
     if (half && key == VK_LEFT) return void(StepNumber(-1));
@@ -573,13 +598,13 @@ void ShowLiveTool(const Settings& settings) {
     if (!TabEnabled(settings, Tab::Control)) return;
     const LiveTool tool = LiveToolNow(Latest());
     if (tool == LiveTool::None) return;
-    if (OnToolForm()) g_ui.formBehind = g_ui.page;
+    if (g_ui.pageBehind < 0 || g_ui.page != g_ui.visitPage) g_ui.pageBehind = g_ui.page;   // pointed at again it is still the first one
     g_ui.page = g_ui.visitPage = tool == LiveTool::Timer ? ToolPage::kTimer : ToolPage::kStopwatch;
     VisitTab(Tab::Control);
 }
-// The island has closed: the form that was open before is the page again, unless the user went on to another one.
+// The island has closed: the page from before is there again, unless the user went on to another one.
 void SettleClosedPage() {
-    if (const int form = std::exchange(g_ui.formBehind, -1); form >= 0 && g_ui.page == g_ui.visitPage) g_ui.page = form;
+    if (const int page = std::exchange(g_ui.pageBehind, -1); page >= 0 && g_ui.page == g_ui.visitPage) g_ui.page = page;
 }
 
 // A closed pill is never this tall.
@@ -654,7 +679,7 @@ void RunToolHit(int id, const Settings& settings) {
     else if (id == kTimer) g_ui.page = ToolPage::kTimer;
     else if (id == kStopwatch) g_ui.page = ToolPage::kStopwatch;
     else if (id == kBack) GoBack();
-    else if (in(kPresetFirst, kPresetCount)) StartTimer(std::chrono::minutes(kTimerPresetsMin[id - kPresetFirst]), L"");
+    else if (in(kPresetFirst, kPresetCount)) SetTimer(std::chrono::minutes(kTimerPresetsMin[id - kPresetFirst]), L"");
     else if (in(kAddFirst, 3)) AddTimerTime(std::chrono::minutes(kAddMin[id - kAddFirst]));
     else if (id == kCustom) OpenTimerForm();
     else if (IsTextField(id)) FocusField(id);

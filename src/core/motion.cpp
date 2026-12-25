@@ -9,7 +9,16 @@ bool ReadReduceMotion() {
     return g_reduceMotion.exchange(!animate) != !animate;
 }
 std::atomic<float> g_motionSpeed{1.0f};   // the "Animation speed" setting: 2 is twice as fast
-float MotionSpeed() { return g_motionSpeed.load(std::memory_order_relaxed); }
+// @testing
+std::atomic<float> g_testSpeed{1.0f};   // of the test menu, on top of the setting
+// @end testing
+float MotionSpeed() {
+    float speed = g_motionSpeed.load(std::memory_order_relaxed);
+    // @testing
+    speed *= g_testSpeed.load(std::memory_order_relaxed);
+    // @end testing
+    return speed;
+}
 // How far along something is that began at `at`, in seconds at the usual speed.
 float MotionSince(double at, double now) { return static_cast<float>((now - at) * MotionSpeed()); }
 
@@ -190,9 +199,17 @@ struct SliderGlide {
 struct HoverReveal {
     static constexpr double kAway = 2.0;   // the island hidden for a moment, or a menu open: carries on
     Animated open{0.0f, kAway};
-    double hotAt = -10.0;
+    double hotAt = -10.0, pointedAt = kForever;
 
-    float Step(bool hot) {
+    // `pointed`: the pointer is on what opens it. After `rest` seconds there it is hot too, so that passing over it opens nothing.
+    float Step(bool hot, bool pointed = false, double rest = 0.0) {
+        const bool closing = g_frame.now - hotAt < 0.45;
+        if (!pointed) pointedAt = kForever;
+        else if (pointedAt == kForever) pointedAt = g_frame.now;
+        if (pointed && !hot) {
+            hot = closing || g_frame.now - pointedAt >= rest;
+            if (!hot) DrawAgainAt(pointedAt + rest);
+        }
         if (hot) hotAt = g_frame.now;
         const bool wanted = g_frame.now - hotAt < 0.45;   // grace, so a pass over a gap doesn't shut it
         if (wanted && !hot) KeepAnimating();              // keep frames coming to notice the close

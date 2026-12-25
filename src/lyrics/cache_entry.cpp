@@ -65,7 +65,6 @@ struct CacheEntry {
 // Without times it is the text alone.
 //   DIWLC 3
 //   saved=1767225600
-//   status=found
 //   synced=1
 //   dur=200
 //   lkey=artist|title
@@ -93,7 +92,7 @@ std::string Write(const CacheEntry& entry, const std::wstring& title, const std:
         }
         lines += oneLine(line.text) + L'\n';
     }
-    return std::format("{}\nsaved={}\nstatus=found\nsynced={}\ndur={}\n", kFirstLine, entry.savedAt, entry.synced ? 1 : 0, entry.key.seconds) +
+    return std::format("{}\nsaved={}\nsynced={}\ndur={}\n", kFirstLine, entry.savedAt, entry.synced ? 1 : 0, entry.key.seconds) +
            SharedJson::ToUtf8(std::format(L"lkey={}\nfkey={}\ntitle={}\nartist={}\n---\n", entry.key.song, entry.key.recording, oneLine(title), oneLine(artist)) + lines);
 }
 
@@ -134,7 +133,7 @@ std::optional<LyricsLine> ReadTimedLine(std::wstring_view row) {
 std::optional<CacheEntry> Read(std::string_view text) {
     if (TakeUntil(text, '\n') != kFirstLine) return {};
     CacheEntry entry;
-    bool found = false, whole = false;
+    bool whole = false;
     while (!text.empty() && !whole) {
         std::string_view value = TakeUntil(text, '\n');
         if (value == "---") {
@@ -143,14 +142,13 @@ std::optional<CacheEntry> Read(std::string_view text) {
             const std::string_view name = TakeUntil(value, '=');
             const auto number = [&] { return strtoll(std::string(value).c_str(), nullptr, 10); };
             if (name == "saved") entry.savedAt = number();
-            else if (name == "status") found = value == "found";   // songs without lyrics used to be kept too
             else if (name == "synced") entry.synced = value == "1";
             else if (name == "dur") entry.key.seconds = static_cast<int>(std::clamp<int64_t>(number(), INT_MIN, INT_MAX));
             else if (name == "lkey") entry.key.song = SharedJson::FromUtf8(value);
             else if (name == "fkey") entry.key.recording = SharedJson::FromUtf8(value);
         }
     }
-    if (!whole || !found || entry.savedAt <= 0 || entry.key.song.empty() || entry.key.recording.empty()) return {};
+    if (!whole || entry.savedAt <= 0 || entry.key.song.empty() || entry.key.recording.empty()) return {};
 
     std::vector<LyricsLine> lines;
     const std::wstring body = SharedJson::FromUtf8(text);
@@ -166,12 +164,12 @@ std::optional<CacheEntry> Read(std::string_view text) {
     return entry;
 }
 
-// When a file was saved, from its first lines. Nothing if there are no lyrics of ours in it.
+// When a file was saved, from its first lines. Nothing if it isn't one of ours, or stops there.
 constexpr size_t kEnoughToTell = 255;
 std::optional<int64_t> SavedAt(std::string_view start) {
     if (TakeUntil(start, '\n') != kFirstLine || !start.starts_with("saved=")) return {};
     const int64_t savedAt = strtoll(std::string(TakeUntil(start, '\n').substr(6)).c_str(), nullptr, 10);
-    return savedAt > 0 && start.starts_with("status=found") ? std::optional(savedAt) : std::nullopt;
+    return savedAt > 0 && !start.empty() ? std::optional(savedAt) : std::nullopt;
 }
 
 }  // namespace CacheFile

@@ -2,7 +2,7 @@
 namespace System {
 
 enum { kCpu, kGpu, kMem, kDisk, kNet, kBattery, kStats };
-constexpr int kCells = 10;   // what can be clicked: the switch's segments from 0, the stats from here
+constexpr int kCells = 10, kBack = kCells + kStats;   // what can be clicked: the switch's segments from 0, the stats from kCells, the arrow back
 constexpr double kMinute = 60.0;   // how much of it a graph shows
 struct Past { double at = 0.0; std::array<float, kStats> level{}; float diskRate = 0.0f; };   // %, and the network and the disk's rate in bytes/s
 

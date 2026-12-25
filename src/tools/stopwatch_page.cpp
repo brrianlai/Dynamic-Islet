@@ -36,7 +36,7 @@ class StopwatchPage : ToolPart {
         if (icon < 0.99f) kit_.Icon(FluentGlyphs::kFlag, lap, 20.0f * a.size, IslandUI::White(Ink::kPrimary * (1.0f - icon) * a.alpha));
         if (icon > 0.01f) kit_.Icon(FluentGlyphs::kReset, lap, 20.0f * a.size, IslandUI::White(Ink::kPrimary * icon * a.alpha));
         const Pushed b = kit_.RoundButton(ToolHit::kSwStart, go, kRound, SystemColor::A(SystemColor::kOrange, 1.0f - 0.72f * run), live);
-        kit_.PlayPause(go, 0.87f * b.size, run, SystemColor::A(kit_.Between(IslandUI::Black(0.9f), SystemColor::kOrange, run), b.alpha));
+        kit_.PlayPause(go, 0.87f * b.size, run, SystemColor::A(kit_.Between(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, run), b.alpha));
 
         // The laps beside it from the first one on, newest first with the one being timed on top. The fastest is green and
         // the slowest red once there are three. The wheel scrolls them.
@@ -50,7 +50,7 @@ class StopwatchPage : ToolPart {
     }
     void DrawLaps(const StopwatchState& s, ToolMs elapsed, IslandUI::Ui& ui, bool live) {
         const size_t n = s.laps.size();
-        kit_.SwapLabel(ui, kSwapNote, Laps(n + 1), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, kHeader.Right(90.0f), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        kit_.HeaderNote(ui, Laps(n + 1), DWRITE_FONT_WEIGHT_MEDIUM, 90.0f, SystemColor::kSecondaryLabel);
         const auto split = [&](size_t i) { return (i < n ? s.laps[i] : elapsed) - (i ? s.laps[i - 1] : ToolMs(0)); };
         size_t fastest = 0, slowest = 0;
         for (size_t i = 1; i < n; ++i) {
@@ -70,7 +70,7 @@ class StopwatchPage : ToolPart {
             if (y + kRowH < view.top) continue;
             const Box line{view.left, y, view.right, y + kRowH};
             const size_t i = n - row;
-            const D2D1_COLOR_F ink = n >= 3 && i == fastest ? SystemColor::kGreen : n >= 3 && i == slowest ? SystemColor::kRed : IslandUI::White(Ink::kPrimary);
+            const D2D1_COLOR_F ink = n >= 3 && i == fastest ? SystemColor::kGreen : n >= 3 && i == slowest ? SystemColor::kSoftRed : IslandUI::White(Ink::kPrimary);
             if (row > 0) core_.FillRound(Box{line.left, y - 0.4f, line.right, y + 0.4f}, 0.0f, IslandUI::White(Fill::kLine));
             kit_.Label(ui, std::format(L"Lap {}", i + 1), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, ink, DWRITE_TEXT_ALIGNMENT_LEADING, true);
             kit_.Label(ui, LapTime(split(i)), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, true);

@@ -11,6 +11,7 @@ class Fonts {
         bool valid = false;
     };
     TextWidthCache idleClockWidthCache_;
+    TextWidthCache idleDateWidthCache_;
     TextWidthCache pillTitleWidthCache_;
     TextWidthCache idleWeatherWidthCache_;
     TextWidthCache idleRainWidthCache_;
@@ -45,7 +46,7 @@ class Fonts {
         return width;
     }
 
-    float lastFontScale_ = 0.0f;
+    float lastFontScale_ = 0.0f, lastFontSize_ = 0.0f;   // with the monitor's scaling, and without
     std::wstring lastFontFamily_;
     // Ascent and cap height of the face a format resolves to, as fractions of the
     // em, so text can be centred on its capitals whatever font is in use.
@@ -74,14 +75,17 @@ class Fonts {
         return m;
     }
 
-    void EnsureTextFormats(float scale, const std::wstring& fontFamily) {
-        if (std::abs(scale - lastFontScale_) < 0.001f && fontFamily == lastFontFamily_) {
+    void EnsureTextFormats(const Settings& settings) {
+        const float scale = SizeScale(settings);
+        const std::wstring& fontFamily = settings.fontFamily;
+        if (std::abs(scale - lastFontScale_) < 0.001f && settings.baseSizeScale == lastFontSize_ && fontFamily == lastFontFamily_) {
             return;
         }
 
         // Every format below is about to be recreated at a new size, so any
         // width measured against the old ones is stale.
         idleClockWidthCache_.valid = false;
+        idleDateWidthCache_.valid = false;
         pillTitleWidthCache_.valid = false;
         idleWeatherWidthCache_.valid = false;
         idleWeatherIconWidthCache_.valid = false;
@@ -97,7 +101,7 @@ class Fonts {
         // or the font chosen in settings.
         auto createFormat = [&](DWRITE_FONT_WEIGHT weight, float size,
                                 ComPtr<IDWriteTextFormat>& out) {
-            out = IslandUI::MakeFormat(dwriteFactory_.Get(), IslandUI::FaceFor(size, fontFamily), size, weight);
+            out = IslandUI::MakeFormat(dwriteFactory_.Get(), IslandUI::FaceFor(size * settings.baseSizeScale, fontFamily), size, weight);
         };
 
         createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0f, textFormat_);
@@ -118,6 +122,7 @@ class Fonts {
         ++fontsMade_;
 
         lastFontScale_ = scale;
+        lastFontSize_ = settings.baseSizeScale;
         lastFontFamily_ = fontFamily;
     }
 

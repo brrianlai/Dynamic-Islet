@@ -72,4 +72,14 @@ MenuItems PretendBatteryItems() {
     for (const int percent : {98, 64, 22, 12}) add(std::format(L"Set to {}%", percent), false, now.on, [percent](Wish& w) { w.percent = percent; });
     return items;
 }
+
+// How fast everything moves, on top of the setting, to look at an animation closely. It lasts until the mod is loaded again.
+MenuItems AnimationSpeedItems() {
+    const float now = g_testSpeed.load();
+    MenuItems items;
+    for (const auto& [label, speed] : {std::pair{L"Double", 2.0f}, {L"Normal", 1.0f}, {L"Half", 0.5f}, {L"A quarter", 0.25f}, {L"A tenth", 0.1f}}) {
+        items.push_back({.label = label, .run = [speed] { g_testSpeed = speed; }, .checked = now == speed});
+    }
+    return items;
+}
 // @end testing

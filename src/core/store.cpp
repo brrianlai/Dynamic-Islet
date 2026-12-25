@@ -15,7 +15,7 @@ struct HitRegion {
     D2D1_RECT_F outline{};     // what it looks like, for the light on it while the keys are there
     float radius = 0.0f;
     int partOf = -1;           // the index of the one of its kind that it lies on: a reminder's circle. Tab goes there right after that
-    bool outOfSight = false;   // in a list, scrolled away: only the keys get there, and bring it back
+    bool outOfSight = false;   // scrolled away in a list, or under the volume slider: only the keys get there, and bring it back
 };
 
 // One control: what it is, and which one of those.
@@ -129,6 +129,7 @@ struct IslandStore {
         Watched<bool> pinnedExpanded{false};
         Watched<bool> fullscreenOverrideVisible{false};  // shown over fullscreen by the hotkey
         Watched<bool> isFullscreen{false};
+        Watched<bool> screenOff{false};   // Windows turned the display off
     } view;
 
     // The expanded island's tabs.
@@ -165,6 +166,7 @@ struct IslandStore {
         bool ready = false;                    // the open island was clicked: Tab is for it
         Drawn<bool> browsing{false};           // it has the keyboard for this
         Drawn<Spot> on{Spot{}};                // the button they are on; none at first
+        Drawn<bool> volume{false};             // Enter on the player's speaker opened its slider, and they are still on one of the two
         std::optional<POINT> menuAt;           // where a menu goes that one of them opens, on the screen
         bool held = false;                     // the key is being held down: the light jumps along instead of gliding
         double movedAt = 0.0;
@@ -187,9 +189,9 @@ POINT MenuPlace() {
     return g_store.keys.menuAt.value_or(at);
 }
 
-// A full-screen app is in front and the island isn't shown over it, but for an alert now and then: what only keeps it up
+// A full-screen app is in front and the island isn't shown over it, but for an alert now and then, or the screen is off: what only keeps it up
 // to date can wait until it is back.
 bool BehindFullScreen() {
     const IslandStore::View& view = g_store.view;
-    return view.isFullscreen && !view.fullscreenOverrideVisible && !view.pinnedExpanded;
+    return view.screenOff || (view.isFullscreen && !view.fullscreenOverrideVisible && !view.pinnedExpanded);
 }

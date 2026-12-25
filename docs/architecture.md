@@ -10,8 +10,8 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 |---|---|
 | `python build/build.py` | writes `dist/` |
 | `python build/build.py --check` | compiles and links it for x86, x64 and ARM64, and checks the rules below |
-| `python build/build.py --test` | runs the tests in `tests/`. With `--quick`, only those that need no screen, and with `--x86` as 32-bit programs |
-| `python build/build.py --shots` | draws the pictures in `tests/shots` again, after a change that is meant to show |
+| `python build/build.py --test` | runs the tests in `tests/`. With `--quick`, only those that need no screen, with `--x86` as 32-bit programs, and with names after it (`--test clicks loop`) only those |
+| `python build/build.py --shots` | draws the pictures in `tests/local/shots`: once on a new PC, before changing anything, and again after a change that is meant to show |
 | `python build/build.py --readmes` | draws the pictures in `docs/images` again, for the readmes. The animations need ffmpeg. With names, such as `--readmes tabs weather-pages`, only those |
 | `python build/build.py --fuzz 60` | feeds the lyrics and weather parsers made-up input, 60 seconds each |
 
@@ -54,7 +54,7 @@ Most have the same files:
 - `view.cpp`: the drawing. `tools` has a file for each page instead, over the shared controls in `tool_kit.cpp`.
 - `module.cpp`: its activities and tabs, and `Start` if it has a task.
 
-A module reads another one through the state (`state.weather->temperature`) and never says its namespace. `--check` stops on a line that does. Two may, one way only: the player draws the lyrics, and the tools page has the brightness slider (`USES` in `build/build.py`).
+A module reads another one through the state (`state.weather->temperature`) and never says its namespace. `--check` stops on a line that does. One may, one way only: the player draws the lyrics (`USES` in `build/build.py`).
 
 The other folders are shared: `core`, `ui`, `render`, `island`, `window`, `input`, `menus`, `audio`, `platform`, `net` and `util`. `activities` has the idle strip, which is the clock and the weather together. Code that two modules need belongs in one of these, such as the dates in `src/util/dates.cpp`, which the calendar and the reminders share.
 
@@ -112,13 +112,16 @@ At rest the mod draws nothing.
 - What it decides sits next to it in small pieces without Windows calls: whether the pointer means it (`hover.cpp`), whether the island shows over a full-screen app (`visibility.cpp`), its size (`springs.cpp`), and when to draw (`frame_clock.cpp`).
 - Publishing the state and writing a `Watched` field ask for a frame by themselves. Draw code says what it needs next: `KeepAnimating()` while something moves, `KeepAnimatingGently()` for small, slow things such as the waveform, `KeepAnimatingSlowly()` for that on the closed island, and `DrawAgainAt(when)` for a picture that changes at a known time, such as a clock.
 - What ends by itself, such as an alert or a click that nobody answers, is over at a known time. `Reducer::NextExpiry` says when, and the loop wakes for it.
+- With the display off the loop sleeps until it is back on, or until a timer or reminder is due.
 - Windows says when to look at something again (`LookAgain`, `src/platform/watchers.cpp`): the window in front, the monitors, a device, the battery. A slow check stands behind each one, in case it doesn't.
 
 ## Tests
 
 - The pure parts have unit tests: the reducer, the timer and reminders, whose music is shown, which window the cover opens, the island's size and when it shows.
-- `tests/shots_test.cpp` draws the pills, tabs and tools with Windows' software renderer at a fixed date and compares them with `tests/shots`. They depend on Windows' fonts and language, so expect to redo them on another PC.
-- `tests/clicks_test.cpp` draws the island on a desktop of its own and clicks through it.
+- `tests/shots_test.cpp` draws the pills, tabs and tools with Windows' software renderer at a fixed date and compares them with `tests/local/shots`. They depend on Windows' fonts and language, so they aren't in git: each PC draws its own with `--shots`. The same file plays each transition picture by picture, also with another pick half way, and stops on one that changes far more than those around it (`MovesEvenly`). With `ISLAND_FRAMES` set to a folder it leaves the pictures there.
+- `tests/clicks_test.cpp` draws the island on a desktop of its own and clicks through it. Its first part draws with the graphics card, the others with Windows' software renderer, so they don't wait for each other.
 - `tests/loop_test.cpp` runs the loop on a desktop nobody sees and counts its frames: none at rest or with a paused player open, one a second for a running timer. It also starts itself once more as another app, to see which window is in front.
-- `--test --quick` leaves out the last three. They need a desktop, a graphics device or this PC's fonts, which a build server may not have.
+- `tests/random_test.cpp` clicks, drags, types, opens menus, and sends alerts, songs and settings in an order drawn by lot, with the compiler's checks for bad indexes and arithmetic on. Afterwards the island has to be closed and at rest. `--seed=` and `--seconds=` go to the program itself.
+- `--test --quick` leaves out the last four. They need a desktop, a graphics device or this PC's fonts, which a build server may not have. The display has to be on for them.
+- What the compiler makes of a test is kept in `%TEMP%\island-built` for three days, so a test whose sources are still the same starts at once. The sources most tests share are compiled ahead there too, in the steps `STAGES` in `build/build.py` lists. Tests with a clock of their own set `GpuSurface::refreshes` to 0, and then no frame waits for the screen.
 - The fuzzers run with libc++ checking every index and clang the arithmetic. AddressSanitizer doesn't start in this toolchain on current Windows. `tests/fuzz/seeds` has the examples they start from.

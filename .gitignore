@@ -22,6 +22,9 @@ desktop.ini
 /dist/*
 !/dist/dynamic-islet.wh.cpp
 
+# The reference pictures fit only the PC that drew them: python build/build.py --shots
+/tests/local/shots/
+
 # Notes and logs
 /.superpowers/
 *.log

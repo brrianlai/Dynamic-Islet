@@ -5,7 +5,7 @@
 // A battery changes too slowly for a graph: its bar only gets larger.
 namespace System {
 
-constexpr float kChangeSec = 0.48f;   // from one to another
+constexpr float kChangeSec = FigureUI::Change::kSec;   // from one to another
 
 class View {
    public:
@@ -19,10 +19,13 @@ class View {
 
         const std::array<Stat, kStats> stats = Describe(st);
         const int count = StatCount(st);
+        // The first numbers fade in over the dashes that were there, while the bars grow.
+        const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, 0.5f);
+        const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}) : stats;
         const bool here = seen_.Here();
         Choose(shown > count ? 0 : shown.Value(), here, now);
         const float open = Clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, 0.42f, 1.0f, 0.0005f), 0.0f, 1.0f);
-        const float mix = before_ > 0 ? Clamp(MotionSince(swapAt_, now) / kChangeSec, 0.0f, 1.0f) : 1.0f;
+        const float mix = MixAt(now);
         if (mix < 1.0f) KeepAnimating();
 
         // The page with all of them. The one that is open leaves it and grows, unless nothing is to move.
@@ -31,15 +34,31 @@ class View {
         if (all > 0.0f) IslandUI::Text(ui, L"System", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, TitleBox(count), IslandUI::White(all));
         for (int i = 0; i < count; ++i) {
             const Stat& s = stats[static_cast<size_t>(i)];
-            const bool known = st.valid && s.level >= 0.0f;
-            fill_[i].To(known ? Clamp(s.level, 0.0f, 1.0f) : 0.0f, 0.55f);
+            fill_[i].To(st.valid && s.level >= 0.0f ? Clamp(s.level, 0.0f, 1.0f) : 0.0f, 0.55f);
             const Box cell = CellOf(i, count);
             const float hover = PointerMotion::Hover(hover_[kCells + i], g_store.pointer.Hovered(HitKind::Stat) == kCells + i);
             const float press = PointerMotion::Press(press_[kCells + i], g_store.pointer.Pressed(HitKind::Stat) == kCells + i);
-            if (all > 0.0f && !(grows && i == stat_ - 1)) DrawCell(ui, s, cell, fill_[i], all, hover, press);
+            // Its light grows along with the one that opens, and fades on the way.
+            if (const float light = hover * (1.0f - SmoothStep01(open * 2.0f)); grows && i == stat_ - 1 && light > 0.003f) {
+                core_.FillRound(Between(cell.Inset(-8.0f, -3.0f), Box{14.0f, 56.0f, 366.0f, 170.0f}, open), 12.0f, IslandUI::White(Fill::kCard * light));
+            }
+            if (all > 0.0f && !(grows && i == stat_ - 1)) DrawCell(ui, s, before[static_cast<size_t>(i)], st.valid ? known : 1.0f, cell, fill_[i], all, hover, press);
             if (tab_ == 0) core_.AddHit(HitKind::Stat, kCells + i, cell.Inset(-8.0f, -3.0f), 0, RenderCore::Outline{cell.Inset(-8.0f, -3.0f), 12.0f});
         }
-        if (open > 0.0f) DrawOne(ui, st, stats, count, open, mix, now);
+        if (open > 0.0f) {
+            const RenderCore::Fade fade(core_, st.valid ? SmoothStep01(known) : 1.0f);
+            DrawOne(ui, st, stats, count, open, mix, now);
+        }
+
+        // The way back, on the page of one.
+        const float hoverBack = PointerMotion::Hover(hover_[kBack], g_store.pointer.Hovered(HitKind::Stat) == kBack);
+        const float pressBack = PointerMotion::Press(press_[kBack], g_store.pointer.Pressed(HitKind::Stat) == kBack);
+        const D2D1_POINT_2F arrow{kLeft + 4.5f, 36.0f};
+        if (const float late = SmoothStep01((open - 0.4f) * 1.8f); late > 0.003f) {
+            const RenderCore::Fade fade(core_, late);
+            DrawBackArrow(core_, arrow, hoverBack, pressBack);
+        }
+        if (tab_ > 0) core_.AddHit(HitKind::Stat, kBack, D2D1::RectF(arrow.x - 16.0f, 20.0f, TitleBox(count).right, 52.0f), 0, RenderCore::Round(arrow, 13.0f));
 
         // The switch.
         selected_.To(static_cast<float>(tab_), Springs::kPick);
@@ -56,7 +75,7 @@ class View {
         }
     }
 
-    static constexpr float kLeft = IslandSpacing::kEdge, kRight = 380.0f - IslandSpacing::kEdge;
+    static constexpr float kLeft = IslandSpacing::kEdge, kRight = kIslandWidth - IslandSpacing::kEdge;
     static constexpr float kGraphTop = 112.0f, kGraphBottom = 165.0f, kHighest = kGraphBottom - kGraphTop - 5.0f;
     static constexpr float kBar = 4.0f, kLevelTop = 122.0f, kLevelBottom = 154.0f;
     static constexpr const char* kIcons[] = {FluentGlyphs::kGrid, FluentGlyphs::kProcessor, FluentGlyphs::kDesktop,
@@ -66,9 +85,9 @@ class View {
         std::wstring name;
         D2D1_COLOR_F color;
         float level = -1.0f;         // 0..1; less than 0: there is none
-        std::wstring value = L"–";   // among all of them: "34%"
+        std::wstring value;          // among all of them: "34%". Empty until there is something to say
         std::wstring aside;          // beside it: "4.2 GHz"
-        std::wstring large = L"–", unit, note;   // the same on a page of its own: "42", "Mbps", "Peak 96 Mbps"
+        std::wstring large, unit, note;   // the same on a page of its own: "42", "Mbps", "Peak 96 Mbps"
         std::wstring above;          // over the note, quieter
         std::wstring state;          // the battery: which of the two its symbol goes beside
     };
@@ -82,7 +101,7 @@ class View {
                                          {L"Battery", SystemColor::kGreen, static_cast<float>(st.battery) / 100.0f}}};
         if (!st.valid) return out;
         for (Stat& s : out) {
-            if (s.level >= 0.0f) s.value = s.large = std::format(L"{:.0f}%", s.level * 100.0f);
+            s.value = s.large = s.level >= 0.0f ? std::format(L"{:.0f}%", s.level * 100.0f) : L"–";
         }
         const bool six = StatCount(st) == kStats;
 
@@ -92,7 +111,7 @@ class View {
 
         Stat& gpu = out[kGpu];
         if (st.gpu < 0) {
-            gpu.aside = gpu.note = L"None";
+            gpu.aside = gpu.note = L"No GPU";
         } else {
             if (!st.gpuName.empty()) gpu.name = st.gpuName;
             const bool memory = st.vramUsedGB >= 0 && st.vramTotalGB > 0;
@@ -156,14 +175,16 @@ class View {
     // Its lines and bar, from the top of the cell.
     static constexpr float kNameAt = 8.0f, kValueAt = 28.0f, kBarAt = 42.0f;
 
+    // How far a bar is filled. An open graph turns gray from there on.
+    static float BarEnd(float width, float level) { return level > 0.004f ? std::max(kBar, width * level) : 0.0f; }
     void Bar(const Box& bar, const D2D1_COLOR_F& color, float level, float alpha, float hover = 0.0f) {
-        core_.FillRound(bar, bar.H() * 0.5f, IslandUI::White((0.13f + Fill::kHover * hover) * alpha));
-        if (level > 0.004f) core_.FillRound(bar.Left(std::max(bar.H(), bar.W() * level)), bar.H() * 0.5f, SystemColor::A(color, alpha));
+        core_.FillRound(bar, bar.H() * 0.5f, IslandUI::White((Fill::kButton + Fill::kHover * hover) * alpha));
+        if (level > 0.004f) core_.FillRound(bar.Left(BarEnd(bar.W(), level)), bar.H() * 0.5f, SystemColor::A(color, alpha));
     }
     // The same, but its fill stays a rounded box at a low charge, cut off by the end of the bar.
     void Level(const Box& bar, const D2D1_COLOR_F& color, float level, float alpha) {
         const float round = std::min(bar.H() * 0.5f, 10.0f);
-        core_.FillRound(bar, round, IslandUI::White(0.13f * alpha));
+        core_.FillRound(bar, round, IslandUI::White(Fill::kButton * alpha));
         if (level > 0.004f) core_.FillRound(bar.Left(std::max(2.0f * std::min(round, 5.0f), bar.W() * level)), std::min(round, std::max(5.0f, bar.W() * level * 0.5f)), SystemColor::A(color, alpha));
     }
     // The line beside the value ends at the right of the cell. How large it is, so that it fits, and the room it has.
@@ -180,26 +201,41 @@ class View {
         IslandUI::Text(ui, s.aside, size.px, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cell.right - size.room, y - 8.0f, cell.right, y + 8.0f),
                        SystemColor::A(SystemColor::kSecondaryLabel, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
     }
-    void DrawCell(IslandUI::Ui& ui, const Stat& s, const Box& cell, float level, float alpha, float hover, float press) {
+    // `was`: what it said before the first numbers, which give way to them as `known` goes to 1.
+    void DrawCell(IslandUI::Ui& ui, const Stat& s, const Stat& was, float known, const Box& cell, float level, float alpha, float hover, float press) {
         const float light = hover * (1.0f - 0.4f * press);
-        if (light > 0.003f) core_.FillRound(cell.Inset(-8.0f, -3.0f), 12.0f, IslandUI::White(Fill::kHover * light * alpha));
-        IslandUI::Text(ui, s.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Centre().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, alpha));
-        IslandUI::Text(ui, s.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Centre().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(alpha),
-                       DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
-        DrawAside(ui, s, cell, alpha);
+        if (light > 0.003f) core_.FillRound(cell.Inset(-8.0f, -3.0f), 12.0f, IslandUI::White(Fill::kCard * light * alpha));
+        const auto name = [&](const Stat& of, float seen) {
+            if (seen > 0.003f) IslandUI::Text(ui, of.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Centre().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
+        };
+        const auto value = [&](const Stat& of, float seen) {
+            if (seen > 0.003f) IslandUI::Text(ui, of.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Centre().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
+                                              DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+        };
+        const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * SmoothStep01(known * 1.6f - 0.6f);
+        if (s.name == was.name) name(s, alpha);
+        else name(was, goes), name(s, comes);
+        if (s.value == was.value) value(s, alpha);
+        else value(was, goes), value(s, comes);
+        DrawAside(ui, s, cell, comes);
         Bar({cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar}, s.color, level, alpha, hover);
     }
 
     // What was picked changed. From all of them one grows, and from one to another they change places.
     void Choose(int tab, bool here, double now) {
         if (tab == tab_) return;
-        if (tab > 0) {
-            before_ = here && open_ > 0.05f && stat_ != tab ? stat_ : 0;
-            if (before_ > 0) swapAt_ = now, figureFrom_ = figure_, unitTurns_ = true, graphFrom_ = graph_;
+        if (tab > 0 && stat_ != tab) {
+            if (here && open_ > 0.05f) {
+                turn_.Turn(stat_, tab, MixAt(now));
+                frame_ = MixAt(now) < 1.0f ? drawnFor_ : 0.0f;   // at rest there is no speed to keep
+                graphBefore_ = graphLast_, cellBefore_ = cellLast_, fillBefore_ = levelLast_;
+                swapAt_ = now, figureFrom_ = figure_, unitTurns_ = true, graphFrom_ = graph_, cellFrom_ = cell_, fillFrom_ = level_;
+            } else swapAt_ = -10.0;
             stat_ = tab;
         }
         tab_ = tab;
     }
+    float MixAt(double now) const { return Clamp(MotionSince(swapAt_, now) / kChangeSec, 0.0f, 1.0f); }
 
    public:
     // The last minute, ending two readings ago: the curve up to a point also depends on the two that follow, and must not
@@ -230,16 +266,15 @@ class View {
    private:
     // One of them opening from its place among the others, or taking over from another. All of it from 0 to 1.
     struct Opening {
-        Opening(float open, float mix, const Stat& stat, const Stat* before) : s(stat), old(before), still(ReduceMotion()), mix(mix) {
-            moved = MovedAt(mix);
-            leaving = 1.0f - SmoothStep01(mix * 2.4f);
-            arriving = old ? SmoothStep01((mix - 0.25f) * 2.0f) : 1.0f;
+        Opening(float open, float mix, const FigureUI::Handover& turn, const Stat& stat, const Stat* before) : s(stat), old(before), still(ReduceMotion()), mix(mix) {
+            moved = FigureUI::Change::MovedAt(mix);
+            leaving = turn.Leaving(mix);
+            arriving = old ? turn.Arriving(mix) : 1.0f;
             grown = still ? 1.0f : open;
             seen = still ? open : 1.0f;
             late = SmoothStep01((open - 0.5f) * 2.0f);
             early = still ? 0.0f : 1.0f - SmoothStep01(open * 3.0f);
         }
-        static float MovedAt(float mix) { return 1.0f - std::pow(1.0f - std::min(mix, 1.0f), 3.0f); }
         const Stat& s;
         const Stat* old;         // the one it takes over from, if any
         bool still;
@@ -262,14 +297,16 @@ class View {
     }
 
     void DrawOne(IslandUI::Ui& ui, const Readings& st, const std::array<Stat, kStats>& stats, int count, float open, float mix, double now) {
-        Opening o(open, mix, stats[static_cast<size_t>(stat_ - 1)], mix < 1.0f ? &stats[static_cast<size_t>(before_ - 1)] : nullptr);
+        Opening o(open, mix, turn_, stats[static_cast<size_t>(stat_ - 1)], mix < 1.0f ? &stats[static_cast<size_t>(turn_.before - 1)] : nullptr);
         o.cell = CellOf(stat_ - 1, count);
         o.fill = fill_[stat_ - 1];
         if (o.old) {
-            o.cell = Between(CellOf(before_ - 1, count), o.cell, o.moved);
-            o.fill = Between(fill_[before_ - 1], o.fill, o.moved);
+            const float onward = 1.0f + FigureUI::Change::Onward(mix, frame_);
+            o.cell = Between(Between(cellBefore_, cellFrom_, onward), o.cell, o.moved);
+            o.fill = Between(Between(fillBefore_, fillFrom_, onward), o.fill, o.moved);
         }
-        DrawName(ui, o, TitleBox(count).W());
+        cellLast_ = std::exchange(cell_, o.cell), levelLast_ = std::exchange(level_, o.fill), drawnFor_ = g_frame.dt;
+        DrawName(ui, o, TitleBox(count).W() - kBackIndent);
         const float unitEnd = DrawFigure(ui, o);
         if (o.old) DrawNote(ui, o, *o.old, st.plugged, unitEnd, o.leaving);
         DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
@@ -281,7 +318,7 @@ class View {
     void DrawName(IslandUI::Ui& ui, const Opening& o, float room) {
         constexpr float kSmallPx = 11.5f, kLargePx = 15.0f;
         const float px = Between(kSmallPx, kLargePx, o.grown);
-        const D2D1_POINT_2F spot{Between(o.cell.left, kLeft, o.grown), Between(o.cell.top + kNameAt, 36.0f, o.grown)};
+        const D2D1_POINT_2F spot{Between(o.cell.left, kLeft + kBackIndent, o.grown), Between(o.cell.top + kNameAt, 36.0f, o.grown)};
         const auto name = [&](const Stat& of, float alpha) {
             const auto widthAt = [&](float size, float most) { return std::max(1.0f, std::min(most, IslandUI::WidthOf(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD))); };
             const float small = widthAt(kSmallPx, o.cell.W()), large = widthAt(kLargePx, room), width = Between(small, large, o.grown);
@@ -305,14 +342,14 @@ class View {
         const auto width = [&](const std::wstring& text) { return IslandUI::WidthOf(ui, text, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true); };
         const std::wstring last = goal.substr(0, FigureUI::NumberEnd(goal)), sign = signOf(goal);
         const bool longer = o.old && width(last) > width(figureFrom_.substr(0, FigureUI::NumberEnd(figureFrom_))) + 1.0f;
-        const auto movedAt = [&](float mix) { return Opening::MovedAt(FigureUI::WaitsForUnit(mix, longer, kChangeSec)); };
+        const auto movedAt = [&](float mix) { return FigureUI::Change::MovedAt(FigureUI::WaitsForUnit(mix, longer, kChangeSec)); };
         std::wstring counted;   // the figure on its way, if it counts
         if (o.old && !o.still) counted = FigureUI::Counted(figureFrom_, goal, movedAt(o.mix));
         else if (!o.old && o.grown < 1.0f && o.s.value != goal) counted = FigureUI::Counted(o.s.value, goal, o.grown);
         // Decimals that only one of the two has come and go on their own.
         const std::wstring wholeFrom = FigureUI::Decimals::Whole(figureFrom_), wholeTo = FigureUI::Decimals::Whole(goal);
         const bool wider = o.old && width(wholeTo) > width(wholeFrom) + 1.0f;
-        const auto wholeAt = [&](float sec) { return FigureUI::Counted(wholeFrom, wholeTo, Opening::MovedAt(FigureUI::WaitsForUnit(o.mix + sec / kChangeSec, wider, kChangeSec))); };
+        const auto wholeAt = [&](float sec) { return FigureUI::Counted(wholeFrom, wholeTo, FigureUI::Change::MovedAt(FigureUI::WaitsForUnit(o.mix + sec / kChangeSec, wider, kChangeSec))); };
         if (unitTurns_ && o.old) decimals_.Changes();
         const bool apart = decimals_.Step(figureFrom_, goal, o.old && !counted.empty(), width, wholeAt);
         if (apart) counted = wholeAt(0.0f);
@@ -326,8 +363,7 @@ class View {
         else if (o.old || unitAt_.Comes() < 1.0f) unitAt_.Step(width(last), [&](float sec) { return counted.empty() ? length : width(FigureUI::Counted(figureFrom_, goal, movedAt(o.mix + sec / kChangeSec))); });
         else unitAt_.Put(length);
 
-        constexpr float kUnitPx = 22.0f;
-        const float unitY = IslandUI::BaselineFromMiddle(ui, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, kUnitPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+        const float unitY = IslandUI::BaselineFromMiddle(ui, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, kFigureUnitPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         const auto large = [&](const std::wstring& text, float x, float alpha) {
             if (alpha <= 0.003f) return;
             IslandUI::Text(ui, text, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(x, -37.0f, x + 340.0f, 37.0f), IslandUI::White(alpha * o.seen),
@@ -336,10 +372,10 @@ class View {
         const auto unit = [&](const std::wstring& text, float at, float alpha) {
             if (text.empty()) return 0.0f;
             if (alpha > 0.003f) {
-                IslandUI::Text(ui, text, kUnitPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(at + 4.0f, unitY - 20.0f, at + 204.0f, unitY + 20.0f),
+                IslandUI::Text(ui, text, kFigureUnitPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(at + 4.0f, unitY - 20.0f, at + 204.0f, unitY + 20.0f),
                                IslandUI::White(alpha * o.seen));
             }
-            return 4.0f + IslandUI::WidthOf(ui, text, kUnitPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+            return 4.0f + IslandUI::WidthOf(ui, text, kFigureUnitPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         };
         const float at = unitAt_.At(), comes = o.still ? o.arriving : unitAt_.Comes(), goes = o.still ? o.leaving : unitAt_.Goes();
         float end = 0.0f;
@@ -418,36 +454,55 @@ class View {
             Level(Between(from, Box{kLeft, kLevelTop, kRight, kLevelBottom}, o.old ? 1.0f : o.grown), (isLevel(o.s) ? o.s : *o.old).color, fill_[kBattery], level * o.seen);
         }
 
+        graphLast_ = graph_;
         graph_ = isLevel(o.s) ? FigureUI::GraphShape{} : GraphOf(st, stat_ - 1, now);
         graph_.colors.fill(o.s.color);
-        if (o.old) graph_ = FigureUI::Between(graphFrom_, graph_, o.moved, SmoothStep01(o.mix * 1.6f), o.still);
+        if (o.old) graph_ = FigureUI::Between(FigureUI::Further(graphFrom_, graphBefore_, FigureUI::Change::Onward(o.mix, frame_)), graph_, o.moved, SmoothStep01(o.mix * 1.6f), o.still);
         const Box small{o.cell.left, o.cell.top + kBarAt, o.cell.right, o.cell.top + kBarAt + kBar};
         const Box band = Between(small, Box{kLeft, kGraphTop, kRight, kGraphBottom}, o.grown);
         FigureUI::GraphShape shape = graph_;
         if (o.grown < 1.0f && !isLevel(o.s)) {
-            FigureUI::GraphShape bar = graph_;
-            bar.alpha = bar.areaAlpha = 1.0f;
-            bar.colors.fill(o.s.color);
-            for (size_t i = 0; i < bar.line.size(); ++i) {
-                const float place = static_cast<float>(i) / FigureUI::GraphShape::kSteps;
-                bar.line[i] = bar.area[i] = Clamp((o.fill - place) * bar.line.size() * 0.5f, 0.0f, 1.0f) * (kBar - 1.0f);
+            // Small it lies flat along the middle of the bar, which takes its place there: the line fades as one, from end to end.
+            const float line = SmoothStep01(o.grown * 4.0f);
+            for (size_t i = 0; i < shape.line.size(); ++i) {
+                shape.line[i] = Between(kBar * 0.5f, shape.line[i], o.grown);
+                shape.area[i] = Between(kBar * 0.5f, shape.area[i], o.grown);
             }
-            shape = FigureUI::Between(bar, graph_, o.grown, o.grown, false);
-            shape.alpha = SmoothStep01(o.grown * 5.0f);
-            Bar({band.left, band.bottom - kBar, band.right, band.bottom}, o.s.color, o.fill, 1.0f - SmoothStep01(o.grown * 4.0f));
+            shape.areaAlpha *= o.grown;
+            shape.alpha *= line;
+            Bar({band.left, band.bottom - kBar, band.right, band.bottom}, o.s.color, o.fill, 1.0f - line);
         }
         shape.alpha *= o.seen;
-        FigureUI::DrawGraph(ui, shape, band);
+        if (o.grown >= 1.0f || isLevel(o.s)) return FigureUI::DrawGraph(ui, shape, band);
+        // On its way it turns gray past the level, like the bar that it becomes.
+        const float gray = 1.0f - SmoothStep01((o.grown - 0.12f) / 0.88f), out = 4.0f, end = band.left + BarEnd(band.W(), o.fill);
+        FigureUI::GraphShape past = shape;
+        for (D2D1_COLOR_F& color : past.colors) color = IslandUI::Mix(color, IslandUI::White(Fill::kButton), gray);
+        const auto part = [&](const FigureUI::GraphShape& of, float from, float to) {
+            core_.target_->PushAxisAlignedClip(D2D1::RectF(from, band.top - kGraphBottom, to, band.bottom + out), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            FigureUI::DrawGraph(ui, of, band);
+            core_.target_->PopAxisAlignedClip();
+        };
+        part(shape, band.left - out, end);
+        part(past, end, band.right + out);
     }
 
     Presence seen_;
     int tab_ = 0;                       // what is on: 0 all of them
-    int stat_ = 1, before_ = 0;         // the one that is open or was last, and the one it took over from
+    int stat_ = 1;                      // the one that is open or was last
+    FigureUI::Handover turn_;           // from the one it took over from
     double swapAt_ = -10.0;
-    Animated open_, selected_, netTop_;
+    float drawnFor_ = 0.0f, frame_ = 0.0f;     // how long the last frame was, and what it was when another one was picked on the way
+    Box cell_{}, cellFrom_{};           // where the open one grew from, as it was drawn last and when another one was picked
+    float level_ = 0.0f, fillFrom_ = 0.0f;   // of the bar there
+    Animated open_, selected_, netTop_, loaded_;
     bool unitTurns_ = false;   // another one was picked, with a figure and unit of its own
-    Animated hover_[kCells + kStats], press_[kCells + kStats];
+    Animated hover_[kBack + 1], press_[kBack + 1];
     Animated fill_[kStats];             // carried on from where they were, so the bars slide to their new places as the tab opens
+    // The same one frame earlier: how fast they were going.
+    Box cellLast_{}, cellBefore_{};
+    float levelLast_ = 0.0f, fillBefore_ = 0.0f;
+    FigureUI::GraphShape graphLast_, graphBefore_;
     FigureUI::GraphShape graph_, graphFrom_;
 };
 

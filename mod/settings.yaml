@@ -10,7 +10,7 @@
       - bottom-right: Bottom right
   - Monitor: primary                #> targetMonitor primary=0 follow=-1
     $name: Monitor
-    $description: Falls back to the primary monitor if the chosen display isn't connected.
+    $description: Falls back to the primary monitor if the chosen display isn't connected. With several monitors, the island's right-click menu also lists them by name, under Show on. What you choose there counts until you change this setting.
     $options:
       - primary: Primary monitor
       - follow: Follow the mouse
@@ -117,6 +117,21 @@
       - both: Both
   - PillClock: false                #> mediaPillClock
     $name: Show clock on collapsed island while media plays
+  - PillDate: "off"                 #> PillDate dateInPill
+    $name: Show date on collapsed island
+    $description: Beside the clock, while no media is showing.
+    $options:
+      - "off": "Off"
+      - before: Before the time
+      - after: After the time
+  - PillDateFormat: ""              #> pillDateFormat
+    $name: Date format on collapsed island
+    $description: Leave empty for a short one, like Thu, Dec 24. Supports yyyy, MM, M, dd, d, MMM, MMMM, ddd, and dddd.
+  - PillDateColor: gray             #> pillDateWhite = white
+    $name: Date colour on collapsed island
+    $options:
+      - gray: Gray
+      - white: White
   - PillBattery: "off"              #> PillBattery batteryInPill
     $name: Show battery on collapsed island
     $description: Its charge beside the clock, green while plugged in, yellow in low power mode, and red when it's low.
@@ -125,7 +140,7 @@
       - "on": "On"
       - charging: Only when charging
   - DateFormat: ""                  #> dateFormat
-    $name: Date format
+    $name: Date format in the Clock tab
     $description: Empty follows Windows. Supports yyyy, MM, M, dd, d, MMM, MMMM, ddd, and dddd.
   - DateFirst: false                #> dateFirst
     $name: Show date above the time in the Clock tab
@@ -180,7 +195,7 @@
     $description: The current line fills in word by word as it's sung, when the lyrics have word timing.
   - OffsetMs: 0                     #> lyricsOffsetMs -3000..3000
     $name: Timing offset (ms)
-    $description: Positive shows lyrics earlier, from -3000 to 3000. To adjust them by ear, separately for speakers and Bluetooth, right-click the island > Lyrics > Sync.
+    $description: Positive shows lyrics earlier, from -3000 to 3000.
   - CacheMB: '25'                   #> lyricsCacheMaxMB 0..1024
     $name: Lyrics cache
     $description: Keeps fetched lyrics on disk for instant loading. To clear it, right-click the island > Lyrics > Clear cache.
@@ -199,15 +214,15 @@
     $description: The temperature beside the clock.
   - RainNote: true                  #> weatherRainNote
     $name: Show when rain or snow is coming
-    $description: On the collapsed island, takes turns with the temperature when rain or snow is likely in the next 4 hours.
+    $description: On the collapsed island, next to the temperature, when rain or snow is likely in the next 4 hours.
   - City: ""                        #> weatherCity
     $name: City
     $description: Leave empty to locate by IP address.
   - Units: metric                   #> weatherFahrenheit = imperial
     $name: Units
     $options:
-      - metric: Metric (°C, km/h)
-      - imperial: Imperial (°F, mph)
+      - metric: Metric
+      - imperial: Imperial
   - Temperature: actual             #> weatherFeelsLike = feels
     $name: Temperature shown
     $description: Now and for the coming hours. The day's high and low are always the actual ones.

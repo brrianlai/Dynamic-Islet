@@ -12,7 +12,7 @@ struct SongSwap {
 // running time. 0 = on the pill, 1 = in its place, and a little past that as it lands. Opening, it flies on a spring like
 // the island's own, so they land together. Closing, it follows the height exactly.
 struct Journey {
-    static constexpr float kPillHeight = 44.0f, kEndHeight = 120.0f;   // from there on the open island's content is opaque
+    static constexpr float kEndHeight = 120.0f;   // from there on the open island's content is opaque
     SpringFloat at;
     Presence seen;
     bool grown = false;   // the island is past kEndHeight, though `at` may still be landing

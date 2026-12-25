@@ -1,4 +1,5 @@
 # Source files in the order they are stitched together. build/settings.py makes the ones in generated/.
+src/prelude/license.cpp
 src/prelude/implementation_notes.cpp
 src/prelude/includes.cpp
 src/prelude/composition_interop.cpp

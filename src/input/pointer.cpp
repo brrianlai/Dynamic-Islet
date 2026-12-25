@@ -29,9 +29,9 @@ class PointerInput {
         if (menu) return;
         if (g_store.keys.browsing) IslandKeys::Release();   // it is the pointer's turn
 
+        SetCapture(hwnd);   // before the new press: one whose release never came, as when the screen is locked, is lost with this
         press_ = Press{.on = HitAt(x, y), .pill = g_onIsland.PillAt(static_cast<float>(x)), .x = x, .y = y, .at = GetTickCount64(), .seconds = NowSeconds()};
         press_->drag = DragOf(press_->on);
-        SetCapture(hwnd);
         if (press_->drag == Drag::Dial) {
             Tools::g_ui.dial.Press(static_cast<float>(x), press_->on.l, press_->on.r, Tools::TimerMinutes(), NowSeconds());
         } else if (press_->drag == Drag::Scrubber) {
@@ -191,6 +191,7 @@ class PointerInput {
         if (Tools::ToolHit::IsTextField(hit.index)) {
             Tools::g_form.clickFraction = (static_cast<float>(x) - hit.l) / std::max(1.0f, hit.r - hit.l);
         }
+        Tools::g_form.pickingByKeys = false;
         Tools::RunToolHit(hit.index, settings);
     }
 
@@ -229,7 +230,7 @@ class PointerInput {
         switch (on.kind) {
             case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
             case HitKind::WeatherSegment: Weather::mode = on.index; break;
-            case HitKind::Stat: System::shown = on.index >= System::kCells ? on.index - System::kCells + 1 : on.index; break;
+            case HitKind::Stat: System::shown = on.index == System::kBack ? 0 : on.index >= System::kCells ? on.index - System::kCells + 1 : on.index; break;
             case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
             case HitKind::SourceSlot: PickSource(on.index, x, y); break;
             case HitKind::Transport:
@@ -241,6 +242,7 @@ class PointerInput {
         }
     }
     static void SeekToLine(int index) {
+        Lyrics::g_browse.on = false;   // it is the current one now
         const auto state = CurrentState();
         const Lyrics::LyricsLines& lines = state->lyrics->lines;
         if (index >= 0 && static_cast<size_t>(index) < lines.size() && lines[index].timeMs >= 0) Media::SeekTicks(lines[index].timeMs * 10000);

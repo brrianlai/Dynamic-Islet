@@ -2,6 +2,9 @@
 class GpuSurface {
    public:
     static inline D3D_DRIVER_TYPE driver = D3D_DRIVER_TYPE_HARDWARE;   // the screenshot tests draw with WARP
+    // @testing
+    static inline UINT refreshes = 1;   // 0: a frame doesn't wait for the screen, for tests with a clock of their own
+    // @end testing
 
     // D3D11 device (the hardware one, or WARP if there is none), D2D device context
     // and the composition device the menus draw with. The swap chain comes later,

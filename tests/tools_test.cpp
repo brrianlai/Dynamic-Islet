@@ -8,7 +8,29 @@ Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
 
 void Type(const wchar_t* text) { for (; *text; ++text) Tools::FormChar(*text); }
 
+// Its length can still be changed before it starts. Only a preset is another timer.
+void ATimerKeepsItsNameUnderTheDial() {
+    using namespace Tools;
+    ResetTimer();
+    SetTimer(std::chrono::minutes(5), L"");
+    OpenTimerForm();
+    FocusField(ToolHit::kFieldMessage);
+    Type(L"Pasta");
+    SubmitForm();
+    NudgeTimer(1);
+    CHECK(Latest().timer.message == L"Pasta" && Latest().timer.duration == std::chrono::minutes(6));
+    SetTimerMinutes(11.0f);
+    CHECK(Latest().timer.message == L"Pasta" && Latest().timer.duration == std::chrono::minutes(11));
+    ToggleTimer();
+    SetTimerMinutes(3.0f);
+    CHECK(Latest().timer.message == L"Pasta");
+    ResetTimer();
+    RunToolHit(ToolHit::kPresetFirst, *CurrentSettings());
+    CHECK(Latest().timer.message.empty());
+}
 void ATimerIsTyped() {
+    Tools::ResetTimer();
+    Tools::SetTimer(std::chrono::minutes(5), L"");
     Tools::OpenTimerForm();
     CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldMinutes);
     Type(L"25");   // moves on to the seconds
@@ -22,7 +44,16 @@ void ATimerIsTyped() {
     Type(L"tea");
     Tools::SubmitForm();
     CHECK(ToolsNow().timer.duration == Tools::ToolMs((9 * 60 + 30) * 1000) && ToolsNow().timer.message == L"tea");
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kTimer);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kTimer && ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);   // it waits for Start
+    Tools::OpenTimerForm();
+    CHECK(Tools::g_form.message.text == L"tea" && Tools::g_form.minutes.Value() == 9);   // as it was left
+    Tools::CloseForm();
+    // Enter does the same and leaves the keys on Start.
+    IslandKeys::active = true;
+    Tools::OpenTimerForm();
+    Tools::FormKeyDown(VK_RETURN, false, false);
+    CHECK(g_store.keys.browsing && (g_store.keys.on == Spot{HitKind::Tool, Tools::ToolHit::kTimerStart}));
+    IslandKeys::Release();
     Tools::ResetTimer();
     Tools::OpenTimerForm();
     for (Tools::NumberField* f : {&Tools::g_form.hours, &Tools::g_form.minutes, &Tools::g_form.seconds}) f->Set(L"");
@@ -201,6 +232,7 @@ void TheCalendarLeadsToTheReminders() {
     const SYSTEMTIME today = Tools::Today();
     SYSTEMTIME noon = AddDays(today, 1);
     CHECK(Tools::DescribeDueShort(UnixFromLocal(noon), s).starts_with(L"Tomorrow, "));
+    CHECK(Tools::DescribeDue(UnixNowSeconds(), s).starts_with(L"Today, "));
     noon = AddDays(today, 5);
     CHECK(Tools::DescribeDueShort(UnixFromLocal(noon), s) == Tools::DescribeDay(noon));
     Tools::g_ui.page = Tools::ToolPage::kGrid;
@@ -314,8 +346,18 @@ void PickingADay() {
     Tools::MovePickerMonth(-2);
     CHECK(Tools::g_form.picking.wYear == 2027 && Tools::g_form.picking.wMonth == 12);
     Tools::RunToolHit(Tools::ToolHit::kDayFirst + 24, s);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.day.wYear == 2027 && Tools::g_form.day.wDay == 24);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kDatePicker && Tools::g_form.day.wYear == 2027 && Tools::g_form.day.wDay == 24);   // the month stays
+    CHECK(SameDay(Tools::g_form.picking, Tools::g_form.day));
+    Tools::FormKeyDown(VK_RIGHT, false, false);
+    CHECK(Tools::g_form.pickingByKeys && Tools::g_form.day.wDay == 24);
+    Tools::FormKeyDown(VK_RETURN, false, false);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kDatePicker && Tools::g_form.day.wDay == 25);
+    Tools::RunToolHit(Tools::ToolHit::kBack, s);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.day.wDay == 25);
     Tools::OpenDatePicker();
+    CHECK(!Tools::g_form.pickingByKeys);   // no light on a day until the keys are used
+    Tools::MovePickerMonth(1);
+    CHECK(!Tools::g_form.pickingByKeys);
     Tools::FormKeyDown(VK_ESCAPE, false, false);   // one page at a time
     CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm);
     Tools::FormKeyDown(VK_ESCAPE, false, false);
@@ -376,8 +418,8 @@ void TabReachesTheMonthsButtons() {
     Tools::OpenDatePicker();
     const auto press = [](WPARAM key, bool shift = false) { Tools::FormKeyDown(key, false, shift); return Tools::g_form.KeysOn(); };
     CHECK(Tools::g_form.KeysOn() == kDayFirst);
-    for (const int id : {kBack, kMonthToday, kMonthNext, kDayFirst}) CHECK(press(VK_TAB) == id);   // this month there is none before
-    CHECK(press(VK_TAB, true) == kMonthNext);
+    for (const int id : {kBack, kMonthNext, kMonthToday, kDayFirst}) CHECK(press(VK_TAB) == id);   // this month there is none before
+    CHECK(press(VK_TAB, true) == kMonthToday && press(VK_TAB, true) == kMonthNext);
     const int month = Tools::g_form.picking.wMonth;
     press(VK_RETURN);
     CHECK(Tools::g_form.picking.wMonth == month % 12 + 1 && Tools::g_form.KeysOn() == kMonthNext);
@@ -385,7 +427,10 @@ void TabReachesTheMonthsButtons() {
     CHECK(press(VK_SPACE) == kMonthNext && Tools::g_form.picking.wMonth == month);   // it can't go further back
     // The arrows go along the buttons, and leave the day alone until the keys are on the days again.
     const int day = Tools::g_form.picking.wDay;
-    CHECK(press(VK_RIGHT) == kMonthNext && press(VK_LEFT) == kMonthToday && press(VK_LEFT) == kBack && press(VK_LEFT) == kBack && press(VK_UP) == kBack);
+    CHECK(press(VK_RIGHT) == kMonthNext && press(VK_LEFT) == kBack && press(VK_LEFT) == kBack && press(VK_UP) == kBack);
+    // Today is under them, beside the days.
+    CHECK(press(VK_TAB) == kMonthNext && press(VK_TAB) == kMonthToday && press(VK_LEFT) == kMonthToday && press(VK_UP) == kBack);
+    CHECK(press(VK_TAB) == kMonthNext && press(VK_TAB) == kMonthToday && press(VK_RIGHT) == kDayFirst && press(VK_TAB) == kBack);
     CHECK(press(VK_DOWN) == kDayFirst && Tools::g_form.picking.wDay == day);
     press(VK_TAB);
     press(VK_RETURN);
@@ -431,8 +476,8 @@ void TickingOffAReminder() {
     Sleep(static_cast<DWORD>(Tools::kTickSec * 1000.0) + 50);
     Tools::PollTools(s);
     CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].id == 1);
-    CHECK(Tools::DescribeDue(UnixNowSeconds() + 700, s) == L"In 12 min" && Tools::DescribeDue(UnixNowSeconds() - 5, s) == L"Now");
-    CHECK(Tools::DescribeDue(UnixNowSeconds() + 3590, s) == L"In 1 hour");
+    CHECK(Tools::DescribeWait(UnixNowSeconds() + 700) == L"In 12 min" && Tools::DescribeWait(UnixNowSeconds() - 5) == L"Now" && Tools::DescribeWait(UnixNowSeconds() + 3700).empty());
+    CHECK(Tools::DescribeWait(UnixNowSeconds() + 3590) == L"In 1 hour" && Tools::DescribeDueShort(UnixNowSeconds() + 3590, s) == L"In 1 hour" && !Tools::DescribeDue(UnixNowSeconds() + 700, s).starts_with(L"In"));
 }
 // "In 15 min" says so in the list as well.
 void SoonIsWhatItSays() {
@@ -441,10 +486,30 @@ void SoonIsWhatItSays() {
     for (const int which : {0, 1}) {
         Tools::OpenReminderForm(0, s);
         Tools::PickSoon(which);
-        const std::wstring due = Tools::DescribeDue(Tools::g_form.Due(), s);
+        const std::wstring due = Tools::DescribeWait(Tools::g_form.Due());
         CHECK(due == (which == 0 ? L"In 15 min" : L"In 1 hour") || LocalFromUnix(UnixNowSeconds()).wSecond == 0);
         Tools::CloseForm();
     }
+}
+// The pointer passing over the timer's pill leads to its page this once. What was open before is there the next time.
+void AVisitToTheTimerLeavesThePageAlone() {
+    using namespace Tools;
+    Settings s;
+    g_publishedSettings = std::make_shared<Settings>(s);
+    GoToTab(Tab::Control);
+    StartTimer(ToolMs(600000), L"");
+    for (const int before : {static_cast<int>(ToolPage::kGrid), static_cast<int>(ToolPage::kReminders)}) {
+        g_ui.page = before;
+        ShowLiveTool(s), ShowLiveTool(s);   // on it, off and on it again
+        CHECK(g_ui.page == ToolPage::kTimer);
+        SettleClosedPage();
+        CHECK(g_ui.page == before);
+    }
+    ShowLiveTool(s);
+    g_ui.page = ToolPage::kGrid;            // the user went on from there
+    SettleClosedPage();
+    CHECK(g_ui.page == ToolPage::kGrid);
+    ResetTimer();
 }
 // What was being written is there again after the island went somewhere else by itself. Closing the form drops it.
 void AnUnfinishedReminderIsKept() {
@@ -739,6 +804,22 @@ void TimerDigitsAreTheSameWidth() {
     }
 }
 
+// The font has cuts for small and large text. The Size setting counts in that, the scaling of the monitor doesn't.
+void TheFontGoesByTheSizeSetting() {
+    Microsoft::WRL::ComPtr<IDWriteFactory> dw;
+    DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw.GetAddressOf()));
+    IslandUI::Ui ui;
+    ui.dw = dw.Get();
+    const auto face = [&](float px, float size) {
+        ui.size = size;
+        wchar_t name[64] = {};
+        if (IDWriteTextFormat* font = ui.Font(px, DWRITE_FONT_WEIGHT_NORMAL)) font->GetFontFamilyName(name, 64);
+        return std::wstring(name);
+    };
+    CHECK(face(12, 1.0f) == IslandUI::kSmallFace && face(12, 1.25f) == IslandUI::kTextFace && face(12, 2.0f) == IslandUI::kDisplayFace);
+    CHECK(face(14, 1.0f) == IslandUI::kTextFace && face(14, 0.75f) == IslandUI::kSmallFace);
+}
+
 void AnAnimatedValueKnowsWhetherItWasOnScreen() {
     Animated a;
     double now = 100.0;
@@ -1009,6 +1090,7 @@ void TheCardsTickOncePerSecond() {
     CHECK(std::fabs(Tools::View::ToNextSecond(tools, now) - 0.101) < 1e-6);
 }
 int main() {
+    ATimerKeepsItsNameUnderTheDial();
     ATimeIsTypedKeyByKey();
     ANumberTakenOutComesBack();
     ADayFollowsTheTime();
@@ -1041,6 +1123,7 @@ int main() {
     TabReachesTheButtons();
     TickingOffAReminder();
     SoonIsWhatItSays();
+    AVisitToTheTimerLeavesThePageAlone();
     AnUnfinishedReminderIsKept();
     TheMusicStopsWithTheSong();
     ASleepyPlayerIsAskedAgain();
@@ -1052,6 +1135,7 @@ int main() {
     TheForecastSurvivesMidnight();
     TheCardsTickOncePerSecond();
     TimerDigitsAreTheSameWidth();
+    TheFontGoesByTheSizeSetting();
     std::printf(g_failures ? "%d check(s) failed\n" : "all tool tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

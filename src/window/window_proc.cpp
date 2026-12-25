@@ -1,14 +1,22 @@
 // The island's window: which message goes where.
 
-// Windows tells the window about plugging in, unplugging, each percent of charge and the energy saver.
+// Windows tells the window about plugging in, unplugging, each percent of charge, the energy saver and the display (0 off,
+// 1 on, 2 dimmed; over Remote Desktop it is about the screen there).
 void AskForPowerNews(HWND hwnd) {
-    for (const GUID* what : {&GUID_ACDC_POWER_SOURCE, &GUID_BATTERY_PERCENTAGE_REMAINING, &Alerts::kBatterySaverStatus, &Alerts::kEnergySaverStatus}) {
+    for (const GUID* what : {&GUID_ACDC_POWER_SOURCE, &GUID_BATTERY_PERCENTAGE_REMAINING, &Alerts::kBatterySaverStatus, &Alerts::kEnergySaverStatus, &GUID_SESSION_DISPLAY_STATUS}) {
         RegisterPowerSettingNotification(hwnd, what, DEVICE_NOTIFY_WINDOW_HANDLE);
     }
 }
 void PowerChanged(WPARAM what, LPARAM details) {
     if (what == PBT_POWERSETTINGCHANGE || what == PBT_APMPOWERSTATUSCHANGE) {
-        if (what == PBT_POWERSETTINGCHANGE && details) Alerts::BatteryWatch::Told(*reinterpret_cast<const POWERBROADCAST_SETTING*>(details));
+        if (what == PBT_POWERSETTINGCHANGE && details) {
+            const auto& news = *reinterpret_cast<const POWERBROADCAST_SETTING*>(details);
+            if (IsEqualGUID(news.PowerSetting, GUID_SESSION_DISPLAY_STATUS)) {
+                g_store.view.screenOff = news.DataLength > 0 && news.Data[0] == 0;
+                return RequestFrame();
+            }
+            Alerts::BatteryWatch::Told(news);
+        }
         LookAgain(kPower);
     } else if (what == PBT_APMRESUMEAUTOMATIC) {   // always sent; PBT_APMRESUMESUSPEND comes as well when somebody is there
         Weather::Woke();

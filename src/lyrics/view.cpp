@@ -15,19 +15,36 @@ struct CollapsedLyricLine {
 
 // One wrapped lyric line, and one scrolling lyric list: its line layouts and
 // its scroll and highlight state.
-struct LyricLayout { ComPtr<IDWriteTextLayout> layout; float height = 0.0f; UINT32 length = 0; };
+struct LyricLayout { ComPtr<IDWriteTextLayout> layout; float height = 0.0f; UINT32 length = 0; bool note = false; };   // note: the music note is drawn
 struct LyricList {
     // `scrollPos` counts in lines, or for lyrics without times in pixels.
     std::unordered_map<int, LyricLayout> layouts;
     std::wstring layoutsKey;
-    float scrollPos = 0.0f, animStartPos = 0.0f, animTargetPos = 0.0f;
-    double animStartTime = -1.0;
+    float scrollPos = 0.0f, scrollSpeed = 0.0f;
+    bool placed = false;   // it has been at a line of lyrics with times
     std::wstring track;
     int highlight = -1, prevHighlight = -1;
     double highlightAt = -1.0;
 };
 
 ScrollList g_plainScroll;   // of the lyrics without times in the open island, for the wheel. Window thread
+
+// Lyrics with times follow the song. The wheel looks further up or down, and a few seconds later they are back at the line that
+// is sung. Window thread.
+struct LyricsBrowse {
+    static constexpr double kStays = 3.0;
+    bool on = false;
+    float at = 0.0f;              // the line at the top, or between two
+    float first = 0.0f, last = 0.0f;   // the ends
+    bool turned = false;          // since the last frame
+    double until = 0.0;
+    bool By(float lines) {   // false: there is nothing to look at
+        if (last <= first) return false;
+        at = std::clamp(at + lines, first, last);
+        on = turned = true;
+        return true;
+    }
+} g_browse;
 
 // How a list is set: its type and margins, in design px. `anchor` is how far down the current line is.
 struct ListType { float scale = 1.0f, px = 0.0f, sidePad = 0.0f, anchor = 0.0f, fadeZone = 0.0f; };
@@ -72,7 +89,9 @@ class View {
 
     static constexpr float kPlainLine = 0.85f;
     static constexpr float kNextLines = 0.32f, kSungLines = 0.20f;   // beside the current line's 1
+    static constexpr float kBrowsed = 0.45f, kPointed = 0.70f;       // any line while the wheel looks around, and the one under the pointer
 
+    static constexpr int64_t kIntroMs = 2000;
     // The list as it is drawn in this frame.
     struct ListFrame {
         LyricList& list;
@@ -88,6 +107,9 @@ class View {
         float LineGap() const { return type.px * 0.41f * type.scale; }
         int Count() const { return static_cast<int>(state.lyrics->lines.size()); }
         const LyricsLine& Line(int i) const { return state.lyrics->lines[static_cast<size_t>(i)]; }
+        // -1 is the music before the first line, if there is enough of it.
+        int First() const { return Count() > 0 && Line(0).timeMs >= kIntroMs && !Line(0).text.empty() ? -1 : 0; }
+        bool IsNote(int i) const { return i < 0 || Line(i).text.empty(); }
         // A line that leaves at the top fades as a whole. The bottom edge fades pixel by pixel, by the mask.
         float Seen(float top, float bottom) const {
             if (bottom < rect.top || top > rect.bottom) return 0.0f;
@@ -96,9 +118,9 @@ class View {
     };
 
     // Each line is laid out once, until the song, the width or the font changes.
-    void KeepLayouts(const ListFrame& f, const std::wstring& family) {
-        std::wstring key = std::format(L"{}|{}|{}|{}|{}", f.state.lyrics->matchedArtist, f.state.lyrics->matchedTitle, static_cast<int>((f.Right() - f.Left()) * 4.0f),
-                                       static_cast<int>(f.type.px * f.type.scale * 10.0f), family);
+    void KeepLayouts(const ListFrame& f, const IslandUI::Ui& ui) {
+        std::wstring key = std::format(L"{}|{}|{}|{}|{}|{}", f.state.lyrics->matchedArtist, f.state.lyrics->matchedTitle, static_cast<int>((f.Right() - f.Left()) * 4.0f),
+                                       static_cast<int>(f.type.px * f.type.scale * 10.0f), ui.size, ui.family);
         if (key == f.list.layoutsKey) return;
         f.list.layouts.clear();
         f.list.layoutsKey = std::move(key);
@@ -107,7 +129,8 @@ class View {
         auto [at, isNew] = f.list.layouts.try_emplace(i);
         LyricLayout& line = at->second;
         if (!isNew) return line;
-        const std::wstring text = f.Line(i).text.empty() ? L" " : f.Line(i).text;   // the note is drawn over it
+        line.note = f.IsNote(i);
+        const std::wstring text = line.note ? L" " : f.Line(i).text;   // the note is drawn over it
         if (FAILED(core_.dwriteFactory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), f.format, f.Right() - f.Left(), 2000.0f, &line.layout))) return line;
         line.layout->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
         line.layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
@@ -121,16 +144,17 @@ class View {
         if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::White(opacity))) TextCache::DrawLayout(core_.target_.Get(), {f.Left(), top}, line.layout.Get(), b);
     }
     // Its left edge lines up with the text's.
-    void DrawNoteLine(const ListFrame& f, const LyricLayout& line, float top, float opacity) {
-        const float px = f.type.px * f.type.scale;
-        DrawNote({f.Left() + px * 0.40f, top + line.height * 0.5f}, px, opacity);
+    void DrawNoteLine(const ListFrame& f, const LyricLayout& line, float top, float opacity) { DrawNoteAt(f.Left(), f.type, line, top, opacity); }
+    void DrawNoteAt(float left, const ListType& type, const LyricLayout& line, float top, float opacity) {
+        const float px = type.px * type.scale;
+        DrawNote({left + px * 0.40f, top + line.height * 0.5f}, px, opacity);
     }
 
     void DrawLyricList(LyricList& list, const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now, const ListType& type, bool snap) {
         IslandUI::Ui& ui = core_.IslandUiFor(settings, type.scale);
         const ListFrame f{list, state, settings, rect, type, ui.Font(type.px, DWRITE_FONT_WEIGHT_SEMI_BOLD), now};
         if (!f.format || !core_.dwriteFactory_) return;
-        KeepLayouts(f, ui.family);
+        KeepLayouts(f, ui);
 
         // Down to nothing at the bottom, so a long line that comes up dissolves instead of running into what is under the list.
         const float bottomFade = std::max(type.fadeZone, 24.0f) * type.scale;
@@ -161,7 +185,8 @@ class View {
     }
     void DrawPlainLines(const ListFrame& f) {
         f.list.highlight = -1;
-        f.list.animStartTime = -1.0;   // the next ones with times start at their line
+        f.list.placed = false;   // the next ones with times start at their line
+        g_browse = {};
         float top = f.rect.top + std::min(20.0f, f.type.anchor) * f.type.scale - f.list.scrollPos;
         for (int i = 0; i < f.Count() && top < f.rect.bottom; ++i) {
             const LyricLayout& line = LayoutOf(f, i);
@@ -173,45 +198,53 @@ class View {
         }
     }
 
-    // Scrolls to the current line on a spring as its light goes over to it. Returns how far that is, from 0 to 1.
+    // Scrolls to the current line, or to where the wheel looks, as the light goes over to the current one. Returns how far that
+    // is, from 0 to 1.
     static float StepScroll(const ListFrame& f, int current, bool snap) {
-        constexpr double kScrollSec = 1.1, kLightSec = 0.45;
+        constexpr float kLightSec = 0.45f;
         LyricList& s = f.list;
+        LyricsBrowse& b = g_browse;
         const std::wstring track = f.state.lyrics->matchedArtist + L"|" + f.state.lyrics->matchedTitle;
-        if (track != s.track || s.animStartTime < 0.0 || snap) {   // just come on screen: there already
-            s.scrollPos = s.animStartPos = s.animTargetPos = static_cast<float>(current);
-            s.animStartTime = f.now;
+        const bool fresh = track != s.track || !s.placed || snap;   // just come on screen: there already
+        b.first = static_cast<float>(f.First()), b.last = static_cast<float>(f.Count() - 1);
+        if (std::exchange(b.turned, false)) b.until = f.now + LyricsBrowse::kStays;
+        if (fresh || f.now >= b.until) b.on = false;
+        if (b.on) DrawAgainAt(b.until);
+        else b.at = static_cast<float>(current);
+        SpringFloat scroll(s.scrollPos);
+        scroll.velocity = s.scrollSpeed;
+        if (fresh || ReduceMotion()) scroll = b.at;
+        else if (scroll.Step(b.at, g_frame.dt, LyricsMotion::kResponse, LyricsMotion::kDamping, 0.001f)) KeepAnimating();
+        s.scrollPos = scroll.value, s.scrollSpeed = scroll.velocity;
+        if (fresh) {
+            s.placed = true;
             s.track = track;
             s.highlight = s.prevHighlight = current;
-            s.highlightAt = f.now - kLightSec;
-        } else {
-            if (static_cast<float>(current) != s.animTargetPos) {
-                s.animStartPos = s.scrollPos;
-                s.animTargetPos = static_cast<float>(current);
-                s.animStartTime = s.highlightAt = f.now;
-                s.prevHighlight = std::exchange(s.highlight, current);
-            }
-            const double since = f.now - s.animStartTime;
-            const float way = since >= kScrollSec ? 1.0f : SpringCurve(static_cast<float>(since), LyricsMotion::kResponse, LyricsMotion::kDamping);
-            s.scrollPos = s.animStartPos + (s.animTargetPos - s.animStartPos) * way;
-            if (since < kScrollSec) KeepAnimating();
+            s.highlightAt = -10.0;
+        } else if (current != s.highlight) {
+            s.prevHighlight = std::exchange(s.highlight, current);
+            s.highlightAt = f.now;
         }
-        const float lit = SmoothStep01(static_cast<float>((f.now - s.highlightAt) / kLightSec));
+        const float lit = SmoothStep01(MotionSince(s.highlightAt, f.now) / kLightSec);
         if (lit < 1.0f) KeepAnimating();
         return lit;
     }
     void DrawTimedLines(const ListFrame& f, bool snap) {
         const int64_t posMs = LyricsPositionMs(f.state);
-        const int current = std::max(0, LyricLineAt(f.state.lyrics->lines, posMs)), count = f.Count();
+        const int count = f.Count(), before = f.First(), current = std::max(before, LyricLineAt(f.state.lyrics->lines, posMs));
         if (count == 0) return;
-        const float lit = StepScroll(f, current, snap);
+        const bool sameSong = f.list.placed && f.list.track == f.state.lyrics->matchedArtist + L"|" + f.state.lyrics->matchedTitle;
+        if (!sameSong) lineHover_.clear();
+        const float lit = StepScroll(f, current, snap), browsed = Clamp(browsing_.To(g_browse.on ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
+        core_.AddHit(HitKind::LyricsList, 0, f.rect);
 
-        const int first = std::clamp(static_cast<int>(std::floor(f.list.scrollPos)), 0, count - 1);
+        const int first = std::clamp(static_cast<int>(std::floor(f.list.scrollPos)), before, count - 1);
         const float past = Clamp(f.list.scrollPos - static_cast<float>(first), 0.0f, 1.0f);
         const float start = f.rect.top + f.type.anchor * f.type.scale - past * (LayoutOf(f, first).height + f.LineGap());
-        ForEachLine(f.rect, first, start, f.LineGap(), [&](int i) { return i < count ? &LayoutOf(f, i) : nullptr; }, [&](int i, float top) {
+        ForEachLine(f.rect, first, start, f.LineGap(), [&](int i) { return i >= before && i < count ? &LayoutOf(f, i) : nullptr; }, [&](int i, float top) {
             const float light = i == f.list.highlight ? lit : i == f.list.prevHighlight ? 1.0f - lit : 0.0f;
-            DrawTimedLine(f, i, top, i < current ? kSungLines : kNextLines, light, posMs);
+            const float rest = i < current ? kSungLines : kNextLines;
+            DrawTimedLine(f, i, top, rest + (kBrowsed - rest) * browsed, light, posMs);
         });
     }
     // Every line that shows in `rect`, when the top of line `first` is at `start`.
@@ -225,7 +258,7 @@ class View {
             top += line->height + gap;
         }
         top = start;
-        for (int i = first - 1; i >= 0; --i) {
+        for (int i = first - 1;; --i) {
             const LyricLayout* line = layoutAt(i);
             if (!line) break;
             top -= line->height + gap;
@@ -239,11 +272,12 @@ class View {
         const float seen = line.layout ? f.Seen(top, top + line.height) : 0.0f;
         if (seen <= 0.01f) return;
         // A click goes there in the song.
-        if (seen > 0.35f && f.Line(i).timeMs >= 0 && f.state.media->CanSeek()) {
+        if (seen > 0.35f && i >= 0 && f.Line(i).timeMs >= 0 && f.state.media->CanSeek()) {
             core_.AddHit(HitKind::LyricLine, i, D2D1::RectF(f.Left(), top - f.LineGap() * 0.5f, f.Right(), top + line.height + f.LineGap() * 0.5f));
         }
+        rest += (std::max(rest, kPointed) - rest) * PointerMotion::Hover(lineHover_[i], i >= 0 && g_store.pointer.Hovered(HitKind::LyricLine) == i);
         const float opacity = (rest + (1.0f - rest) * light) * seen;
-        if (f.Line(i).text.empty()) return DrawNoteLine(f, line, top, opacity);
+        if (line.note) return DrawNoteLine(f, line, top, opacity);
         if (!f.settings.karaokeLyrics || i != f.list.highlight) return DrawLine(f, line, top, opacity);
         DrawLine(f, line, top, (rest + (0.38f - rest) * light) * seen);
         DrawSungPart(f, line, top, light * seen, Clamp(Sung(f.state, i).Gliding(posMs), 0.0, static_cast<double>(line.length)));
@@ -348,7 +382,7 @@ class View {
         const RenderCore::Fade swapFade(core_, swapIn);
         const Transformed swapMoved(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, loading ? 0.0f : swapDy));   // the spinner grows in place
         if (loading && !ReduceMotion()) {
-            DrawSpinner(msg, 1.0f, swapIn, now);
+            DrawSpinner(core_, msg, 1.0f, swapIn, now);
             lyricsPaneSwap_.curKind = 2;
             lyricsPaneSwap_.spinnerRect = msg;
             lyricsPaneSwap_.spinner = swapIn;
@@ -435,7 +469,7 @@ class View {
         ChangePillLine(state, line, format, now);
         if (!collapsedLyricCur_.layout) return;
 
-        const float since = static_cast<float>(now - collapsedLyricAnimStart_);
+        const float since = MotionSince(collapsedLyricAnimStart_, now);
         const PillChange change = since >= 1.1f ? PillChange{} : PillChangeAt(std::max(since, 0.0f));
         if (since < 1.1f) KeepAnimating();
         alpha *= collapsedLyricPlayMix_.To(state.media->playing.Shown() ? 1.0f : 0.5f, 0.4f);   // paused it stays put, muted
@@ -463,7 +497,7 @@ class View {
         if (line == collapsedLyricIdx_ && text == collapsedLyricCur_.text && media.title == collapsedLyricTitle_ && media.artist == collapsedLyricArtist_) return;
         const bool first = collapsedLyricIdx_ == -2 || !here;   // it was away, so there is nothing to come from
         collapsedLyricPrev_ = first ? CollapsedLyricLine{} : std::move(collapsedLyricCur_);
-        collapsedLyricAnimStart_ = first ? now - 10.0 : now;
+        collapsedLyricAnimStart_ = first ? now - 100.0 : now;
         collapsedLyricTitle_ = media.title;
         collapsedLyricArtist_ = media.artist;
         collapsedLyricIdx_ = line;
@@ -569,7 +603,7 @@ class View {
         KeepAnimating();
         const auto left = [now](double since) { return 1.0f - SmoothStep01(MotionSince(since, now) / 0.26f); };
         const float outA = left(sw.prevAt);
-        const float outDy = Shift(-8.0f) * SmoothStep01(MotionSince(sw.prevAt, now) / 0.36f);
+        const float outDy = Shift(-8.0f) * SpringCurve(MotionSince(sw.prevAt, now), 0.40f, 1.0f);
         if (outA > 0.0f) {
             if (sw.prevKind == 0) {
                 DrawFrozenLyricsList(sw.prevList, sw.prevLook, outA, outDy);
@@ -582,22 +616,9 @@ class View {
                 IslandUI::Text(ui, sw.prevMsg, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, r, c, DWRITE_TEXT_ALIGNMENT_CENTER);
             }
         }
-        if (const float much = sw.prevSpinner * left(sw.spinnerAt); much > 0.0f) DrawSpinner(sw.spinnerRect, much, much, now);
+        if (const float much = sw.prevSpinner * left(sw.spinnerAt); much > 0.0f) DrawSpinner(core_, sw.spinnerRect, much, much, now);
         dy = 12.0f * (1.0f - SpringCurve(std::max(0.0f, el - 0.08f), 0.55f, 1.0f));
         return SmoothStep01((el - 0.10f) / 0.35f);
-    }
-
-    // Fluent's progress ring: an arc that grows to half the circle and shrinks again while it goes round. It goes by the
-    // clock alone, so it turns on evenly while it comes and goes. `much`: how much of it there is, 0..1.
-    void DrawSpinner(D2D1_RECT_F rect, float alpha, float much, double now) {
-        constexpr double kRound = 2.0;
-        constexpr float kRadius = 11.0f, kStroke = 3.0f, kTurns = 2.5f, kLongest = 0.5f, kShortest = 0.04f;
-        const float t = static_cast<float>(std::fmod(now, kRound) / kRound);
-        const float head = kLongest * SmoothStep01(t * 2.0f), tail = kLongest * SmoothStep01(t * 2.0f - 1.0f);
-        const float size = 0.7f + 0.3f * much;
-        core_.DrawArc(D2D1::Point2F((rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f), kRadius * size, kStroke * size,
-                      kTurns * t + tail, head - tail + kShortest, IslandUI::White(Ink::kPrimary * alpha));
-        KeepAnimating();
     }
 
     void NoteLyricsMessage(LyricsSwap& sw, const std::wstring& msg, D2D1_COLOR_F color, D2D1_RECT_F rect) {
@@ -615,7 +636,7 @@ class View {
             const auto at = list.layouts.find(i);
             return at != list.layouts.end() && at->second.layout ? &at->second : nullptr;
         };
-        const int first = look.plain ? 0 : std::max(0, static_cast<int>(std::floor(list.scrollPos)));
+        const int first = look.plain ? 0 : static_cast<int>(std::floor(list.scrollPos));
         const LyricLayout* top = layoutAt(first);
         if (!top) return;
         const float past = Clamp(list.scrollPos - static_cast<float>(first), 0.0f, 1.0f);
@@ -627,7 +648,8 @@ class View {
             const float seen = SmoothStep01((middle - rect.top) / fadeZone) * SmoothStep01((rect.bottom - middle) / fadeZone);
             const float bright = look.plain ? kPlainLine : i == list.highlight ? 1.0f : i < list.highlight ? kSungLines : kNextLines;
             if (bright * seen <= 0.01f) return;
-            if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::White(bright * seen * alpha)))
+            if (line.note) DrawNoteAt(rect.left + look.type.sidePad * scale, look.type, line, y, bright * seen * alpha);
+            else if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::White(bright * seen * alpha)))
                 TextCache::DrawLayout(core_.target_.Get(), {rect.left + look.type.sidePad * scale, y}, line.layout.Get(), b);
         });
         core_.target_->PopAxisAlignedClip();
@@ -652,6 +674,8 @@ class View {
     Animated collapsedLyricPlayMix_{1.0f};  // 1 playing, kPausedLevel paused
     Presence immSeen_;
     LyricList lyricsPane_;   // the lyrics pane beside the player
+    std::unordered_map<int, Animated> lineHover_;
+    Animated browsing_;      // 1 while the wheel looks around
     RenderCore::LinearGradientSlot lyricWipe_;   // the soft edge of the sing-along
 };
 

@@ -83,15 +83,6 @@ void ALongTitleScrollsGently() {
     Pin(true);
     OnWindow([] { GoToTab(Tab::Media); });
     PlaySong(L"A Song", false);
-    Sleep(4000);
-    CHECK(Settles());
-    Pin(false);
-    CHECK(Settles());
-    Change([](Settings& s) { s.mediaPillClock = true; });   // the clock comes with a movement, and then all is still
-    CHECK(Frames(0.4) > 10 && Settles());
-    Change([](Settings& s) { s.mediaPillClock = false; });
-    CHECK(Frames(0.4) > 10 && Settles());
-    Pin(true);
     Sleep(4000);   // the page dots go
     CHECK(Settles());
     PlaySong(L"A title that is much too long for the room there is beside the cover of the open player", false);
@@ -103,6 +94,14 @@ void ALongTitleScrollsGently() {
     const int frames = Frames(2.0);
     CHECK(frames > 20 && frames < 2 * (s_hz < 120 ? s_hz : 90) + 10);
     Pin(false);
+}
+void TheClockComesToAPausedSong() {
+    PlaySong(L"A Song", false);
+    CHECK(Settles());
+    Change([](Settings& s) { s.mediaPillClock = true; });   // the clock comes with a movement, and then all is still
+    CHECK(Frames(0.4) > 10 && Settles());
+    Change([](Settings& s) { s.mediaPillClock = false; });
+    CHECK(Frames(0.4) > 10 && Settles());
 }
 // The waveform on the closed island is there for hours.
 void TheSmallWaveformIsCheap() {
@@ -118,6 +117,9 @@ void OnlyWhatShowsTicks() {
     Settles();
     CHECK(Frames(3.0) <= 1);
     Change([](Settings& s) { s.secondsExpanded = false; });
+    CHECK(Settles());
+}
+void AnOpenTimerTicksUntilItIsPaused() {
     OnWindow([] { GoToTab(Tab::Control); Tools::StartTimer(Tools::ToolMs(600000), L""); });
     Pin(true);
     Sleep(4500);
@@ -202,13 +204,17 @@ void ClocksTickOnTime() {
     const int timer = Frames(3.0);
     CHECK(timer >= 2 && timer <= 8);
     OnWindow([] { Tools::ResetTimer(); });
-    Settles();
+    CHECK(Settles());
+}
+void AStopwatchTicksOnTime() {
     OnWindow([] { Tools::ToggleStopwatch(); });   // with its hundredths, but no more pictures than those need
     Sleep(1500);
     const int stopwatch = Frames(1.0);
     CHECK(stopwatch >= 12 && stopwatch <= 45);
     OnWindow([] { Tools::ClearStopwatch(); });
-    Settles();
+    CHECK(Settles());
+}
+void SecondsTickOnTime() {
     Change([](Settings& s) { s.secondsCollapsed = true; });
     Frames(1.5);
     const int clock = Frames(3.0);
@@ -231,6 +237,69 @@ void HiddenItSleepsAndATimerStillRings() {
     CHECK(Settles());
 }
 
+// An alert that waits for an answer doesn't open, so the stopwatch beside it stays while it is pointed at. An open island has it step aside.
+void TheStopwatchStaysBesideAnAlert() {
+    static float s_split;
+    static bool s_open;
+    const auto beside = [] { return OnWindow([] { s_split = g_onIsland.split, s_open = g_pillClientRect.bottom - g_pillClientRect.top > 150.0f; }), s_split > 0.0f; };
+    OnWindow([] { Tools::ToggleStopwatch(), Tools::StartTimer(Tools::ToolMs(300), L""); });
+    CHECK(Within(3.0, [&] { return beside() && [] { static bool s_rings; OnWindow([] { s_rings = g_onIsland.kinds.front() == IslandKind::ToolAlert; }); return s_rings; }(); }));
+    Sleep(800);
+    OnWindow([] {
+        POINT at{static_cast<LONG>(g_pillClientRect.left) + 60, static_cast<LONG>(g_pillClientRect.top + g_pillClientRect.bottom) / 2};
+        ClientToScreen(g_hwnd, &at);
+        g_pretendPointer = at;
+    });
+    for (int i = 0; i < 15; ++i) {
+        Sleep(100);
+        CHECK(beside());
+    }
+    OnWindow([] { ToolsNow().alerts.clear(); });
+    Sleep(500);
+    CHECK(beside());
+    // Away and back, now that the alert is answered: the island opens.
+    static POINT s_at;
+    OnWindow([] { s_at = std::exchange(*g_pretendPointer, POINT{-5000, -5000}); });
+    Sleep(1000);
+    OnWindow([] { g_pretendPointer = s_at; });
+    CHECK(Within(3.0, [&] { return !beside() && s_open; }));
+    OnWindow([] { g_pretendPointer = POINT{-5000, -5000}, Tools::ClearStopwatch(); });
+    CHECK(Within(3.0, [&] { return beside(), !s_open; }));
+    OnWindow([] { g_pretendPointer.reset(); });
+}
+
+// Windows says that the display went off or came back.
+void TurnScreen(BYTE on) {
+    POWERBROADCAST_SETTING news = {.PowerSetting = GUID_SESSION_DISPLAY_STATUS, .DataLength = sizeof(DWORD)};
+    news.Data[0] = on;
+    SendMessageW(g_hwnd, WM_POWERBROADCAST, PBT_POWERSETTINGCHANGE, reinterpret_cast<LPARAM>(&news));
+}
+// The display is off: the music draws nothing, and a timer still rings.
+void WithTheScreenOffItSleeps() {
+    PlaySong(L"A Song", true);
+    Pin(true);
+    CHECK(Frames(0.5) > 10);
+    OnWindow([] { g_pretendInput = 1; });
+    TurnScreen(0);
+    Sleep(100);
+    CHECK(Frames(1.0) == 0 && BehindFullScreen());
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(500), L""); });
+    Sleep(900);
+    static bool s_rang;
+    OnWindow([] { s_rang = !ToolsNow().alerts.empty(); });
+    CHECK(s_rang && Frames(0.5) == 0);
+    TurnScreen(1);
+    CHECK(Frames(0.5) > 10 && !BehindFullScreen());
+    // Windows never says that it is back on, but a key was pressed.
+    TurnScreen(0);
+    Sleep(100);
+    CHECK(Frames(0.5) == 0);
+    OnWindow([] { g_pretendInput = 2; });   // the message wakes it, or else it looks within ten seconds
+    CHECK(Within(1.0, [] { return !BehindFullScreen(); }) && Frames(0.5) > 10);
+    OnWindow([] { g_pretendInput.reset(), ToolsNow().alerts.clear(); });
+    Pin(false);
+}
+
 void CapsLockStaysOutOfGames() {
     Change([](Settings& s) { s.capsLock = true; });
     static bool s_wanted, s_inGame;
@@ -244,7 +313,7 @@ void CapsLockStaysOutOfGames() {
 }
 
 // The pointer was on the menu, not on the island: it waits a few seconds for it, then closes.
-void ShowLyricsKeepsItOpenForAWhile() {
+void ShowLyricsKeepsItOpenForAWhile(bool onHover) {
     static bool s_open;
     const auto open = [] {
         OnWindow([] { s_open = g_pillClientRect.bottom - g_pillClientRect.top > 150.0f; });
@@ -256,15 +325,13 @@ void ShowLyricsKeepsItOpenForAWhile() {
     poll.tick = GetTickCount64();
     PostEvent(std::move(poll));
     CHECK(Settles() && !open());
-    for (const bool onHover : {true, false}) {
-        Change([&](Settings& s) { s.expandOnHover = onHover; });
-        OnWindow([] { Media::MediaMenuItems(false).front().run(); });
-        Sleep(2500);
-        CHECK(open());
-        Sleep(4500);
-        CHECK(!open());
-        OnWindow([] { CHECK(!g_store.view.clickExpanded); });
-    }
+    Change([&](Settings& s) { s.expandOnHover = onHover; });
+    OnWindow([] { Media::MediaMenuItems(false).front().run(); });
+    Sleep(2500);
+    CHECK(open());
+    Sleep(4500);
+    CHECK(!open());
+    OnWindow([] { CHECK(!g_store.view.clickExpanded); });
 }
 
 // A window over the island. Another app's is made by this test, started once more with `--cover=` and its place.
@@ -496,7 +563,166 @@ void AnAlertComesUpOverAFullScreenApp() {
     g_pretendFront = nullptr;
 }
 
+// A timer goes off behind a full-screen app while the display is off: it is there once that is back on.
+void WhatRangWithTheScreenOffShowsAfterwards() {
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    CHECK(game.window && Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
+    OnWindow([] { g_pretendInput = 1; });
+    TurnScreen(0);
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(300), L""); });
+    Sleep(900);
+    static bool s_rang;
+    OnWindow([] { s_rang = !ToolsNow().alerts.empty(); });
+    CHECK(s_rang && !IsWindowVisible(g_hwnd));
+    TurnScreen(1);
+    CHECK(Within(1.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
+    OnWindow([] { Tools::AnswerToolAlert(false, *CurrentSettings()); });
+    CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));   // answered, it makes way again
+    // Hidden by hand it stays hidden, and the alert waits.
+    OnWindow([] { g_store.view.manuallyHidden = true; });
+    TurnScreen(0);
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(300), L""); });
+    Sleep(900);
+    TurnScreen(1);
+    CHECK(!Within(0.6, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
+    OnWindow([] { g_store.view.manuallyHidden = false, g_pretendInput.reset(), ToolsNow().alerts.clear(); });
+    g_pretendFront = nullptr;
+}
+// The closed pill reached further than the open island. A pointer there keeps it open, but what it clicks is the app below.
+void BesideTheIslandClicksGoThrough() {
+    static float s_left, s_right, s_top, s_bottom;
+    static bool s_through;
+    const auto look = [] {
+        OnWindow([] {
+            const PillClientRect& p = g_pillClientRect;
+            s_left = p.left, s_right = p.right, s_top = p.top, s_bottom = p.bottom;
+            s_through = (GetWindowLongPtrW(g_hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) != 0;
+        });
+        return s_bottom - s_top > 150.0f;
+    };
+    const auto point = [](float x, float y) {
+        static POINT s_at;
+        s_at = {static_cast<LONG>(x), static_cast<LONG>(y)};
+        OnWindow([] {
+            ClientToScreen(g_hwnd, &s_at);
+            g_pretendPointer = s_at;
+        });
+    };
+    Change([](Settings& s) { s.dateInPill = PillDate::After, s.pillDateFormat = L"dddd dddd dddd, dd MMMM yyyy yyyy yyyy yyyy yyyy"; });
+    Sleep(300);
+    CHECK(Settles() && !look());
+    const float x = s_right - 8.0f, y = (s_top + s_bottom) * 0.5f;
+    point(x, y);
+    CHECK(Within(3.0, look));
+    Settles();
+    CHECK(look() && s_right < x - 4.0f);   // it is beside the island now, which stays open
+    CHECK(s_through);
+    point((s_left + s_right) * 0.5f, y);
+    CHECK(Within(1.0, [&] { return look() && !s_through; }));
+    point(x, y);
+    CHECK(Within(1.0, [&] { return look() && s_through; }));
+    point(-5000.0f, -5000.0f);
+    CHECK(Within(3.0, [&] { return !look(); }));
+    OnWindow([] { g_pretendPointer.reset(); });
+}
+
+// To another screen it doesn't jump: it shrinks away on the one and grows on the other. Called back on the way, it stays.
+void ItShrinksAwayToMoveToAnotherScreen() {
+    const auto put = [](int target) {
+        Change([=](Settings& s) { s.targetMonitor = target; });
+        LookAgain(kMonitors);
+    };
+    struct Seen { int screen; float width; };
+    static Seen s_seen;
+    const auto look = [] {
+        OnWindow([] { s_seen = {g_islandOn == PretendScreen(1) ? 1 : g_islandOn == PretendScreen(2) ? 2 : 0, g_pillClientRect.valid ? g_pillClientRect.right - g_pillClientRect.left : 0.0f}; });
+        return s_seen;
+    };
+    OnWindow([] { g_pretendTwoScreens = true; });
+    put(1);
+    CHECK(Within(3.0, [&] { return look().screen == 1; }) && Settles());
+    const float rest = look().width;
+    RECT before{}, after{};
+    GetWindowRect(g_hwnd, &before);
+    CHECK(rest > 50.0f);
+    put(2);
+    Seen last{1, rest}, first{};
+    for (const double until = NowSeconds() + 3.0; NowSeconds() < until && !first.screen; Sleep(5)) {
+        if (const Seen now = look(); now.screen == 1) last = now;
+        else first = now;
+    }
+    CHECK(first.screen == 2 && last.width < rest * 0.5f && first.width < rest * 0.5f);
+    CHECK(Settles() && std::fabs(look().width - rest) < 1.0f);
+    GetWindowRect(g_hwnd, &after);
+    CHECK(after.left - before.left > 300);
+    // Picked in the menu, it goes the same way, and stays there whatever else is set.
+    static size_t s_row;
+    const auto pick = [](size_t row) { s_row = row; OnWindow([] { ShowOnItem(NamedScreens()).sub[s_row].run(); }); };
+    pick(3);
+    CHECK(Within(3.0, [&] { return look().screen == 1; }) && Settles());
+    pick(4);
+    CHECK(Within(3.0, [&] { return look().screen == 2; }) && Settles());
+    Change([](Settings& s) { s.showOn.clear(); });
+
+    put(1);
+    Sleep(60);
+    put(2);
+    bool stayed = true;
+    for (int i = 0; i < 60; ++i, Sleep(10)) stayed &= look().screen == 2;
+    CHECK(stayed && Settles() && std::fabs(look().width - rest) < 1.0f);
+    OnWindow([] { g_pretendTwoScreens = false; });
+    put(0);
+    CHECK(Within(3.0, [&] { return look().screen == 0; }) && Settles());
+}
+// Hidden for a full-screen app, it comes back on a screen where there is none.
+void ItComesBackOnAFreeScreen() {
+    const auto put = [](int target) {
+        Change([=](Settings& s) { s.targetMonitor = target; });
+        LookAgain(kMonitors);
+    };
+    static bool s_second;
+    const auto onSecond = [] {
+        OnWindow([] { s_second = g_islandOn == PretendScreen(2); });
+        return s_second;
+    };
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
+    OnWindow([] { g_pretendTwoScreens = true; });
+    put(2);
+    CHECK(Within(7.0, [&] { return IsWindowVisible(g_hwnd) && onSecond(); }));   // it looks every five seconds
+    g_pretendFront = nullptr;
+    OnWindow([] { g_pretendTwoScreens = false; });
+    put(0);
+    CHECK(Settles());
+}
+
 // The graphics can go away, as when a driver is updated. Everything is made again, and nothing keeps the old ones.
+// At rest, and picked in the menu rather than in the settings: the pointer goes to the other screen, and the island with it.
+void FollowingThePointerItGoesAlong() {
+    static int s_x, s_on;
+    const auto point = [](int screen) {
+        s_x = screen;
+        OnWindow([] {
+            MONITORINFO info;
+            ScreenOf(PretendScreen(s_x), info);
+            g_pretendPointer = POINT{(info.rcWork.left + info.rcWork.right) / 2, info.rcWork.top + 200};
+        });
+    };
+    const auto on = [] { OnWindow([] { s_on = g_islandOn == PretendScreen(1) ? 1 : g_islandOn == PretendScreen(2) ? 2 : 0; }); return s_on; };
+    OnWindow([] { g_pretendTwoScreens = true; });
+    point(1);
+    OnWindow([] { ShowOnItem(NamedScreens()).sub[1].run(); });
+    CHECK(Within(3.0, [&] { return on() == 1; }) && Settles());
+    point(2);
+    CHECK(Within(3.0, [&] { return on() == 2; }) && Settles());
+    point(1);
+    CHECK(Within(3.0, [&] { return on() == 1; }) && Settles());
+}
+
 void TheGraphicsCanBeMadeAgain() {
     Pin(true);
     Media::Polled poll;
@@ -590,9 +816,11 @@ int main() {
     CHECK(Settles());
     // Each in a run of its own (see PARTS in build.py), since they mostly wait.
     constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
-                                    HiddenItSleepsAndATimerStillRings, ShowLyricsKeepsItOpenForAWhile, TwoQuickChangesAreTwoFrames,
+                                    HiddenItSleepsAndATimerStillRings, [] { ShowLyricsKeepsItOpenForAWhile(true); }, TwoQuickChangesAreTwoFrames,
                                     WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick,
-                                    ALongTitleScrollsGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed};
+                                    ALongTitleScrollsGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
+                                    AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
+                                    WhatRangWithTheScreenOffShowsAfterwards, BesideTheIslandClicksGoThrough};
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();
     }

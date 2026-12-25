@@ -51,7 +51,7 @@ class View {
 
         // One that is fading out is drawn from an older state, beside the one that takes its place.
         const float since = n.shownAt < noteShownAt_ ? 10.0f : StepNote(n);
-        const float gone = SmoothStep01(since / 0.14f), come = SmoothStep01((since - 0.10f) / 0.24f);
+        const TextTurn turn = TextTurn::At(since, 15.0f);
 
         // Folded stack: the count in a red badge on the icon's corner. It pops as the count goes up.
         if (n.count > 1) {
@@ -85,8 +85,8 @@ class View {
             IslandUI::Text(ui, w.title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(tx, top, right - kStampW - 6.0f, top + 20.0f), IslandUI::White(alpha));
             if (!w.body.empty()) IslandUI::Text(ui, w.body, 14, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(tx, cy + 1.0f + dy, right, cy + 20.0f + dy), SystemColor::A(SystemColor::kSecondaryLabel, alpha));
         };
-        words(wordsBefore_, 1.0f - gone, 0.0f);
-        words(now, come, Shift(3.0f) * (1.0f - come));
+        words(wordsBefore_, turn.goneAlpha, turn.goneDy);
+        words(now, turn.alpha, turn.dy);
     }
     // The two lines of a notification.
     struct Words {
@@ -124,7 +124,7 @@ class View {
         const float cy = (rect.top + rect.bottom) * 0.5f;
         const float appear = SmoothStep01(Clamp(age / 0.16f, 0.0f, 1.0f));
         const float pop = 0.55f + 0.45f * SpringCurve(age, Springs::kPop);
-        core_.glyphs_.FillTransportGlyph(outputPillGlyph_.Get(), D2D1::Point2F(rect.left + 26.0f, cy), pop, 0.96f * appear);
+        core_.glyphs_.FillTransportGlyph(outputPillGlyph_.Get(), D2D1::Point2F(rect.left + 26.0f, cy), pop, Ink::kPill * appear);
 
         const float st = age - 0.08f;
         const float textAlpha = SmoothStep01(Clamp(st / 0.20f, 0.0f, 1.0f));
@@ -222,9 +222,9 @@ class View {
                 const SvgPath p = ParseSvgPath(FluentGlyphs::kBluetooth);
                 bluetoothGlyph_ = core_.glyphs_.EmitSvgGlyph(p.cmds.data(), p.cmds.size(), p.cx, p.cy, 0.30f, 0.0f);
             }
-            core_.glyphs_.FillTransportGlyph(bluetoothGlyph_.Get(), gc, pop, 0.96f * appear);
+            core_.glyphs_.FillTransportGlyph(bluetoothGlyph_.Get(), gc, pop, Ink::kPill * appear);
         } else {
-            core_.glyphs_.DrawIcon(FluentGlyphs::kUsb, gc, 23.0f * pop, IslandUI::White(0.96f * appear));
+            core_.glyphs_.DrawIcon(FluentGlyphs::kUsb, gc, 23.0f * pop, IslandUI::White(Ink::kPill * appear));
         }
         const float st = age - 0.08f;
         const float textAlpha = SmoothStep01(Clamp(st / 0.20f, 0.0f, 1.0f));
@@ -279,7 +279,7 @@ class View {
         {
             const Transformed zoomed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, {text, middle.y}));
             IslandUI::Text(ui, s.detail, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({text, middle.y - lift}, width * 0.5f + 4.0f, 10.0f),
-                           SystemColor::A(come.from ? IslandUI::Mix(IslandUI::White(0.96f), SystemColor::kGreen, part) : SystemColor::kGreen, seen),
+                           SystemColor::A(come.from ? IslandUI::Mix(IslandUI::White(Ink::kPill), SystemColor::kGreen, part) : SystemColor::kGreen, seen),
                            DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
         }
 
@@ -320,7 +320,7 @@ class View {
                 core_.glyphs_.DrawBattery(at, come.At(kPillBattery, kLargeBattery), static_cast<float>(come.from->percent) / 100.0f, come.from->plugged,
                                           SystemColor::A(come.from->color, 1.0f - large));
             }
-            if (gone > 0.003f) IslandUI::PillText(ui, std::format(L"{}%", come.from->percent), Around({text, rest.y}, 24.0f, 10.0f), IslandUI::White(0.96f * gone));
+            if (gone > 0.003f) IslandUI::PillText(ui, std::format(L"{}%", come.from->percent), Around({text, rest.y}, 24.0f, 10.0f), IslandUI::White(Ink::kPill * gone));
         }
         if (large <= 0.003f) return;
         const float zoom = come.from ? come.At(kPillBattery / kLargeBattery, 1.0f) : come.Swell();

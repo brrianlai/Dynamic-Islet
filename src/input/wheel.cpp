@@ -66,11 +66,14 @@ bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
         const int by = s_rest / WHEEL_DELTA;
         s_rest -= by * WHEEL_DELTA;
         if (by != 0 && !state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown() + by, true});
-    } else if (!state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown() + 0.02f * static_cast<float>(delta) / WHEEL_DELTA, true});
+    } else if (!state->audio->dragging) {
+        if (hit.kind == HitKind::Transport) g_store.pointer.volumeHoldUntil = NowSeconds() + 0.5;   // its slider comes at once
+        Send(VolumeDragged{state->audio->level.Shown() + 0.02f * static_cast<float>(delta) / WHEEL_DELTA, true});
+    }
     return true;
 }
 
-// What it turns: the list under the pointer, a slider, the month, the dial or the number there, else the tabs. Sideways
+// What it turns: the list or the lyrics under the pointer, a slider, the month, the dial or the number there, else the tabs. Sideways
 // it is always the tabs.
 void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings) {
     static WheelWay way;
@@ -86,6 +89,8 @@ void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings)
     }
     const HitRegion hit = HitAt(x, y);
     if (TurnSlider(hit, delta, x, y)) return;
+    if ((hit.kind == HitKind::LyricsList || hit.kind == HitKind::LyricLine) && !WheelIsForTheTabs(x, y) &&
+        Lyrics::g_browse.By(-static_cast<float>(delta) / WHEEL_DELTA)) return;
     const int tool = hit.kind == HitKind::Tool ? hit.index : -1;
     ScrollList* list = Tools::ListUnder(tool);
     if (!list && hit.kind == HitKind::LyricsList && !WheelIsForTheTabs(x, y) && Lyrics::g_plainScroll.Max() > 0.0f) list = &Lyrics::g_plainScroll;

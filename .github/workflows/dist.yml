@@ -14,8 +14,18 @@ jobs:
   # Compiles for x86, x64 and ARM64, and runs the tests that need no screen. The pictures, clicks and loop need a desktop and this
   # project's fonts: run python build/build.py --test on a PC for those.
   compile:
-    name: compiles and passes the quick tests
+    name: ${{ matrix.name }}
     runs-on: windows-latest
+    strategy:
+      fail-fast: false   # each says for itself whether it passes
+      matrix:
+        include:
+          - name: passes the quick tests, 64-bit
+            run: --test --quick
+          - name: passes the quick tests, 32-bit
+            run: --test --quick --x86
+          - name: compiles for x86, x64 and ARM64
+            run: --check
     env:
       WINDHAWK_VERSION: 2.0.0-beta.1
       WINDHAWK_SHA256: c1b437e0a4684966aafa19a61f74994d069f72d602df273d7ebf7b6bc0fce4f4
@@ -40,6 +50,4 @@ jobs:
           if ((Get-FileHash $setup).Hash -ne $env:WINDHAWK_SHA256) { throw "The installer isn't the one that was checked." }
           Start-Process $setup -ArgumentList '/S', '/PORTABLE', '/DEVTOOLS', "/D=$env:WINDHAWK_PATH" -Wait
           if (-not (Test-Path "$env:WINDHAWK_PATH\Compiler\bin\clang++.exe")) { throw "The installer brought no compiler." }
-      - run: python build/build.py --test --quick
-      - run: python build/build.py --test --quick --x86
-      - run: python build/build.py --check
+      - run: python build/build.py ${{ matrix.run }}

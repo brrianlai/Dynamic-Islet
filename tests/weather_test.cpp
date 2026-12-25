@@ -33,7 +33,7 @@ void TheRainAddsUp() {
     CHECK(std::fabs(w.ExpectedMm() - 4.5) < 1e-9);   // each is per hour, for three hours
     using Weather::RainAmount;
     CHECK(RainAmount(4.5, false) == L"4.5" && RainAmount(3.0, false) == L"3" && RainAmount(14.4, false) == L"14");
-    CHECK(RainAmount(9.96, false) == L"10" && RainAmount(0.0, false) == L"0" && RainAmount(-1, false) == L"--");
+    CHECK(RainAmount(9.96, false) == L"10" && RainAmount(0.0, false) == L"0" && RainAmount(-1, false).empty());
     CHECK(RainAmount(14.4, true) == L"0.57" && RainAmount(25.4, true) == L"1" && RainAmount(0.0, true) == L"0");
 }
 void TheWindAndTheDew() {

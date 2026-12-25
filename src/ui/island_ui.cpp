@@ -17,20 +17,22 @@ namespace LyricsMotion {
     constexpr float kDamping = Springs::kLyrics.damping;
 }
 
-// System colours for a dark surface (the island is always black).
+// Apple's system colours for a dark surface, as they are since June 2025 (the island is always black). The greys that things
+// are filled with are in tokens.cpp.
 namespace SystemColor {
     inline D2D1_COLOR_F A(D2D1_COLOR_F c, float a) { c.a *= a; return c; }   // scale alpha
     const D2D1_COLOR_F kLabel = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
     const D2D1_COLOR_F kSecondaryLabel = D2D1::ColorF(235 / 255.0f, 235 / 255.0f, 245 / 255.0f, 0.60f);
-    const D2D1_COLOR_F kTertiaryLabel = D2D1::ColorF(235 / 255.0f, 235 / 255.0f, 245 / 255.0f, 0.30f);
+    const D2D1_COLOR_F kFaintLabel = D2D1::ColorF(0x636366);   // Gray 2: a hint in an empty field, a day gone by
     const D2D1_COLOR_F kSeparator = D2D1::ColorF(84 / 255.0f, 84 / 255.0f, 88 / 255.0f, 0.60f);
-    const D2D1_COLOR_F kRed = D2D1::ColorF(0xFF453A);
-    const D2D1_COLOR_F kBlue = D2D1::ColorF(0x0A84FF);   // systemBlue, dark
+    const D2D1_COLOR_F kRed = D2D1::ColorF(0xFF4245);
+    const D2D1_COLOR_F kSoftRed = D2D1::ColorF(0xFF6165);   // the high contrast one, for small icons and text
+    const D2D1_COLOR_F kBlue = D2D1::ColorF(0x0091FF);
     const D2D1_COLOR_F kGreen = D2D1::ColorF(0x30D158);
-    const D2D1_COLOR_F kCyan = D2D1::ColorF(0x64D2FF);
-    const D2D1_COLOR_F kPurple = D2D1::ColorF(0xBF5AF2);
-    const D2D1_COLOR_F kYellow = D2D1::ColorF(0xFFD60A);
-    const D2D1_COLOR_F kOrange = D2D1::ColorF(0xFF9F0A);
+    const D2D1_COLOR_F kCyan = D2D1::ColorF(0x3CD3FE);
+    const D2D1_COLOR_F kPurple = D2D1::ColorF(0xDB34F2);
+    const D2D1_COLOR_F kYellow = D2D1::ColorF(0xFFD600);
+    const D2D1_COLOR_F kOrange = D2D1::ColorF(0xFF9230);
     const D2D1_COLOR_F kBackground = D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f);
 }
 
@@ -38,14 +40,14 @@ namespace IslandUI {
 
 // The one place fonts are made. Segoe UI Variable comes in three cuts drawn for
 // different sizes, as Windows' own type ramp uses them: Display from 20 px up, Text
-// from 13 px, Small below. A font chosen in settings is used for all three. Falls
+// from 13 px, Small below, all by the size with the Size setting in it. A font chosen in settings is used for all three. Falls
 // back to Segoe UI if the face can't be made.
 constexpr const wchar_t* kDisplayFace = L"Segoe UI Variable Display";
 constexpr const wchar_t* kTextFace = L"Segoe UI Variable Text";
 constexpr const wchar_t* kSmallFace = L"Segoe UI Variable Small";
-inline const wchar_t* FaceFor(float designPx, const std::wstring& custom) {
+inline const wchar_t* FaceFor(float px, const std::wstring& custom) {
     if (!custom.empty()) return custom.c_str();
-    return designPx >= 20.0f ? kDisplayFace : designPx >= 13.0f ? kTextFace : kSmallFace;
+    return px >= 20.0f ? kDisplayFace : px >= 13.0f ? kTextFace : kSmallFace;
 }
 inline Microsoft::WRL::ComPtr<IDWriteTextFormat> MakeFormat(IDWriteFactory* dw, const wchar_t* face, float sizePx,
                                                             DWRITE_FONT_WEIGHT weight) {
@@ -65,6 +67,7 @@ struct Ui {
     ID2D1Factory* factory = nullptr;
     IDWriteFactory* dw = nullptr;
     std::wstring family;   // the Font setting; empty = Segoe UI Variable by size
+    float size = 1.0f;     // the Size setting, for the cut only
     float scale = 1.0f;
     float opacity = 1.0f;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush;   // one brush, recoloured per draw
@@ -76,12 +79,14 @@ struct Ui {
     struct Format { int key = 0; Microsoft::WRL::ComPtr<IDWriteTextFormat> f; std::optional<float> capHeight; };
     std::vector<Format> formats;   // by size and weight
     std::wstring builtFamily;
+    float builtSize = 0.0f;
 
     IDWriteTextFormat* Font(float px, DWRITE_FONT_WEIGHT weight) {
         if (!dw) return nullptr;
-        if (builtFamily != family) {
+        if (builtFamily != family || builtSize != size) {
             formats.clear();
             builtFamily = family;
+            builtSize = size;
         }
         const int key = int(px * scale * 10.0f) * 1000 + int(weight);
         for (const Format& f : formats) {
@@ -89,7 +94,7 @@ struct Ui {
         }
         Format f;
         f.key = key;
-        f.f = MakeFormat(dw, FaceFor(px, family), px * scale, weight);
+        f.f = MakeFormat(dw, FaceFor(px * size, family), px * scale, weight);
         if (!f.f) return nullptr;
         formats.push_back(f);
         return formats.back().f.Get();
@@ -144,8 +149,8 @@ inline D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
 }
 // Secondary text: white at reduced strength.
 // Precipitation blue and sun yellow of the weather glyphs.
-const D2D1_COLOR_F kRainBlue = D2D1::ColorF(0x40 / 255.0f, 0xCE / 255.0f, 0xFA / 255.0f, 1.0f);
-const D2D1_COLOR_F kSunYellow = D2D1::ColorF(1.0f, 0xD4 / 255.0f, 0.0f, 1.0f);
+const D2D1_COLOR_F kRainBlue = SystemColor::kCyan;
+const D2D1_COLOR_F kSunYellow = SystemColor::kYellow;
 
 inline float LineWidth(IDWriteTextLayout* layout) {
     DWRITE_TEXT_METRICS m{};

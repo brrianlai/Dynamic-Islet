@@ -9,7 +9,7 @@ class Canvas : public GpuSurface, public Fonts {
     // The tabs are laid out on a card of 380 by 184. While one of these is alive, that card fills `rect`.
     struct CardSpace : Transformed {
         CardSpace(ID2D1RenderTarget* target, const D2D1_RECT_F& rect)
-            : Transformed(target, D2D1::Matrix3x2F::Scale((rect.right - rect.left) / 380.0f, (rect.bottom - rect.top) / 184.0f) *
+            : Transformed(target, D2D1::Matrix3x2F::Scale((rect.right - rect.left) / kIslandWidth, (rect.bottom - rect.top) / kIslandHeight) *
                                       D2D1::Matrix3x2F::Translation(rect.left, rect.top)) {}
     };
     // While one of these is alive, what is drawn is that much see-through, as a whole.
@@ -240,6 +240,7 @@ class Canvas : public GpuSurface, public Fonts {
     IslandUI::Ui& IslandUiFor(const Settings& settings, float scale) {
         Kit();
         islandUi_.family = settings.fontFamily;
+        islandUi_.size = settings.baseSizeScale;
         islandUi_.scale = scale;
         return islandUi_;
     }
@@ -297,6 +298,7 @@ class Canvas : public GpuSurface, public Fonts {
     // and else the area with round corners.
     struct Outline { D2D1_RECT_F box; float radius; };
     static Outline Round(D2D1_POINT_2F c, float r) { return {D2D1::RectF(c.x - r, c.y - r, c.x + r, c.y + r), r}; }
+    static Outline Pill(const Box& box) { return {box, std::min(box.W(), box.H()) * 0.5f}; }
     // For what fills all the room it has, like a card: the light covers that and no more.
     static Outline Whole(const Box& box, float r) { return {box.Inset(KeyLight::kReach, KeyLight::kReach), std::max(0.0f, r - KeyLight::kReach)}; }
     Outline InClient(const Outline& o) const {

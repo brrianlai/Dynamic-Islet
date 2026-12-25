@@ -37,7 +37,7 @@ class Renderer : public RenderCore {
         }
 
         const auto settings = CurrentSettings();
-        EnsureTextFormats(SizeScale(*settings), settings->fontFamily);
+        EnsureTextFormats(*settings);
 
         return true;
     }
@@ -60,7 +60,7 @@ class Renderer : public RenderCore {
     // One frame. False if it couldn't be shown.
     bool Render(const AppState& state, const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary,
                 float sideOut, float mainWidth, float height, bool hover, bool pinned, double now) {
-        EnsureTextFormats(SizeScale(settings), settings.fontFamily);
+        EnsureTextFormats(settings);
         NoteSong(*state.media, now);   // every frame, so a change is timed when it happens
         islandHiding_ = primary.width < 1.0f && primary.height < 1.0f;   // for a full-screen or hidden app
 
@@ -80,6 +80,7 @@ class Renderer : public RenderCore {
     Animated lightShown_;
     float tabsAhead_ = 0.0f;   // how far down the tabs still have to go, in client px
     float drop_ = 0.0f;   // how far down it is from its place, for the push when something arrives (IslandSprings)
+    SidePill livePill_;       // the timer's or stopwatch's small pill, also while it is hidden (IslandSprings)
 
    private:
     // Where everything goes in this frame, in the window's px.
@@ -106,9 +107,9 @@ class Renderer : public RenderCore {
         at.top = at.stage.pillTop + drop_;
         at.restTop = ComputeStageLayout(settings, at.width, primary.height).pillTop;
         if (secondary) {
-            const bool centred = ProviderFor(secondary->kind).place != Place::Beside || secondary->Rest().height != secondary->height;
-            at.pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, secondary->width, secondary->height, sideOut, at.gap, centred,
-                                 AtBottom(settings.position), kMaxRadius * scale);
+            const float rest = secondary->Rest().height, centred = ProviderFor(secondary->kind).place == Place::Beside ? livePill_.centred : 1.0f;
+            at.pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, secondary->width, rest, sideOut, at.gap, centred,
+                                 AtBottom(settings.position), kMaxRadius * scale, secondary->height - rest);
         }
         // With its shadow and a little slack.
         const float bottom = at.top + std::max(at.height, secondary ? secondary->height : 0.0f);
@@ -167,7 +168,6 @@ class Renderer : public RenderCore {
     void DrawPills(const AppState& state, const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary,
                    const Placed& at, float scale, double now) {
         const bool toolBeside = secondary && secondary->kind == IslandKind::ToolLive;
-        if (toolBeside) sideSize_ = {secondary->width, secondary->height};
         const bool travels = StepTimeTrip(state, settings, primary, secondary, at);
         if (at.width < 2.0f || at.height < 2.0f) return;
 
@@ -179,7 +179,7 @@ class Renderer : public RenderCore {
                 const float alpha = SmoothStep01((at.sideOut - 0.12f) / 0.45f);
                 const Fade fade(*this, alpha);
                 const float middle = at.restTop + 0.5f * primary.height;   // of both, or the small one is level with its end
-                const TextCache::Ahead rest((at.pair->main.top + at.pair->main.bottom) * 0.5f == side.Centre().y ? TextCache::Resting::Way{middle - side.Centre().y} : TextCache::Resting::Way{at.restTop - at.top});
+                const TextCache::Ahead rest(primary.height < IslandSprings::kClosedMost * SizeScale(settings) || (at.pair->main.top + at.pair->main.bottom) * 0.5f == side.Centre().y ? TextCache::Resting::Way{middle - side.Centre().y} : TextCache::Resting::Way{at.restTop - at.top});
                 if (alpha > 0.004f) DrawPill(state, settings, *secondary, side, scale, now, false);
             }
             DrawMain(state, settings, primary, at, at.pair->main, scale, now);
@@ -236,8 +236,8 @@ class Renderer : public RenderCore {
     }
     void DrawTravellingTime(const AppState& state, const Settings& settings, const Placed& at, float out, float scale) {
         const float size = SizeScale(settings);
-        const PairLayout pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, sideSize_.width, sideSize_.height, out, at.gap,
-                                           ProviderFor(IslandKind::ToolLive).place != Place::Beside, AtBottom(settings.position), kMaxRadius * size);
+        const PairLayout pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, livePill_.width, livePill_.rest, out, at.gap, livePill_.centred,
+                                           AtBottom(settings.position), kMaxRadius * size, livePill_.height - livePill_.rest);
         // As DrawPill does: the content at its own size, about the middle of the pill.
         const auto content = [&](D2D1_RECT_F pill) {
             const Box b(pill);
@@ -262,7 +262,11 @@ class Renderer : public RenderCore {
         UnionRect(&dirty, &lastBounds_, &at.bounds);   // where it was, to be cleared, and where it is
         DXGI_PRESENT_PARAMETERS part = {};
         if (!full && !IsRectEmpty(&dirty)) part.DirtyRectsCount = 1, part.pDirtyRects = &dirty;
-        const HRESULT shown = swapChain_->Present1(1, 0, &part);
+        UINT refreshes = 1;
+        // @testing
+        refreshes = GpuSurface::refreshes;
+        // @end testing
+        const HRESULT shown = swapChain_->Present1(refreshes, 0, &part);
         if (shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET) {
             recreateTarget_ = true;
             RequestFrame();
@@ -328,6 +332,7 @@ class Renderer : public RenderCore {
         std::optional<AppState> leaving;   // what the alert that is fading out is drawn from
     };
     PillLook mainLook_, sideLook_;
+    static bool Late(const PillLook& look, IslandKind kind, const Box& content);
     void StepLook(PillLook& look, const AppState& state, const Activity& activity, bool primaryPill, float size, double now);
     void DrawFading(const PillContext& context, const AppState& from, IslandKind kind, const Box& content, ID2D1Geometry* shape, D2D1_SIZE_F size, float alpha,
                     float zoom);
@@ -341,6 +346,5 @@ class Renderer : public RenderCore {
     Journey      artTrip_;              // the cover's way from the small pill to the player
     Animated     titleTrips_;           // 1 = the title comes along with it
     Journey      timeTrip_;             // the running timer's or stopwatch's way from its small pill to its page
-    D2D1_SIZE_F  sideSize_{};           // that pill, as it was last
 };
 

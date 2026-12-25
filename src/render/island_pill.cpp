@@ -14,6 +14,13 @@ std::optional<Alerts::ClosedBattery> BatteryOf(const IdleStrip& idle, const D2D1
 }
 }  // namespace PillSwap
 
+// After an alert the closed pill may still be on its way to its size, as when the weather's words change just then. What is
+// on it is laid out for that size until it gets there, or it would hop to where the smaller pill has room for it.
+bool Renderer::Late(const PillLook& look, IslandKind kind, const Box& content) {
+    return (PillSwap::IsAlert(kind) || (PillSwap::IsAlert(look.prevKind) && look.size.height <= IdleStripLayout::kHeight + 2.0f)) &&
+           std::fabs(content.W() - look.size.width * look.zoom) > 0.5f;
+}
+
 void Renderer::DrawPill(const AppState& state, const Settings& settings, const Activity& activity, D2D1_RECT_F rect, float scale, double now, bool primaryPill) {
     // Content that is too small to click turns this off for itself. The other pill must not inherit that.
     hitsEnabled_ = true;
@@ -35,7 +42,7 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
     const float since = MotionSince(look.swapAt, now);
     if (look.handover) {
         DrawBatteryHandover(look, context, activity.kind, content, radius / size);
-    } else if (since >= 0.0f && since < 0.6f) {
+    } else if (since >= 0.0f && (since < 0.6f || (since < 2.0f && Late(look, activity.kind, content)))) {
         DrawSwap(look, context, activity.kind, content, radius / size, since);
     } else {
         look.leaving.reset();

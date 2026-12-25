@@ -92,6 +92,20 @@ float SmoothStep01(float t) {
     return t * t * (3.0f - 2.0f * t);
 }
 
+// A text that takes the place of another: the old one leaves and the new one rises after it, or both the other way with a `way`
+// of -1. They go half as far as the letters are large, but large ones no further than kMost.
+struct TextTurn {
+    static constexpr float kSec = 0.5f, kMost = 10.0f;   // kSec: how long all of it takes
+    float goneAlpha = 0.0f, goneDy = 0.0f, alpha = 1.0f, dy = 0.0f;
+
+    // `since`: seconds, as from MotionSince.
+    static TextTurn At(float since, float px, float way = 1.0f) {
+        if (since >= kSec) return {};
+        const float reach = Shift(std::min(0.5f * px, kMost)) * way, slid = SpringCurve(since, Springs::kSlide);
+        return {1.0f - SmoothStep01(since / 0.14f), -reach * slid, SmoothStep01((since - 0.05f) / 0.22f), reach * (1.0f - slid)};
+    }
+};
+
 int ClampInt(int v, int lo, int hi) {
     return std::max(lo, std::min(hi, v));
 }

@@ -42,7 +42,7 @@ Outcome Apply(State& s, TimerScrubbed&& e, const ToolTime& now) {
     TimerState& t = s.timer;
     if (t.phase == TimerState::Phase::Idle) {
         t.duration = t.total = e.length;
-        t.message.clear();
+        if (e.message) t.message = std::move(*e.message);
         return {.changed = true};
     }
     t.endsAt = now.clock + e.length;
@@ -216,8 +216,7 @@ Outcome Apply(State& s, RemindersLoaded&& e, const ToolTime&) {
 
 // Reminder storage
 //
-// One line per reminder: id, due time and message, with tabs in between. Reminders could repeat once, and
-// such a line has two more numbers, which are left out.
+// One line per reminder: id, due time and message, with tabs in between.
 std::wstring Escape(const std::wstring& s) {
     std::wstring out;
     for (wchar_t c : s) {
@@ -254,8 +253,7 @@ std::vector<Reminder> RemindersFrom(const std::wstring& text) {
         Reminder r;
         r.id = _wtoi64(line.substr(0, a).c_str());
         r.dueUnix = _wtoi64(line.substr(a + 1, b - a - 1).c_str());
-        const size_t c = line.find(L'\t', b + 1);
-        r.message = Unescape(line.substr(b + 1, c == std::wstring::npos ? c : c - b - 1));
+        r.message = Unescape(line.substr(b + 1));
         if (r.id <= 0 || r.dueUnix <= 0 || r.dueUnix > kYear3000) continue;
         list.push_back(std::move(r));
     }

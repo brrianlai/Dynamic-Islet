@@ -43,7 +43,12 @@ auto KeyStopNow(const std::vector<HitRegion>& stops) {
     const Spot on = g_store.keys.on;
     return std::ranges::find_if(stops, [&](const HitRegion& r) { return r.kind == on.kind && r.index == on.index; });
 }
+bool IsSpeaker(HitKind kind, int index) { return kind == HitKind::Transport && index == kSpeaker; }
 void PutKeysOn(const HitRegion& to) {
+    if (g_store.keys.volume && !IsSpeaker(to.kind, to.index) && to.kind != HitKind::Volume) {
+        g_store.keys.volume = false;
+        g_store.pointer.volumeHoldUntil = 0.0;   // what is under the slider comes back at once
+    }
     g_store.keys.on = Spot{to.kind, to.index};
     if (to.kind == HitKind::Tool) Tools::BringIntoSight(to.index);
 }
@@ -74,7 +79,7 @@ void StepKeyRow(int way) {
 // The arrows on a slider, the timeline and the ruler; on the speaker, up and down. False: there is nothing to move.
 bool NudgeWithKeys(const Spot& on, int by, bool upright) {
     const auto state = CurrentState();
-    const bool speaker = upright && on.kind == HitKind::Transport && on.index == kSpeaker;
+    const bool speaker = upright && IsSpeaker(on.kind, on.index);
     if (speaker) g_store.pointer.volumeHoldUntil = NowSeconds() + 1.6;   // its slider shows meanwhile
     if (speaker || on.kind == HitKind::Volume || (on.kind == HitKind::Toggle && on.index == Devices::ToggleHit::kVolume)) {
         Send(VolumeDragged{Clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true});
@@ -116,6 +121,11 @@ void ClickWithKeys(const Settings& settings) {
     const std::vector<HitRegion> stops = KeyStops();
     const auto now = KeyStopNow(stops);
     if (now == stops.end()) return;
+    // The pointer opens the slider by being on the speaker. Here Enter does, and Tab goes on to it; once more, and it mutes.
+    if (IsSpeaker(now->kind, now->index) && !g_store.keys.volume) {
+        g_store.keys.volume = true;
+        return;
+    }
     const MenuGoesUnder place(*now);
     PointerInput::Click(*now, settings);
 }
@@ -145,7 +155,7 @@ void BrowseKey(WPARAM key, bool ctrl, bool shift, bool again, const Settings& se
 }
 // Tab was pressed, and the app in front still had the keyboard.
 void StartBrowsing(int by) {
-    g_store.keys.held = false;
+    g_store.keys.held = g_store.keys.volume = false;
     IslandKeys::Take();
     g_store.keys.browsing = IslandKeys::active.Value();
     if (g_store.keys.browsing) StepKeyFocus(by);

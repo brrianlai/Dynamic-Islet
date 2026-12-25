@@ -51,7 +51,7 @@ class View {
 
     // The timer, the stopwatch and the next reminder along the top, and the two apps under them.
     void DrawGrid(const State& tools, IslandUI::Ui& ui, bool live) {
-        const Box page{kPage.left, IslandSpacing::kEdge, kPage.right, 184.0f - IslandSpacing::kEdge};
+        const Box page{kPage.left, IslandSpacing::kEdge, kPage.right, kIslandHeight - IslandSpacing::kEdge};
         const auto [cards, apps] = Rows(page, {Fixed(84.0f), Share()}, 8.0f);
         timer_.DrawTimerCard(tools, ui, Cell(cards, 3, 1, 0, 8.0f), live);
         stopwatch_.DrawStopwatchCard(tools, ui, Cell(cards, 3, 1, 1, 8.0f), live);

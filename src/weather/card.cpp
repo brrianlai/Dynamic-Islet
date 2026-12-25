@@ -3,7 +3,7 @@ namespace Weather {
 using namespace IslandUI;
 using namespace FigureUI;
 
-struct Reading { std::wstring text = L"--"; float level = -1.0f; };   // level: 0..1 up its graph; < 0: unknown
+struct Reading { std::wstring text; float level = -1.0f; };   // level: 0..1 up its graph; < 0: unknown, and then there is no text
 struct HourView {
     std::wstring time, temp, chance, amount;   // chance: "40%" or empty. amount: of rain or snow in its three hours, "3.6"
     IslandWeather::Look look;
@@ -17,7 +17,7 @@ struct HourView {
 struct Card {
     bool hasData = false;
     bool imperial = false;   // wind in mph
-    std::wstring city, temp, headline, highLow, loading;
+    std::wstring city, temp, headline, highLow, waiting;   // waiting: why there is no data, or empty while it loads
     std::wstring age;        // "Updated 2h ago" for an old reading, or empty
     IslandWeather::Look look;
     std::vector<HourView> hours;
@@ -26,8 +26,9 @@ struct Card {
     std::array<Detail, 6> details;   // precipitation, wind, then in the order of HourView::readings
 };
 
-// What the card's numbers say: the large one, then the hours'. Empty where there is none in that place.
-using Figures = std::array<std::wstring, 7>;
+// An hour's number and its sign, as they were drawn last, and how much there was to see of each.
+struct HourFigure { std::wstring digits, sign; float seen = 0.0f, signSeen = 0.0f; };
+using HourFigures = std::array<HourFigure, 6>;
 // Where sunrise and sunset are in the strip, below its top. They stay from mode to mode and move to their new place.
 struct EventSpot {
     Animated y, half, wordY, wordPx;   // the middle of the symbol, half its size, the middle of the word under it and that word's size
@@ -38,21 +39,23 @@ struct Chrome {
     std::vector<int> tabs;        // the modes on the switch. One alone needs no switch
     int mode = 0, prevMode = 0;   // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs
     float mix = 1.0f;             // 0..1: how far the strip has crossed from prevMode to mode
+    Handover turn;                // how its texts cross over
     float selPos = 0.0f;          // the selected capsule, in segments (springs between them)
     float hover[kModes] = {};     // by mode, like press
     float press[kModes] = {};
     GraphShape graphFrom;         // what the graph looked like when the mode changed
     GraphShape graph;             // out: what it looks like now
-    Figures figuresFrom, figures;   // the same for the numbers
+    std::wstring figureFrom, figure;   // the same for the large number
+    HourFigures hoursFrom, hoursNow;   // and for the hours'
     UnitPlace* unit = nullptr;      // of the sign or unit after the large number
     Decimals* decimals = nullptr;   // of the large number
     std::array<Animated, 6>* hourEnds = nullptr;   // how far right of its column's middle each hour's number ends
+    std::array<Animated, 6>* hourBars = nullptr;   // how full each hour's precipitation bar is, 0..1
     EventSpot* eventAt = nullptr;
     D2D1_RECT_F switchRect{};     // out: where the switch was drawn
 };
 
-// Wind teal.
-const D2D1_COLOR_F kWindTeal = Rgb(0x14BCC8);
+const D2D1_COLOR_F kWindTeal = Rgb(0x00D2E0);
 
 // Rain intensity to the precipitation bar's height, on three bands:
 // light (< 2.5 mm/h), moderate (< 7.6), heavy.
@@ -64,7 +67,7 @@ inline float PrecipLevel(double mm) {
 }
 
 constexpr float kGraphBand = 29.0f;
-constexpr float kChangeSec = 0.48f;   // from one mode to another
+constexpr float kChangeSec = Change::kSec;   // from one mode to another
 
 // The graph of a mode: wind has the speed over the gusts, the others an area under a line, both coloured by height.
 GraphShape GraphOf(const Card& v, int mode) {
@@ -94,10 +97,10 @@ GraphShape GraphOf(const Card& v, int mode) {
     struct Stop { float at; D2D1_COLOR_F color; };
     const std::vector<Stop> stops =
         mode == 2   ? std::vector<Stop>{{0.0f, kWindTeal}}
-        : mode == 3 ? std::vector<Stop>{{0.0f, Rgb(0x30D158)}, {0.18f, Rgb(0x8FDB3F)}, {0.36f, Rgb(0xFFD60A)}, {0.6f, Rgb(0xFF9F0A)}, {0.8f, Rgb(0xFF453A)}, {1.0f, Rgb(0xBF5AF2)}}
-        : mode == 4 ? std::vector<Stop>{{0.0f, Rgb(0x30B14C)}, {0.25f, Rgb(0x35B0C4)}, {0.7f, Rgb(0x2F8CFF)}, {1.0f, Rgb(0xB26BFF)}}
+        : mode == 3 ? std::vector<Stop>{{0.0f, SystemColor::kGreen}, {0.18f, Rgb(0x8FDB3F)}, {0.36f, SystemColor::kYellow}, {0.6f, SystemColor::kOrange}, {0.8f, SystemColor::kRed}, {1.0f, SystemColor::kPurple}}
+        : mode == 4 ? std::vector<Stop>{{0.0f, Rgb(0x30B14C)}, {0.25f, Rgb(0x35B0C4)}, {0.7f, SystemColor::kBlue}, {1.0f, Rgb(0xB26BFF)}}
         : mode == 5 ? std::vector<Stop>{{0.0f, White(1)}}
-                    : std::vector<Stop>{{0.0f, Rgb(0xDA3BF0)}};
+                    : std::vector<Stop>{{0.0f, SystemColor::kPurple}};
     for (size_t i = 0; i < out.colors.size(); ++i) {
         const float at = static_cast<float>(i) / (GraphShape::kColors - 1);
         size_t k = 0;
@@ -121,8 +124,8 @@ class CardPainter {
           rowTop_(rect.bottom - ui.S(IslandSpacing::kEdge - IslandSpacing::kTextLead) - ui.S(70)),
           hours_(std::span(card.hours).first(std::min<size_t>(card.hours.size(), 6))),
           changing_(chrome.mix < 1.0f && chrome.prevMode != chrome.mode),
-          moved_(MovedAt(chrome.mix)),
-          leaving_(1.0f - SmoothStep01(chrome.mix * 2.4f)), arriving_(changing_ ? SmoothStep01((chrome.mix - 0.25f) * 2.0f) : 1.0f),
+          moved_(Change::MovedAt(chrome.mix)),
+          leaving_(chrome.turn.Leaving(chrome.mix)), arriving_(changing_ ? chrome.turn.Arriving(chrome.mix) : 1.0f),
           unitLeaving_(1.0f - SmoothStep01(chrome.mix * 5.0f)), unitArriving_(changing_ ? SmoothStep01((chrome.mix - 0.15f) * 2.5f) : 1.0f) {}
 
     void Draw() {
@@ -131,9 +134,9 @@ class CardPainter {
         if (changing_) DrawNow(c_.prevMode, leaving_);
         DrawNow(c_.mode, arriving_);
 
-        for (size_t i = 0; i < hours_.size(); ++i) hourCounts_[i] = Counts(i + 1, HourFigure(hours_[i], c_.mode), moved_);
         if (changing_) DrawHours(c_.prevMode, leaving_);
         DrawHours(c_.mode, arriving_);
+        for (size_t i = 0; i < hours_.size(); ++i) DrawHourFigure(i);
         DrawEvents();
 
         // The graph bends from one mode's shape into the next.
@@ -145,8 +148,6 @@ class CardPainter {
    private:
     using Id = WeatherSymbols::Id;
     static constexpr DWRITE_FONT_WEIGHT kBold = DWRITE_FONT_WEIGHT_SEMI_BOLD;
-    // How far the numbers and the graph have come at a point of the change.
-    static float MovedAt(float mix) { return 1.0f - std::pow(1.0f - std::min(mix, 1.0f), 3.0f); }
     static int Symbol(Id id) { return static_cast<int>(id); }
     float S(float x) const { return ui_.S(x); }
 
@@ -167,10 +168,10 @@ class CardPainter {
     }
 
     // On a change of mode a number counts to the next one in its place. Without one there, or without motion, it fades.
-    bool Counts(size_t place, const std::wstring& to, float moved) {
-        c_.figures[place] = changing_ && !ReduceMotion() ? Counted(c_.figuresFrom[place], to, moved) : std::wstring();
-        if (!c_.figures[place].empty()) return true;
-        c_.figures[place] = to;
+    bool Counts(const std::wstring& to, float moved) {
+        c_.figure = changing_ && !ReduceMotion() ? Counted(c_.figureFrom, to, moved) : std::wstring();
+        if (!c_.figure.empty()) return true;
+        c_.figure = to;
         return false;
     }
     float LengthOf(const std::wstring& text) {
@@ -180,20 +181,20 @@ class CardPainter {
     void StepLargeNumber() {
         const std::wstring& goal = c_.mode > 0 ? v_.details[c_.mode - 1].value : v_.temp;
         const float length = LengthOf(goal);
-        const std::wstring& from = c_.figuresFrom[0];
+        const std::wstring& from = c_.figureFrom;
         const bool longer = length > LengthOf(from) + 1.0f;
-        const auto movedAt = [&](float mix) { return MovedAt(WaitsForUnit(mix, longer, kChangeSec)); };
-        valueCounts_ = Counts(0, goal, movedAt(c_.mix));
+        const auto movedAt = [&](float mix) { return Change::MovedAt(WaitsForUnit(mix, longer, kChangeSec)); };
+        valueCounts_ = Counts(goal, movedAt(c_.mix));
         const auto width = [&](const std::wstring& text) { return WidthOf(ui_, text, kFigurePx, kBold, true); };
         const std::wstring wholeFrom = Decimals::Whole(from), wholeTo = Decimals::Whole(goal);
         const bool wider = width(wholeTo) > width(wholeFrom) + 1.0f;
-        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, MovedAt(WaitsForUnit(c_.mix + sec / kChangeSec, wider, kChangeSec))); };
+        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, Change::MovedAt(WaitsForUnit(c_.mix + sec / kChangeSec, wider, kChangeSec))); };
         if (c_.decimals->Step(from, goal, valueCounts_, width, wholeAt)) {
             valueCounts_ = true;
-            c_.figures[0] = wholeAt(0.0f) + c_.decimals->Now();
+            c_.figure = wholeAt(0.0f) + c_.decimals->Now();
             c_.unit->Step(length, [&](float sec) { return c_.decimals->LengthAt(sec, width(wholeAt(sec)), width); });
         } else if (changing_ && !valueCounts_) c_.unit->Put(length);
-        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figuresFrom[0], goal, movedAt(c_.mix + sec / kChangeSec))) : length; });
+        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figureFrom, goal, movedAt(c_.mix + sec / kChangeSec))) : length; });
         glides_ = valueCounts_ || (!changing_ && c_.unit->Comes() < 1.0f);
     }
 
@@ -218,7 +219,7 @@ class CardPainter {
                 // On its way a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
                 // narrower then, so it stays clear of the unit.
                 const bool apart = c_.decimals->Apart();
-                const std::wstring digits = apart ? Decimals::Whole(c_.figures[0]) : c_.figures[0].substr(0, NumberEnd(c_.figures[0]));
+                const std::wstring digits = apart ? Decimals::Whole(c_.figure) : c_.figure.substr(0, NumberEnd(c_.figure));
                 const float width = LengthOf(digits), clear = c_.unit->Comes() > 0.0f ? unit : c_.unit->Goes() > 0.0f ? c_.unit->Before() : width, room = width < clear * 1.2f ? clear : width;
                 const Transformed fits(ui_.rt, D2D1::Matrix3x2F::Scale(std::min(1.0f, room / std::max(width, 1.0f)), 1.0f, {start, 0.0f}));
                 figure(digits, start, 1.0f);
@@ -236,39 +237,47 @@ class CardPainter {
     }
     // The unit, what comes after it and the note are smaller, on the value's baseline.
     void DrawAfterValue(const Card::Detail& detail, float at, float unitAlpha, float alpha) {
-        constexpr float kUnit = 22.0f;
-        const float base = top_ + S(43) + BaselineFromMiddle(ui_, kFigurePx, kBold), y = base - BaselineFromMiddle(ui_, kUnit, kBold);
+        const float base = top_ + S(43) + BaselineFromMiddle(ui_, kFigurePx, kBold), y = base - BaselineFromMiddle(ui_, kFigureUnitPx, kBold);
         for (const auto& [text, color] : {std::pair{&detail.unit, White(unitAlpha)}, {&detail.aside, SystemColor::A(SystemColor::kSecondaryLabel, unitAlpha)}}) {
             if (text->empty()) continue;
             at += S(4);
-            Text(ui_, *text, kUnit, kBold, D2D1::RectF(at, y - S(20), right_, y + S(20)), color);
-            at += WidthOf(ui_, *text, kUnit, kBold);
+            Text(ui_, *text, kFigureUnitPx, kBold, D2D1::RectF(at, y - S(20), right_, y + S(20)), color);
+            at += WidthOf(ui_, *text, kFigureUnitPx, kBold);
         }
-        const float noteY = base - BaselineFromMiddle(ui_, 13, kBold);
+        const float noteY = NoteY();
         Text(ui_, detail.note, 13, kBold, D2D1::RectF(at + S(10), noteY - S(9), right_, noteY + S(9)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
-        Text(ui_, v_.age, 12, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(at + S(10), noteY - S(27), right_, noteY - S(9)), SystemColor::A(SystemColor::kSecondaryLabel, alpha),
+        DrawAge(at + S(10), alpha);
+    }
+    // The middle of the note at the right, which is on the large value's baseline.
+    float NoteY() const { return top_ + S(43) + BaselineFromMiddle(ui_, kFigurePx, kBold) - BaselineFromMiddle(ui_, 13, kBold); }
+    // "Updated 2h ago", over the note.
+    void DrawAge(float from, float alpha) {
+        Text(ui_, v_.age, 12, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(from, NoteY() - S(27), right_, NoteY() - S(9)), SystemColor::A(SystemColor::kSecondaryLabel, alpha),
              DWRITE_TEXT_ALIGNMENT_TRAILING);
     }
-    // "Light rain" with its symbol, over the high and low. An old reading has its age there instead: that day may be over.
+    // "Light rain" with its symbol, over the high and low. An old reading has its age instead: that day may be over.
     void DrawInWords(float alpha) {
         const float from = middle_ - S(20);
-        const auto line = [&](const std::wstring& text, float x, float y, const D2D1_COLOR_F& ink) {
-            Text(ui_, text, 13, kBold, D2D1::RectF(x, top_ + S(y), right_, top_ + S(y + 17)), SystemColor::A(ink, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        // The age is above, where the other readings have it too. Without a high and low the words go down to their place.
+        const bool old = !v_.age.empty();
+        const float y = old || v_.highLow.empty() ? NoteY() : top_ + S(42.5f);
+        const auto line = [&](const std::wstring& text, float x, float middle) {
+            Text(ui_, text, 13, kBold, D2D1::RectF(x, middle - S(8.5f), right_, middle + S(8.5f)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
         };
-        line(v_.headline, from, 34, White(1));
-        if (v_.age.empty()) line(v_.highLow, middle_ - S(40), 51, White(1));
-        else line(v_.age, middle_ - S(40), 51, SystemColor::kSecondaryLabel);
+        line(v_.headline, from, y);
+        if (old) DrawAge(middle_ - S(40), alpha);
+        else line(v_.highLow, middle_ - S(40), top_ + S(59.5f));
         const float words = std::min(WidthOf(ui_, v_.headline, 13, kBold), right_ - from), box = S(22);
         const int symbol = SymbolFor(v_.look);
         const float width = symbol >= 0 ? SymbolSize(symbol, box).width : box * 0.8f;
-        SymbolById(ui_, Around({right_ - words - S(6) - width * 0.5f, top_ + S(42.5f)}, box * 0.5f, box * 0.5f), symbol, alpha);
+        SymbolById(ui_, Around({right_ - words - S(6) - width * 0.5f, y}, box * 0.5f, box * 0.5f), symbol, alpha);
     }
 
     // From the wind on, the hours have their number in the same place.
-    std::wstring HourFigure(const HourView& h, int mode) const {
+    std::wstring FigureOf(const HourView& h, int mode) const {
         if (mode < 2 || h.event) return {};
         if (mode > 2) return h.readings[mode - 3].text;
-        return h.windKmph >= 0 ? std::to_wstring(static_cast<int>(std::lround(h.windKmph * (v_.imperial ? 0.621371 : 1.0)))) : L"--";
+        return h.windKmph >= 0 ? std::to_wstring(static_cast<int>(std::lround(h.windKmph * (v_.imperial ? 0.621371 : 1.0)))) : std::wstring();
     }
     struct Column { float left, right, middle; };
     Column ColumnOf(size_t i) const {
@@ -280,12 +289,11 @@ class CardPainter {
         for (size_t i = 0; i < hours_.size(); ++i) {
             const HourView& h = hours_[i];
             const Column at = ColumnOf(i);
-            // The times are the same in every mode, so they stay put while the rest crossfades.
-            if (alpha >= 0.999f || mode == c_.mode) InColumn(at, h.time, 11.5f, 0, 15, SystemColor::kSecondaryLabel);
+            // The times are the same in every mode, so they stay put while the rest crossfades. Twice they would seem to glow.
+            if (mode == c_.mode) InColumn(at, h.time, 11.5f, 0, 15, SystemColor::kSecondaryLabel);
             if (h.event) continue;   // DrawEvents
-            if (mode >= 2 && (!hourCounts_[i] || mode == c_.mode)) DrawHourFigure(i, at, mode, alpha);
             if (mode == 0) DrawHourWeather(h, at, alpha);
-            if (mode == 1) DrawHourRain(h, at, alpha);
+            if (mode == 1) DrawHourRain(i, at, alpha);
         }
         ID2D1SolidColorBrush* line = mode >= 3 && !hours_.empty() ? ui_.Color(White(Fill::kLine * alpha)) : nullptr;
         for (int k = 0; line && k <= 2; ++k) {
@@ -296,27 +304,47 @@ class CardPainter {
     void InColumn(const Column& at, const std::wstring& text, float px, float from, float to, D2D1_COLOR_F color) {
         Text(ui_, text, px, kBold, D2D1::RectF(at.left, rowTop_ + S(from), at.right, rowTop_ + S(to)), color, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
-    // The digits grow to the left of the last one. That glides to where it ends up, and the sign goes with it.
-    void DrawHourFigure(size_t i, const Column& column, int mode, float alpha) {
-        const std::wstring figure = HourFigure(hours_[i], mode), sign = figure.substr(NumberEnd(figure));
-        bool glides = false;
+    // The digits grow to the left of the last one. That glides to where it ends up, and the sign goes with it. In a mode without
+    // a number here the one before fades as it was. All of it goes on from what was on screen, also in the middle of a change.
+    void DrawHourFigure(size_t i) {
+        const Column column = ColumnOf(i);
+        const std::wstring figure = FigureOf(hours_[i], c_.mode);
+        const size_t length = NumberEnd(figure);
+        const std::wstring digits = figure.substr(0, length), sign = figure.substr(length);
+        const HourFigure& from = c_.hoursFrom[i];
+        HourFigure& now = c_.hoursNow[i];
         Animated& end = (*c_.hourEnds)[i];
-        if (mode == c_.mode) {
-            const float goal = WidthOf(ui_, figure, 13, kBold) * 0.5f - WidthOf(ui_, sign, 13, kBold);
-            if (changing_ && !hourCounts_[i]) end = goal;
-            else end.To(goal, 0.26f, 1.0f, 0.05f);
-            glides = hourCounts_[i] || std::fabs(end - goal) > 0.05f;
-        }
-        if (!glides) return InColumn(column, figure, 13, 16, 33, White(alpha));
-        const float split = column.middle + end;
-        const auto part = [&](const std::wstring& text, float from, float to, float a, DWRITE_TEXT_ALIGNMENT side) {
-            if (!text.empty()) Text(ui_, text, 13, kBold, D2D1::RectF(from, rowTop_ + S(16), to, rowTop_ + S(33)), White(a), side);
+        const auto draw = [&](const std::wstring& text, float x, float seen, bool before) {
+            if (text.empty() || seen <= 0.003f) return;
+            Text(ui_, text, 13, kBold, D2D1::RectF(before ? column.left - S(10) : x, rowTop_ + S(16), before ? x : column.right + S(10), rowTop_ + S(33)), White(seen),
+                 before ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
         };
-        part(c_.figures[i + 1].substr(0, NumberEnd(c_.figures[i + 1])), column.left - S(10), split, 1.0f, DWRITE_TEXT_ALIGNMENT_TRAILING);
-        part(sign, split, column.right + S(10), unitArriving_, DWRITE_TEXT_ALIGNMENT_LEADING);
-        if (!changing_) return;
-        const std::wstring before = HourFigure(hours_[i], c_.prevMode);
-        part(before.substr(NumberEnd(before)), split, column.right + S(10), unitLeaving_, DWRITE_TEXT_ALIGNMENT_LEADING);
+        const float goes = changing_ ? Handover{}.Leaving(c_.mix) : 0.0f;   // of what there was to see of it, which `from` knows
+        const float goal = WidthOf(ui_, figure, 13, kBold) * 0.5f - WidthOf(ui_, sign, 13, kBold);
+        const std::wstring counted = changing_ && !ReduceMotion() ? Counted(from.digits, digits, moved_) : std::wstring();
+        if (counted.empty()) {
+            if (!from.digits.empty() && goes > 0.0f) {   // before `end` goes to the next one's place
+                const float split = column.middle + end;
+                draw(from.digits, split, from.seen * goes, true);
+                draw(from.sign, split, from.signSeen * goes, false);
+            }
+            if (digits.empty()) {
+                now = {from.digits, from.sign, from.seen * goes, from.signSeen * goes};
+                if (now.seen <= 0.003f) now = {};
+                return;
+            }
+        }
+        now = {counted.empty() ? digits : counted, sign, arriving_, arriving_};
+        if (changing_ && counted.empty()) end = goal;
+        else end.To(goal, 0.26f, 1.0f, 0.05f);
+        if (counted.empty() && std::fabs(end - goal) <= 0.05f) return InColumn(column, figure, 13, 16, 33, White(arriving_));
+        const float split = column.middle + end;
+        if (!counted.empty()) now.seen = std::lerp(from.seen, 1.0f, unitArriving_), now.signSeen = unitArriving_;
+        draw(now.digits, split, now.seen, true);
+        draw(sign, split, now.signSeen, false);
+        const float signGoes = counted.empty() ? 0.0f : from.signSeen * unitLeaving_;
+        draw(from.sign, split, signGoes, false);
+        if (signGoes > now.signSeen) now.sign = from.sign, now.signSeen = signGoes;
     }
     // The symbol centred between time and temperature, together with the chance of rain if there is one.
     void DrawHourWeather(const HourView& h, const Column& at, float alpha) {
@@ -335,7 +363,16 @@ class CardPainter {
     }
     // A bar on a track marked in thirds (light, moderate, heavy), white for snow and blue for rain, over how much it is.
     // The unit is beside the total. The chance is among the conditions.
-    void DrawHourRain(const HourView& h, const Column& at, float alpha) {
+    // The bar rises as the page fades in and glides to a new reading, on the spring of the system's bars. Leaving, it only fades.
+    void DrawHourRain(size_t i, const Column& at, float alpha) {
+        const HourView& h = hours_[i];
+        Animated& full = (*c_.hourBars)[i];
+        const float level = PrecipLevel(h.precipMm);
+        if (c_.mode == 1) {
+            if (ReduceMotion()) full = level;
+            else if (changing_ && alpha <= 0.003f) full = 0.0f;   // out of sight still
+            else full.To(level, 0.55f);
+        }
         const bool snow = h.chanceSnow > std::max(h.chanceRain, 0);
         const D2D1_COLOR_F tint = snow ? White(1) : kRainBlue;
         const float round = S(5);
@@ -347,8 +384,8 @@ class CardPainter {
             const float y = track.bottom - height * static_cast<float>(k) / 3.0f;
             for (float x = track.left + S(2.5f); x < track.right - S(2.5f); x += S(2.6f)) ui_.rt->FillRectangle(D2D1::RectF(x, y - S(0.4f), x + S(1.2f), y + S(0.4f)), dots);
         }
-        if (const float level = PrecipLevel(h.precipMm); level > 0.0f) {
-            const float bar = std::max(S(3), height * level * (ReduceMotion() ? 1.0f : alpha)), ends = std::min(round, bar * 0.5f);
+        if (full > 0.0f) {
+            const float bar = std::max(S(3) * std::min(full / 0.08f, 1.0f), height * full), ends = std::min(round, bar * 0.5f);
             if (ID2D1SolidColorBrush* b = ui_.Color(SystemColor::A(tint, alpha)))
                 ui_.rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(track.left, track.bottom - bar, track.right, track.bottom), ends, ends), b);
         }
@@ -405,13 +442,12 @@ class CardPainter {
     const float leaving_, arriving_, unitLeaving_, unitArriving_;
     float switchWidth_ = 0.0f;                           // design px
     bool valueCounts_ = false, glides_ = false;          // the large number
-    std::array<bool, 6> hourCounts_{};
 };
 
 void DrawCard(Ui& ui, D2D1_RECT_F rect, const Card& card, Chrome& chrome) {
     chrome.switchRect = D2D1::RectF();
     if (card.hasData) CardPainter(ui, rect, card, chrome).Draw();
-    else Text(ui, card.loading, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, rect, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
+    else Text(ui, card.waiting, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, rect, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
 }
 
 }  // namespace Weather

@@ -5,7 +5,7 @@ int g_failures = 0;
 
 using namespace Lyrics;
 
-const std::string kSaved = "DIWLC 3\nsaved=1767225600\nstatus=found\nsynced=1\ndur=200\nlkey=the band|night bus\nfkey=the band|night bus|songs|200\n"
+const std::string kSaved = "DIWLC 3\nsaved=1767225600\nsynced=1\ndur=200\nlkey=the band|night bus\nfkey=the band|night bus|songs|200\n"
                            "title=Night Bus\nartist=The Band\n---\n1000\t2500\t1000:0,1500:4\tone two\n3000\t-1\t\tthree\n";
 
 // The test's folder, which goes away with it.
@@ -64,7 +64,7 @@ void BrokenFilesDont() {
         std::string text = kSaved;
         return text.replace(text.find(what), what.size(), instead);
     };
-    CHECK(!CacheFile::Read(with("found", "notfound")) && !CacheFile::SavedAt(with("found", "notfound")));
+    CHECK(!CacheFile::SavedAt("DIWLC 3\nsaved=1767225600\n"));
     CHECK(!CacheFile::Read(with("DIWLC 3", "DIWLC 2")) && !CacheFile::SavedAt(with("DIWLC 3", "DIWLC 2")));
     CHECK(!CacheFile::Read(with("1767225600", "x")) && !CacheFile::Read(with("---\n", "")) && !CacheFile::Read(with("1500:4", "1500")));
     CHECK(!CacheFile::Read(with("1500:4", "1500:8")) && !CacheFile::Read(kSaved.substr(0, kSaved.find("1000\t"))) && !CacheFile::Read(""));
@@ -94,7 +94,7 @@ void TheFolderIsKeptTidy(const TestFolder& folder) {
     folder.Put(Key(100).FileName(), "junk");
     CHECK(Words(cache, Key(100)).empty() && folder.Names().size() == 2);
     folder.Put(L"half.lrc.tmp", kSaved);
-    folder.Put(L"old.LRC", "DIWLC 3\nsaved=1000000\nstatus=found\n");
+    folder.Put(L"old.LRC", "DIWLC 3\nsaved=1000000\nsynced=1\n");
     folder.Put(L"notes.txt", "mine");
     cache.CleanUpWhenDue(100.0);
     CHECK(folder.Names().size() == 3 && g_cacheStatus.counted && g_cacheStatus.songs == 2);

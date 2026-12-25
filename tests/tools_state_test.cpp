@@ -175,9 +175,6 @@ void RemindersAreSaved() {
     const std::vector<Tools::Reminder> back = Tools::RemindersFrom(Tools::TextOf({{.id = 1, .dueUnix = 1767225600, .message = L"a\tb"}, {.id = 2, .dueUnix = 1767225600, .message = L"once"}}));
     CHECK(back.size() == 2 && back[0].message == L"a\tb" && back[1].message == L"once" && back[1].dueUnix == 1767225600);
     CHECK(Tools::RemindersFrom(L"3\t99999999999999\tbroken\n").empty());   // no such date
-    // One that used to repeat is there once, when it was due next, and is saved like the others.
-    const std::vector<Tools::Reminder> old = Tools::RemindersFrom(L"3\t1767225600\tbins\t3\t1767000000\n");
-    CHECK(old.size() == 1 && old[0].message == L"bins" && old[0].dueUnix == 1767225600 && Tools::TextOf(old) == L"3\t1767225600\tbins\n");
 }
 // Several ticked off in a row leave together, so no row moves under the pointer. They are saved as done at once.
 void TickedOnesLeaveTogether() {

@@ -34,6 +34,26 @@ std::vector<std::wstring> ReadHiddenApps() {
     return apps;
 }
 
+std::wstring ReadShowOn(int setting) {
+    wchar_t stored[256] = {};
+    Wh_GetStringValue(L"ShowOn", stored, std::size(stored));
+    std::wstring picked = ShowOn::From(stored, setting);
+    if (*stored && picked.empty()) Wh_SetStringValue(L"ShowOn", L"");   // the setting was changed since
+    return picked;
+}
+// From the right-click menu. The island goes there on its next turn.
+void PickShowOn(const std::wstring& picked) {
+    {
+        std::lock_guard lock(g_settingsMutex);
+        auto next = std::make_shared<Settings>(*g_publishedSettings);
+        next->showOn = picked;
+        g_publishedSettings = std::move(next);
+    }
+    Wh_SetStringValue(L"ShowOn", ShowOn::Stored(CurrentSettings()->targetMonitor, picked).c_str());
+    LookAgain(kMonitors);
+    RequestFrame();
+}
+
 Settings ReadSettings() {
     Settings read;
     ReadSettingValues(WindhawkSettings{}, read);
@@ -45,13 +65,14 @@ Settings ReadSettings() {
     read.zones = FindZones(GetStringSettingCopy(L"Clock.SecondZone"));
     read.mediaExpandBlocklist = ParseIgnoredApps(GetStringSettingCopy(L"Media.IgnoredApps"));
     read.hiddenApps = ReadHiddenApps();
+    read.showOn = ReadShowOn(read.targetMonitor);
     return read;
 }
 
 // At the start, before there is a window, and on Windhawk's thread after each change.
 void LoadSettings() {
     Settings next = ReadSettings();
-    g_screenScale = GetMonitorDpiScale(GetAnchorMonitorFor(next.targetMonitor));
+    if (!g_islandOn) g_screenScale = GetMonitorDpiScale(GetAnchorMonitorFor(next));   // from then on the loop does it, as the island gets there
     g_motionSpeed = next.motionSpeed;
     Lyrics::PublishLyricsOffsets(next.lyricsOffsetMs);
     g_bannersEnabled = next.notificationBanners;

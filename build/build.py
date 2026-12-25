@@ -5,8 +5,9 @@
     python build/build.py --check    also build it with Windhawk's own clang, for x86, x64 and ARM64
     python build/build.py --verify   fail if the committed dist file is out of date
     python build/build.py --test     build and run the unit tests in tests/ (--quick: only those that need no screen,
-                                     --x86: as 32-bit programs)
-    python build/build.py --shots    draw the pictures in tests/shots again, after a change that is meant to show
+                                     --x86: as 32-bit programs). Names after it (--test clicks loop) run only those
+    python build/build.py --shots    draw the pictures in tests/local/shots, which stay on this PC: once before the first change, and
+                                     again after a change that is meant to show
     python build/build.py --readmes  draw the readmes' pictures in docs/images again (the moving ones need ffmpeg).
                                      Names after it (--readmes tabs weather-pages) draw only those
     python build/build.py --fuzz 60  feed the lyrics and weather parsers made-up input, for 60 seconds each
@@ -18,6 +19,9 @@ amalgamation. A "// @source" line marks where each piece starts. What sits betwe
 """
 import argparse
 import concurrent.futures
+import ctypes
+import glob
+import hashlib
 import os
 import re
 import shlex
@@ -25,12 +29,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "dist", "dynamic-islet.wh.cpp")
+# Not tests/shots, where they were in git: going to an old commit and back would take these away.
+SHOTS = os.path.join(ROOT, "tests", "local", "shots")
 TESTING_OUT = OUT.replace(".wh.cpp", "-testing.wh.cpp")
 # Every kind of processor Windhawk builds a mod for.
 TARGETS = ("i686", "x86_64", "aarch64")
@@ -103,8 +111,13 @@ def pick(text, testing):
 
 
 def stitch(markers=True, sources=None, testing=False):
-    parts = [header()]
-    for rel in sources or manifest():
+    return header() + joined(sources or manifest(), markers, testing)
+
+
+def joined(sources, markers=True, testing=False):
+    """The sources one after the other, without the mod's header."""
+    parts = []
+    for rel in sources:
         text = pick(read(rel), testing)
         if not text.strip():
             continue
@@ -131,13 +144,13 @@ def compiles(paths):
     """Builds and links the files for every kind of processor Windhawk builds a mod for, whichever one it then loads."""
     tools = toolchain()
     if not tools:
-        return True
+        return False
     clang, flags, libs = tools
 
     def build(job):
         path, target = job
         with tempfile.TemporaryDirectory(prefix="island-check-", ignore_cleanup_errors=True) as work:
-            result = subprocess.run([clang, flags[0], f"--target={target}-w64-mingw32", "-shared", path,
+            result = subprocess.run([clang, *(flag for flag in flags if flag != "-w"), f"--target={target}-w64-mingw32", "-shared", path,
                                      "-o", os.path.join(work, "mod.dll"), *libs],
                                     capture_output=True, text=True, encoding="utf-8", errors="replace")
         print(f"{os.path.basename(path)}, {target}: " + ("ok" if result.returncode == 0 else "FAILED") + "\n" + result.stderr, end="")
@@ -175,11 +188,22 @@ TESTS = {
     "tests/weather_test.cpp": "src/weather/wttr.cpp",
     "tests/images_test.cpp": "src/platform/images.cpp",
     "tests/hardware_names_test.cpp": "src/system/stats.cpp",
+    "tests/random_test.cpp": "src/island/loop.cpp",
     "tests/clicks_test.cpp": "src/window/window_proc.cpp",
     "tests/shots_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/shots_test.cpp": 8, "tests/loop_test.cpp": 20, "tests/clicks_test.cpp": 7}
+PARTS = {"tests/shots_test.cpp": 12, "tests/loop_test.cpp": 32, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+# Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
+STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.cpp")
+# Those that can't: the pictures have a clock of their own under the sources, and the checked ones other flags.
+WHOLE = {"tests/shots_test.cpp", "tests/random_test.cpp"}
+# Seconds until a test that is still running counts as stuck. The longest takes about 20.
+PATIENCE = 180
+# Bad indexes and arithmetic stop these at once.
+CHECKED = {"tests/random_test.cpp"}
+CHECKS = ["-fsanitize=undefined", "-fno-sanitize=vptr,function,alignment", "-fsanitize-trap=undefined",
+          "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"]
 
 def quick_tests():
     """Those that need no desktop, no graphics device and none of this PC's fonts."""
@@ -193,24 +217,122 @@ FUZZ = {
 
 
 def toolchain():
-    """(clang, its flags, the libraries the mod's header asks for and no others), or None without Windhawk's compiler."""
+    """(clang, its flags with those from the mod's header, the libraries that asks for and no others), or None without Windhawk's compiler."""
     clang = os.path.join(CLANG_DIR, "bin", "clang++.exe")
     if not os.path.exists(clang):
         print("Windhawk's compiler isn't installed here; can't build with it.")
         return None
     options = next(line.split(None, 1)[1] for line in read("mod/metadata.txt").splitlines() if "@compilerOptions" in line)
     libs = [flag for flag in shlex.split(options) if flag.startswith("-l")]
+    asked = [flag for flag in shlex.split(options) if not flag.startswith("-l")]
     # Not a mod here: WH_EDITING in the flags gives stubs for the Windhawk functions.
-    return clang, ["@" + os.path.join(CLANG_DIR, "compile_flags.txt"), "-w"], libs
+    return clang, ["@" + os.path.join(CLANG_DIR, "compile_flags.txt"), "-w", *asked], libs
 
 
-def sources_for(test, last):
-    """The mod up to the source a test needs, and the test. Both sit in the one unnamed namespace."""
+def stage_for(test):
+    """The last of STAGES that has nothing the test doesn't ask for, or None."""
+    order = manifest()
+    return next((stage for stage in reversed(STAGES) if order.index(stage) <= order.index(TESTS[test])), None) if test not in WHOLE else None
+
+
+def sources_for(test, last, stage=None):
+    """The mod up to the source a test needs, and the test. Both sit in the one unnamed namespace. After `stage`: only what follows it."""
     sources = manifest()
     sources = sources[: sources.index(last) + 1]
+    if stage:
+        return f"namespace {{\n{joined(sources[sources.index(stage) + 1:], testing=True)}// @source {test}\n{read(test)}"
     if test == "tests/shots_test.cpp":
         sources.insert(sources.index("src/prelude/includes.cpp") + 1, "tests/fixed_clock.cpp")
-    return f"{stitch(sources=sources, testing=True)}// @source {test}\n{read(test)}"
+    return f"{joined(sources, testing=True)}// @source {test}\n{read(test)}"
+
+
+class Built:
+    """What the compiler made of the tests, kept in the temp folder. A test whose source is still the same runs again as it is."""
+
+    def __init__(self, clang, flags):
+        self.folder = os.path.join(tempfile.gettempdir(), "island-built")
+        os.makedirs(self.folder, exist_ok=True)
+        compiler = os.stat(clang)   # another version of Windhawk brings another one
+        with open(flags[0][1:], encoding="utf-8") as f:
+            self.setup = repr((clang, compiler.st_size, compiler.st_mtime_ns, flags, f.read()))
+        for name in os.listdir(self.folder):
+            path = os.path.join(self.folder, name)
+            try:
+                if time.time() - os.path.getmtime(path) > 3 * 86400:
+                    os.remove(path)
+            except OSError:
+                pass   # another run has it open
+
+    def path(self, name, text, ending):
+        return os.path.join(self.folder, f"{name}-{hashlib.sha256((self.setup + text).encode()).hexdigest()[:20]}{ending}")
+
+    @staticmethod
+    def place(unfinished, path):
+        """Gives it its name, unless another run was first and has that one open."""
+        try:
+            os.replace(unfinished, path)
+        except PermissionError:
+            if not os.path.exists(path):
+                raise
+            os.remove(unfinished)
+
+    @staticmethod
+    def make(path, command, **how):
+        """Runs the command, which writes to the path put after it. Only what is complete gets its name."""
+        if os.path.exists(path):
+            try:
+                os.utime(path)   # used: it stays
+            except OSError:
+                pass
+            return True
+        unfinished = f"{path}.{os.getpid()}"
+        if subprocess.run([*command, "-o", unfinished], **how).returncode:
+            return False
+        Built.place(unfinished, path)
+        # Of each test the last few stay, so going back to an earlier version is quick too.
+        folder, name = os.path.split(path)
+        same = [os.path.join(folder, other) for other in os.listdir(folder) if other.split("-")[0] == name.split("-")[0] and other.endswith(os.path.splitext(name)[1])]
+
+        def used(path):
+            try:
+                return os.path.getmtime(path)
+            except OSError:
+                return 0   # another run has just removed it
+
+        for old in sorted(same, key=used)[:-4]:
+            try:
+                os.remove(old)
+            except OSError:
+                pass   # another run has it open
+        return True
+
+
+def display_is_on():
+    """As Windows says it, to whoever asks to be told: at once, and then with each change."""
+    said = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p)
+    def tell(_context, _type, setting):   # POWERBROADCAST_SETTING: a GUID, the length and the value
+        said.append(ctypes.c_uint32.from_address(setting + 20).value)
+        return 0
+
+    status = uuid.UUID("2b84c20e-ad23-4ddf-93db-05ffbd7efca5").bytes_le   # GUID_SESSION_DISPLAY_STATUS
+    callback = (ctypes.c_void_p * 2)(ctypes.cast(tell, ctypes.c_void_p), None)
+    registered = ctypes.c_void_p()
+    power = ctypes.WinDLL("powrprof")
+    if power.PowerSettingRegisterNotification(status, 2, callback, ctypes.byref(registered)):   # 2: DEVICE_NOTIFY_CALLBACK
+        return True   # it can't be asked
+    for _ in range(20):
+        if said:
+            break
+        time.sleep(0.05)
+    power.PowerSettingUnregisterNotification(registered)
+    return said[-1:] != [0]
+
+
+def has_shots():
+    """Whether there are pictures to compare with. They aren't in git, so a new copy of the project has none."""
+    return bool(glob.glob(os.path.join(SHOTS, "*.png")))
 
 
 def run_tests(names=None, args=(), x86=False):
@@ -224,18 +346,37 @@ def run_tests(names=None, args=(), x86=False):
         libs = [*libs, "-Wl,--kill-at"]   # rundll32 looks for Run, not Run@16
     rundll = os.path.join(os.environ["WINDIR"], "SysWOW64" if x86 else "System32", "rundll32.exe")
 
-    # Windows' headers are most of the work, so they are read once for all the tests.
-    headers = tempfile.TemporaryDirectory(prefix="island-headers-", ignore_cleanup_errors=True)
-    top, pch = os.path.join(headers.name, "top.h"), os.path.join(headers.name, "top.pch")
-    includes = read("src/prelude/implementation_notes.cpp") + read("src/prelude/includes.cpp")
-    with open(top, "w", encoding="utf-8", newline="\n") as f:
-        f.write(includes[: includes.index("\n", includes.rindex("#include"))] + "\n")
-    shared = [] if subprocess.run([clang, *flags, "-static", "-x", "c++-header", top, "-o", pch]).returncode else ["-include-pch", pch]
+    built = Built(clang, [*flags, *libs])
 
-    def ends(src, dll):
+    # Windows' headers are most of the work, so they are read once for all the tests.
+    includes = read("src/prelude/implementation_notes.cpp") + read("src/prelude/includes.cpp")
+    includes = includes[: includes.index("\n", includes.rindex("#include"))] + "\n"
+    # Without the time in it: the .h may be written again while the .pch stays. What templates come to is worked out here too.
+    ahead = [clang, *flags, "-static", "-Xclang", "-fno-pch-timestamp", "-fpch-instantiate-templates"]
+
+    def compile_ahead(name, text, under="", checks=()):
+        """The .pch of the text, on top of another one. "" if it doesn't compile."""
+        source = built.path(name, repr((ahead, checks)) + text + under, ".h")
+        if not os.path.exists(source):
+            with open(f"{source}.{os.getpid()}", "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            built.place(f"{source}.{os.getpid()}", source)
+        pch = source[:-2] + ".pch"
+        return pch if built.make(pch, [*ahead, *checks, *(["-include-pch", under] if under else []), "-x", "c++-header", source]) else ""
+
+    def compile_stage(stage, before):
+        """The sources after the stage before it, or from the start, up to this one."""
+        order = manifest()
+        under = stages[before].result()
+        if not under:
+            return ""
+        text = joined(order[order.index(before) + 1 if before else 0: order.index(stage) + 1], testing=True)
+        return compile_ahead(f"stage{STAGES.index(stage)}", ("namespace {\n" if before else "") + text + "}  // namespace\n", under)
+
+    stages = {}   # the .pch of each, as a future. None: only the headers, "checked": those with CHECKS
+
+    def ends(dll):
         """Whether a process that has loaded the DLL ends when it is told to."""
-        if subprocess.run([clang, *flags, *shared, "-shared", src, "-o", dll, *libs]).returncode:
-            return False
         process = subprocess.Popen([rundll, f"{dll},Run"])
         try:
             code = process.wait(20)
@@ -246,24 +387,65 @@ def run_tests(names=None, args=(), x86=False):
         print("the process ends at once" if code == 0 else f"  FAILED exit_test: {code} (3: something was let go too late)", flush=True)
         return code == 0
 
+    def went_well(test, i, part, until):
+        """A failed check has said so itself. A crash or a test that hangs says nothing."""
+        try:
+            code = part.wait(max(until - time.monotonic(), 0) if not args else None)   # drawing the films takes as long as it takes
+        except subprocess.TimeoutExpired:
+            part.kill()
+            part.wait()
+            code = f"it never ended, in {PATIENCE} seconds"
+        if code not in (0, 1):
+            print(f"  FAILED {os.path.basename(test)}, part {i}: " + (code if isinstance(code, str) else f"it crashed ({code & 0xFFFFFFFF:08X})"), flush=True)
+        return code == 0
+
     def run(test):
+        if test == "tests/shots_test.cpp" and not args and not has_shots():
+            print("  FAILED shots_test: no pictures to compare with yet. Draw them with python build/build.py --shots, before changing anything.", flush=True)
+            return False
+        stage = stage_for(test)
+        under = stages["checked" if test in CHECKED else stage].result()
+        if stage and not under:
+            return False   # the compiler has said why
+        body, main_fn = sources_for(test, TESTS[test], stage).split("\nint main() {", 1)   # main() goes outside the namespace
+        text = f"{body}\n}}  // namespace\nint main() {{{main_fn}"
+        library = test == "tests/exit_test.cpp"
+        if library:
+            text += 'extern "C" __declspec(dllexport) void CALLBACK Run(HWND, HINSTANCE, LPSTR, int) { ExitProcess(main()); }\n'
+        program = built.path(os.path.basename(test)[: -len(".cpp")], text + under, ".dll" if library else ".exe")
         with tempfile.TemporaryDirectory(prefix="island-tests-", ignore_cleanup_errors=True) as work:
             src = os.path.join(work, "test.cpp")
-            exe = os.path.join(work, "test.exe")
-            body, main_fn = sources_for(test, TESTS[test]).split("\nint main() {", 1)   # main() goes outside the namespace
             with open(src, "w", encoding="utf-8", newline="\n") as f:
-                f.write(f"{body}\n}}  // namespace\nint main() {{{main_fn}")
-                if test == "tests/exit_test.cpp":
-                    f.write('extern "C" __declspec(dllexport) void CALLBACK Run(HWND, HINSTANCE, LPSTR, int) { ExitProcess(main()); }\n')
-            if test == "tests/exit_test.cpp":
-                return ends(src, os.path.join(work, "test.dll"))
-            if subprocess.run([clang, *flags, *shared, src, "-o", exe, *libs]).returncode:
+                f.write(text)
+            # The ones that take long to run are built first, and the others don't get in their way.
+            behind = {} if test in PARTS else {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS}
+            if not built.make(program, [clang, *flags, *(CHECKS if test in CHECKED else []), *(["-include-pch", under] if under else []), *(["-shared"] if library else []), src, *libs], **behind):
                 return False
-            parts = [subprocess.Popen([exe, *args, f"--part={i}"], cwd=ROOT) for i in range(PARTS.get(test, 1))]
-            return not any([part.wait() for part in parts])
+        if library:
+            return ends(program)
+        parts = [subprocess.Popen([program, *args, f"--part={i}"], cwd=ROOT) for i in range(PARTS.get(test, 1))]
+        until = time.monotonic() + PATIENCE   # for all of them, since they run at the same time
+        return all([went_well(test, i, part, until) for i, part in enumerate(parts)])
 
-    with headers, concurrent.futures.ThreadPoolExecutor() as pool:
-        return all(list(pool.map(run, names or TESTS)))
+    # With the display off the island sleeps, and what counts frames would fail.
+    awake = ctypes.windll.kernel32.SetThreadExecutionState
+    awake(0x80000003)   # ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED: it stays on meanwhile
+    try:
+        if any(test in PARTS for test in names or TESTS):
+            if not display_is_on():
+                print("The display is off. Turn it on and run the tests again: --quick has those that don't need it.")
+                return False
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            needed = {stage_for(test) for test in names or TESTS} - {None}
+            # Before the tests, which wait for them.
+            stages[None] = pool.submit(compile_ahead, "headers", includes)
+            if CHECKED & set(names or TESTS):
+                stages["checked"] = pool.submit(compile_ahead, "checked", includes, checks=CHECKS)
+            for before, stage in zip((None, *STAGES), STAGES[: max(map(STAGES.index, needed), default=-1) + 1]):
+                stages[stage] = pool.submit(compile_stage, stage, before)
+            return all(list(pool.map(run, sorted(names or TESTS, key=lambda test: test not in PARTS))))
+    finally:
+        awake(0x80000000)
 
 
 def run_fuzzers(seconds):
@@ -274,10 +456,12 @@ def run_fuzzers(seconds):
     clang, flags, libs = tools
     libs = ["-static", "-luuid", *libs]
     # clang's driver doesn't offer the fuzzer for this target, but the library is there.
-    lib = os.path.join(CLANG_DIR, "lib", "clang", "20", "lib", "windows", "libclang_rt.fuzzer-x86_64.a")
+    lib = next(iter(glob.glob(os.path.join(CLANG_DIR, "lib", "clang", "*", "lib", "windows", "libclang_rt.fuzzer-x86_64.a"))), None)
+    if not lib:
+        print("Windhawk's compiler came without the fuzzer's library.")
+        return False
     watch = ["-O1", "-g", "-fsanitize-coverage=inline-8bit-counters,indirect-calls,trace-cmp,pc-table",
-             "-fsanitize=undefined", "-fno-sanitize=vptr,function,alignment", "-fsanitize-trap=undefined",
-             "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"]
+             *CHECKS]
 
     def run(test):
         name = os.path.basename(test)[: -len("_fuzz.cpp")]
@@ -314,11 +498,13 @@ def draw_readmes(names=()):
         return False
     films = os.path.join(tempfile.gettempdir(), "island-films")
     shutil.rmtree(films, ignore_errors=True)
-    PARTS["tests/shots_test.cpp"] = 22   # the last fourteen are only for the readmes
+    PARTS["tests/shots_test.cpp"] = 27   # the last fifteen are only for the readmes
     return run_tests(["tests/shots_test.cpp"], ["--readmes", *([f"--only={','.join(names)}"] if names else [])]) and join_films(films)
 
 
 def join_films(films):
+    if not os.path.isdir(films):
+        return True   # only still ones were drawn
     if not shutil.which("ffmpeg"):
         print("ffmpeg isn't installed, so the moving pictures stay as they were.")
         return True
@@ -332,18 +518,37 @@ def main():
     ap.add_argument("--testing", action="store_true", help="also write the test build, with a menu that sets off each alert")
     ap.add_argument("--check", action="store_true", help="build the result with Windhawk's clang, for x86, x64 and ARM64")
     ap.add_argument("--verify", action="store_true", help="fail if dist/ doesn't match the sources")
-    ap.add_argument("--test", action="store_true", help="build and run the unit tests")
+    ap.add_argument("--test", nargs="*", metavar="NAME", help="build and run the unit tests: those named, or all")
     ap.add_argument("--quick", action="store_true", help="with --test: only the tests that need no screen")
     ap.add_argument("--x86", action="store_true", help="with --test: as 32-bit programs")
-    ap.add_argument("--shots", action="store_true", help="draw the pictures in tests/shots again")
+    ap.add_argument("--shots", action="store_true", help="draw the pictures in tests/local/shots, for the tests to compare with")
     ap.add_argument("--readmes", nargs="*", metavar="NAME", help="draw the readmes' pictures in docs/images again: those named, or all")
     ap.add_argument("--fuzz", type=int, metavar="SECONDS", help="fuzz the parsers that read from the internet")
     args = ap.parse_args()
+    # Without these it would write dist/ and leave the rest of what was asked for out.
+    modes = {"--test": args.test is not None, "--shots": args.shots, "--readmes": args.readmes is not None, "--fuzz": args.fuzz is not None,
+             "--verify": args.verify, "--check or --testing": args.check or args.testing}
+    if len(asked := [name for name, on in modes.items() if on]) > 1:
+        ap.error(f"one at a time: {', '.join(asked)}")
+    if (args.quick or args.x86) and args.test is None:
+        ap.error("--quick and --x86 go with --test")
+    if args.quick and args.test:
+        ap.error("--quick chooses the tests itself: leave out the names")
+    if args.fuzz is not None and args.fuzz < 1:
+        ap.error("--fuzz needs at least a second")
 
-    if args.test:
+    if args.test is not None:
+        names = [f"tests/{name.removesuffix('.cpp').removesuffix('_test')}_test.cpp" for name in args.test]
+        if unknown := [name for name in names if name not in TESTS]:
+            print(f"No such test: {', '.join(unknown)}.")
+            return 1
+        began = time.time()
         sources_ok = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "build_test.py")]).returncode == 0
-        return 0 if run_tests(quick_tests() if args.quick else None, x86=args.x86) and sources_ok else 1
+        passed = run_tests(names or (quick_tests() if args.quick else None), x86=args.x86) and sources_ok
+        print(f"{'Everything passed' if passed else 'SOMETHING FAILED'}, in {time.time() - began:.0f} seconds.")
+        return 0 if passed else 1
     if args.shots:
+        os.makedirs(SHOTS, exist_ok=True)
         return 0 if run_tests(["tests/shots_test.cpp"], ["--write"]) else 1
     if args.readmes is not None:
         return 0 if draw_readmes(args.readmes) else 1

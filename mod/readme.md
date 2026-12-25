@@ -12,7 +12,12 @@ This is a fork of [Dynamic Island for Windows](https://windhawk.net/mods/dynamic
 
 - **Music**: album art, a live waveform, and the song title or current lyric.
 - **Weather**: the temperature next to the clock, plus a heads-up when rain or snow is likely in the next four hours.
+- **Date and battery**: both are off by default, and you can turn them on in the settings.
 - **Timers**: a running timer or stopwatch gets its own small pill next to the island. Hover over it to open it.
+
+The island grows to fit whatever you turn on:
+
+![The date, the weather, a rain note, and the battery appearing beside the clock one by one](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-everything.webp)
 
 | Clock, weather, and battery | Rain on the way |
 | :---: | :---: |
@@ -27,7 +32,7 @@ This is a fork of [Dynamic Island for Windows](https://windhawk.net/mods/dynamic
 - **Hover or click** to expand the island, whichever you prefer.
 - **Scroll or swipe** on a touchpad to switch tabs.
 - **Scroll over a slider** to change the volume or brightness. Scrolling over the speaker icon in the player works too.
-- **Right-click** a tab, timer, or reminder for more options, such as the player's sleep timer. **Keep expanded** is in every menu.
+- **Right-click** a tab, timer, or reminder for more options, such as the player's sleep timer. **Keep expanded** is in every menu. With several monitors, so is **Show on**, which moves the island to the one you pick.
 
 ### Keyboard navigation
 
@@ -37,7 +42,7 @@ Click the expanded island first, then use these keys:
 | :--- | :--- |
 | Tab and Shift + Tab | Move to the next or previous button |
 | Arrow keys | Adjust the selected slider, or move between buttons |
-| Space or Enter | Presses the selected button. With nothing selected, Space plays or pauses music. |
+| Space or Enter | Presses the selected button. With nothing selected, Space plays or pauses music. On the player's speaker, the first press opens the volume slider and the next one mutes. |
 | Page Up and Page Down | Switch tabs |
 | Esc | Goes back, then returns the keyboard to your other apps |
 
@@ -125,11 +130,11 @@ Everything here is in the mod's settings:
 
 - **Position and size**: top or bottom of the screen, centred or in a corner, on any monitor or whichever one your mouse is on. Scale it from 75% to 200%.
 - **Tabs**: reorder them, turn off the ones you don't use, and choose how long the island remembers the last one you opened. Clock and calendar are always on.
-- **Collapsed island**: show or hide the weather, battery, seconds, lyrics, and song title, and choose whether the clock stays while music plays.
+- **Collapsed island**: show or hide the date, weather, battery, seconds, lyrics, and song title, and choose whether the clock stays while music plays.
 - **Music and lyrics**: ignore certain apps, expand the player when the song changes, show or hide the sing-along highlight, or adjust the lyrics' timing.
 - **Weather**: set your city, choose actual or "feels like" temperatures, and pick which pages to show.
 - **Timers and reminders**: choose their sounds, volume, and snooze length.
-- **Formats**: 12 or 24-hour time, the date format, the first day of the week, and metric or imperial units.
+- **Formats**: 12 or 24-hour time, the date formats, the first day of the week, and metric or imperial units.
 - **Appearance**: font, animation speed, and frame rate.
 - **Hiding**: hide the island in full screen, in certain apps, or with a keyboard shortcut.
 

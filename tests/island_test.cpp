@@ -18,6 +18,30 @@ void OnlyARestingPointerOpensIt() {
     CHECK(h.Step(false, true, 4.0) && h.Step(false, true, 9.0));   // a menu is open: stays as it was
     CHECK(h.Step(false, false, 9.1) && !h.Step(false, false, 9.3));
 }
+// The closed pill reached further than the open island does, and the pointer was at its end.
+void AWidePillStaysOpenUnderThePointer() {
+    HoverIntent h;
+    OpenedFrom from;
+    const RECT closed{100, 0, 560, 36}, open{140, 0, 520, 184};
+    RECT pill = closed;
+    POINT at{550, 18};
+    int changes = 0;
+    bool was = false;
+    const auto pass = [&](double now) {
+        const bool rests = h.Step(from.Has(pill, at), false, now) && !was;
+        from.Step(rests, h.Meant(), pill);
+        changes += h.Meant() != was;
+        was = h.Meant();
+        pill = was ? open : closed;
+    };
+    double now = 1.0;
+    for (; now < 6.0; now += 0.016) pass(now);
+    CHECK(was && changes == 1);          // it opened once, and stays
+    at = {550, 100};                     // beside the island, below where the pill was
+    for (; now < 7.0; now += 0.016) pass(now);
+    CHECK(!was && changes == 2);
+    CHECK(!from.Has(open, {550, 18}));   // and that is forgotten
+}
 void PausedMusicGivesWayToTheClock() {
     IdleMusic m;
     CHECK(!m.Step(true, true, 2, 0.0) && m.DueAt(2) > 1e8);
@@ -132,6 +156,54 @@ void TheSmallPillWaitsForTheIslandToClose() {
     CHECK(s.Side() == 1.0f && s.Beside() && Near(s.Beside()->height, 44.0, 0.01));   // as tall as the main pill
     for (int i = 0; i < 600; ++i) s.Aim({150.0f, 44.0f}, std::nullopt, 1.0f), s.Step(0.006f);
     CHECK(!s.Beside() && s.Side() == 0.0f && !s.Moving());
+}
+// Its pill gets as tall as music and no taller. Beside an alert that is, it goes to the middle.
+void TheSmallPillGetsNoTallerThanMusic() {
+    IslandSprings s;
+    const Activity timer{.kind = IslandKind::ToolLive, .width = 104.0f, .height = 36.0f};
+    float step = 0.0f, before = 0.0f;
+    const auto top = [&](const D2D1_SIZE_F& main) {
+        const SidePill p = s.LivePill();
+        return LayOutPair(0, 0, main.width, main.height, p.width, p.rest, 1.0f, 12, p.centred, false, 44, p.height - p.rest).side.top;
+    };
+    const auto to = [&](D2D1_SIZE_F main) {
+        for (int i = 0; i < 600; ++i) {
+            s.Aim(main, timer, 1.0f), s.Step(0.006f);
+            step = std::max(step, std::fabs(top(s.Size()) - std::exchange(before, top(s.Size()))));
+        }
+    };
+    to({150.0f, 36.0f});
+    CHECK(Near(s.Beside()->height, 36.0, 0.01) && Near(top(s.Size()), 0.0, 0.01));
+    to({360.0f, 64.0f});
+    CHECK(Near(s.Beside()->height, kPillHeight, 0.01) && Near(top(s.Size()), 10.0, 0.05));
+    to({150.0f, 36.0f});
+    CHECK(Near(s.Beside()->height, 36.0, 0.01) && Near(top(s.Size()), 0.0, 0.01));
+    CHECK(step < 1.0f);
+}
+// The time on its way to the small pill aims at it, also while that is hidden: it must never jump.
+void TheSmallPillNeverJumps() {
+    const Activity timer{.kind = IslandKind::ToolLive, .width = 104.0f, .height = 36.0f};
+    for (const bool shownBefore : {true, false}) {
+        IslandSprings s;
+        if (shownBefore) for (int i = 0; i < 600; ++i) s.Aim({150.0f, 44.0f}, timer, 1.0f), s.Step(0.006f);
+        float most = 0.0f, last = -1.0f;
+        const auto to = [&](D2D1_SIZE_F main, int steps) {
+            for (int i = 0; i < steps; ++i) {
+                s.Aim(main, timer, 1.0f), s.Step(0.006f);
+                const float now = s.LivePill().height;
+                if (last >= 0.0f) most = std::max(most, std::fabs(now - last));
+                last = now;
+            }
+        };
+        to({380.0f, 184.0f}, 300);
+        CHECK(s.LivePill().width == 104.0f && s.LivePill().height > 30.0f);
+        to({150.0f, 44.0f}, 600);
+        CHECK(most < 1.0f && Near(s.LivePill().height, 44.0, 0.01));
+        to({180.0f, 36.0f}, 600);
+        to({380.0f, 184.0f}, 20);   // and turned around half-way
+        to({180.0f, 36.0f}, 600);
+        CHECK(most < 1.0f && Near(s.LivePill().height, 36.0, 0.01));
+    }
 }
 
 // Windows' "Animation effects" off: things are simply where they belong, while fades keep their time.
@@ -278,6 +350,7 @@ int main() {
     ThePositionDoesNotJumpAfterARest();
     ASpeedMovesThePosition();
     OnlyARestingPointerOpensIt();
+    AWidePillStaysOpenUnderThePointer();
     PausedMusicGivesWayToTheClock();
     TheClockTakesOverOnceTheMusicHasFaded();
     AnAlertThatGoesLeavesItClosed();
@@ -286,6 +359,8 @@ int main() {
     ItGrowsWithABounceAndShrinksWithout();
     AnArrivalNudgesTheIsland();
     TheSmallPillWaitsForTheIslandToClose();
+    TheSmallPillGetsNoTallerThanMusic();
+    TheSmallPillNeverJumps();
     WithAnimationsOffNothingTravels();
     ASpeedMovesEverythingAlike();
     std::printf(g_failures ? "%d check(s) failed\n" : "all island tests passed\n", g_failures);

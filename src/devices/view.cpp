@@ -21,8 +21,11 @@ class View {
 
 
    private:
-    static constexpr Box kPage{IslandSpacing::kEdge, IslandSpacing::kEdge, 380.0f - IslandSpacing::kEdge, 184.0f - IslandSpacing::kEdge};
-    static constexpr float kGap = 8.0f, kRadius = 18.0f, kInset = 5.0f;   // kInset: of the rows in their card
+    // @testing
+   public:   // the tests look at how it moves
+    // @end testing
+    static constexpr Box kPage{IslandSpacing::kEdge, IslandSpacing::kEdge, kIslandWidth - IslandSpacing::kEdge, kIslandHeight - IslandSpacing::kEdge};
+    static constexpr float kGap = 8.0f, kRadius = kCardRound, kInset = 5.0f;   // kInset: of the rows in their card
     Presence seen_;
     std::unordered_map<int, Animated> hover_, press_;
     float Hover(int id) {
@@ -39,19 +42,27 @@ class View {
         const bool muted = audio.muted.Shown();
         const float level = Clamp(audio.level.Shown(), 0.0f, 1.0f);
         const int states[3] = {devices.wifi.Shown(), devices.bluetooth.Shown(), audio.micMuted.Shown()};
-        for (int i = 0; i < 3; ++i) on_[i].To(states[i] > 0 ? 1.0f : 0.0f, PointerMotion::kHover);
+        // The first look at them finds out how they are. Nothing was turned on or off, so that is simply there.
+        const bool first = std::exchange(read_, devices.read) != devices.read, firstBright = std::exchange(brightnessRead_, devices.brightnessRead) != devices.brightnessRead;
+        for (int i = 0; i < 3; ++i) {
+            const float on = states[i] > 0 ? 1.0f : 0.0f;
+            if (first) on_[i] = on;
+            else on_[i].To(on, PointerMotion::kHover);
+            if (first) status_[i].seen.Forget();
+        }
+        if (first) status_[kSound].seen.Forget();
         on_[kSound].To(muted ? 1.0f : 0.0f, PointerMotion::kHover);
         speaker_.Update(level, muted);
 
         const auto [left, right] = Columns(kPage, {Share(), Share()}, kGap);
         const auto [display, sound] = Rows(right, {Share(), Share()}, kGap);
-        const auto connected = [](int on, const std::wstring& to) { return on < 0 ? L"Unavailable" : on == 0 ? L"Off" : to.empty() ? L"On" : to; };
-        const auto device = [](bool off, const std::wstring& name) { return off ? L"Muted" : name.empty() ? L"None" : name; };
+        const auto connected = [&](int on, const std::wstring& to) { return !devices.read ? L"" : on < 0 ? L"Unavailable" : on == 0 ? L"Off" : to.empty() ? L"On" : to; };
+        const auto device = [](bool off, const std::wstring& name, const wchar_t* none) { return off ? L"Muted" : name.empty() ? none : name; };
         for (const Box& card : {left, display, sound}) core_.FillRound(card, kRadius, IslandUI::White(Fill::kCard));
 
         const Box rows = left.Inset(kInset, kInset);
         for (int i = 0; i < 3; ++i) {
-            const bool present = states[i] >= 0;
+            const bool present = states[i] >= 0, known = present || !devices.read;   // not known yet it isn't dimmed as if there were none
             const float on = Clamp(on_[i], 0.0f, 1.0f);
             const Box row = Cell(rows, 1, 3, i, 0.0f);
             const D2D1_POINT_2F round{row.left + 21.0f, row.Centre().y};
@@ -67,11 +78,15 @@ class View {
             else DrawToggleGlyph(i, round, solid, slash, size);
 
             static constexpr const wchar_t* kNames[3] = {L"Wi-Fi", L"Bluetooth", L"Microphone"};
-            const Box words{row.left + 44.0f, row.top, row.right - 6.0f, row.bottom};
-            IslandUI::Text(ui, kNames[i], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Moved(0.0f, -7.5f), IslandUI::White(present ? Ink::kPrimary : 0.45f));
+            // The microphone has a menu, and the arrow that says so, as far from its card's edge as the sound's.
+            const bool menu = i == kMic && present;
+            const D2D1_POINT_2F arrow{left.right - kArrowIn, row.Centre().y};
+            const Box words{row.left + 44.0f, row.top, menu ? arrow.x - 7.0f : row.right - 6.0f, row.bottom};
+            IslandUI::Text(ui, kNames[i], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Moved(0.0f, -7.5f), IslandUI::White(known ? Ink::kPrimary : 0.45f));
             const std::wstring status = i == kWifi ? connected(states[i], devices.wifiName) : i == kBluetooth ? connected(states[i], devices.bluetoothName)
-                                      : present ? device(states[i] > 0, audio.inputs.Name()) : L"No mic";
+                                      : present ? device(states[i] > 0, audio.inputs.Name(), L"No mic") : devices.read ? L"No mic" : L"";
             DrawStatus(ui, i, status, on > 0.5f, words.Moved(0.0f, 8.0f), SystemColor::kSecondaryLabel);
+            if (menu) DrawChevron(arrow, IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), Clamp(lit, 0.0f, 1.0f)));
             if (present) core_.AddHit(HitKind::Toggle, i, row, 0, RenderCore::Whole(row, kRadius - kInset));
             if (i == kMic && present) core_.AddHit(HitKind::Toggle, kMicMute, Around(round, 17.0f), 0, RenderCore::Round(round, 14.0f));
         }
@@ -82,6 +97,7 @@ class View {
             IslandUI::Text(ui, name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, IslandUI::White(Ink::kPrimary));
             return std::pair{head, in.Bottom(22.0f)};
         };
+        if (firstBright) brightnessShown_.Snap(devices.brightness.Shown() / 100.0f);
         brightnessShown_.Glide(devices.brightness.Shown() / 100.0f, devices.brightnessDrag);
         volumeShown_.Glide(level, audio.dragging);
         const float bright = Clamp(brightnessShown_.shown, 0.0f, 1.0f), loud = Clamp(volumeShown_.shown, 0.0f, 1.0f);
@@ -90,47 +106,54 @@ class View {
         // What stands beside a name is smaller, and on the same baseline.
         const float drop = IslandUI::BaselineFromMiddle(ui, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, 11, DWRITE_FONT_WEIGHT_NORMAL);
         const auto [displayHead, brightness] = parts(display, L"Display");
-        IslandUI::Text(ui, std::format(L"{}%", std::lround(bright * 100.0f)), 11, DWRITE_FONT_WEIGHT_NORMAL, displayHead.Moved(0.0f, drop), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING,
-                       DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
-        DrawSlider(kBrightness, brightness, bright, 0.93f, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) { DrawSun(c, bright, ink); });
+        DrawSlider(ui, kBrightness, brightness, bright, 0.93f, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) { DrawSun(c, bright, ink); });
 
         const auto [soundHead, volume] = parts(sound, L"Sound");
         const float name = IslandUI::WidthOf(ui, L"Sound", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD), lit = Hover(kSound) + 0.4f * Press(kSound);
         const Box output{sound.left + 5.0f, sound.top + 5.0f, sound.right - 5.0f, soundHead.bottom + 4.0f};
         if (lit > 0.003f) core_.FillRound(output, output.H() * 0.5f, IslandUI::White(Fill::kHover * lit));
         const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), Clamp(lit, 0.0f, 1.0f));
-        // The level takes the device's place while there is something at the slider.
-        const float telling = Clamp(telling_.To(audio.dragging || g_store.pointer.Hovered(HitKind::Toggle) == kVolume || g_store.keys.on.Value() == Spot{HitKind::Toggle, kVolume} ? 1.0f : 0.0f, PointerMotion::kHover), 0.0f, 1.0f);
         const Box says = Box{soundHead.left + name + 8.0f, soundHead.top, soundHead.right - 10.0f, soundHead.bottom}.Moved(0.0f, drop);
-        DrawStatus(ui, kSound, device(muted, audio.outputs.Name()), muted, says, SystemColor::A(quiet, 1.0f - telling), DWRITE_TEXT_ALIGNMENT_TRAILING);
-        if (telling > 0.01f) IslandUI::Text(ui, std::format(L"{}%", std::lround(loud * 100.0f)), 11, DWRITE_FONT_WEIGHT_NORMAL, says, SystemColor::A(quiet, telling), DWRITE_TEXT_ALIGNMENT_TRAILING,
-                                            DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
-        DrawChevron({soundHead.right - 3.0f, soundHead.Centre().y + drop}, quiet);
+        DrawStatus(ui, kSound, device(muted, audio.outputs.Name(), L"No output"), muted, says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        DrawChevron({sound.right - kArrowIn, soundHead.Centre().y + drop}, quiet);
         core_.AddHit(HitKind::Toggle, kSound, output, 0, RenderCore::Whole(output, output.H() * 0.5f));
         const float size = 1.0f - PointerMotion::kSink * Press(kMute);
-        DrawSlider(kVolume, volume, loud, 0.93f - 0.54f * dim, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
-            if (const float on = Hover(kMute); on > 0.003f) core_.FillCircle(c, 9.0f, IslandUI::Black(0.12f * on));
+        DrawSlider(ui, kVolume, volume, loud, 0.93f - 0.54f * dim, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
             speaker_.Draw(core_, c, 15.0f / 24.0f * size, 1.0f, ink);
         });
-        // The speaker mutes, unless the end of the slider is there. Dragged, it is the slider all the same.
+        // The speaker mutes, at any level. Dragged, it is the slider all the same.
         const D2D1_POINT_2F speaker = IconOn(volume);
-        if (muted || FillTo(volume, loud) - speaker.x > 1.5f * volume.H()) core_.AddHit(HitKind::Toggle, kMute, Around(speaker, 11.0f), 0, RenderCore::Round(speaker, 11.0f));
+        core_.AddHit(HitKind::Toggle, kMute, Around(speaker, 11.0f), 0, RenderCore::Round(speaker, 11.0f));
     }
-    Animated on_[4], volumeMuted_, telling_;   // the microphone and the sound are on when they are muted
+    bool read_ = false, brightnessRead_ = false;   // as in the state, when it was drawn last
+    Animated on_[4], volumeMuted_;   // the microphone and the sound are on when they are muted
     SliderGlide brightnessShown_, volumeShown_;
     static constexpr float kIcon = 16.0f;
+    static constexpr float kFiguresPx = 10.0f;
+    static constexpr float kArrowIn = 15.0f;   // the middle of a menu's arrow, from the right edge of its card
 
     // The icon on a slider, clear of its round end, and how far the fill reaches: at 0 it still goes all the way round the icon.
     static constexpr float kIconIn = 14.0f;
     static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Centre().y}; }
     static float FillTo(const Box& track, float level) { return track.left + 2.0f * kIconIn + (track.W() - 2.0f * kIconIn) * level; }
-    // A capsule that fills from the left.
+    // A capsule that fills from the left, with its icon at that end and the level in figures at the other, as far in. The figures
+    // are light on the empty part and dark on the fill, also when it ends in the middle of one.
     template <typename Icon>
-    void DrawSlider(int id, const Box& track, float level, float strength, const Icon& icon) {
-        const float radius = track.H() * 0.5f;
+    void DrawSlider(IslandUI::Ui& ui, int id, const Box& track, float level, float strength, const Icon& icon) {
+        const float radius = track.H() * 0.5f, to = FillTo(track, level);
         core_.FillRound(track, radius, IslandUI::White(Fill::kButton + Fill::kHover * Hover(id)));
-        core_.FillRound(Box{track.left, track.top, FillTo(track, level), track.bottom}, radius, IslandUI::White(strength));
+        core_.FillRound(Box{track.left, track.top, to, track.bottom}, radius, IslandUI::White(strength));
         icon(IconOn(track), IslandUI::Black(0.8f));
+        const std::wstring figures = std::format(L"{}%", std::lround(level * 100.0f));
+        const Box says = Box{track.left, track.top, track.right - (kIconIn - kIcon * 0.5f) - 2.0f, track.bottom}.Moved(0.0f, -IslandUI::FiguresBelowMiddle(ui, kFiguresPx, DWRITE_FONT_WEIGHT_NORMAL));
+        const auto put = [&](float from, float until, const D2D1_COLOR_F& ink) {
+            if (until <= from) return;
+            core_.target_->PushAxisAlignedClip(D2D1::RectF(from, track.top, until, track.bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            IslandUI::Text(ui, figures, kFiguresPx, DWRITE_FONT_WEIGHT_NORMAL, says, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+            core_.target_->PopAxisAlignedClip();
+        };
+        put(track.left, to, IslandUI::Black(0.8f));
+        put(to, track.right, SystemColor::kSecondaryLabel);
         core_.AddHit(HitKind::Toggle, id, track, 0, RenderCore::Outline{track, radius});
     }
     // The arrow of the pages, turned around: one shape, so that it is as see-through all over.
@@ -168,11 +191,11 @@ class View {
             IslandUI::Text(ui, text, 11, DWRITE_FONT_WEIGHT_NORMAL, box.Moved(0.0f, dy), SystemColor::A(color, alpha), align);
         };
         const float el = MotionSince(n.at, g_frame.now);
-        if (el >= 0.5f) return put(word, 0.0f, 1.0f);
+        if (el >= TextTurn::kSec) return put(word, 0.0f, 1.0f);
         KeepAnimating();
-        const float travel = Shift(6.0f) * n.way, slid = SpringCurve(el, Springs::kSlide);
-        put(n.before, -travel * slid, 1.0f - SmoothStep01(el / 0.14f));
-        put(word, travel * (1.0f - slid), SmoothStep01((el - 0.04f) / 0.18f));
+        const TextTurn turn = TextTurn::At(el, 11.0f, n.way);
+        put(n.before, turn.goneDy, turn.goneAlpha);
+        put(word, turn.dy, turn.alpha);
     }
     SpeakerIcon speaker_;
 

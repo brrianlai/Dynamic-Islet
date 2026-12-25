@@ -285,7 +285,7 @@ class MenuWindow {
                 const float spread = static_cast<float>(i) * 1.8f * s;
                 context->FillRoundedRectangle(D2D1::RoundedRect(here.Inset(-spread, -spread).Moved(0.0f, 4.0f * s), radius + spread, radius + spread), brush.Get());
             }
-            brush->SetColor(IslandUI::Rgb(0x161618));
+            brush->SetColor(IslandUI::Rgb(0x1C1C1E));
             context->FillRoundedRectangle(D2D1::RoundedRect(here, radius, radius), brush.Get());
             brush->SetColor(IslandUI::White(0.12f));
             context->DrawRoundedRectangle(D2D1::RoundedRect(here.Inset(0.5f, 0.5f), radius - 0.5f, radius - 0.5f), brush.Get(), 1.0f);
@@ -349,7 +349,7 @@ class MenuWindow {
     void DrawRow(ID2D1DeviceContext* context, const MenuItem& item, const Box& row) {
         const float s = menu_.Scale();
         if (item.line) {
-            context->FillRectangle(row.Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(0.10f)));
+            context->FillRectangle(row.Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));
             return;
         }
         const float ink = item.enabled ? 0.95f : 0.45f;
@@ -366,7 +366,7 @@ class MenuWindow {
             // A long one, like a device's name, fades before it reaches the label.
             const float room = rest.W() - Menu::kDetailGap * s - IslandUI::WidthOf(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL);
             const float w = std::max(0.0f, std::min(IslandUI::WidthOf(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL), room));
-            IslandUI::Text(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL, rest.CutRight(std::ceil(w) + 1.0f, 8.0f * s), IslandUI::White(0.50f), DWRITE_TEXT_ALIGNMENT_TRAILING);
+            IslandUI::Text(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL, rest.CutRight(std::ceil(w) + 1.0f, 8.0f * s), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
         }
         IslandUI::Text(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL, rest, IslandUI::White(ink));
     }
