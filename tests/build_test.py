@@ -71,8 +71,8 @@ class Install(unittest.TestCase):
         self.assertEqual([new for old, new in lines if old != new], [old + " -O0" for old, _ in lines if old.startswith("// @compilerOptions")])
 
     def test_it_installs_the_build_that_is_asked_for(self):
-        for line, menu in (("--install", False), ("--install --testing", True)):
-            with self.subTest(line), tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(sys, "argv", ["build.py", *line.split()]), \
+        for line, menu in (("--install", False), ("--install --testing", True)):   # the folder is in the repo: the temp one may be on another drive
+            with self.subTest(line), tempfile.TemporaryDirectory(dir=build.ROOT) as folder, unittest.mock.patch.object(sys, "argv", ["build.py", *line.split()]), \
                  unittest.mock.patch.multiple(build, OUT=os.path.join(folder, "mod.wh.cpp"), TESTING_OUT=os.path.join(folder, "testing.wh.cpp")), \
                  unittest.mock.patch.object(build, "install", return_value=True) as install, contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(build.main(), 0)

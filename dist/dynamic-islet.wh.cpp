@@ -101,7 +101,7 @@ Turn Wi-Fi, Bluetooth, your microphone, and sound on or off, and adjust brightne
 
 ### Control center
 
-Run a timer or the stopwatch, and set reminders. There are also shortcuts for screenshots and Calculator.
+Run a timer or the stopwatch, and set reminders. Includes shortcuts for screenshots and Calculator.
 
 |                                                              Control center                                                               |                                                                    Timer                                                                    |
 | :---------------------------------------------------------------------------------------------------------------------------------------: | :-----------------------------------------------------------------------------------------------------------------------------------------: |
@@ -113,13 +113,13 @@ Run a timer or the stopwatch, and set reminders. There are also shortcuts for sc
 
 ### System
 
-Monitor CPU, GPU, memory, disk, and network usage, and battery.
+Monitor CPU, GPU, memory, disk, network, and battery usage.
 
 ![Going through the system pages](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/system-pages.webp)
 
 ## Alerts
 
-- **Windows notifications**: click to open its app.
+- **Windows notifications**
 - **Reminders and timers**: these stay on screen until answered.
 - **Battery**: low, charging, fully charged, and low power mode.
 - **Devices**: a new audio output, or a Bluetooth or USB device connecting.
@@ -310,7 +310,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
     $description: A timer, a stopwatch, reminders, screenshots, and Calculator. Reminders don't go off while this is off.
   - System: true
     $name: Show system
-    $description: CPU, GPU, memory, disk, and network usage, and battery.
+    $description: CPU, GPU, memory, disk, network, and battery usage.
   - Gpu: ""
     $name: GPU in the system tab
     $description: Leave empty for the primary GPU, or type part of its name, like NVIDIA, AMD, or Intel.

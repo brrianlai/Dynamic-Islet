@@ -137,7 +137,7 @@
     $description: A timer, a stopwatch, reminders, screenshots, and Calculator. Reminders don't go off while this is off.
   - System: true                  #> systemTab
     $name: Show system
-    $description: CPU, GPU, memory, disk, and network usage, and battery.
+    $description: CPU, GPU, memory, disk, network, and battery usage.
   - Gpu: ""                       #> systemGpu
     $name: GPU in the system tab
     $description: Leave empty for the primary GPU, or type part of its name, like NVIDIA, AMD, or Intel.
