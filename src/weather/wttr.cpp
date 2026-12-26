@@ -18,11 +18,10 @@ std::wstring ReadText(const Json& root, const char* list, size_t longest) {
 }
 
 // Pages about too many requests and unknown places come without a usable one.
-bool ReadNow(const Json& now, bool fahrenheit, Snapshot& w) {
+bool ReadNow(const Json& now, Snapshot& w) {
     w.weatherCode = static_cast<int>(Read(now, "weatherCode", 100, 999, 0));
     const auto degrees = [&](const char* celsius, const char* other, double least, double most) {
-        const double c = Read(now, celsius, least, most, NAN);
-        return static_cast<float>(fahrenheit ? Read(now, other, -200, 200, c * 9 / 5 + 32) : c);
+        return Temperature{static_cast<float>(Read(now, celsius, least, most, NAN)), static_cast<float>(Read(now, other, -200, 200, NAN))};
     };
     w.temperature = degrees("temp_C", "temp_F", -90, 70);
     w.feelsLike = degrees("FeelsLikeC", "FeelsLikeF", -120, 90);
@@ -79,11 +78,11 @@ void ReadHours(std::span<const Json> days, int now, Snapshot& w) {
 
 // `utcOffsetMin`: the place's zone as last known, for when the sun doesn't tell. False if the answer has no weather in
 // it.
-bool Parse(const std::string& body, bool fahrenheit, int utcOffsetMin, Snapshot* w, double nowUtc = UnixNowUtc()) {
+bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc = UnixNowUtc()) {
     constexpr size_t kLongest = 2 * 1024 * 1024;
     const auto root = body.size() <= kLongest ? SharedJson::ParseJson(body) : std::nullopt;
     const Json* now = root ? root->First("current_condition") : nullptr;
-    if (!now || !ReadNow(*now, fahrenheit, *w)) return false;
+    if (!now || !ReadNow(*now, *w)) return false;
 
     if (const Json* area = root->First("nearest_area")) {
         w->city = ReadText(*area, "areaName", 40);
@@ -150,7 +149,7 @@ std::wstring ShownCity(const std::wstring& typed, const std::wstring& found) {
 Task<std::optional<Snapshot>> Fetch(const Settings& settings, int utcOffsetMin) {
     const HttpResult answer = co_await HttpGet(L"wttr.in", L"/" + CityInAddress(settings.weatherCity) + L"?format=j1");
     Snapshot fresh;
-    if (!answer.ok || answer.status != 200 || !Wttr::Parse(answer.body, settings.weatherFahrenheit, utcOffsetMin, &fresh)) {
+    if (!answer.ok || answer.status != 200 || !Wttr::Parse(answer.body, utcOffsetMin, &fresh)) {
         Wh_Log(L"Weather: no answer that can be used (%s, status %lu, %zu bytes). The last one stays.", answer.ok ? L"connected" : L"not connected",
                answer.status, answer.body.size());
         co_return std::nullopt;

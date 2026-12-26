@@ -1,6 +1,6 @@
 namespace Reducer {
 
-// An answer that was asked for before the latest change of city or unit.
+// An answer that was asked for before the latest change of city.
 bool Outdated(const AppState& app, unsigned revision) {
     return static_cast<int>(revision - app.weather->revision) < 0;
 }

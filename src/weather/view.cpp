@@ -94,7 +94,7 @@ class View {
     static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
 
     static std::wstring DegreesFrom(double c, bool imperial) {
-        return c < -100 ? std::wstring() : std::to_wstring(int(std::lround(imperial ? c * 9.0 / 5.0 + 32.0 : c))) + L"\x00B0";
+        return c < -100 ? std::wstring() : std::to_wstring(int(std::lround(imperial ? FahrenheitFrom(c) : c))) + L"\x00B0";
     }
     static IslandWeather::DayPhase PhaseAt(const Snapshot& w, int minutes) {
         using IslandWeather::DayPhase;
@@ -127,8 +127,7 @@ class View {
         hv.gustKmph = h.gustKmph;
         return hv;
     }
-    // Sunrise and sunset fall between the hours: their exact time,
-    // the symbol, and the word where the temperature goes.
+    // Sunrise and sunset fall between the hours: their exact time, the symbol, and the word where the temperature goes.
     void AddSunTimes(Card& v, const Snapshot& w, const Settings& settings) {
         if (v.hours.empty() || w.sunriseMin < 0 || w.sunsetMin <= w.sunriseMin) return;
         const int nowMin = MinutesOf(w);
@@ -165,7 +164,7 @@ class View {
         const IslandWeather::Look in = LookFor(w);
         v.look = in;
         v.city = w.city;
-        v.temp = Degrees(w, settings.weatherFeelsLike);
+        v.temp = Degrees(w, settings.weatherFeelsLike, imperial);
         v.headline = Widen(IslandWeather::Headline(in.condition, in.phase));
         for (const auto& [name, at] : {std::pair{L"H:", w.maxTempC}, {L"L:", w.minTempC}}) {
             if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" ") + (name + DegreesFrom(at, imperial));
@@ -189,8 +188,7 @@ class View {
                         .note = uv < 0 ? L"" : uv < 3 ? L"Low" : uv < 6 ? L"Moderate" : uv < 8 ? L"High" : uv < 11 ? L"Very high" : L"Extreme"};
         v.details[3] = {.name = L"Humidity", .value = now4[1].text};
         if (w.humidityPct >= 0) {
-            const double tempC = imperial ? (w.temperature - 32.0) * 5.0 / 9.0 : w.temperature;
-            v.details[3].note = L"Dew point " + DegreesFrom(IslandWeather::DewPointC(tempC, w.humidityPct), imperial);
+            v.details[3].note = L"Dew point " + DegreesFrom(IslandWeather::DewPointC(w.temperature.celsius, w.humidityPct), imperial);
         }
         v.details[4] = {.name = L"Visibility", .value = now4[2].text, .unit = km < 0 ? L"" : imperial ? L"mi" : L"km",
                         .note = km < 0 ? L"" : km < 1 ? L"Very poor" : km < 4 ? L"Poor" : km < 10 ? L"Fairly clear" : L"Clear"};
@@ -205,6 +203,16 @@ class View {
         for (int i = 0; i < w.hourCount; ++i) v.hours.push_back(HourOf(w, w.hours[size_t(i)], in, settings));
         AddSunTimes(v, w, settings);
         return v;
+    }
+
+    // On the way from one unit to the other, both cards show the same temperatures.
+    static void CountTemperatures(Card& from, Card& to, float t) {
+        const auto count = [t](std::wstring& a, std::wstring& b) {
+            if (const std::wstring now = CountedWithin(a, b, t); !now.empty()) a = b = now;
+        };
+        count(from.temp, to.temp), count(from.highLow, to.highLow);
+        for (size_t i = 0; i < to.details.size(); ++i) if (to.details[i].note.contains(L'\u00B0')) count(from.details[i].note, to.details[i].note);
+        for (size_t i = 0; i < std::min(from.hours.size(), to.hours.size()); ++i) count(from.hours[i].temp, to.hours[i].temp);
     }
 
     Presence wxSeen_;
@@ -224,6 +232,7 @@ class View {
     Card wxCard_, wxCardFrom_;   // as drawn last, and before the newest reading came
     std::tuple<bool, bool, double, bool, bool, std::wstring> wxReading_;
     double wxReadAt_ = -10.0;
+    bool wxCounts_ = false;      // it is the same reading, in the other unit
 
     void Draw(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now, float scale) {
         const double age = now - state.weather->lastUpdated;
@@ -235,9 +244,10 @@ class View {
 
         // The capsule springs to the chosen segment, the numbers count, the other texts crossfade, and the graph bends.
         const bool here = wxSeen_.Here();
-        // A new reading while it is on screen fades in over the old one.
+        // A new reading while it is on screen fades in over the old one. In the other unit, its temperatures count there.
         const std::tuple reading{hasWeather, state.weather->requestFailed && !hasWeather, state.weather->lastUpdated, settings.weatherFahrenheit, settings.weatherFeelsLike, view.age};
-        if (std::exchange(wxReading_, reading) != reading) {
+        if (const auto before = std::exchange(wxReading_, reading); before != reading) {
+            wxCounts_ = std::get<2>(before) == std::get<2>(reading) && std::get<3>(before) != std::get<3>(reading);
             wxCardFrom_ = std::move(wxCard_);
             wxReadAt_ = here ? now : -10.0;
         }
@@ -292,7 +302,9 @@ class View {
             std::array<Animated, 6> hourEnds = wxHourEnds_, hourBars = wxHourBars_;
             EventSpot eventAt = wxEventAt_;
             old.unit = &unit, old.decimals = &decimals, old.hourEnds = &hourEnds, old.hourBars = &hourBars, old.eventAt = &eventAt;
-            draw(wxCardFrom_, old, 1.0f - read);
+            Card from = wxCardFrom_;
+            if (wxCounts_ && !ReduceMotion()) CountTemperatures(from, view, SpringCurve(MotionSince(wxReadAt_, now), Change::kSpring));
+            draw(from, old, 1.0f - read);
         }
         {
             const RenderCore::Fade fade(core_, read);

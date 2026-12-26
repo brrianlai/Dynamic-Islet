@@ -1,9 +1,16 @@
 namespace Weather {
 
+constexpr double FahrenheitFrom(double celsius) { return celsius * 9.0 / 5.0 + 32.0; }
+// As it was read, in both units: wttr.in rounds each by itself.
+struct Temperature {
+    float celsius = NAN, fahrenheit = NAN;   // without the second, it is worked out
+    float In(bool imperial) const { return !imperial ? celsius : std::isnan(fahrenheit) ? static_cast<float>(FahrenheitFrom(celsius)) : fahrenheit; }
+};
+
 struct Snapshot {
     bool requestFailed = false;
     bool hasData = false;
-    float temperature = 0.0f, feelsLike = NAN;   // in the chosen unit
+    Temperature temperature{.celsius = 0.0f}, feelsLike;
     int weatherCode = 0;
     std::wstring city;
     double lastUpdated = 0.0;
@@ -41,7 +48,7 @@ struct Snapshot {
         const auto gone = std::ranges::remove_if(std::span(hours).first(static_cast<size_t>(hourCount)), [now](const Hour& h) { return h.minutes <= now; });
         hourCount -= static_cast<int>(gone.size());
     }
-    float Shown(bool feels) const { return feels && feelsLike == feelsLike ? feelsLike : temperature; }
+    float Shown(bool feels, bool imperial) const { return (feels && !std::isnan(feelsLike.celsius) ? feelsLike : temperature).In(imperial); }
 };
 
 // In mm or inches, without the unit: "4.5", "14", "0.57". Empty when it is unknown.
@@ -58,7 +65,7 @@ std::wstring RainAmount(double mm, bool imperial) {
 
 constexpr double kMilesPerKm = 0.621371;
 // "12°"
-std::wstring Degrees(const Snapshot& w, bool feels) { return std::format(L"{:.0f}\u00B0", w.Shown(feels)); }
+std::wstring Degrees(const Snapshot& w, bool feels, bool imperial) { return std::format(L"{:.0f}\u00B0", w.Shown(feels, imperial)); }
 
 inline double UnixNowUtc() {
     return SecondsOf(UnixNowTicks());
@@ -112,10 +119,10 @@ inline IslandWeather::Look LookFor(const Snapshot& w) {
 }
 
 struct State : Snapshot {
-    unsigned revision = 0;   // counts changes of the city or unit: older answers are dropped
+    unsigned revision = 0;   // counts changes of the city: older answers are dropped
 };
 
-struct Reset { unsigned revision = 0; };   // the city or unit changed
+struct Reset { unsigned revision = 0; };   // the city changed
 struct Fetched { unsigned revision = 0; Snapshot weather; };
 struct Failed { unsigned revision = 0; };
 struct Awake {};                           // back from sleep
@@ -149,7 +156,7 @@ std::vector<int> ParseTabs(std::wstring_view text) {
 
 // module.cpp
 void Start();
-void SettingsChanged();   // another city or unit, or the weather was turned on
+void SettingsChanged();   // another city, or the weather was turned on
 void Woke();              // the PC was asleep
 void InSight();           // the full-screen app is gone
 void Refresh();

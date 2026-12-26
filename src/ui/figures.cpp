@@ -90,6 +90,24 @@ std::wstring Counted(const std::wstring& from, const std::wstring& to, float t) 
     if (whole > (out[0] == L'-' ? 4u : 3u)) out.insert(whole - 3, L",");
     return out;
 }
+// The same for a text with numbers in it: "H:15 L:7". Empty if the words between them differ.
+std::wstring CountedWithin(const std::wstring& from, const std::wstring& to, float t) {
+    std::wstring out;
+    size_t a = 0, b = 0;
+    while (a < from.size() && b < to.size()) {
+        const std::wstring one = from.substr(a), other = to.substr(b);
+        const size_t length = NumberEnd(one), otherLength = NumberEnd(other);
+        if (length && otherLength) {
+            out += Counted(one.substr(0, length), other.substr(0, otherLength), t);
+            a += length, b += otherLength;
+        } else {
+            if (length || otherLength || one[0] != other[0]) return {};
+            out += one[0];
+            ++a, ++b;
+        }
+    }
+    return a == from.size() && b == to.size() ? out : std::wstring();
+}
 
 // The unit after a number that counts to another. Moving with the digits, it would look jumpy, so it doesn't move: the
 // new one comes up where it belongs once the digits are clear of that, and the old one goes where it was. A number that

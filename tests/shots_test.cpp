@@ -227,7 +227,7 @@ void Moves(const char* name, const Activity& from, const Activity& to, std::opti
 void SomethingToShow() {
     g_state.devices.Edit().read = true;
     const double ago = NowSeconds() - 20, later = 1e9;
-    Reading() = {.hasData = true, .temperature = 12.0f, .weatherCode = 116, .city = L"Vancouver", .lastUpdated = 1e6};
+    Reading() = {.hasData = true, .temperature = {12.0f}, .weatherCode = 116, .city = L"Vancouver", .lastUpdated = 1e6};
     g_state.alerts.Edit().capsLock = {true, true, ago, ago, later};
     g_state.alerts.Edit().output = {true, L"Speakers (USB Audio)", ago, later};
     g_state.alerts.Edit().status = {true, Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", 0, ago, later};
@@ -289,7 +289,7 @@ void AddForecast() {
     Weather::Snapshot& w = g_state.weather.Edit();
     w.maxTempC = 15, w.minTempC = 7, w.sunriseMin = 7 * 60 + 34, w.sunsetMin = 19 * 60 + 8;   // Vancouver on March 10
     w.windKmph = 15, w.windFromDeg = 220, w.gustKmph = 28, w.precipMm = 0.0;
-    w.feelsLike = 9.0f, w.uvIndex = 4, w.humidityPct = 81, w.visibilityKm = 9, w.pressureHpa = 1024;
+    w.feelsLike = {9.0f}, w.uvIndex = 4, w.humidityPct = 81, w.visibilityKm = 9, w.pressureHpa = 1024;
     const double uv[6] = {5, 7, 2, 0, 0, 0}, sight[6] = {10, 6, 4, 8, 11, 10};
     const int codes[6] = {116, 296, 308, 296, 113, 113};
     for (int i = 0; i < 6; ++i) {
@@ -1986,6 +1986,9 @@ void TheWeatherMovesEvenly() {
     MovesEvenly({"weather_loads", {{0, comes}}}, [] { Weather::mode = 0, g_state.weather.Edit() = {}; });
     MovesEvenly({"weather_fails", {{0, [] { g_state.weather.Edit().requestFailed = true; }}}}, [] { g_state.weather.Edit() = {}; });
     comes();
+    const auto imperial = [](bool on) { return [on] { g_shown.weatherFahrenheit = on; }; };
+    MovesEvenly({"weather_other_units", {{3, imperial(true)}}}, [&] { fresh(0)(), g_shown.weatherFahrenheit = false; });
+    g_shown.weatherFahrenheit = false;
 
     GoToTab(Tab::Clock);
     const auto closed = [&] { comes(), g_shown.weatherRainNote = true, g_shown.weather = g_shown.weatherInPill = true; };

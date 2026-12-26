@@ -713,7 +713,7 @@ void TheClosedIslandHasRoomForEverything() {
     settings.batteryInPill = PillBattery::On;
     state.alerts.Edit().battery.percent = 100;
     Weather::Snapshot& w = state.weather.Edit();
-    w.hasData = true, w.temperature = -22.0f, w.lastUpdated = g_testNow;
+    w.hasData = true, w.temperature = {-22.0f}, w.lastUpdated = g_testNow;
     w.hours[0] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60, .chanceSnow = 90};
     w.hourCount = 1;
     IdleStrip& idle = g_testRenderer->idle_;
@@ -953,6 +953,9 @@ void TheWeatherCounts() {
     CHECK(Counted(L"10", L"1,024", 0.99f) == L"1,014");
     CHECK(Counted(L"1,024", L"62%", 0.0f) == L"1,024");
     CHECK(Counted(L"12\u00B0", L"80%", 1.0f) == L"80");
+    CHECK(FigureUI::CountedWithin(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f) == L"H:30\u00B0 L:9\u00B0");
+    CHECK(FigureUI::CountedWithin(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 1.0f) == L"H:50\u00B0 L:23\u00B0");
+    CHECK(FigureUI::CountedWithin(L"Gusts 28 km/h", L"Gusts 17 mph", 0.5f).empty() && FigureUI::CountedWithin(L"Sunset", L"12\u00B0", 0.5f).empty() && FigureUI::CountedWithin(L"H:10\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f).empty());
     CHECK(Counted(L"-4\u00B0", L"2.5", 0.0f) == L"-4" && Counted(L"-4\u00B0", L"2.5", 1.0f) == L"2.5");
     // From inches of rain to miles an hour, the decimals go one by one, and come back the same way.
     CHECK(Counted(L"0.57", L"9", 0.0f) == L"0.57" && Counted(L"0.57", L"9", 0.5f) == L"5.2" && Counted(L"0.57", L"9", 0.9f) == L"8");
@@ -1826,7 +1829,7 @@ void TheRainOnThePillLeavesQuietly() {
     Settings settings = g_testSettings;
     settings.weather = settings.weatherInPill = settings.weatherRainNote = true;
     Weather::Snapshot& w = state.weather.Edit();
-    w.hasData = true, w.temperature = 12.0f, w.utcOffsetMin = 0;
+    w.hasData = true, w.temperature = {12.0f}, w.utcOffsetMin = 0;
     const int nowMin = Weather::TimeThere(0).minutes;
     w.hourCount = 1, w.hours[0] = {.minutes = nowMin + 120, .code = 63, .chanceRain = 90};
     IslandSprings springs;

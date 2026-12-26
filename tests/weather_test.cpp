@@ -1,26 +1,26 @@
 // Tests for reading wttr.in's answer (see build/build.py --test).
 
 // `extra`: more of the current reading. The second day's hours are always still to come.
-Weather::Snapshot Read(const std::string& extra, bool fahrenheit = false) {
+Weather::Snapshot Read(const std::string& extra) {
     Weather::Snapshot w;
     const std::string body = R"({"current_condition": [{"weatherCode": "116", "temp_C": "5", "temp_F": "41")" + extra + R"(}],
         "weather": [{"hourly": []}, {"hourly": [{"time": "300", "weatherCode": "113", "tempC": "4", "FeelsLikeC": "1", "uvIndex": "2",
         "humidity": "86", "visibility": "7", "pressure": "999"}]}]})";
-    CHECK(Weather::Wttr::Parse(body, fahrenheit, 0, &w));
+    CHECK(Weather::Wttr::Parse(body, 0, &w));
     return w;
 }
 void TheReadingsComeThrough() {
     const char* more = R"(, "FeelsLikeC": "3", "FeelsLikeF": "38", "uvIndex": "1", "humidity": "85", "visibility": "10", "pressure": "1000")";
     const Weather::Snapshot w = Read(more);
-    CHECK(w.Shown(false) == 5.0f && w.Shown(true) == 3.0f);
+    CHECK(w.Shown(false, false) == 5.0f && w.Shown(true, false) == 3.0f);
     CHECK(w.uvIndex == 1 && w.humidityPct == 85 && w.visibilityKm == 10 && w.pressureHpa == 1000);
     CHECK(w.hourCount == 1 && w.hours[0].feelsC == 1 && w.hours[0].uvIndex == 2 && w.hours[0].humidityPct == 86);
     CHECK(w.hours[0].visibilityKm == 7 && w.hours[0].pressureHpa == 999);
-    CHECK(Read(more, true).Shown(true) == 38.0f);
+    CHECK(w.Shown(false, true) == 41.0f && w.Shown(true, true) == 38.0f);   // as wttr.in rounds it: 3 is 37.4
 }
 void WhatIsMissingIsUnknown() {
     const Weather::Snapshot w = Read(R"(, "uvIndex": "lots", "pressure": "3")");
-    CHECK(w.Shown(true) == 5.0f);   // no feels-like: the actual one
+    CHECK(w.Shown(true, false) == 5.0f);   // no feels-like: the actual one
     CHECK(w.uvIndex < 0 && w.pressureHpa < 0 && w.humidityPct < 0);
 }
 void TheRainAddsUp() {
@@ -81,9 +81,9 @@ void OldAnswersAreDropped() {
 }
 void AFailureKeepsTheLastReading() {
     AppState app;
-    Send(app, Weather::Fetched{0, {.hasData = true, .temperature = 7.0f}}, 1);
+    Send(app, Weather::Fetched{0, {.hasData = true, .temperature = {7.0f}}}, 1);
     CHECK(Send(app, Weather::Failed{0}, 2).changed);
-    CHECK(app.weather->hasData && app.weather->temperature == 7.0f && app.weather->requestFailed);
+    CHECK(app.weather->hasData && app.weather->temperature.celsius == 7.0f && app.weather->requestFailed);
     CHECK(!Send(app, Weather::Failed{0}, 3).changed);
 }
 

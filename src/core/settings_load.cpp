@@ -109,7 +109,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
     PostEvent(Alerts::AlertTimesSet{{now.quickAlertSec, now.readingAlertSec}});
     if (!now.notificationBanners) PostEvent(Alerts::NotificationsCleared{});
     // Turned off, the last reading stays, to fade out with.
-    if (now.weather && changed(&Settings::weather, &Settings::weatherCity, &Settings::weatherFahrenheit)) Weather::SettingsChanged();
+    if (now.weather && changed(&Settings::weather, &Settings::weatherCity)) Weather::SettingsChanged();
     if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
     if (changed(&Settings::capsLock, &Settings::media)) NotifyInputThreadSettingChanged();
     g_notificationsWake.Set();

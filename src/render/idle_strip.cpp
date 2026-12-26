@@ -43,7 +43,7 @@ class IdleStrip {
         metrics.weatherShown = reading_->hasData ? weatherSlot_.Room(weather) : weatherSlot_.Gone();
         if (metrics.weatherShown > 0.0f) {
             // The same label as in IdleStrip::Draw: the icon (as wide as two digits) and the temperature.
-            const std::wstring label = Weather::Degrees(*reading_, settings.weatherFeelsLike);
+            const std::wstring label = Weather::Degrees(*reading_, settings.weatherFeelsLike, settings.weatherFahrenheit);
             metrics.weatherIconWidth = core_.MeasureTextWidthCached(L"88", fmt, core_.widths_.weatherIcon) * 1.15f;
             metrics.weatherTempWidth = core_.MeasureTextWidthCached(WidestDigitForm(label), fmt, core_.widths_.weather);
             metrics.weatherWidth = metrics.weatherIconWidth + IdleStripLayout::kIconGap + metrics.weatherTempWidth;
@@ -193,7 +193,7 @@ class IdleStrip {
     // The date is wide and between two others, so it is gone by the time half of its room is.
     static float DateFits(const D2D1_RECT_F& pill, float end, float room) { return std::min(RoomFor(pill, end), SmoothStep01((room - 0.5f) / 0.45f)); }
     void DrawWeather(const D2D1_RECT_F& rect, const Settings& settings, const IdleStripMetrics& sizes, float x, float alpha) {
-        const std::wstring degrees = Weather::Degrees(*reading_, settings.weatherFeelsLike);
+        const std::wstring degrees = Weather::Degrees(*reading_, settings.weatherFeelsLike, settings.weatherFahrenheit);
         const float icon = sizes.weatherIconWidth, y = (rect.top + rect.bottom) * 0.5f, left = x + icon + IdleStripLayout::kIconGap;
         const RenderCore::Fade fade(core_, alpha);
         weather_.DrawSymbol(D2D1::RectF(x, y - icon * 0.5f, x + icon, y + icon * 0.5f), Weather::LookFor(*reading_), settings);

@@ -109,7 +109,7 @@ void SomeWeather() {
     Say("weather");
     Weather::Snapshot w;
     w.hasData = Chance(85), w.requestFailed = Chance(20);
-    w.temperature = OneOfThese({0.0f, -40.0f, 128.0f, 21.4f}), w.feelsLike = OneOfThese({NAN, 19.0f, -60.0f});
+    w.temperature = {OneOfThese({0.0f, -40.0f, 53.0f, 21.4f}), OneOfThese({NAN, 128.0f})}, w.feelsLike = {OneOfThese({NAN, 19.0f, -60.0f})};
     w.weatherCode = OneOfThese({0, 2, 45, 63, 75, 95, -7}), w.city = Words();
     w.lastUpdated = NowSeconds() - OneOfThese({0.0, 1800.0, 3599.5, 90000.0});
     w.windKmph = OneOfThese({-1.0, 0.0, 12.0, 220.0}), w.gustKmph = OneOfThese({-1.0, 30.0}), w.humidityPct = OneOfThese({-1.0, 0.0, 100.0});
