@@ -493,41 +493,60 @@ bool NumberKey(WPARAM key, bool ctrl) {
     return false;
 }
 
+void PickerKeyDown(WPARAM key, bool shift) {
+    if (key == VK_TAB) return KeysMoveNow() ? FocusNextInPicker(shift ? -1 : 1) : void();
+    if (g_form.pickerFocus != ToolHit::kDayFirst && (key == VK_RETURN || key == VK_SPACE)) {
+        RunToolHit(g_form.pickerFocus, *CurrentSettings());
+        if (g_form.pickerFocus == ToolHit::kMonthBack && PickerAtFirstMonth()) g_form.pickerFocus = ToolHit::kMonthNext;
+        return;
+    }
+    // On a button, left and right go to the one beside it, and down to the days, where they were left.
+    if (g_form.pickerFocus != ToolHit::kDayFirst && key >= VK_LEFT && key <= VK_DOWN) {
+        const bool today = g_form.pickerFocus == ToolHit::kMonthToday;   // that is under the others, beside the days
+        if (key == VK_DOWN || (today && key == VK_RIGHT)) g_form.pickerFocus = ToolHit::kDayFirst, g_form.pickingByKeys = true;
+        else if (today && key == VK_UP) g_form.pickerFocus = ToolHit::kBack;
+        else if (key != VK_UP && KeysMoveNow()) StepPickerButton(key == VK_RIGHT ? 1 : -1);
+        return;
+    }
+    if (key == VK_RETURN || key == VK_SPACE) return PickFromPicker(g_form.picking);
+    if ((key < VK_PRIOR || key > VK_DOWN) || key == VK_END) return;
+    g_form.pickingByKeys = true;
+    switch (key) {
+        case VK_LEFT: MovePicker(-1); break;
+        case VK_RIGHT: MovePicker(1); break;
+        case VK_UP: MovePicker(-7); break;
+        case VK_DOWN: MovePicker(7); break;
+        case VK_PRIOR: MovePickerMonth(-1); break;
+        case VK_NEXT: MovePickerMonth(1); break;
+        case VK_HOME: g_form.picking = Today(); break;
+    }
+}
+void TextKeyDown(TextField& text, WPARAM key, bool ctrl, bool shift) {
+    switch (key) {
+        case VK_BACK: text.Backspace(ctrl); break;
+        case VK_DELETE: text.Delete(ctrl); break;
+        case VK_LEFT: text.MoveLeft(ctrl, shift); break;
+        case VK_RIGHT: text.MoveRight(ctrl, shift); break;
+        case VK_HOME: text.MoveTo(0, shift); break;
+        case VK_END: text.MoveTo(text.text.size(), shift); break;
+        case 'A': if (ctrl) text.SelectAll(); break;
+        case 'C': if (ctrl) WriteClipboardText(text.Selected()); break;
+        case 'X':
+            if (ctrl && text.HasSelection()) {
+                WriteClipboardText(text.Selected());
+                text.EraseSelection();
+            }
+            break;
+        case 'V': if (ctrl) text.Insert(ReadClipboardText()); break;
+    }
+}
 void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
     TextField* f = g_form.Text(g_form.focus);
     const bool number = g_form.Number(g_form.focus) != nullptr, half = g_form.focus == ToolHit::kAmPm;
     g_form.caretAt = NowSeconds();
     if (key != VK_BACK) g_form.carried = false;
     if (key == VK_ESCAPE) return GoBack();
-    if (g_ui.page == ToolPage::kDatePicker) {
-        if (key == VK_TAB) return KeysMoveNow() ? FocusNextInPicker(shift ? -1 : 1) : void();
-        if (g_form.pickerFocus != ToolHit::kDayFirst && (key == VK_RETURN || key == VK_SPACE)) {
-            RunToolHit(g_form.pickerFocus, *CurrentSettings());
-            if (g_form.pickerFocus == ToolHit::kMonthBack && PickerAtFirstMonth()) g_form.pickerFocus = ToolHit::kMonthNext;
-            return;
-        }
-        // On a button, left and right go to the one beside it, and down to the days, where they were left.
-        if (g_form.pickerFocus != ToolHit::kDayFirst && key >= VK_LEFT && key <= VK_DOWN) {
-            const bool today = g_form.pickerFocus == ToolHit::kMonthToday;   // that is under the others, beside the days
-            if (key == VK_DOWN || (today && key == VK_RIGHT)) g_form.pickerFocus = ToolHit::kDayFirst, g_form.pickingByKeys = true;
-            else if (today && key == VK_UP) g_form.pickerFocus = ToolHit::kBack;
-            else if (key != VK_UP && KeysMoveNow()) StepPickerButton(key == VK_RIGHT ? 1 : -1);
-            return;
-        }
-        if (key == VK_RETURN || key == VK_SPACE) return PickFromPicker(g_form.picking);
-        if ((key < VK_PRIOR || key > VK_DOWN) || key == VK_END) return;
-        g_form.pickingByKeys = true;
-        switch (key) {
-            case VK_LEFT: MovePicker(-1); break;
-            case VK_RIGHT: MovePicker(1); break;
-            case VK_UP: MovePicker(-7); break;
-            case VK_DOWN: MovePicker(7); break;
-            case VK_PRIOR: MovePickerMonth(-1); break;
-            case VK_NEXT: MovePickerMonth(1); break;
-            case VK_HOME: g_form.picking = Today(); break;
-        }
-        return;
-    }
+    if (g_ui.page == ToolPage::kDatePicker) return PickerKeyDown(key, shift);
     if (key == VK_TAB) return KeysMoveNow() ? FocusNextField(shift ? -1 : 1) : void();
     if (key == VK_RETURN && (f || number || half)) return SubmitWithKeys();
     if (number && NumberKey(key, ctrl)) return;
@@ -541,24 +560,7 @@ void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
         else g_form.Nudge(by);
         return;
     }
-    if (!f) return;
-    switch (key) {
-        case VK_BACK: f->Backspace(ctrl); break;
-        case VK_DELETE: f->Delete(ctrl); break;
-        case VK_LEFT: f->MoveLeft(ctrl, shift); break;
-        case VK_RIGHT: f->MoveRight(ctrl, shift); break;
-        case VK_HOME: f->MoveTo(0, shift); break;
-        case VK_END: f->MoveTo(f->text.size(), shift); break;
-        case 'A': if (ctrl) f->SelectAll(); break;
-        case 'C': if (ctrl) WriteClipboardText(f->Selected()); break;
-        case 'X':
-            if (ctrl && f->HasSelection()) {
-                WriteClipboardText(f->Selected());
-                f->EraseSelection();
-            }
-            break;
-        case 'V': if (ctrl) f->Insert(ReadClipboardText()); break;
-    }
+    if (f) TextKeyDown(*f, key, ctrl, shift);
 }
 void FormChar(wchar_t c) {
     g_form.caretAt = NowSeconds();

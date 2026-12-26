@@ -239,6 +239,15 @@ class FormView : ToolPart {
         g_form.Settle();
         if (g_form.Typing()) DrawAgainAt(g_form.typedAt + ToolForm::kTypingSec + 0.01);   // then the day goes along
         if (const int64_t left = g_form.Due() - UnixNowSeconds(); left > 0 && left < kDaySec) DrawAgainAt(now + static_cast<double>(left) + 0.5);   // then it has passed
+        DrawTimeOfDay(ui, now, live);
+        static constexpr const wchar_t* kSoon[ToolHit::kSoonCount] = {L"In 15 min", L"In 1 hour"};
+        for (int k = 0; k < ToolHit::kSoonCount; ++k) {
+            const Box soon = Cell(Box{kPage.right - kSoonW, kPageTop, kPage.right, kDays.top - kApart}, 1, ToolHit::kSoonCount, k, kApart);
+            kit_.PillButton(ui, ToolHit::kSoonFirst + k, soon, kSoon[k], IslandUI::White(Ink::kPrimary), live);
+        }
+        DrawDays(ui, live);
+    }
+    void DrawTimeOfDay(IslandUI::Ui& ui, double now, bool live) {
         const float width = DigitWidth(ui), colon = std::round(kit_.WidthOfTime(ui, L":", kFigurePx, true)), aside = Shake(now), left = kPage.left - 2.0f + aside;
         const float minutes = left + 2.0f * width + colon, end = minutes + 2.0f * width, half = end + 6.0f;
         const auto onLine = [&](float px) { return kit_.OnLine(ui, kTimeY, kFigurePx, px); };   // smaller words beside the digits
@@ -261,13 +270,9 @@ class FormView : ToolPart {
             kit_.Label(ui, L"In the past", 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{(g_form.use12 ? half + 52.0f : end + 14.0f), y - 9.0f, kPage.right - kSoonW - 4.0f, y + 9.0f},
                        SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), loud), late));
         }
-        static constexpr const wchar_t* kSoon[ToolHit::kSoonCount] = {L"In 15 min", L"In 1 hour"};
-        for (int k = 0; k < ToolHit::kSoonCount; ++k) {
-            const Box soon = Cell(Box{kPage.right - kSoonW, kPageTop, kPage.right, kDays.top - kApart}, 1, ToolHit::kSoonCount, k, kApart);
-            kit_.PillButton(ui, ToolHit::kSoonFirst + k, soon, kSoon[k], IslandUI::White(Ink::kPrimary), live);
-        }
-
-        // Today and the four days after it, and then the calendar, which shows the day that was picked there.
+    }
+    // Today and the four days after it, and then the calendar, which shows the day that was picked there.
+    void DrawDays(IslandUI::Ui& ui, bool live) {
         const SYSTEMTIME today = Today();
         int chosen = ToolHit::kDayCount;
         for (int k = 0; k < ToolHit::kDayCount; ++k) if (SameDay(g_form.day, AddDays(today, k))) chosen = k;

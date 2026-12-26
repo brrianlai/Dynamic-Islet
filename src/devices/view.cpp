@@ -34,85 +34,96 @@ class View {
     }
 
     void DrawToggles(const AppState& state, IslandUI::Ui& ui) {
-        using namespace ToggleHit;
         const AudioState& audio = *state.audio;
         const State& devices = *state.devices;
         const bool muted = audio.muted.Shown();
-        const float level = std::clamp(audio.level.Shown(), 0.0f, 1.0f);
         const int states[3] = {devices.wifi.Shown(), devices.bluetooth.Shown(), audio.micMuted.Shown()};
         // The first reading shows at once: nothing was turned on or off.
-        const bool first = std::exchange(read_, devices.read) != devices.read, firstBright = std::exchange(brightnessRead_, devices.brightnessRead) != devices.brightnessRead;
+        const bool first = std::exchange(read_, devices.read) != devices.read;
         for (int i = 0; i < 3; ++i) {
             const float on = states[i] > 0 ? 1.0f : 0.0f;
             if (first) on_[i] = on;
             else on_[i].To(on, PointerMotion::kHover);
             if (first) status_[i].seen.Forget();
         }
-        if (first) status_[kSound].seen.Forget();
-        on_[kSound].To(muted ? 1.0f : 0.0f, PointerMotion::kHover);
-        speaker_.Update(level, muted);
+        if (first) status_[ToggleHit::kSound].seen.Forget();
+        on_[ToggleHit::kSound].To(muted ? 1.0f : 0.0f, PointerMotion::kHover);
+        speaker_.Update(std::clamp(audio.level.Shown(), 0.0f, 1.0f), muted);
 
         const auto [left, right] = Columns(kPage, {Share(), Share()}, kGap);
         const auto [display, sound] = Rows(right, {Share(), Share()}, kGap);
-        const auto connected = [&](int on, const std::wstring& to) { return !devices.read ? L"" : on < 0 ? L"Unavailable" : on == 0 ? L"Off" : to.empty() ? L"On" : to; };
-        const auto device = [](bool off, const std::wstring& name, const wchar_t* none) { return off ? L"Muted" : name.empty() ? none : name; };
         for (const Box& card : {left, display, sound}) core_.FillRound(card, kRadius, IslandUI::White(Fill::kCard));
+        for (int i = 0; i < 3; ++i) DrawToggle(state, ui, left, i, states[i]);
+        DrawDisplay(devices, ui, display);
+        DrawSound(audio, ui, sound);
+    }
+    static std::wstring Connection(const State& devices, int on, const std::wstring& to) {
+        return !devices.read ? L"" : on < 0 ? L"Unavailable" : on == 0 ? L"Off" : to.empty() ? L"On" : to;
+    }
+    static std::wstring DeviceIn(bool muted, const std::wstring& name, const wchar_t* none) { return muted ? L"Muted" : name.empty() ? none : name; }
+    // One row of the card on the left. `on`: -1 when it isn't there.
+    void DrawToggle(const AppState& state, IslandUI::Ui& ui, const Box& card, int i, int on) {
+        using namespace ToggleHit;
+        const AudioState& audio = *state.audio;
+        const State& devices = *state.devices;
+        const bool present = on >= 0, known = present || !devices.read;   // not known yet, it isn't dimmed as if there were none
+        const float shown = std::clamp<float>(on_[i], 0.0f, 1.0f);
+        const Box row = Cell(card.Inset(kInset, kInset), 1, 3, i, 0.0f);
+        const D2D1_POINT_2F round{row.left + 21.0f, row.Center().y};
+        const float lit = present ? Hover(i) + 0.4f * Press(i) : 0.0f;
+        if (lit > 0.003f) core_.FillRound(row, kRadius - kInset, IslandUI::White(Fill::kHover * lit));
 
-        const Box rows = left.Inset(kInset, kInset);
-        for (int i = 0; i < 3; ++i) {
-            const bool present = states[i] >= 0, known = present || !devices.read;   // not known yet, it isn't dimmed as if there were none
-            const float on = std::clamp<float>(on_[i], 0.0f, 1.0f);
-            const Box row = Cell(rows, 1, 3, i, 0.0f);
-            const D2D1_POINT_2F round{row.left + 21.0f, row.Center().y};
-            const float lit = present ? Hover(i) + 0.4f * Press(i) : 0.0f;
-            if (lit > 0.003f) core_.FillRound(row, kRadius - kInset, IslandUI::White(Fill::kHover * lit));
+        // Blue is on, red is muted. The microphone's icon is a button of its own.
+        const float own = i == kMic ? Hover(kMicMute) : 0.0f, size = i == kMic ? 1.0f - PointerMotion::kSink * Press(kMicMute) : 1.0f - 0.5f * PointerMotion::kSink * Press(i);
+        core_.FillCircle(round, 14.0f * size, present ? IslandUI::Mix(IslandUI::White(Fill::kButton + Fill::kHover * own), i == kMic ? SystemColor::kRed : SystemColor::kBlue, shown) : IslandUI::White(0.06f));
+        const float slash = !present ? 0.0f : i == kMic ? shown : 1.0f - shown, solid = present ? 1.0f : 0.35f;
+        const int signal = devices.wifiSignal;
+        if (i == kWifi && present && slash <= 0.0f && signal >= 0) DrawWifiBars(round, signal >= 75 ? 4 : signal >= 50 ? 3 : signal >= 25 ? 2 : 1);
+        else DrawToggleGlyph(i, round, solid, slash, size);
 
-            // Blue is on, red is muted. The microphone's icon is a button of its own.
-            const float own = i == kMic ? Hover(kMicMute) : 0.0f, size = i == kMic ? 1.0f - PointerMotion::kSink * Press(kMicMute) : 1.0f - 0.5f * PointerMotion::kSink * Press(i);
-            core_.FillCircle(round, 14.0f * size, present ? IslandUI::Mix(IslandUI::White(Fill::kButton + Fill::kHover * own), i == kMic ? SystemColor::kRed : SystemColor::kBlue, on) : IslandUI::White(0.06f));
-            const float slash = !present ? 0.0f : i == kMic ? on : 1.0f - on, solid = present ? 1.0f : 0.35f;
-            const int signal = devices.wifiSignal;
-            if (i == kWifi && present && slash <= 0.0f && signal >= 0) DrawWifiBars(round, signal >= 75 ? 4 : signal >= 50 ? 3 : signal >= 25 ? 2 : 1);
-            else DrawToggleGlyph(i, round, solid, slash, size);
-
-            static constexpr const wchar_t* kNames[3] = {L"Wi-Fi", L"Bluetooth", L"Microphone"};
-            // The arrow says that the microphone has a menu.
-            const bool menu = i == kMic && present;
-            const D2D1_POINT_2F arrow{left.right - kArrowIn, row.Center().y};
-            const Box words{row.left + 44.0f, row.top, menu ? arrow.x - 7.0f : row.right - 6.0f, row.bottom};
-            IslandUI::Text(ui, kNames[i], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Moved(0.0f, -7.5f), IslandUI::White(known ? Ink::kPrimary : 0.45f));
-            const std::wstring status = i == kWifi ? connected(states[i], devices.wifiName) : i == kBluetooth ? connected(states[i], devices.bluetoothName)
-                                      : present ? device(states[i] > 0, audio.inputs.Name(), L"No microphone") : devices.read ? L"No microphone" : L"";
-            DrawStatus(ui, i, status, on > 0.5f, words.Moved(0.0f, 8.0f), SystemColor::kSecondaryLabel);
-            if (menu) DrawChevron(arrow, IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f)));
-            if (present) core_.AddHit(HitKind::Toggle, i, row, 0, RenderCore::Whole(row, kRadius - kInset));
-            if (i == kMic && present) core_.AddHit(HitKind::Toggle, kMicMute, Around(round, 17.0f), 0, RenderCore::Round(round, 14.0f));
-        }
-
-        // The display and the sound: name, status, and slider.
-        const auto parts = [&](const Box& card, const wchar_t* name) {
-            const Box in{card.left + 12.0f, card.top + 9.0f, card.right - 12.0f, card.bottom - 10.0f}, head = in.Top(18.0f);
-            IslandUI::Text(ui, name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, IslandUI::White(Ink::kPrimary));
-            return std::pair{head, in.Bottom(22.0f)};
-        };
-        if (firstBright) brightnessShown_.Snap(devices.brightness.Shown() / 100.0f);
-        brightnessShown_.Glide(devices.brightness.Shown() / 100.0f, devices.brightnessDrag);
-        volumeShown_.Glide(level, audio.dragging);
-        const float bright = std::clamp<float>(brightnessShown_.shown, 0.0f, 1.0f), loud = std::clamp<float>(volumeShown_.shown, 0.0f, 1.0f);
+        static constexpr const wchar_t* kNames[3] = {L"Wi-Fi", L"Bluetooth", L"Microphone"};
+        // The arrow says that the microphone has a menu.
+        const bool menu = i == kMic && present;
+        const D2D1_POINT_2F arrow{card.right - kArrowIn, row.Center().y};
+        const Box words{row.left + 44.0f, row.top, menu ? arrow.x - 7.0f : row.right - 6.0f, row.bottom};
+        IslandUI::Text(ui, kNames[i], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Moved(0.0f, -7.5f), IslandUI::White(known ? Ink::kPrimary : 0.45f));
+        const std::wstring status = i == kWifi ? Connection(devices, on, devices.wifiName) : i == kBluetooth ? Connection(devices, on, devices.bluetoothName)
+                                  : present ? DeviceIn(on > 0, audio.inputs.Name(), L"No microphone") : devices.read ? L"No microphone" : L"";
+        DrawStatus(ui, i, status, shown > 0.5f, words.Moved(0.0f, 8.0f), SystemColor::kSecondaryLabel);
+        if (menu) DrawChevron(arrow, IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f)));
+        if (present) core_.AddHit(HitKind::Toggle, i, row, 0, RenderCore::Whole(row, kRadius - kInset));
+        if (i == kMic && present) core_.AddHit(HitKind::Toggle, kMicMute, Around(round, 17.0f), 0, RenderCore::Round(round, 14.0f));
+    }
+    // Of the display and the sound: the name, and the room beside it and for the slider.
+    struct Parts { Box head, slider; };
+    static Parts DrawName(IslandUI::Ui& ui, const Box& card, const wchar_t* name) {
+        const Box in{card.left + 12.0f, card.top + 9.0f, card.right - 12.0f, card.bottom - 10.0f}, head = in.Top(18.0f);
+        IslandUI::Text(ui, name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, IslandUI::White(Ink::kPrimary));
+        return {head, in.Bottom(22.0f)};
+    }
+    void DrawDisplay(const State& devices, IslandUI::Ui& ui, const Box& card) {
+        const float level = devices.brightness.Shown() / 100.0f;
+        if (std::exchange(brightnessRead_, devices.brightnessRead) != devices.brightnessRead) brightnessShown_.Snap(level);   // the first reading
+        brightnessShown_.Glide(level, devices.brightnessDrag);
+        const float bright = std::clamp<float>(brightnessShown_.shown, 0.0f, 1.0f);
+        DrawSlider(ui, ToggleHit::kBrightness, DrawName(ui, card, L"Display").slider, bright, 0.93f, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) { DrawSun(c, bright, ink); });
+    }
+    void DrawSound(const AudioState& audio, IslandUI::Ui& ui, const Box& sound) {
+        using namespace ToggleHit;
+        const bool muted = audio.muted.Shown();
+        volumeShown_.Glide(std::clamp(audio.level.Shown(), 0.0f, 1.0f), audio.dragging);
+        const float loud = std::clamp<float>(volumeShown_.shown, 0.0f, 1.0f);
         const float dim = std::clamp(volumeMuted_.To(muted || audio.outputs.Name().empty() ? 1.0f : 0.0f, Springs::kCross.response), 0.0f, 1.0f);   // without an output, there is no volume either
 
         // What stands beside a name is smaller, and on the same baseline.
         const float drop = IslandUI::BaselineFromMiddle(ui, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, 11, DWRITE_FONT_WEIGHT_NORMAL);
-        const auto [displayHead, brightness] = parts(display, L"Display");
-        DrawSlider(ui, kBrightness, brightness, bright, 0.93f, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) { DrawSun(c, bright, ink); });
-
-        const auto [soundHead, volume] = parts(sound, L"Sound");
+        const auto [soundHead, volume] = DrawName(ui, sound, L"Sound");
         const float name = IslandUI::WidthOf(ui, L"Sound", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD), lit = Hover(kSound) + 0.4f * Press(kSound);
         const Box output{sound.left + 5.0f, sound.top + 5.0f, sound.right - 5.0f, soundHead.bottom + 4.0f};
         if (lit > 0.003f) core_.FillRound(output, output.H() * 0.5f, IslandUI::White(Fill::kHover * lit));
         const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f));
         const Box says = Box{soundHead.left + name + 8.0f, soundHead.top, soundHead.right - 10.0f, soundHead.bottom}.Moved(0.0f, drop);
-        DrawStatus(ui, kSound, device(muted, audio.outputs.Name(), L"No output"), muted, says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        DrawStatus(ui, kSound, DeviceIn(muted, audio.outputs.Name(), L"No output"), muted, says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
         DrawChevron({sound.right - kArrowIn, soundHead.Center().y + drop}, quiet);
         core_.AddHit(HitKind::Toggle, kSound, output, 0, RenderCore::Whole(output, output.H() * 0.5f));
         const float size = 1.0f - PointerMotion::kSink * Press(kMute);

@@ -93,9 +93,64 @@ class View {
     // An old reading stays, with its age, when no newer one can be had. Some of its forecast is still to come.
     static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
 
+    static std::wstring DegreesFrom(double c, bool imperial) {
+        return c < -100 ? std::wstring() : std::to_wstring(int(std::lround(imperial ? c * 9.0 / 5.0 + 32.0 : c))) + L"\x00B0";
+    }
+    static IslandWeather::DayPhase PhaseAt(const Snapshot& w, int minutes) {
+        using IslandWeather::DayPhase;
+        const int m = minutes % kDayMin;
+        if (w.sunriseMin < 0 || w.sunsetMin <= w.sunriseMin) return m < 360 || m >= 1110 ? DayPhase::Night : DayPhase::Day;
+        if (m < w.sunriseMin - 30 || m > w.sunsetMin + 30) return DayPhase::Night;
+        if (std::abs(m - w.sunriseMin) <= 30) return DayPhase::Sunrise;
+        return std::abs(m - w.sunsetMin) <= 30 ? DayPhase::Sunset : DayPhase::Day;
+    }
+    // `look`: of the weather now.
+    HourView HourOf(const Snapshot& w, const Snapshot::Hour& h, const IslandWeather::Look& look, const Settings& settings) {
+        IslandWeather::Conditions c;
+        c.code = h.code;
+        c.precipMm = h.precipMm;
+        HourView hv;
+        hv.look = look;
+        hv.look.phase = PhaseAt(w, h.minutes);
+        hv.look.condition = IslandWeather::Classify(c);
+        hv.time = HourLabel(h.minutes, settings);
+        hv.temp = DegreesFrom(settings.weatherFeelsLike && h.feelsC > -200 ? h.feelsC : h.tempC, settings.weatherFahrenheit);
+        hv.readings = Readings({h.uvIndex, h.humidityPct, h.visibilityKm, h.pressureHpa}, settings.weatherFahrenheit);
+        const int chance = std::max(h.chanceRain, h.chanceSnow);
+        if (chance >= 20) hv.chance = std::to_wstring(chance) + L"%";
+        hv.minutes = h.minutes;
+        hv.chanceRain = h.chanceRain;
+        hv.chanceSnow = h.chanceSnow;
+        hv.precipMm = h.precipMm;
+        hv.amount = RainAmount(h.precipMm < 0 ? -1 : 3.0 * h.precipMm, settings.weatherFahrenheit);   // these add up to the total
+        hv.windKmph = h.windKmph;
+        hv.gustKmph = h.gustKmph;
+        return hv;
+    }
+    // Sunrise and sunset fall between the hours: their exact time,
+    // the symbol, and the word where the temperature goes.
+    void AddSunTimes(Card& v, const Snapshot& w, const Settings& settings) {
+        if (v.hours.empty() || w.sunriseMin < 0 || w.sunsetMin <= w.sunriseMin) return;
+        const int nowMin = MinutesOf(w);
+        const int lastMin = v.hours.back().minutes;
+        for (int day = 0; day < 3; ++day) {
+            for (int e = 1; e <= 2; ++e) {
+                const int at = (e == 1 ? w.sunriseMin : w.sunsetMin) + day * kDayMin;
+                if (at <= nowMin || at >= lastMin) continue;
+                HourView ev;
+                ev.look = v.look;
+                ev.minutes = at;
+                ev.event = e;
+                ev.time = ClockLabel(at % kDayMin, settings);
+                ev.temp = e == 1 ? L"Sunrise" : L"Sunset";
+                v.hours.push_back(ev);
+            }
+        }
+        std::ranges::stable_sort(v.hours, {}, &HourView::minutes);
+    }
+
     // `age`: of the reading, in seconds.
     Card BuildCard(const AppState& state, const Settings& settings, bool hasWeather, double age) {
-        using IslandWeather::DayPhase;
         Card v;
         v.waiting = state.weather->requestFailed ? L"Weather unavailable. Retrying..." : ReduceMotion() ? L"Loading weather" : L"";   // a spinner that stands still would look stuck
         v.hasData = hasWeather;
@@ -107,16 +162,13 @@ class View {
         }
         const bool imperial = settings.weatherFahrenheit;
         v.imperial = imperial;
-        const auto deg = [imperial](double c) {
-            return c < -100 ? std::wstring() : std::to_wstring(int(std::lround(imperial ? c * 9.0 / 5.0 + 32.0 : c))) + L"\x00B0";
-        };
         const IslandWeather::Look in = LookFor(w);
         v.look = in;
         v.city = w.city;
         v.temp = Degrees(w, settings.weatherFeelsLike);
         v.headline = Widen(IslandWeather::Headline(in.condition, in.phase));
         for (const auto& [name, at] : {std::pair{L"H:", w.maxTempC}, {L"L:", w.minTempC}}) {
-            if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" ") + (name + deg(at));
+            if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" ") + (name + DegreesFrom(at, imperial));
         }
 
         // What each of the other modes is about, as it is now.
@@ -138,7 +190,7 @@ class View {
         v.details[3] = {.name = L"Humidity", .value = now4[1].text};
         if (w.humidityPct >= 0) {
             const double tempC = imperial ? (w.temperature - 32.0) * 5.0 / 9.0 : w.temperature;
-            v.details[3].note = L"Dew point " + deg(IslandWeather::DewPointC(tempC, w.humidityPct));
+            v.details[3].note = L"Dew point " + DegreesFrom(IslandWeather::DewPointC(tempC, w.humidityPct), imperial);
         }
         v.details[4] = {.name = L"Visibility", .value = now4[2].text, .unit = km < 0 ? L"" : imperial ? L"mi" : L"km",
                         .note = km < 0 ? L"" : km < 1 ? L"Very poor" : km < 4 ? L"Poor" : km < 10 ? L"Fairly clear" : L"Clear"};
@@ -150,59 +202,8 @@ class View {
 
         for (Card::Detail& d : v.details) if (d.value.empty() && d.note.empty()) d.note = kUnknown;
 
-        for (int i = 0; i < w.hourCount; ++i) {
-            const Snapshot::Hour& h = w.hours[size_t(i)];
-            IslandWeather::Conditions c;
-            c.code = h.code;
-            c.precipMm = h.precipMm;
-            const int m = h.minutes % kDayMin;
-            const DayPhase phase =
-                w.sunriseMin >= 0 && w.sunsetMin > w.sunriseMin
-                    ? (m < w.sunriseMin - 30 || m > w.sunsetMin + 30 ? DayPhase::Night
-                       : std::abs(m - w.sunriseMin) <= 30            ? DayPhase::Sunrise
-                       : std::abs(m - w.sunsetMin) <= 30             ? DayPhase::Sunset
-                                                                     : DayPhase::Day)
-                    : (m < 360 || m >= 1110 ? DayPhase::Night : DayPhase::Day);
-            HourView hv;
-            hv.look = in;
-            hv.look.phase = phase;
-            hv.look.condition = IslandWeather::Classify(c);
-            hv.time = HourLabel(h.minutes, settings);
-            hv.temp = deg(settings.weatherFeelsLike && h.feelsC > -200 ? h.feelsC : h.tempC);
-            hv.readings = Readings({h.uvIndex, h.humidityPct, h.visibilityKm, h.pressureHpa}, imperial);
-            const int chance = std::max(h.chanceRain, h.chanceSnow);
-            if (chance >= 20) hv.chance = std::to_wstring(chance) + L"%";
-            hv.minutes = h.minutes;
-            hv.chanceRain = h.chanceRain;
-            hv.chanceSnow = h.chanceSnow;
-            hv.precipMm = h.precipMm;
-            hv.amount = RainAmount(h.precipMm < 0 ? -1 : 3.0 * h.precipMm, imperial);   // these add up to the total
-            hv.windKmph = h.windKmph;
-            hv.gustKmph = h.gustKmph;
-            v.hours.push_back(hv);
-        }
-
-        // Sunrise and sunset fall between the hours: their exact time,
-        // the symbol, and the word where the temperature goes.
-        if (!v.hours.empty() && w.sunriseMin >= 0 && w.sunsetMin > w.sunriseMin) {
-            const int nowMin = MinutesOf(w);
-            const int lastMin = v.hours.back().minutes;
-            for (int day = 0; day < 3; ++day) {
-                for (int e = 1; e <= 2; ++e) {
-                    const int at = (e == 1 ? w.sunriseMin : w.sunsetMin) + day * kDayMin;
-                    if (at <= nowMin || at >= lastMin) continue;
-                    HourView ev;
-                    ev.look = in;
-                    ev.minutes = at;
-                    ev.event = e;
-                    ev.time = ClockLabel(at % kDayMin, settings);
-                    ev.temp = e == 1 ? L"Sunrise" : L"Sunset";
-                    v.hours.push_back(ev);
-                }
-            }
-            std::ranges::stable_sort(v.hours, {}, &HourView::minutes);
-        }
-
+        for (int i = 0; i < w.hourCount; ++i) v.hours.push_back(HourOf(w, w.hours[size_t(i)], in, settings));
+        AddSunTimes(v, w, settings);
         return v;
     }
 
