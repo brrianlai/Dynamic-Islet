@@ -16980,11 +16980,12 @@ class View {
 		const float iconR = iconSz * 0.2237f;      // app-icon corner ratio
 
 		// One that is fading out is drawn from an older state, beside its replacement.
-		const float since = n.shownAt < noteShownAt_ ? 10.0f : StepNote(n);
-		const TextTurn turn = TextTurn::At(since, 15.0f);
+		const bool leaving = n.shownAt < noteShownAt_;
+		if (!leaving) StepNote(n);
+		const TextTurn turn = leaving ? TextTurn{} : WordsTurn();
 
 		// The count, in a red badge on the icon's corner. A gap in the icon keeps it clear.
-		const float pop = std::max(since < 0.8f ? (n.count == 2 ? 0.0f : 0.72f) + (n.count == 2 ? 1.0f : 0.28f) * SpringCurve(since, Springs::kPop) : 1.0f, 0.01f);
+		const float pop = leaving ? 1.0f : std::max(badge_.value, 0.01f);
 		const D2D1_MATRIX_3X2_F popped = D2D1::Matrix3x2F::Scale(pop, pop, {icon.right - 2.0f, icon.top + 2.0f});
 		const std::wstring label = n.count > 99 ? L"99+" : std::to_wstring(n.count);
 		const float bh = 16.0f, bw = std::max(bh, 7.0f + 6.5f * static_cast<float>(label.size()));
@@ -17022,7 +17023,7 @@ class View {
 			IslandUI::Text(ui, w.title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(tx, top, right - kStampW - 6.0f, top + 20.0f), IslandUI::White(alpha));
 			if (!w.body.empty()) IslandUI::Text(ui, w.body, 14, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(tx, cy + 1.0f + dy, right, cy + 20.0f + dy), SystemColor::A(SystemColor::kSecondaryLabel, alpha));
 		};
-		words(wordsBefore_, turn.goneAlpha, turn.goneDy);
+		words(wordsBefore_, wordsFrom_.alpha * turn.goneAlpha, wordsFrom_.dy + turn.goneDy);
 		words(now, turn.alpha, turn.dy);
 	}
 	struct Words {
@@ -17032,23 +17033,31 @@ class View {
 	static Words WordsOf(const NotificationSnapshot& n) {
 		return {!n.title.empty() ? n.title : !n.app.empty() ? n.app : L"Notification", !n.body.empty() ? n.body : !n.title.empty() ? n.app : std::wstring()};
 	}
-	// Several from one app share a banner: the last one's words fade into the next one's. Returns how long ago that
-	// was.
-	float StepNote(const NotificationSnapshot& n) {
+	// Several from one app share a banner: the last one's words fade into the next one's, and the count hops.
+	void StepNote(const NotificationSnapshot& n) {
+		const float counted = n.count > 1 ? 1.0f : 0.0f;
 		Words now = WordsOf(n);
 		if (std::exchange(noteShownAt_, n.shownAt) != n.shownAt) {
-			noteCount_ = n.count;
 			words_ = std::move(now);
 			wordsAt_ = -10.0;
+			badge_ = counted;
 		} else if (n.count != noteCount_ || now != words_) {
-			noteCount_ = n.count;
-			wordsBefore_ = std::exchange(words_, std::move(now));
-			wordsAt_ = g_frame.now;
+			badge_.value = std::min(badge_.value, 0.72f);
+			// One that comes while the words still change takes the place of those that aren't there yet, or else goes on
+			// from those.
+			const TextTurn turn = WordsTurn();
+			if (wordsFrom_.alpha * turn.goneAlpha <= turn.alpha) {
+				wordsBefore_ = words_;
+				wordsFrom_ = turn;
+				wordsAt_ = g_frame.now;
+			}
+			words_ = std::move(now);
 		}
-		const float since = MotionSince(wordsAt_, g_frame.now);
-		if (since < 0.8f) KeepAnimating();
-		return since;
+		noteCount_ = n.count;
+		badge_.To(counted, Springs::kPop);
+		if (MotionSince(wordsAt_, g_frame.now) < TextTurn::kSec) KeepAnimating();
 	}
+	TextTurn WordsTurn() const { return TextTurn::At(MotionSince(wordsAt_, g_frame.now), 15.0f); }
 
 	// Still growing from nothing: no room to draw yet.
 	static bool TooSmall(const D2D1_RECT_F& rect) { return rect.bottom - rect.top < 24.0f || rect.right - rect.left < 110.0f; }
@@ -17280,6 +17289,8 @@ class View {
 	double noteShownAt_ = -1.0, wordsAt_ = -10.0;   // the notification that is up, and when its words last changed
 	int noteCount_ = 1;
 	Words words_, wordsBefore_;
+	TextTurn wordsFrom_;   // how the ones before were drawn when they began to leave
+	Animated badge_;       // the size of the count, 0..1
 };
 
 }

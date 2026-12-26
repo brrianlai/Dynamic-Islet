@@ -2177,11 +2177,33 @@ void NothingIsPaintedBlack() {
     look("a list that scrolls", [&] { const ListView view(*g_renderer, list, pill, 200.0f); });
     look("a long title", [&] { const ScrollingText::SoftLine line(g_renderer->titles_, pill, 1.0f, 1.0f); });
 }
+// Several notifications from one app: the count comes up on the icon, and the icon makes room for it.
+void TheCountPopsIn() {
+    WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
+        const auto arrives = [](const wchar_t* text) {
+            return [text] { Reducer::Apply(g_state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .title = L"Somebody", .body = text}}}, g_now); };
+        };
+        const auto first = [&] { base(), g_state.alerts.Edit().notification = {}, arrives(L"The first message")(); };
+        MovesEvenly({.name = "count_second", .acts = {{3, arrives(L"The second one")}}, .kind = IslandKind::Notification, .closed = true}, first);
+        MovesEvenly({.name = "count_second_and_third", .acts = {{3, arrives(L"The second one")}, {40, arrives(L"And a third")}}, .kind = IslandKind::Notification, .closed = true}, first);
+        // The third one comes while the second one's words are on their way: nothing jumps.
+        for (const int at : {5, 7, 9, 11, 14, 18}) {
+            Picture last;
+            first();
+            const std::vector<float> c = Play({.name = std::format("count_third_at_{}", at).c_str(), .acts = {{3, arrives(L"The second one")}, {at, arrives(L"And a third")}}, .kind = IslandKind::Notification, .closed = true}, last);
+            for (int i = at; i < at + 3; ++i) {
+                if (c[i] > 1.5f * std::max(c[at - 1], c[at + 3]) + 60.0f) ++g_failures, std::printf("  FAILED: a third notification at %d jumps by %.0f, after %.0f\n", at, c[i], c[at - 1]);
+            }
+        }
+        g_state.alerts.Edit().notification = {};
+    });
+}
 void TheSystemKeepsUp() {
     WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
         base();
         Shot(nullptr, Open(), std::nullopt, 1);   // so there is something to draw with
         NothingIsPaintedBlack();
+        TheCountPopsIn();
     });
 }
 int main() {
