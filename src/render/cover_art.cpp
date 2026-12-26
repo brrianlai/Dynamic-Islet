@@ -137,7 +137,7 @@ class CoverArt {
         });
     }
 
-    // A tinted square over black, behind an icon that stands in for a cover: it hides the cover before it.
+    // A solid, tinted square behind an icon that stands in for a cover: it hides the cover before it.
     template <typename Fill>
     void FillCoverBacking(float alpha, Fill&& fill) {
         if (ID2D1SolidColorBrush* black = canvas_.AcquireBrush(IslandUI::Black(alpha))) fill(black);

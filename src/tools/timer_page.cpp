@@ -150,7 +150,7 @@ class TimerPage : ToolPart {
                            SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
             }
         }
-        // A little black around the line keeps it clear of the ticks.
+        // A gap around the line keeps it clear of the ticks.
         core_.target_->FillRectangle(Box{needle - 4.5f, ruler.top - 1.0f, needle + 4.5f, ruler.bottom + 1.0f}, core_.AcquireBrush(IslandUI::Black(1.0f)));
         kit_.FillPill(Box{needle - 1.5f, ruler.top - 2.0f, needle + 1.5f, ruler.bottom + 2.0f}, IslandUI::White(0.45f + 0.55f * strong));
         if (live) core_.AddHit(HitKind::Tool, ToolHit::kDial, Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 5.0f},

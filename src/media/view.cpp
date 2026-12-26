@@ -137,7 +137,7 @@ class View : public Lyrics::View {
             dock_[i].dot.To(dotOn ? 1.0f : 0.0f, dotOn ? Springs::kPop : Springs::kFocus);
         }
 
-        // The playing app sits on a soft white circle that slides to the new app; hovered apps get a fainter one.
+        // The playing app sits on a soft circle that slides to the new app; hovered apps get a fainter one.
         const float indR = MediaLayout::kDockSlot * 0.5f + 1.0f;
         for (int i = 0; i < slots.count; ++i) {
             const float hov = dock_[i].hover * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
@@ -229,7 +229,7 @@ class View : public Lyrics::View {
         }
     }
 
-    // Dim when off; white over a soft round fill when on. Fades in and out as the source gains or loses support.
+    // Dim when off; lit, over a soft round fill, when on. Fades in and out as the source gains or loses support.
     // Returns how large and how solid the icon is.
     struct ModeButton { Animated on, shown; };
     struct ModeLook { float scale = 0.0f, opacity = 0.0f; };
@@ -656,7 +656,7 @@ class View : public Lyrics::View {
     Presence mediaSeen_;
     HoverReveal sources_;
     int dockSlotCount_ = 0;
-    Animated dockAt_;   // the slot the white circle is on
+    Animated dockAt_;   // the slot the circle is on
     struct DockSlot {
         Animated hover, press;
         Animated dot;   // 0 hidden .. 1

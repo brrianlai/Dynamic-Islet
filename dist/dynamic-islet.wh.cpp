@@ -1617,16 +1617,16 @@ inline void Draw(ID2D1RenderTarget* rt, IDWriteFactory* dw, std::wstring_view s,
 // @source src/ui/tokens.cpp
 // Named values that views use instead of numbers of their own.
 
-// White over the island's black: Apple's grays for a dark surface.
+// How strongly things are filled, over the island's background.
 namespace Fill {
-	constexpr float kCard = 0.11f;      // Gray 6: cards, chips, fields, arrows, the weather switch
-	constexpr float kButton = 0.173f;   // Gray 5: round buttons and tiles, slider tracks
+	constexpr float kCard = 0.11f;      // cards, chips, fields, arrows, the weather switch
+	constexpr float kButton = 0.173f;   // round buttons and tiles, slider tracks
 	constexpr float kHover = 0.08f;     // on top, while pointed at
-	constexpr float kLit = 0.23f;       // Gray 4: a tile or a day while pointed at
+	constexpr float kLit = 0.23f;       // a tile or a day while pointed at
 	constexpr float kLine = 0.196f;     // separators
 }
 namespace Ink {
-	constexpr float kPrimary = 0.94f;   // text and icons; titles are plain white
+	constexpr float kPrimary = 0.94f;   // text and icons; titles are at full strength
 	constexpr float kPill = 0.96f;      // the same on the closed island
 	constexpr float kOnTint = 0.9f;     // black, over orange
 	constexpr float kPressed = 0.14f;   // how much a button's text dims while it is pressed
@@ -1653,7 +1653,7 @@ constexpr float kPillTextPx = 13.0f;   // the time and the weather on the closed
 // The spring's period in seconds, and its damping (1 = no overshoot).
 struct Spring { float response, damping = 1.0f; };
 namespace Springs {
-	// SwiftUI's three, by how much they bounce (1 - damping): not at all, 0.15, and 0.3.
+	// By how much they bounce (1 - damping): not at all, 0.15, and 0.3.
 	constexpr Spring Smooth(float response) { return {response, 1.0f}; }
 	constexpr Spring Snappy(float response) { return {response, 0.85f}; }
 	constexpr Spring Bouncy(float response) { return {response, 0.70f}; }
@@ -1785,16 +1785,15 @@ namespace LyricsMotion {
 	constexpr float kDamping = Springs::kLyrics.damping;
 }
 
-// Apple's system colors for a dark surface, as they are since June 2025. The grays that things are filled with are in
-// tokens.cpp.
+// How strongly things are filled is in tokens.cpp.
 namespace SystemColor {
 	inline D2D1_COLOR_F A(D2D1_COLOR_F c, float a) { c.a *= a; return c; }
 	const D2D1_COLOR_F kLabel = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
 	const D2D1_COLOR_F kSecondaryLabel = D2D1::ColorF(235 / 255.0f, 235 / 255.0f, 245 / 255.0f, 0.60f);
-	const D2D1_COLOR_F kFaintLabel = D2D1::ColorF(0x636366);   // Gray 2: a hint in an empty field, a day gone by
+	const D2D1_COLOR_F kFaintLabel = D2D1::ColorF(0x636366);   // a hint in an empty field, a day gone by
 	const D2D1_COLOR_F kSeparator = D2D1::ColorF(84 / 255.0f, 84 / 255.0f, 88 / 255.0f, 0.60f);
 	const D2D1_COLOR_F kRed = D2D1::ColorF(0xFF4245);
-	const D2D1_COLOR_F kSoftRed = D2D1::ColorF(0xFF6165);   // the high contrast one, for small icons and text
+	const D2D1_COLOR_F kSoftRed = D2D1::ColorF(0xFF6165);   // for small icons and text
 	const D2D1_COLOR_F kBlue = D2D1::ColorF(0x0091FF);
 	const D2D1_COLOR_F kGreen = D2D1::ColorF(0x30D158);
 	const D2D1_COLOR_F kCyan = D2D1::ColorF(0x3CD3FE);
@@ -1806,9 +1805,9 @@ namespace SystemColor {
 
 namespace IslandUI {
 
-// The one place fonts are made. Segoe UI Variable comes in three cuts, as Windows' own type ramp uses them: Display
-// from 20 px up, Text from 13 px, Small below, all by the size with the Size setting in it. A font chosen in settings
-// is used for all three. Falls back to Segoe UI if the face can't be made.
+// The one place fonts are made. Segoe UI Variable comes in three cuts: Display from 20 px up, Text from 13 px, Small
+// below, all by the size with the Size setting in it. A font chosen in settings is used for all three. Falls back to
+// Segoe UI if the face can't be made.
 constexpr const wchar_t* kDisplayFace = L"Segoe UI Variable Display";
 constexpr const wchar_t* kTextFace = L"Segoe UI Variable Text";
 constexpr const wchar_t* kSmallFace = L"Segoe UI Variable Small";
@@ -6904,7 +6903,7 @@ float Luminance(D2D1_COLOR_F c) {
 	return 0.2126f * linear(c.r) + 0.7152f * linear(c.g) + 0.0722f * linear(c.b);
 }
 
-// Light enough to be seen on the dark island: at least 3 to 1, as WCAG asks for graphics. It keeps its hue; a dull one
+// Light enough to be seen on `background`: at least 3 to 1, as WCAG asks for graphics. It keeps its hue; a dull one
 // gets some more color, and one that is nearly white loses a little of its light.
 D2D1_COLOR_F ReadableOn(D2D1_COLOR_F color, D2D1_COLOR_F background) {
 	const float most = std::max({color.r, color.g, color.b}), least = std::min({color.r, color.g, color.b}), range = most - least;
@@ -12721,7 +12720,7 @@ class IslandShadow {
 	std::vector<Slice> sprites_;
 };
 // @source src/render/canvas.cpp
-// The light over the button that the keys are on. White: orange already means that something is picked.
+// The light over the button that the keys are on. Not orange: that already means that something is picked.
 namespace KeyLight { constexpr float kReach = 4.0f, kStrength = 0.26f; }
 
 // What everything on the island is drawn with: brushes, layers, and shapes that are kept between frames, the island's
@@ -13137,8 +13136,8 @@ class Glyphs {
 		const SvgPath path = ParseSvgPath(d);
 		return EmitSvgGlyph(path.cmds.data(), path.cmds.size(), 12.0f, -12.0f, pxPerUnit, 0.0f);
 	}
-	// One of FluentGlyphs' icons, `size` px across its grid, with its visual middle on `c`. `rim`: the width of a black
-	// line around it, in grid units, to keep it clear of what is behind.
+	// One of FluentGlyphs' icons, `size` px across its grid, with its visual middle on `c`. `rim`: the width of a line
+	// around it in the island's color, in grid units, to keep it clear of what is behind.
 	void DrawIcon(const char* glyph, D2D1_POINT_2F c, float size, D2D1_COLOR_F color, float rim = 0.0f) {
 		ComPtr<ID2D1PathGeometry>& shape = icons_[glyph];
 		if (!shape) shape = BuildGridGlyph(glyph, 1.0f);
@@ -13158,7 +13157,7 @@ class Glyphs {
 	static D2D1_COLOR_F BatteryColor(int percent, bool plugged, bool saver, const D2D1_COLOR_F& otherwise) {
 		return plugged ? SystemColor::kGreen : saver ? SystemColor::kYellow : percent <= 20 ? SystemColor::kRed : otherwise;
 	}
-	// Filled in to its charge, 0..1. The bolt has a black rim, which keeps it clear of the fill.
+	// Filled in to its charge, 0..1. The bolt has a rim, which keeps it clear of the fill.
 	void DrawBattery(D2D1_POINT_2F c, float size, float level, bool plugged, D2D1_COLOR_F color) {
 		const float unit = size / 24.0f;
 		const float w = std::max(12.0f * level, 1.6f) * unit, r = std::min(unit, w * 0.5f);
@@ -13519,7 +13518,7 @@ class CoverArt {
 		});
 	}
 
-	// A tinted square over black, behind an icon that stands in for a cover: it hides the cover before it.
+	// A solid, tinted square behind an icon that stands in for a cover: it hides the cover before it.
 	template <typename Fill>
 	void FillCoverBacking(float alpha, Fill&& fill) {
 		if (ID2D1SolidColorBrush* black = canvas_.AcquireBrush(IslandUI::Black(alpha))) fill(black);
@@ -13723,7 +13722,7 @@ class WaveBars {
 								   : spectrumPlay_ + (playTarget - spectrumPlay_) * (1.0f - std::exp(-dt / 0.16f));
 		if (std::fabs(playTarget - spectrumPlay_) < 0.002f) spectrumPlay_ = playTarget;
 		const float play = SmoothStep01(spectrumPlay_);
-		const D2D1_COLOR_F idle = D2D1::ColorF(0.56f, 0.56f, 0.58f, 0.55f);   // systemGray, dimmed
+		const D2D1_COLOR_F idle = D2D1::ColorF(0.56f, 0.56f, 0.58f, 0.55f);
 		bool moving = spectrumPlay_ != playTarget;
 
 		const float gap = 2.2f;
@@ -13897,7 +13896,7 @@ void DrawBackArrow(RenderCore& core, D2D1_POINT_2F c, float hover, float press) 
 	core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 20.0f * size, IslandUI::White(0.9f + 0.1f * hover));
 }
 
-// Fluent's progress ring: an arc that grows and shrinks while it goes round. By the clock alone, so it turns evenly
+// The progress ring: an arc that grows and shrinks while it goes round. By the clock alone, so it turns evenly
 // while it comes and goes. `much`: how much of it there is, 0..1.
 void DrawSpinner(RenderCore& core, D2D1_RECT_F rect, float alpha, float much, double now, float scale = 1.0f) {
 	constexpr double kRound = 2.0;
@@ -14190,7 +14189,7 @@ struct Unfolding {
 	static constexpr float kBar = 4.0f, kLine = 2.0f, kSoft = 110.0f;
 	float open = 1.0f;    // 0 the bar .. 1 the graph
 	float level = 0.0f;   // how far the bar is filled, 0..1
-	float track = 0.0f;   // how much white there is in the rest of it
+	float track = 0.0f;   // how strong the rest of it is
 
 	// In design pixels.
 	static float BarEnd(float width, float level) { return level > 0.004f ? std::max(kBar, width * level) : 0.0f; }
@@ -15622,7 +15621,7 @@ class View {
 		return {0.0f, 0.0f};
 	}
 
-	// White up to `x`, with a soft edge. nullptr if there is no brush.
+	// Lit up to `x`, with a soft edge. nullptr if there is no brush.
 	ID2D1Brush* WipeAt(float x, float y, float edge, float opacity) {
 		const D2D1_GRADIENT_STOP stops[] = {{0.0f, IslandUI::White(1)}, {1.0f, IslandUI::White(0)}};
 		ID2D1LinearGradientBrush* brush = core_.UseLinearGradient(lyricWipe_, stops, 2, {x - edge, y}, {x + edge * kEdgeAhead, y});
@@ -15630,8 +15629,8 @@ class View {
 		return brush;
 	}
 
-	// The lyrics button. White while the lyrics are open, dimmer when not. Fades in and out with the source, like
-	// shuffle and repeat.
+	// The lyrics button. Lit while the lyrics are open, dimmer when not. Fades in and out with the source, like shuffle
+	// and repeat.
 	void DrawLyricsButton(D2D1_POINT_2F c, float mix, bool available) {
 		if (!glyphQuote_) glyphQuote_ = core_.glyphs_.BuildSvgGlyph(kSvgQuoteBubble, 15.0f / 60.52f, 0.0f);
 		const bool pressed = g_store.pointer.Pressed(HitKind::LyricsButton) == 0;
@@ -15653,7 +15652,7 @@ class View {
 		core_.glyphs_.FillTransportGlyph(glyphQuote_.Get(), c, 1.0f - PointerMotion::kSink * press, opacity);
 	}
 
-	// The lyrics pane, below the small cover and the title: large lines, the current one white, fading out at the top
+	// The lyrics pane, below the small cover and the title: large lines, the current one lit, fading out at the top
 	// and bottom.
 	void DrawLyricsPane(const AppState& state, D2D1_RECT_F rect, const Settings& settings,
 								 double now, float mix) {
@@ -16181,7 +16180,7 @@ class View : public Lyrics::View {
 			dock_[i].dot.To(dotOn ? 1.0f : 0.0f, dotOn ? Springs::kPop : Springs::kFocus);
 		}
 
-		// The playing app sits on a soft white circle that slides to the new app; hovered apps get a fainter one.
+		// The playing app sits on a soft circle that slides to the new app; hovered apps get a fainter one.
 		const float indR = MediaLayout::kDockSlot * 0.5f + 1.0f;
 		for (int i = 0; i < slots.count; ++i) {
 			const float hov = dock_[i].hover * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
@@ -16273,7 +16272,7 @@ class View : public Lyrics::View {
 		}
 	}
 
-	// Dim when off; white over a soft round fill when on. Fades in and out as the source gains or loses support.
+	// Dim when off; lit, over a soft round fill, when on. Fades in and out as the source gains or loses support.
 	// Returns how large and how solid the icon is.
 	struct ModeButton { Animated on, shown; };
 	struct ModeLook { float scale = 0.0f, opacity = 0.0f; };
@@ -16700,7 +16699,7 @@ class View : public Lyrics::View {
 	Presence mediaSeen_;
 	HoverReveal sources_;
 	int dockSlotCount_ = 0;
-	Animated dockAt_;   // the slot the white circle is on
+	Animated dockAt_;   // the slot the circle is on
 	struct DockSlot {
 		Animated hover, press;
 		Animated dot;   // 0 hidden .. 1
@@ -19572,8 +19571,8 @@ class View {
 	static constexpr float kIconIn = 14.0f;
 	static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Center().y}; }
 	static float FillTo(const Box& track, float level) { return track.left + 2.0f * kIconIn + (track.W() - 2.0f * kIconIn) * level; }
-	// A capsule that fills from the left, with its icon at that end and the level at the other. The figures are light
-	// on the empty part and dark on the fill, also when it ends in the middle of one.
+	// A capsule that fills from the left, with its icon at that end and the level at the other. The figures stand
+	// out from the fill and from the empty part, also when the fill ends in the middle of one.
 	template <typename Icon>
 	void DrawSlider(IslandUI::Ui& ui, int id, const Box& track, float level, float strength, const Icon& icon) {
 		const float radius = track.H() * 0.5f, to = FillTo(track, level);
@@ -20341,7 +20340,7 @@ class TimerPage : ToolPart {
 						   SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
 			}
 		}
-		// A little black around the line keeps it clear of the ticks.
+		// A gap around the line keeps it clear of the ticks.
 		core_.target_->FillRectangle(Box{needle - 4.5f, ruler.top - 1.0f, needle + 4.5f, ruler.bottom + 1.0f}, core_.AcquireBrush(IslandUI::Black(1.0f)));
 		kit_.FillPill(Box{needle - 1.5f, ruler.top - 2.0f, needle + 1.5f, ruler.bottom + 2.0f}, IslandUI::White(0.45f + 0.55f * strong));
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kDial, Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 5.0f},
@@ -21171,7 +21170,7 @@ class TabStrip {
 
 	bool Leaving(Tab tab) const { return canvas_.tabAnimating_ && standIn_ != kNone && leaving_ == tab; }
 
-	// Vertical page dots on the right edge, the current one white. They fade away after a few seconds, and inside a
+	// Vertical page dots on the right edge, the current one lit. They fade away after a few seconds, and inside a
 	// page with its own way back.
 	static bool HidesDots(const Settings& settings) {
 		const TabProvider* tab = ProviderFor(CurrentTab(settings));

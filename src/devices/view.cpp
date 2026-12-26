@@ -145,8 +145,8 @@ class View {
     static constexpr float kIconIn = 14.0f;
     static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Center().y}; }
     static float FillTo(const Box& track, float level) { return track.left + 2.0f * kIconIn + (track.W() - 2.0f * kIconIn) * level; }
-    // A capsule that fills from the left, with its icon at that end and the level at the other. The figures are light
-    // on the empty part and dark on the fill, also when it ends in the middle of one.
+    // A capsule that fills from the left, with its icon at that end and the level at the other. The figures stand
+    // out from the fill and from the empty part, also when the fill ends in the middle of one.
     template <typename Icon>
     void DrawSlider(IslandUI::Ui& ui, int id, const Box& track, float level, float strength, const Icon& icon) {
         const float radius = track.H() * 0.5f, to = FillTo(track, level);

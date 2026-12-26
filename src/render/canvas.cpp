@@ -1,4 +1,4 @@
-// The light over the button that the keys are on. White: orange already means that something is picked.
+// The light over the button that the keys are on. Not orange: that already means that something is picked.
 namespace KeyLight { constexpr float kReach = 4.0f, kStrength = 0.26f; }
 
 // What everything on the island is drawn with: brushes, layers, and shapes that are kept between frames, the island's

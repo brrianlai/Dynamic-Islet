@@ -325,7 +325,7 @@ class View {
         return {0.0f, 0.0f};
     }
 
-    // White up to `x`, with a soft edge. nullptr if there is no brush.
+    // Lit up to `x`, with a soft edge. nullptr if there is no brush.
     ID2D1Brush* WipeAt(float x, float y, float edge, float opacity) {
         const D2D1_GRADIENT_STOP stops[] = {{0.0f, IslandUI::White(1)}, {1.0f, IslandUI::White(0)}};
         ID2D1LinearGradientBrush* brush = core_.UseLinearGradient(lyricWipe_, stops, 2, {x - edge, y}, {x + edge * kEdgeAhead, y});
@@ -333,8 +333,8 @@ class View {
         return brush;
     }
 
-    // The lyrics button. White while the lyrics are open, dimmer when not. Fades in and out with the source, like
-    // shuffle and repeat.
+    // The lyrics button. Lit while the lyrics are open, dimmer when not. Fades in and out with the source, like shuffle
+    // and repeat.
     void DrawLyricsButton(D2D1_POINT_2F c, float mix, bool available) {
         if (!glyphQuote_) glyphQuote_ = core_.glyphs_.BuildSvgGlyph(kSvgQuoteBubble, 15.0f / 60.52f, 0.0f);
         const bool pressed = g_store.pointer.Pressed(HitKind::LyricsButton) == 0;
@@ -356,7 +356,7 @@ class View {
         core_.glyphs_.FillTransportGlyph(glyphQuote_.Get(), c, 1.0f - PointerMotion::kSink * press, opacity);
     }
 
-    // The lyrics pane, below the small cover and the title: large lines, the current one white, fading out at the top
+    // The lyrics pane, below the small cover and the title: large lines, the current one lit, fading out at the top
     // and bottom.
     void DrawLyricsPane(const AppState& state, D2D1_RECT_F rect, const Settings& settings,
                                  double now, float mix) {

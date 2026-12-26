@@ -77,7 +77,7 @@ void DrawBackArrow(RenderCore& core, D2D1_POINT_2F c, float hover, float press) 
     core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 20.0f * size, IslandUI::White(0.9f + 0.1f * hover));
 }
 
-// Fluent's progress ring: an arc that grows and shrinks while it goes round. By the clock alone, so it turns evenly
+// The progress ring: an arc that grows and shrinks while it goes round. By the clock alone, so it turns evenly
 // while it comes and goes. `much`: how much of it there is, 0..1.
 void DrawSpinner(RenderCore& core, D2D1_RECT_F rect, float alpha, float much, double now, float scale = 1.0f) {
     constexpr double kRound = 2.0;

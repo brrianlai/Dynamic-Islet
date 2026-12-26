@@ -4,7 +4,7 @@ float Luminance(D2D1_COLOR_F c) {
     return 0.2126f * linear(c.r) + 0.7152f * linear(c.g) + 0.0722f * linear(c.b);
 }
 
-// Light enough to be seen on the dark island: at least 3 to 1, as WCAG asks for graphics. It keeps its hue; a dull one
+// Light enough to be seen on `background`: at least 3 to 1, as WCAG asks for graphics. It keeps its hue; a dull one
 // gets some more color, and one that is nearly white loses a little of its light.
 D2D1_COLOR_F ReadableOn(D2D1_COLOR_F color, D2D1_COLOR_F background) {
     const float most = std::max({color.r, color.g, color.b}), least = std::min({color.r, color.g, color.b}), range = most - least;

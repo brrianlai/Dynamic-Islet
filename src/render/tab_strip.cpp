@@ -35,7 +35,7 @@ class TabStrip {
 
     bool Leaving(Tab tab) const { return canvas_.tabAnimating_ && standIn_ != kNone && leaving_ == tab; }
 
-    // Vertical page dots on the right edge, the current one white. They fade away after a few seconds, and inside a
+    // Vertical page dots on the right edge, the current one lit. They fade away after a few seconds, and inside a
     // page with its own way back.
     static bool HidesDots(const Settings& settings) {
         const TabProvider* tab = ProviderFor(CurrentTab(settings));

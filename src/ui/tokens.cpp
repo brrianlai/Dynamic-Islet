@@ -1,15 +1,15 @@
 // Named values that views use instead of numbers of their own.
 
-// White over the island's black: Apple's grays for a dark surface.
+// How strongly things are filled, over the island's background.
 namespace Fill {
-    constexpr float kCard = 0.11f;      // Gray 6: cards, chips, fields, arrows, the weather switch
-    constexpr float kButton = 0.173f;   // Gray 5: round buttons and tiles, slider tracks
+    constexpr float kCard = 0.11f;      // cards, chips, fields, arrows, the weather switch
+    constexpr float kButton = 0.173f;   // round buttons and tiles, slider tracks
     constexpr float kHover = 0.08f;     // on top, while pointed at
-    constexpr float kLit = 0.23f;       // Gray 4: a tile or a day while pointed at
+    constexpr float kLit = 0.23f;       // a tile or a day while pointed at
     constexpr float kLine = 0.196f;     // separators
 }
 namespace Ink {
-    constexpr float kPrimary = 0.94f;   // text and icons; titles are plain white
+    constexpr float kPrimary = 0.94f;   // text and icons; titles are at full strength
     constexpr float kPill = 0.96f;      // the same on the closed island
     constexpr float kOnTint = 0.9f;     // black, over orange
     constexpr float kPressed = 0.14f;   // how much a button's text dims while it is pressed
@@ -36,7 +36,7 @@ constexpr float kPillTextPx = 13.0f;   // the time and the weather on the closed
 // The spring's period in seconds, and its damping (1 = no overshoot).
 struct Spring { float response, damping = 1.0f; };
 namespace Springs {
-    // SwiftUI's three, by how much they bounce (1 - damping): not at all, 0.15, and 0.3.
+    // By how much they bounce (1 - damping): not at all, 0.15, and 0.3.
     constexpr Spring Smooth(float response) { return {response, 1.0f}; }
     constexpr Spring Snappy(float response) { return {response, 0.85f}; }
     constexpr Spring Bouncy(float response) { return {response, 0.70f}; }

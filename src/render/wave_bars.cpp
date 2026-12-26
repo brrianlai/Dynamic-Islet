@@ -16,7 +16,7 @@ class WaveBars {
                                    : spectrumPlay_ + (playTarget - spectrumPlay_) * (1.0f - std::exp(-dt / 0.16f));
         if (std::fabs(playTarget - spectrumPlay_) < 0.002f) spectrumPlay_ = playTarget;
         const float play = SmoothStep01(spectrumPlay_);
-        const D2D1_COLOR_F idle = D2D1::ColorF(0.56f, 0.56f, 0.58f, 0.55f);   // systemGray, dimmed
+        const D2D1_COLOR_F idle = D2D1::ColorF(0.56f, 0.56f, 0.58f, 0.55f);
         bool moving = spectrumPlay_ != playTarget;
 
         const float gap = 2.2f;

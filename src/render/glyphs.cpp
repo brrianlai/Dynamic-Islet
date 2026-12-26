@@ -8,8 +8,8 @@ class Glyphs {
         const SvgPath path = ParseSvgPath(d);
         return EmitSvgGlyph(path.cmds.data(), path.cmds.size(), 12.0f, -12.0f, pxPerUnit, 0.0f);
     }
-    // One of FluentGlyphs' icons, `size` px across its grid, with its visual middle on `c`. `rim`: the width of a black
-    // line around it, in grid units, to keep it clear of what is behind.
+    // One of FluentGlyphs' icons, `size` px across its grid, with its visual middle on `c`. `rim`: the width of a line
+    // around it in the island's color, in grid units, to keep it clear of what is behind.
     void DrawIcon(const char* glyph, D2D1_POINT_2F c, float size, D2D1_COLOR_F color, float rim = 0.0f) {
         ComPtr<ID2D1PathGeometry>& shape = icons_[glyph];
         if (!shape) shape = BuildGridGlyph(glyph, 1.0f);
@@ -29,7 +29,7 @@ class Glyphs {
     static D2D1_COLOR_F BatteryColor(int percent, bool plugged, bool saver, const D2D1_COLOR_F& otherwise) {
         return plugged ? SystemColor::kGreen : saver ? SystemColor::kYellow : percent <= 20 ? SystemColor::kRed : otherwise;
     }
-    // Filled in to its charge, 0..1. The bolt has a black rim, which keeps it clear of the fill.
+    // Filled in to its charge, 0..1. The bolt has a rim, which keeps it clear of the fill.
     void DrawBattery(D2D1_POINT_2F c, float size, float level, bool plugged, D2D1_COLOR_F color) {
         const float unit = size / 24.0f;
         const float w = std::max(12.0f * level, 1.6f) * unit, r = std::min(unit, w * 0.5f);

@@ -278,7 +278,7 @@ struct Unfolding {
     static constexpr float kBar = 4.0f, kLine = 2.0f, kSoft = 110.0f;
     float open = 1.0f;    // 0 the bar .. 1 the graph
     float level = 0.0f;   // how far the bar is filled, 0..1
-    float track = 0.0f;   // how much white there is in the rest of it
+    float track = 0.0f;   // how strong the rest of it is
 
     // In design pixels.
     static float BarEnd(float width, float level) { return level > 0.004f ? std::max(kBar, width * level) : 0.0f; }

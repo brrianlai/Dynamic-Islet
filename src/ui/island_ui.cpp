@@ -15,16 +15,15 @@ namespace LyricsMotion {
     constexpr float kDamping = Springs::kLyrics.damping;
 }
 
-// Apple's system colors for a dark surface, as they are since June 2025. The grays that things are filled with are in
-// tokens.cpp.
+// How strongly things are filled is in tokens.cpp.
 namespace SystemColor {
     inline D2D1_COLOR_F A(D2D1_COLOR_F c, float a) { c.a *= a; return c; }
     const D2D1_COLOR_F kLabel = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
     const D2D1_COLOR_F kSecondaryLabel = D2D1::ColorF(235 / 255.0f, 235 / 255.0f, 245 / 255.0f, 0.60f);
-    const D2D1_COLOR_F kFaintLabel = D2D1::ColorF(0x636366);   // Gray 2: a hint in an empty field, a day gone by
+    const D2D1_COLOR_F kFaintLabel = D2D1::ColorF(0x636366);   // a hint in an empty field, a day gone by
     const D2D1_COLOR_F kSeparator = D2D1::ColorF(84 / 255.0f, 84 / 255.0f, 88 / 255.0f, 0.60f);
     const D2D1_COLOR_F kRed = D2D1::ColorF(0xFF4245);
-    const D2D1_COLOR_F kSoftRed = D2D1::ColorF(0xFF6165);   // the high contrast one, for small icons and text
+    const D2D1_COLOR_F kSoftRed = D2D1::ColorF(0xFF6165);   // for small icons and text
     const D2D1_COLOR_F kBlue = D2D1::ColorF(0x0091FF);
     const D2D1_COLOR_F kGreen = D2D1::ColorF(0x30D158);
     const D2D1_COLOR_F kCyan = D2D1::ColorF(0x3CD3FE);
@@ -36,9 +35,9 @@ namespace SystemColor {
 
 namespace IslandUI {
 
-// The one place fonts are made. Segoe UI Variable comes in three cuts, as Windows' own type ramp uses them: Display
-// from 20 px up, Text from 13 px, Small below, all by the size with the Size setting in it. A font chosen in settings
-// is used for all three. Falls back to Segoe UI if the face can't be made.
+// The one place fonts are made. Segoe UI Variable comes in three cuts: Display from 20 px up, Text from 13 px, Small
+// below, all by the size with the Size setting in it. A font chosen in settings is used for all three. Falls back to
+// Segoe UI if the face can't be made.
 constexpr const wchar_t* kDisplayFace = L"Segoe UI Variable Display";
 constexpr const wchar_t* kTextFace = L"Segoe UI Variable Text";
 constexpr const wchar_t* kSmallFace = L"Segoe UI Variable Small";
