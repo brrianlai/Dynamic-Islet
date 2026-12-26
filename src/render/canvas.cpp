@@ -273,6 +273,13 @@ class Canvas : public GpuSurface, public Fonts {
     std::vector<HitRegion> frameHits_;
     float frameScrubL_ = 0.0f, frameScrubR_ = 0.0f;
     bool frameScrubValid_ = false;
+    // What could be clicked by some point in the frame, to go back to when what was drawn since is on its way out.
+    struct HitMark { size_t count; bool scrubValid; };
+    HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_}; }
+    void ForgetHitsSince(const HitMark& mark) {
+        frameHits_.resize(mark.count);
+        frameScrubValid_ = mark.scrubValid;
+    }
     bool hitsEnabled_ = true;   // off while the expanded content is too small or faded to click
 
     D2D1_POINT_2F ToClient(float x, float y) const {

@@ -65,8 +65,7 @@ void Renderer::DrawVanishing(PillLook& look, const PillContext& context, IslandK
     const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(content, radius);
     ID2D1Layer* layer = shape ? AcquireLayer() : nullptr;
     if (!layer) return;
-    const size_t clickable = frameHits_.size();
-    const bool scrubbable = frameScrubValid_;
+    const HitMark before = MarkHits();
     target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), look.vanish.Alpha(), nullptr, D2D1_LAYER_OPTIONS_NONE), layer);
     {
         const float zoom = look.vanish.Zoom();
@@ -77,8 +76,7 @@ void Renderer::DrawVanishing(PillLook& look, const PillContext& context, IslandK
     }
     target_->PopLayer();
     if (!islandHiding_) return;
-    frameHits_.resize(clickable);
-    frameScrubValid_ = scrubbable;
+    ForgetHitsSince(before);
 }
 
 // Notices that the pill shows something else, and keeps what it needs of the old thing until that is gone.
@@ -158,11 +156,9 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
     const ComPtr<ID2D1Geometry> shape = withAlert ? GetShapeGeometry(content, radius) : nullptr;
     const float gone = FadeIn(since, withAlert ? Fades::kOut : Fades::kIn), oldAlpha = look.prevAlpha * (1.0f - gone);
     const float newAlpha = PillSwap::Arrived(look.swapAt, withAlert, context.now);
-    const size_t clickable = frameHits_.size();
-    const bool scrubbable = frameScrubValid_;
+    const HitMark before = MarkHits();
     if (oldAlpha > 0.01f) DrawFading(context, look.leaving ? *look.leaving : context.state, look.prevKind, content, shape.Get(), grown(look.prevSize), oldAlpha, look.prevZoom * (1.0f - 0.04f * gone), look.prevHeld);
-    frameHits_.resize(clickable);   // it is on its way out
-    frameScrubValid_ = scrubbable;
+    ForgetHitsSince(before);
     if (newAlpha <= 0.01f || (look.swapHidden && islandHiding_)) return;
     DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), Springs::kArrive)));
 }
@@ -173,16 +169,12 @@ void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, I
     const float way = look.arrived.To(alert ? 1.0f : 0.0f, Springs::kSlide), closedAlpha = 1.0f - SmoothStep01(way / 0.45f);
     const D2D1_SIZE_F rest = alert ? look.prevSize : look.size, size = {rest.width * look.zoom, rest.height * look.zoom};
     const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(content, radius);
-    const size_t clickable = frameHits_.size();
-    const bool scrubbable = frameScrubValid_;
+    const HitMark before = MarkHits();
     idle_.batteryAway_ = true;
     DrawFading(context, context.state, alert ? look.prevKind : kind, content, shape.Get(), size, closedAlpha, 1.0f);   // also unseen: it says where its battery goes
     idle_.batteryAway_ = false;
     if (!alert) look.battery = PillSwap::BatteryOf(idle_, size);
-    if (alert || closedAlpha < 0.5f) {
-        frameHits_.resize(clickable);
-        frameScrubValid_ = scrubbable;
-    }
+    if (alert || closedAlpha < 0.5f) ForgetHitsSince(before);
     ID2D1Layer* layer = AcquireLayer();
     if (layer) target_->PushLayer(D2D1::LayerParameters(content, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
     alerts_.DrawBatteryAlert(!alert && look.leaving ? *look.leaving : context.state, content, {way, look.battery});

@@ -18,7 +18,7 @@ class View : public Lyrics::View {
 
         const std::wstring clock = CollapsedTime(LocalTimeNow(), settings);
         metrics.clockWidth =
-            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_, settings.secondsCollapsed);
+            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.widths_.clock, settings.secondsCollapsed);
 
         float section = MediaPillLayout::kClockPadLeft + metrics.clockWidth +
                         MediaPillLayout::kSlotGap + MediaPillLayout::kDividerWidth;
@@ -48,7 +48,7 @@ class View : public Lyrics::View {
     }
     float PillTitleLength(const AppState& state, const Settings& settings) {
         core_.EnsureTextFormats(settings);
-        return core_.MeasureTextWidthCached(state.media->title, core_.textFormat_.Get(), core_.pillTitleWidthCache_);
+        return core_.MeasureTextWidthCached(state.media->title, core_.textFormat_.Get(), core_.widths_.title);
     }
     PillText PillTextAt(const AppState& state, const Settings& settings, double now) {
         const float overflow = PillTitleLength(state, settings) - PillTextRoom(settings);
@@ -124,23 +124,23 @@ class View : public Lyrics::View {
 
         if (std::exchange(dockSlotCount_, slots.count) != slots.count) {   // another set of apps: nothing to slide from
             dockAt_.Forget();
-            for (int i = 0; i < MediaLayout::kDockMaxSlots; ++i) for (Animated* a : {&dockHover_[i], &dockPress_[i], &dockDot_[i]}) a->Forget();
+            for (DockSlot& slot : dock_) slot.hover.Forget(), slot.press.Forget(), slot.dot.Forget();
         }
         const float dockAt = dockAt_.To(static_cast<float>(targetSlot), Springs::kPick);   // slides over with a small settle
         const int hovered = g_store.pointer.Hovered(HitKind::SourceSlot);
         const int pressed = g_store.pointer.Pressed(HitKind::SourceSlot);
         for (int i = 0; i < slots.count; ++i) {
-            PointerMotion::Hover(dockHover_[i], i == hovered);
-            PointerMotion::Press(dockPress_[i], i == pressed);
+            PointerMotion::Hover(dock_[i].hover, i == hovered);
+            PointerMotion::Press(dock_[i].press, i == pressed);
             const int src = slots.sourceIndex[i];
             const bool dotOn = src >= 0 && (*state.mediaSources)[src].playing;
-            dockDot_[i].To(dotOn ? 1.0f : 0.0f, dotOn ? Springs::kPop : Springs::kFocus);
+            dock_[i].dot.To(dotOn ? 1.0f : 0.0f, dotOn ? Springs::kPop : Springs::kFocus);
         }
 
         // The playing app sits on a soft white circle that slides to the new app; hovered apps get a fainter one.
         const float indR = MediaLayout::kDockSlot * 0.5f + 1.0f;
         for (int i = 0; i < slots.count; ++i) {
-            const float hov = dockHover_[i] * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
+            const float hov = dock_[i].hover * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
             if (hov > 0.003f) {
                 core_.FillCircle(slotCenter(static_cast<float>(i)), indR, IslandUI::White(0.08f * hov));
             }
@@ -150,9 +150,9 @@ class View : public Lyrics::View {
         for (int i = 0; i < slots.count; ++i) {
             const D2D1_POINT_2F c = slotCenter(static_cast<float>(i));
             const float active = std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f);
-            const float lit = std::max(active, dockHover_[i].value);
+            const float lit = std::max(active, dock_[i].hover.value);
             const float opacity = 0.45f + 0.55f * lit;  // dim when idle, full when active / hovered
-            const float s = 1.0f - 0.10f * std::clamp<float>(dockPress_[i], 0.0f, 1.0f);
+            const float s = 1.0f - 0.10f * std::clamp<float>(dock_[i].press, 0.0f, 1.0f);
             const D2D1_RECT_F slotRect = Around(c, 13.0f);
 
             const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(s, s, c));
@@ -166,13 +166,13 @@ class View : public Lyrics::View {
                 const SourceInfo& src = (*state.mediaSources)[srcIdx];
                 if (src.icon) {
                     core_.cover_.DrawCircularBitmapPixels(*src.icon, c, MediaLayout::kDockIcon * 0.5f,
-                                             dockIconBitmap_[i], dockIconGen_[i], opacity);
+                                             dock_[i].icon, opacity);
                 } else {
                     IslandUI::Text(core_.Kit(), src.badge, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kLabel, opacity),
                                    DWRITE_TEXT_ALIGNMENT_CENTER);
                 }
 
-                if (const float k = std::max(0.0f, dockDot_[i].value); k > 0.01f) {
+                if (const float k = std::max(0.0f, dock_[i].dot.value); k > 0.01f) {
                     const D2D1_POINT_2F d = D2D1::Point2F(c.x + 9.5f, c.y + 9.5f);
                     const float fade = std::min(1.0f, k * 2.0f);
                     core_.FillCircle(d, 5.0f * k, IslandUI::Black(fade));
@@ -657,11 +657,12 @@ class View : public Lyrics::View {
     HoverReveal sources_;
     int dockSlotCount_ = 0;
     Animated dockAt_;   // the slot the white circle is on
-    Animated dockHover_[MediaLayout::kDockMaxSlots];
-    Animated dockPress_[MediaLayout::kDockMaxSlots];
-    Animated dockDot_[MediaLayout::kDockMaxSlots];   // 0 hidden .. 1
-    ComPtr<ID2D1Bitmap> dockIconBitmap_[MediaLayout::kDockMaxSlots];
-    uint64_t dockIconGen_[MediaLayout::kDockMaxSlots] = {};
+    struct DockSlot {
+        Animated hover, press;
+        Animated dot;   // 0 hidden .. 1
+        CachedBitmap icon;
+    };
+    std::array<DockSlot, MediaLayout::kDockMaxSlots> dock_;
 };
 
 }

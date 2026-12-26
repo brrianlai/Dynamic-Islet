@@ -1,3 +1,9 @@
+// Pixels on the GPU, and which ones they are.
+struct CachedBitmap {
+    ComPtr<ID2D1Bitmap> bitmap;
+    uint64_t generation = 0;
+};
+
 // The cover, the app's icon on it, and the colors the island takes from it.
 class CoverArt {
    public:
@@ -14,14 +20,8 @@ class CoverArt {
             accentKnown_ = true;
         } else {
             const float k = 1.0f - static_cast<float>(std::exp(-g_frame.dt / 0.18));
-            currentAccent_.r += (targetAccent.r - currentAccent_.r) * k;
-            currentAccent_.g += (targetAccent.g - currentAccent_.g) * k;
-            currentAccent_.b += (targetAccent.b - currentAccent_.b) * k;
-            currentAccent_.a = 1.0f;
-            currentAccent2_.r += (targetAccent2.r - currentAccent2_.r) * k;
-            currentAccent2_.g += (targetAccent2.g - currentAccent2_.g) * k;
-            currentAccent2_.b += (targetAccent2.b - currentAccent2_.b) * k;
-            currentAccent2_.a = 1.0f;
+            currentAccent_ = Canvas::WithAlpha(IslandUI::Mix(currentAccent_, targetAccent, k), 1.0f);
+            currentAccent2_ = Canvas::WithAlpha(IslandUI::Mix(currentAccent2_, targetAccent2, k), 1.0f);
 
             // The fade only moves when a frame is drawn, so keep drawing until the colors arrive.
             auto apart = [](const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) {
@@ -151,8 +151,7 @@ class CoverArt {
             // The icon's visible part fills about 56% of the cover, at any size, so it reads in the compact pill too.
             const float half = std::min(rect.right - rect.left, rect.bottom - rect.top) * 0.28f;
             const float x = (rect.left + rect.right) * 0.5f, y = (rect.top + rect.bottom) * 0.5f;
-            DrawBitmapPixels(*media.sourceIcon, D2D1::RectF(x - half, y - half, x + half, y + half), mediaSourceIconBitmap_,
-                             mediaSourceIconGeneration_, 0.95f * alpha, true);
+            DrawBitmapPixels(*media.sourceIcon, D2D1::RectF(x - half, y - half, x + half, y + half), sourceIcon_, 0.95f * alpha, true);
         } else if (ID2D1SolidColorBrush* white = canvas_.AcquireBrush(IslandUI::White(0.96f * alpha))) {
             const std::wstring badge = media.sourceBadge.empty() ? std::wstring(L"\u25b6") : media.sourceBadge;
             const float width = rect.right - rect.left, height = rect.bottom - rect.top;
@@ -171,8 +170,7 @@ class CoverArt {
     struct BadgeImage {
         PixelsRef pixels;
         std::wstring letter;
-        ComPtr<ID2D1Bitmap> bitmap;
-        uint64_t generation = 0;
+        CachedBitmap onGpu;
     };
     void DrawSourceBadge(const Media::State& media, D2D1_POINT_2F c, float radius, float alpha, double now) {
         const bool lettered = !media.sourceIcon && !media.sourceBadge.empty();
@@ -201,7 +199,7 @@ class CoverArt {
     }
     void DrawBadge(BadgeImage& image, D2D1_POINT_2F c, float radius, float alpha) {
         if (image.pixels) {
-            DrawCircularBitmapPixels(*image.pixels, c, radius, image.bitmap, image.generation, 0.98f * alpha);
+            DrawCircularBitmapPixels(*image.pixels, c, radius, image.onGpu, 0.98f * alpha);
             return;
         }
         canvas_.FillCircle(c, radius, IslandUI::Black(0.72f * alpha));
@@ -210,28 +208,28 @@ class CoverArt {
     }
 
     // Uploads `pixels` to the GPU unless `cache` holds them already.
-    void EnsureBitmap(const BitmapPixels& pixels, ComPtr<ID2D1Bitmap>& cache, uint64_t& cachedGeneration) {
-        if (cachedGeneration != pixels.generation || !cache) {
+    void EnsureBitmap(const BitmapPixels& pixels, CachedBitmap& cache) {
+        if (cache.generation != pixels.generation || !cache.bitmap) {
             D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
                 D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
             canvas_.target_->CreateBitmap(D2D1::SizeU(pixels.width, pixels.height),
                                   pixels.bgra.data(), pixels.width * 4,
-                                  &props, &cache);
-            cachedGeneration = pixels.generation;
+                                  &props, &cache.bitmap);
+            cache.generation = pixels.generation;
         }
     }
 
     void DrawBitmapPixels(const BitmapPixels& pixels, D2D1_RECT_F rect,
-                          ComPtr<ID2D1Bitmap>& cache, uint64_t& cachedGeneration,
+                          CachedBitmap& cache,
                           float opacity = 1.0f, bool trimMargins = false) {
         if (pixels.bgra.empty()) {
             return;
         }
 
-        EnsureBitmap(pixels, cache, cachedGeneration);
-        if (!cache) return;
+        EnsureBitmap(pixels, cache);
+        if (!cache.bitmap) return;
         if (!trimMargins) {
-            canvas_.target_->DrawBitmap(cache.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+            canvas_.target_->DrawBitmap(cache.bitmap.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             return;
         }
         // The square around the icon's visible pixels, so the icon, not its transparent margin, fills `rect`.
@@ -250,7 +248,7 @@ class CoverArt {
                 trimSrc_ = D2D1::RectF(cx - h, cy - h, cx + h, cy + h);
             }
         }
-        canvas_.target_->DrawBitmap(cache.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &trimSrc_);
+        canvas_.target_->DrawBitmap(cache.bitmap.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &trimSrc_);
     }
     uint64_t trimGeneration_ = ~0ull;
     D2D1_RECT_F trimSrc_{};
@@ -258,7 +256,7 @@ class CoverArt {
     // Fills a rounded-rect badge, with a small inset.
     void DrawRoundedBitmapPixels(const BitmapPixels& pixels, D2D1_RECT_F badge,
                                  float cornerRadius,
-                                 ComPtr<ID2D1Bitmap>& cache, uint64_t& cachedGeneration,
+                                 CachedBitmap& cache,
                                  float opacity = 1.0f) {
         if (pixels.bgra.empty()) return;
 
@@ -274,28 +272,28 @@ class CoverArt {
             canvas_.target_->PushLayer(
                 D2D1::LayerParameters(iconRect, mask.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE),
                 layer);
-            DrawBitmapPixels(pixels, iconRect, cache, cachedGeneration, opacity);
+            DrawBitmapPixels(pixels, iconRect, cache, opacity);
             canvas_.target_->PopLayer();
         } else {
-            DrawBitmapPixels(pixels, iconRect, cache, cachedGeneration, opacity);
+            DrawBitmapPixels(pixels, iconRect, cache, opacity);
         }
     }
 
     void DrawCircularBitmapPixels(const BitmapPixels& pixels, D2D1_POINT_2F center, float radius,
-                                  ComPtr<ID2D1Bitmap>& cache, uint64_t& cachedGeneration,
+                                  CachedBitmap& cache,
                                   float opacity = 1.0f) {
         if (pixels.bgra.empty()) {
             return;
         }
 
-        EnsureBitmap(pixels, cache, cachedGeneration);
-        if (!cache) return;
-        const D2D1_SIZE_F size = cache->GetSize();
+        EnsureBitmap(pixels, cache);
+        if (!cache.bitmap) return;
+        const D2D1_SIZE_F size = cache.bitmap->GetSize();
         const D2D1_MATRIX_3X2_F place =
             D2D1::Matrix3x2F::Scale(2.0f * radius / std::max(1.0f, size.width), 2.0f * radius / std::max(1.0f, size.height)) *
             D2D1::Matrix3x2F::Translation(center.x - radius, center.y - radius);
         ComPtr<ID2D1BitmapBrush> brush;
-        canvas_.target_->CreateBitmapBrush(cache.Get(),
+        canvas_.target_->CreateBitmapBrush(cache.bitmap.Get(),
                                    D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
                                                                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
                                    D2D1::BrushProperties(opacity, place), &brush);
@@ -308,8 +306,7 @@ class CoverArt {
     Presence badgeSeen_;
     CoverStack covers_;
     std::unordered_map<uint64_t, CoverImage> coverImages_;   // by generation
-    ComPtr<ID2D1Bitmap> mediaSourceIconBitmap_;
-    uint64_t mediaSourceIconGeneration_ = 0;
+    CachedBitmap sourceIcon_;
     // On their way from the last cover's to this one's (StepAccent).
     D2D1_COLOR_F currentAccent_ = CoverColors{}.accent;
     D2D1_COLOR_F currentAccent2_ = CoverColors{}.accent2;

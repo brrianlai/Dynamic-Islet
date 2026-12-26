@@ -17,7 +17,7 @@ class IdleStrip {
         const SYSTEMTIME local = LocalTimeNow();
         const std::wstring clock = CollapsedTime(local, settings);
         metrics.clockWidth =
-            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_, settings.secondsCollapsed);
+            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.widths_.clock, settings.secondsCollapsed);
 
         // Not before it has loaded, and not once it is old.
         if (state.weather->hasData) reading_ = state.weather;   // kept while it fades out
@@ -26,8 +26,8 @@ class IdleStrip {
         if (metrics.weatherShown > 0.0f) {
             // The same label as in IdleStrip::Draw: the icon (as wide as two digits) and the temperature.
             const std::wstring label = Weather::Degrees(*reading_, settings.weatherFeelsLike);
-            metrics.weatherIconWidth = core_.MeasureTextWidthCached(L"88", fmt, core_.idleWeatherIconWidthCache_) * 1.15f;
-            metrics.weatherTempWidth = core_.MeasureTextWidthCached(WidestDigitForm(label), fmt, core_.idleWeatherWidthCache_);
+            metrics.weatherIconWidth = core_.MeasureTextWidthCached(L"88", fmt, core_.widths_.weatherIcon) * 1.15f;
+            metrics.weatherTempWidth = core_.MeasureTextWidthCached(WidestDigitForm(label), fmt, core_.widths_.weather);
             metrics.weatherWidth = metrics.weatherIconWidth + IdleStripLayout::kIconGap + metrics.weatherTempWidth;
         }
         // The rain that is coming. While it leaves, it stays as it was.
@@ -39,7 +39,7 @@ class IdleStrip {
             rain_ = rain;
         }
         metrics.rainShown = metrics.weatherShown > 0.0f ? rainSlot_.Room(!rain.empty()) : rainSlot_.Gone();
-        if (metrics.rainShown > 0.0f) metrics.rainWidth = rainWidth_ = core_.MeasureTextWidthCached(WidestDigitForm(rain_), fmt, core_.idleRainWidthCache_);
+        if (metrics.rainShown > 0.0f) metrics.rainWidth = rainWidth_ = core_.MeasureTextWidthCached(WidestDigitForm(rain_), fmt, core_.widths_.rain);
 
         float total = IdleStripLayout::kPadX * 2.0f + metrics.clockWidth;
         total += (IdleStripLayout::kGap + metrics.weatherWidth) * weatherSlot_.Takes() +
@@ -49,7 +49,7 @@ class IdleStrip {
         const bool wanted = settings.batteryInPill == PillBattery::On || (settings.batteryInPill == PillBattery::Charging && battery.plugged);
         metrics.batteryShown = battery.percent < 0 ? batterySlot_.Gone() : batterySlot_.Room(wanted);
         if (metrics.batteryShown > 0.0f) {
-            metrics.batteryTextWidth = core_.MeasureTextWidthCached(WidestDigitForm(std::format(L"{}%", battery.percent)), fmt, core_.idleBatteryWidthCache_);
+            metrics.batteryTextWidth = core_.MeasureTextWidthCached(WidestDigitForm(std::format(L"{}%", battery.percent)), fmt, core_.widths_.battery);
             metrics.batteryWidth = kBatteryIcon + IdleStripLayout::kIconGap + metrics.batteryTextWidth;
             total += (IdleStripLayout::kGap + metrics.batteryWidth) * batterySlot_.Takes();
         }
@@ -63,7 +63,7 @@ class IdleStrip {
                 date_ = date;
             }
         }
-        metrics.dateWidth = core_.MeasureTextWidthCached(date_, fmt, core_.idleDateWidthCache_);
+        metrics.dateWidth = core_.MeasureTextWidthCached(date_, fmt, core_.widths_.date);
         const float date = IdleStripLayout::kDateGap + metrics.dateWidth;
         const bool fits = !date_.empty() && total + date <= IdleStripLayout::kMaxWidth;
         for (int side = 0; side < 2; ++side) {

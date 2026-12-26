@@ -8,13 +8,7 @@ class Fonts {
         float width = 0.0f;
         bool valid = false;
     };
-    TextWidthCache idleClockWidthCache_;
-    TextWidthCache idleDateWidthCache_;
-    TextWidthCache pillTitleWidthCache_;
-    TextWidthCache idleWeatherWidthCache_;
-    TextWidthCache idleRainWidthCache_;
-    TextWidthCache idleBatteryWidthCache_;
-    TextWidthCache idleWeatherIconWidthCache_;
+    struct TextWidths { TextWidthCache clock, date, title, weather, weatherIcon, rain, battery; } widths_;
 
     float MeasureTextWidthCached(const std::wstring& text, IDWriteTextFormat* fmt,
                                  TextWidthCache& cache, bool tabular = false) {
@@ -72,13 +66,7 @@ class Fonts {
         }
 
         // Widths measured against the old formats are stale.
-        idleClockWidthCache_.valid = false;
-        idleDateWidthCache_.valid = false;
-        pillTitleWidthCache_.valid = false;
-        idleWeatherWidthCache_.valid = false;
-        idleWeatherIconWidthCache_.valid = false;
-        idleRainWidthCache_.valid = false;
-        idleBatteryWidthCache_.valid = false;
+        widths_ = {};
 
         textFormat_ = nullptr;
         mediaTitleFormat_ = nullptr;

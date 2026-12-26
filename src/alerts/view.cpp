@@ -41,7 +41,7 @@ class View {
         const float iconR = iconSz * 0.2237f;      // app-icon corner ratio
 
         if (n.icon) {
-            core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, core_.notificationIconBitmap_, notificationIconGeneration_, 1.0f);
+            core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
         } else {
             core_.FillRound(icon, iconR, IslandUI::White(Fill::kButton));
             core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, cy), iconSz * 0.58f,
@@ -337,7 +337,7 @@ class View {
     Animated lowPower_;        // 1 with low power mode on
     std::wstring lowDetail_;   // what it said before that
     ComPtr<ID2D1PathGeometry> capsArrow_;
-    uint64_t notificationIconGeneration_ = 0;
+    CachedBitmap notificationIcon_;
     double noteShownAt_ = -1.0, wordsAt_ = -10.0;   // the notification that is up, and when its words last changed
     int noteCount_ = 1;
     Words words_, wordsBefore_;

@@ -12534,13 +12534,7 @@ class Fonts {
 		float width = 0.0f;
 		bool valid = false;
 	};
-	TextWidthCache idleClockWidthCache_;
-	TextWidthCache idleDateWidthCache_;
-	TextWidthCache pillTitleWidthCache_;
-	TextWidthCache idleWeatherWidthCache_;
-	TextWidthCache idleRainWidthCache_;
-	TextWidthCache idleBatteryWidthCache_;
-	TextWidthCache idleWeatherIconWidthCache_;
+	struct TextWidths { TextWidthCache clock, date, title, weather, weatherIcon, rain, battery; } widths_;
 
 	float MeasureTextWidthCached(const std::wstring& text, IDWriteTextFormat* fmt,
 								 TextWidthCache& cache, bool tabular = false) {
@@ -12598,13 +12592,7 @@ class Fonts {
 		}
 
 		// Widths measured against the old formats are stale.
-		idleClockWidthCache_.valid = false;
-		idleDateWidthCache_.valid = false;
-		pillTitleWidthCache_.valid = false;
-		idleWeatherWidthCache_.valid = false;
-		idleWeatherIconWidthCache_.valid = false;
-		idleRainWidthCache_.valid = false;
-		idleBatteryWidthCache_.valid = false;
+		widths_ = {};
 
 		textFormat_ = nullptr;
 		mediaTitleFormat_ = nullptr;
@@ -13008,6 +12996,13 @@ class Canvas : public GpuSurface, public Fonts {
 	std::vector<HitRegion> frameHits_;
 	float frameScrubL_ = 0.0f, frameScrubR_ = 0.0f;
 	bool frameScrubValid_ = false;
+	// What could be clicked by some point in the frame, to go back to when what was drawn since is on its way out.
+	struct HitMark { size_t count; bool scrubValid; };
+	HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_}; }
+	void ForgetHitsSince(const HitMark& mark) {
+		frameHits_.resize(mark.count);
+		frameScrubValid_ = mark.scrubValid;
+	}
 	bool hitsEnabled_ = true;   // off while the expanded content is too small or faded to click
 
 	D2D1_POINT_2F ToClient(float x, float y) const {
@@ -13385,6 +13380,12 @@ class ScrollingText {
 	Canvas& canvas_;
 };
 // @source src/render/cover_art.cpp
+// Pixels on the GPU, and which ones they are.
+struct CachedBitmap {
+	ComPtr<ID2D1Bitmap> bitmap;
+	uint64_t generation = 0;
+};
+
 // The cover, the app's icon on it, and the colors the island takes from it.
 class CoverArt {
    public:
@@ -13401,14 +13402,8 @@ class CoverArt {
 			accentKnown_ = true;
 		} else {
 			const float k = 1.0f - static_cast<float>(std::exp(-g_frame.dt / 0.18));
-			currentAccent_.r += (targetAccent.r - currentAccent_.r) * k;
-			currentAccent_.g += (targetAccent.g - currentAccent_.g) * k;
-			currentAccent_.b += (targetAccent.b - currentAccent_.b) * k;
-			currentAccent_.a = 1.0f;
-			currentAccent2_.r += (targetAccent2.r - currentAccent2_.r) * k;
-			currentAccent2_.g += (targetAccent2.g - currentAccent2_.g) * k;
-			currentAccent2_.b += (targetAccent2.b - currentAccent2_.b) * k;
-			currentAccent2_.a = 1.0f;
+			currentAccent_ = Canvas::WithAlpha(IslandUI::Mix(currentAccent_, targetAccent, k), 1.0f);
+			currentAccent2_ = Canvas::WithAlpha(IslandUI::Mix(currentAccent2_, targetAccent2, k), 1.0f);
 
 			// The fade only moves when a frame is drawn, so keep drawing until the colors arrive.
 			auto apart = [](const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) {
@@ -13538,8 +13533,7 @@ class CoverArt {
 			// The icon's visible part fills about 56% of the cover, at any size, so it reads in the compact pill too.
 			const float half = std::min(rect.right - rect.left, rect.bottom - rect.top) * 0.28f;
 			const float x = (rect.left + rect.right) * 0.5f, y = (rect.top + rect.bottom) * 0.5f;
-			DrawBitmapPixels(*media.sourceIcon, D2D1::RectF(x - half, y - half, x + half, y + half), mediaSourceIconBitmap_,
-							 mediaSourceIconGeneration_, 0.95f * alpha, true);
+			DrawBitmapPixels(*media.sourceIcon, D2D1::RectF(x - half, y - half, x + half, y + half), sourceIcon_, 0.95f * alpha, true);
 		} else if (ID2D1SolidColorBrush* white = canvas_.AcquireBrush(IslandUI::White(0.96f * alpha))) {
 			const std::wstring badge = media.sourceBadge.empty() ? std::wstring(L"\u25b6") : media.sourceBadge;
 			const float width = rect.right - rect.left, height = rect.bottom - rect.top;
@@ -13558,8 +13552,7 @@ class CoverArt {
 	struct BadgeImage {
 		PixelsRef pixels;
 		std::wstring letter;
-		ComPtr<ID2D1Bitmap> bitmap;
-		uint64_t generation = 0;
+		CachedBitmap onGpu;
 	};
 	void DrawSourceBadge(const Media::State& media, D2D1_POINT_2F c, float radius, float alpha, double now) {
 		const bool lettered = !media.sourceIcon && !media.sourceBadge.empty();
@@ -13588,7 +13581,7 @@ class CoverArt {
 	}
 	void DrawBadge(BadgeImage& image, D2D1_POINT_2F c, float radius, float alpha) {
 		if (image.pixels) {
-			DrawCircularBitmapPixels(*image.pixels, c, radius, image.bitmap, image.generation, 0.98f * alpha);
+			DrawCircularBitmapPixels(*image.pixels, c, radius, image.onGpu, 0.98f * alpha);
 			return;
 		}
 		canvas_.FillCircle(c, radius, IslandUI::Black(0.72f * alpha));
@@ -13597,28 +13590,28 @@ class CoverArt {
 	}
 
 	// Uploads `pixels` to the GPU unless `cache` holds them already.
-	void EnsureBitmap(const BitmapPixels& pixels, ComPtr<ID2D1Bitmap>& cache, uint64_t& cachedGeneration) {
-		if (cachedGeneration != pixels.generation || !cache) {
+	void EnsureBitmap(const BitmapPixels& pixels, CachedBitmap& cache) {
+		if (cache.generation != pixels.generation || !cache.bitmap) {
 			D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
 				D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
 			canvas_.target_->CreateBitmap(D2D1::SizeU(pixels.width, pixels.height),
 								  pixels.bgra.data(), pixels.width * 4,
-								  &props, &cache);
-			cachedGeneration = pixels.generation;
+								  &props, &cache.bitmap);
+			cache.generation = pixels.generation;
 		}
 	}
 
 	void DrawBitmapPixels(const BitmapPixels& pixels, D2D1_RECT_F rect,
-						  ComPtr<ID2D1Bitmap>& cache, uint64_t& cachedGeneration,
+						  CachedBitmap& cache,
 						  float opacity = 1.0f, bool trimMargins = false) {
 		if (pixels.bgra.empty()) {
 			return;
 		}
 
-		EnsureBitmap(pixels, cache, cachedGeneration);
-		if (!cache) return;
+		EnsureBitmap(pixels, cache);
+		if (!cache.bitmap) return;
 		if (!trimMargins) {
-			canvas_.target_->DrawBitmap(cache.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+			canvas_.target_->DrawBitmap(cache.bitmap.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
 			return;
 		}
 		// The square around the icon's visible pixels, so the icon, not its transparent margin, fills `rect`.
@@ -13637,7 +13630,7 @@ class CoverArt {
 				trimSrc_ = D2D1::RectF(cx - h, cy - h, cx + h, cy + h);
 			}
 		}
-		canvas_.target_->DrawBitmap(cache.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &trimSrc_);
+		canvas_.target_->DrawBitmap(cache.bitmap.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &trimSrc_);
 	}
 	uint64_t trimGeneration_ = ~0ull;
 	D2D1_RECT_F trimSrc_{};
@@ -13645,7 +13638,7 @@ class CoverArt {
 	// Fills a rounded-rect badge, with a small inset.
 	void DrawRoundedBitmapPixels(const BitmapPixels& pixels, D2D1_RECT_F badge,
 								 float cornerRadius,
-								 ComPtr<ID2D1Bitmap>& cache, uint64_t& cachedGeneration,
+								 CachedBitmap& cache,
 								 float opacity = 1.0f) {
 		if (pixels.bgra.empty()) return;
 
@@ -13661,28 +13654,28 @@ class CoverArt {
 			canvas_.target_->PushLayer(
 				D2D1::LayerParameters(iconRect, mask.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE),
 				layer);
-			DrawBitmapPixels(pixels, iconRect, cache, cachedGeneration, opacity);
+			DrawBitmapPixels(pixels, iconRect, cache, opacity);
 			canvas_.target_->PopLayer();
 		} else {
-			DrawBitmapPixels(pixels, iconRect, cache, cachedGeneration, opacity);
+			DrawBitmapPixels(pixels, iconRect, cache, opacity);
 		}
 	}
 
 	void DrawCircularBitmapPixels(const BitmapPixels& pixels, D2D1_POINT_2F center, float radius,
-								  ComPtr<ID2D1Bitmap>& cache, uint64_t& cachedGeneration,
+								  CachedBitmap& cache,
 								  float opacity = 1.0f) {
 		if (pixels.bgra.empty()) {
 			return;
 		}
 
-		EnsureBitmap(pixels, cache, cachedGeneration);
-		if (!cache) return;
-		const D2D1_SIZE_F size = cache->GetSize();
+		EnsureBitmap(pixels, cache);
+		if (!cache.bitmap) return;
+		const D2D1_SIZE_F size = cache.bitmap->GetSize();
 		const D2D1_MATRIX_3X2_F place =
 			D2D1::Matrix3x2F::Scale(2.0f * radius / std::max(1.0f, size.width), 2.0f * radius / std::max(1.0f, size.height)) *
 			D2D1::Matrix3x2F::Translation(center.x - radius, center.y - radius);
 		ComPtr<ID2D1BitmapBrush> brush;
-		canvas_.target_->CreateBitmapBrush(cache.Get(),
+		canvas_.target_->CreateBitmapBrush(cache.bitmap.Get(),
 								   D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
 															   D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
 								   D2D1::BrushProperties(opacity, place), &brush);
@@ -13695,8 +13688,7 @@ class CoverArt {
 	Presence badgeSeen_;
 	CoverStack covers_;
 	std::unordered_map<uint64_t, CoverImage> coverImages_;   // by generation
-	ComPtr<ID2D1Bitmap> mediaSourceIconBitmap_;
-	uint64_t mediaSourceIconGeneration_ = 0;
+	CachedBitmap sourceIcon_;
 	// On their way from the last cover's to this one's (StepAccent).
 	D2D1_COLOR_F currentAccent_ = CoverColors{}.accent;
 	D2D1_COLOR_F currentAccent2_ = CoverColors{}.accent2;
@@ -13757,12 +13749,7 @@ class WaveBars {
 			const float bh = std::max(barW, h * (0.14f + 0.86f * waveBarLevel_[i]));
 			const float x = rect.left + static_cast<float>(i) * (barW + gap);
 			const D2D1_RECT_F bar = D2D1::RectF(x, cy - bh * 0.5f, x + barW, cy + bh * 0.5f);
-			const float ar = first.r + (second.r - first.r) * f;
-			const float ag = first.g + (second.g - first.g) * f;
-			const float ab = first.b + (second.b - first.b) * f;
-			const D2D1_COLOR_F c = D2D1::ColorF(idle.r + (ar - idle.r) * play, idle.g + (ag - idle.g) * play,
-												idle.b + (ab - idle.b) * play, idle.a + (1.0f - idle.a) * play);
-			canvas_.FillRound(bar, barW * 0.5f, c);
+			canvas_.FillRound(bar, barW * 0.5f, IslandUI::Mix(idle, Canvas::WithAlpha(IslandUI::Mix(first, second, f), 1.0f), play));
 		}
 		if (playTarget > 0.0f || moving) closed ? KeepAnimatingSlowly() : KeepAnimatingGently();
 	}
@@ -13783,7 +13770,6 @@ class RenderCore : public Canvas {
 	CoverArt cover_{*this};
 	WaveBars wave_{*this};
 
-	ComPtr<ID2D1Bitmap> notificationIconBitmap_;
 	Animated pillText_;                    // 1 while a title or the lyrics are in the pill
 	bool pillSaysTitle_ = true;            // and not the lyrics; kept while it fades out
 	LinearGradientSlot listFadeTop_, listFadeBottom_;      // the ends of a list that scrolls
@@ -16091,7 +16077,7 @@ class View : public Lyrics::View {
 
 		const std::wstring clock = CollapsedTime(LocalTimeNow(), settings);
 		metrics.clockWidth =
-			core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_, settings.secondsCollapsed);
+			core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.widths_.clock, settings.secondsCollapsed);
 
 		float section = MediaPillLayout::kClockPadLeft + metrics.clockWidth +
 						MediaPillLayout::kSlotGap + MediaPillLayout::kDividerWidth;
@@ -16121,7 +16107,7 @@ class View : public Lyrics::View {
 	}
 	float PillTitleLength(const AppState& state, const Settings& settings) {
 		core_.EnsureTextFormats(settings);
-		return core_.MeasureTextWidthCached(state.media->title, core_.textFormat_.Get(), core_.pillTitleWidthCache_);
+		return core_.MeasureTextWidthCached(state.media->title, core_.textFormat_.Get(), core_.widths_.title);
 	}
 	PillText PillTextAt(const AppState& state, const Settings& settings, double now) {
 		const float overflow = PillTitleLength(state, settings) - PillTextRoom(settings);
@@ -16197,23 +16183,23 @@ class View : public Lyrics::View {
 
 		if (std::exchange(dockSlotCount_, slots.count) != slots.count) {   // another set of apps: nothing to slide from
 			dockAt_.Forget();
-			for (int i = 0; i < MediaLayout::kDockMaxSlots; ++i) for (Animated* a : {&dockHover_[i], &dockPress_[i], &dockDot_[i]}) a->Forget();
+			for (DockSlot& slot : dock_) slot.hover.Forget(), slot.press.Forget(), slot.dot.Forget();
 		}
 		const float dockAt = dockAt_.To(static_cast<float>(targetSlot), Springs::kPick);   // slides over with a small settle
 		const int hovered = g_store.pointer.Hovered(HitKind::SourceSlot);
 		const int pressed = g_store.pointer.Pressed(HitKind::SourceSlot);
 		for (int i = 0; i < slots.count; ++i) {
-			PointerMotion::Hover(dockHover_[i], i == hovered);
-			PointerMotion::Press(dockPress_[i], i == pressed);
+			PointerMotion::Hover(dock_[i].hover, i == hovered);
+			PointerMotion::Press(dock_[i].press, i == pressed);
 			const int src = slots.sourceIndex[i];
 			const bool dotOn = src >= 0 && (*state.mediaSources)[src].playing;
-			dockDot_[i].To(dotOn ? 1.0f : 0.0f, dotOn ? Springs::kPop : Springs::kFocus);
+			dock_[i].dot.To(dotOn ? 1.0f : 0.0f, dotOn ? Springs::kPop : Springs::kFocus);
 		}
 
 		// The playing app sits on a soft white circle that slides to the new app; hovered apps get a fainter one.
 		const float indR = MediaLayout::kDockSlot * 0.5f + 1.0f;
 		for (int i = 0; i < slots.count; ++i) {
-			const float hov = dockHover_[i] * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
+			const float hov = dock_[i].hover * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
 			if (hov > 0.003f) {
 				core_.FillCircle(slotCenter(static_cast<float>(i)), indR, IslandUI::White(0.08f * hov));
 			}
@@ -16223,9 +16209,9 @@ class View : public Lyrics::View {
 		for (int i = 0; i < slots.count; ++i) {
 			const D2D1_POINT_2F c = slotCenter(static_cast<float>(i));
 			const float active = std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f);
-			const float lit = std::max(active, dockHover_[i].value);
+			const float lit = std::max(active, dock_[i].hover.value);
 			const float opacity = 0.45f + 0.55f * lit;  // dim when idle, full when active / hovered
-			const float s = 1.0f - 0.10f * std::clamp<float>(dockPress_[i], 0.0f, 1.0f);
+			const float s = 1.0f - 0.10f * std::clamp<float>(dock_[i].press, 0.0f, 1.0f);
 			const D2D1_RECT_F slotRect = Around(c, 13.0f);
 
 			const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(s, s, c));
@@ -16239,13 +16225,13 @@ class View : public Lyrics::View {
 				const SourceInfo& src = (*state.mediaSources)[srcIdx];
 				if (src.icon) {
 					core_.cover_.DrawCircularBitmapPixels(*src.icon, c, MediaLayout::kDockIcon * 0.5f,
-											 dockIconBitmap_[i], dockIconGen_[i], opacity);
+											 dock_[i].icon, opacity);
 				} else {
 					IslandUI::Text(core_.Kit(), src.badge, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kLabel, opacity),
 								   DWRITE_TEXT_ALIGNMENT_CENTER);
 				}
 
-				if (const float k = std::max(0.0f, dockDot_[i].value); k > 0.01f) {
+				if (const float k = std::max(0.0f, dock_[i].dot.value); k > 0.01f) {
 					const D2D1_POINT_2F d = D2D1::Point2F(c.x + 9.5f, c.y + 9.5f);
 					const float fade = std::min(1.0f, k * 2.0f);
 					core_.FillCircle(d, 5.0f * k, IslandUI::Black(fade));
@@ -16730,11 +16716,12 @@ class View : public Lyrics::View {
 	HoverReveal sources_;
 	int dockSlotCount_ = 0;
 	Animated dockAt_;   // the slot the white circle is on
-	Animated dockHover_[MediaLayout::kDockMaxSlots];
-	Animated dockPress_[MediaLayout::kDockMaxSlots];
-	Animated dockDot_[MediaLayout::kDockMaxSlots];   // 0 hidden .. 1
-	ComPtr<ID2D1Bitmap> dockIconBitmap_[MediaLayout::kDockMaxSlots];
-	uint64_t dockIconGen_[MediaLayout::kDockMaxSlots] = {};
+	struct DockSlot {
+		Animated hover, press;
+		Animated dot;   // 0 hidden .. 1
+		CachedBitmap icon;
+	};
+	std::array<DockSlot, MediaLayout::kDockMaxSlots> dock_;
 };
 
 }
@@ -16782,7 +16769,7 @@ class View {
 		const float iconR = iconSz * 0.2237f;      // app-icon corner ratio
 
 		if (n.icon) {
-			core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, core_.notificationIconBitmap_, notificationIconGeneration_, 1.0f);
+			core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
 		} else {
 			core_.FillRound(icon, iconR, IslandUI::White(Fill::kButton));
 			core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, cy), iconSz * 0.58f,
@@ -17078,7 +17065,7 @@ class View {
 	Animated lowPower_;        // 1 with low power mode on
 	std::wstring lowDetail_;   // what it said before that
 	ComPtr<ID2D1PathGeometry> capsArrow_;
-	uint64_t notificationIconGeneration_ = 0;
+	CachedBitmap notificationIcon_;
 	double noteShownAt_ = -1.0, wordsAt_ = -10.0;   // the notification that is up, and when its words last changed
 	int noteCount_ = 1;
 	Words words_, wordsBefore_;
@@ -21325,7 +21312,7 @@ class IdleStrip {
 		const SYSTEMTIME local = LocalTimeNow();
 		const std::wstring clock = CollapsedTime(local, settings);
 		metrics.clockWidth =
-			core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.idleClockWidthCache_, settings.secondsCollapsed);
+			core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.widths_.clock, settings.secondsCollapsed);
 
 		// Not before it has loaded, and not once it is old.
 		if (state.weather->hasData) reading_ = state.weather;   // kept while it fades out
@@ -21334,8 +21321,8 @@ class IdleStrip {
 		if (metrics.weatherShown > 0.0f) {
 			// The same label as in IdleStrip::Draw: the icon (as wide as two digits) and the temperature.
 			const std::wstring label = Weather::Degrees(*reading_, settings.weatherFeelsLike);
-			metrics.weatherIconWidth = core_.MeasureTextWidthCached(L"88", fmt, core_.idleWeatherIconWidthCache_) * 1.15f;
-			metrics.weatherTempWidth = core_.MeasureTextWidthCached(WidestDigitForm(label), fmt, core_.idleWeatherWidthCache_);
+			metrics.weatherIconWidth = core_.MeasureTextWidthCached(L"88", fmt, core_.widths_.weatherIcon) * 1.15f;
+			metrics.weatherTempWidth = core_.MeasureTextWidthCached(WidestDigitForm(label), fmt, core_.widths_.weather);
 			metrics.weatherWidth = metrics.weatherIconWidth + IdleStripLayout::kIconGap + metrics.weatherTempWidth;
 		}
 		// The rain that is coming. While it leaves, it stays as it was.
@@ -21347,7 +21334,7 @@ class IdleStrip {
 			rain_ = rain;
 		}
 		metrics.rainShown = metrics.weatherShown > 0.0f ? rainSlot_.Room(!rain.empty()) : rainSlot_.Gone();
-		if (metrics.rainShown > 0.0f) metrics.rainWidth = rainWidth_ = core_.MeasureTextWidthCached(WidestDigitForm(rain_), fmt, core_.idleRainWidthCache_);
+		if (metrics.rainShown > 0.0f) metrics.rainWidth = rainWidth_ = core_.MeasureTextWidthCached(WidestDigitForm(rain_), fmt, core_.widths_.rain);
 
 		float total = IdleStripLayout::kPadX * 2.0f + metrics.clockWidth;
 		total += (IdleStripLayout::kGap + metrics.weatherWidth) * weatherSlot_.Takes() +
@@ -21357,7 +21344,7 @@ class IdleStrip {
 		const bool wanted = settings.batteryInPill == PillBattery::On || (settings.batteryInPill == PillBattery::Charging && battery.plugged);
 		metrics.batteryShown = battery.percent < 0 ? batterySlot_.Gone() : batterySlot_.Room(wanted);
 		if (metrics.batteryShown > 0.0f) {
-			metrics.batteryTextWidth = core_.MeasureTextWidthCached(WidestDigitForm(std::format(L"{}%", battery.percent)), fmt, core_.idleBatteryWidthCache_);
+			metrics.batteryTextWidth = core_.MeasureTextWidthCached(WidestDigitForm(std::format(L"{}%", battery.percent)), fmt, core_.widths_.battery);
 			metrics.batteryWidth = kBatteryIcon + IdleStripLayout::kIconGap + metrics.batteryTextWidth;
 			total += (IdleStripLayout::kGap + metrics.batteryWidth) * batterySlot_.Takes();
 		}
@@ -21371,7 +21358,7 @@ class IdleStrip {
 				date_ = date;
 			}
 		}
-		metrics.dateWidth = core_.MeasureTextWidthCached(date_, fmt, core_.idleDateWidthCache_);
+		metrics.dateWidth = core_.MeasureTextWidthCached(date_, fmt, core_.widths_.date);
 		const float date = IdleStripLayout::kDateGap + metrics.dateWidth;
 		const bool fits = !date_.empty() && total + date <= IdleStripLayout::kMaxWidth;
 		for (int side = 0; side < 2; ++side) {
@@ -21992,8 +21979,7 @@ void Renderer::DrawVanishing(PillLook& look, const PillContext& context, IslandK
 	const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(content, radius);
 	ID2D1Layer* layer = shape ? AcquireLayer() : nullptr;
 	if (!layer) return;
-	const size_t clickable = frameHits_.size();
-	const bool scrubbable = frameScrubValid_;
+	const HitMark before = MarkHits();
 	target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), look.vanish.Alpha(), nullptr, D2D1_LAYER_OPTIONS_NONE), layer);
 	{
 		const float zoom = look.vanish.Zoom();
@@ -22004,8 +21990,7 @@ void Renderer::DrawVanishing(PillLook& look, const PillContext& context, IslandK
 	}
 	target_->PopLayer();
 	if (!islandHiding_) return;
-	frameHits_.resize(clickable);
-	frameScrubValid_ = scrubbable;
+	ForgetHitsSince(before);
 }
 
 // Notices that the pill shows something else, and keeps what it needs of the old thing until that is gone.
@@ -22085,11 +22070,9 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
 	const ComPtr<ID2D1Geometry> shape = withAlert ? GetShapeGeometry(content, radius) : nullptr;
 	const float gone = FadeIn(since, withAlert ? Fades::kOut : Fades::kIn), oldAlpha = look.prevAlpha * (1.0f - gone);
 	const float newAlpha = PillSwap::Arrived(look.swapAt, withAlert, context.now);
-	const size_t clickable = frameHits_.size();
-	const bool scrubbable = frameScrubValid_;
+	const HitMark before = MarkHits();
 	if (oldAlpha > 0.01f) DrawFading(context, look.leaving ? *look.leaving : context.state, look.prevKind, content, shape.Get(), grown(look.prevSize), oldAlpha, look.prevZoom * (1.0f - 0.04f * gone), look.prevHeld);
-	frameHits_.resize(clickable);   // it is on its way out
-	frameScrubValid_ = scrubbable;
+	ForgetHitsSince(before);
 	if (newAlpha <= 0.01f || (look.swapHidden && islandHiding_)) return;
 	DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), Springs::kArrive)));
 }
@@ -22100,16 +22083,12 @@ void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, I
 	const float way = look.arrived.To(alert ? 1.0f : 0.0f, Springs::kSlide), closedAlpha = 1.0f - SmoothStep01(way / 0.45f);
 	const D2D1_SIZE_F rest = alert ? look.prevSize : look.size, size = {rest.width * look.zoom, rest.height * look.zoom};
 	const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(content, radius);
-	const size_t clickable = frameHits_.size();
-	const bool scrubbable = frameScrubValid_;
+	const HitMark before = MarkHits();
 	idle_.batteryAway_ = true;
 	DrawFading(context, context.state, alert ? look.prevKind : kind, content, shape.Get(), size, closedAlpha, 1.0f);   // also unseen: it says where its battery goes
 	idle_.batteryAway_ = false;
 	if (!alert) look.battery = PillSwap::BatteryOf(idle_, size);
-	if (alert || closedAlpha < 0.5f) {
-		frameHits_.resize(clickable);
-		frameScrubValid_ = scrubbable;
-	}
+	if (alert || closedAlpha < 0.5f) ForgetHitsSince(before);
 	ID2D1Layer* layer = AcquireLayer();
 	if (layer) target_->PushLayer(D2D1::LayerParameters(content, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
 	alerts_.DrawBatteryAlert(!alert && look.leaving ? *look.leaving : context.state, content, {way, look.battery});

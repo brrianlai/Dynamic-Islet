@@ -42,12 +42,7 @@ class WaveBars {
             const float bh = std::max(barW, h * (0.14f + 0.86f * waveBarLevel_[i]));
             const float x = rect.left + static_cast<float>(i) * (barW + gap);
             const D2D1_RECT_F bar = D2D1::RectF(x, cy - bh * 0.5f, x + barW, cy + bh * 0.5f);
-            const float ar = first.r + (second.r - first.r) * f;
-            const float ag = first.g + (second.g - first.g) * f;
-            const float ab = first.b + (second.b - first.b) * f;
-            const D2D1_COLOR_F c = D2D1::ColorF(idle.r + (ar - idle.r) * play, idle.g + (ag - idle.g) * play,
-                                                idle.b + (ab - idle.b) * play, idle.a + (1.0f - idle.a) * play);
-            canvas_.FillRound(bar, barW * 0.5f, c);
+            canvas_.FillRound(bar, barW * 0.5f, IslandUI::Mix(idle, Canvas::WithAlpha(IslandUI::Mix(first, second, f), 1.0f), play));
         }
         if (playTarget > 0.0f || moving) closed ? KeepAnimatingSlowly() : KeepAnimatingGently();
     }
