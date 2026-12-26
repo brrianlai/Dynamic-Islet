@@ -508,7 +508,9 @@ class View : public Lyrics::View {
 
         const auto written = [](int64_t s) { return std::format(L"{}:{:02}", s / 60, s % 60); };
         const TrackTimes times = ShownTrackTimes(seconds, duration);
-        DrawTimes({written(times.elapsed), settings.showTotalTime ? written(times.total) : L"-" + written(times.left)}, left, right, y, now);
+        Times shownTimes{written(times.elapsed), settings.showTotalTime ? written(times.total) : L"-" + written(times.left)};
+        timeLeft_.Step(shownTimes.left, settings.showTotalTime);
+        DrawTimes(std::move(shownTimes), left, right, y, now);
 
         // No thumb: it gets thicker under the pointer and while it is dragged.
         const float grown = scrubGrow_, half = kThinBar + (kThickBar - kThinBar) * grown;
@@ -531,18 +533,20 @@ class View : public Lyrics::View {
         ScrollingText::SongTextMotion change;
         if (!core_.titles_.SongTextMotionAt(now, change) || timesBefore_.elapsed.empty()) change = {};
         constexpr float kRoom = 52.0f;   // room for the times of a song of an hour or more
-        const auto draw = [&](const Times& t, float alpha) {
+        const auto draw = [&](const Times& t, float alpha, bool rolls) {
             if (alpha <= 0.01f) return;
-            const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side) {
+            const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side, float seen = 1.0f, float dy = 0.0f) {
                 const float low = IslandUI::FiguresBelowMiddle(core_.Kit(), 11, DWRITE_FONT_WEIGHT_NORMAL);
-                IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(from, y - low - 10.0f, from + kRoom, y - low + 10.0f),
-                               SystemColor::A(SystemColor::kSecondaryLabel, kQuieter * alpha), side, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+                IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(from, y + dy - low - 10.0f, from + kRoom, y + dy - low + 10.0f),
+                               SystemColor::A(SystemColor::kSecondaryLabel, kQuieter * alpha * seen), side, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
             };
             time(t.elapsed, left - kBarGap - kRoom, DWRITE_TEXT_ALIGNMENT_TRAILING);
-            time(t.left, right + kBarGap, DWRITE_TEXT_ALIGNMENT_LEADING);
+            const auto last = [&](const std::wstring& text, float seen, float dy) { time(text, right + kBarGap, DWRITE_TEXT_ALIGNMENT_LEADING, seen, dy); };
+            if (rolls) timeLeft_.Draw(11.0f, last);
+            else last(t.left, 1.0f, 0.0f);
         };
-        if (change.outA > 0.0f) draw(timesBefore_, change.outA);
-        draw(times_, change.inA);
+        if (change.outA > 0.0f) draw(timesBefore_, change.outA, false);
+        draw(times_, change.inA, true);
     }
 
     // Under the volume slider, only the keys get to a button, and that closes the slider.
@@ -632,6 +636,7 @@ class View : public Lyrics::View {
     std::optional<Awaited> lyricsAwaited_;
     bool songHasLyrics_ = true;     // as far as is known
     Times times_, timesBefore_;
+    RollingText timeLeft_;          // the one at the right, which a setting changes to the song's length
     double timesSwapAt_ = -10.0;    // the change they were last kept for
     Presence timesSeen_;
     HoverReveal volume_;

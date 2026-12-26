@@ -18,7 +18,9 @@ class View {
             if (line.key == kTime) parts.append_range(PartsOf(ui, line));
             else parts.push_back(line);
         }
-        std::tuple chosen{settings.clockFollowSystem, settings.use24HourClock, settings.secondsExpanded, settings.amPmExpanded, settings.dateFormat, settings.dateFirst, settings.zones};
+        std::tuple chosen{TimeStyle(settings), settings.secondsExpanded, settings.amPmExpanded, settings.dateFormat, settings.dateFirst, settings.zones};
+        const bool rewritten = std::get<0>(chosen) != std::get<0>(chosen_);
+        for (GlidingText& part : parts) part.rolls = rewritten && IsElsewhere(part.key);
         const bool changed = std::exchange(chosen_, chosen) != chosen;
         if (parts_.Step(std::move(parts), changed)) {
             parts_.Draw(core_.target_.Get(), [&](const GlidingText& text, D2D1_POINT_2F at, float px, float alpha) { DrawWords(ui, text, at, px, alpha); });
@@ -31,6 +33,7 @@ class View {
     // The three columns of time zones have a city, a time, and an offset each. A part of the time is a digit, counted from the
     // right of its number, or what is between two numbers, before them, or after them.
     enum : int { kDate, kZone, kTime, kColumn, kBefore = kColumn + 3 * kMostZones, kAfter, kNumber, kEachNumber = 8, kKeys = kNumber + 4 * kEachNumber };
+    static bool IsElsewhere(int key) { return key == kZone || (key >= kColumn && key < kBefore && (key - kColumn) % 3 == 1); }   // the time in another zone
     static constexpr char kLines[kKeys] = {};   // tells them apart (TextCache::DrawLayout)
     struct There { std::wstring city, time, day, offset; };   // offset: "+14h", empty when it is the same time
     static std::vector<There> Elsewhere(const Settings& settings, const SYSTEMTIME& local) {
@@ -145,7 +148,7 @@ class View {
     }
 
     GlidingTexts parts_;
-    std::tuple<bool, bool, bool, bool, std::wstring, bool, std::vector<ZoneChoice>> chosen_;
+    std::tuple<int, bool, bool, std::wstring, bool, std::vector<ZoneChoice>> chosen_;
 };
 
 }

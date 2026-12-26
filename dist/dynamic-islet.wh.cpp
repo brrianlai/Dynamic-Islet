@@ -6656,6 +6656,8 @@ bool Shows24Hours(std::wstring_view pattern) {
 	}
 	return false;
 }
+// Another number once the settings write the time in another way.
+int TimeStyle(const Settings& settings) { return settings.clockFollowSystem ? 2 : settings.use24HourClock ? 1 : 0; }
 // As shown by the island's clock, and used by everything that is typed.
 bool Uses12Hours(const Settings& settings) {
 	return !(settings.clockFollowSystem ? Shows24Hours(SystemTimePattern(false)) : settings.use24HourClock);
@@ -14410,6 +14412,7 @@ struct GlidingText {
 	bool ticks = false;                            // its digits are all as wide
 	D2D1_POINT_2F longest{kIslandWidth, kIslandHeight};   // further than this, it fades
 	float room = TextCache::kNoEnd;                // a longer one fades out at the end
+	bool rolls = false;                            // another text rolls in, as in RollingText, and doesn't only fade
 	float aside = 0.0f;                            // it glides this jumps as it does, along with the others
 };
 
@@ -14428,16 +14431,19 @@ class GlidingTexts {
 				if (moves) next.since = g_frame.now;
 			} else {
 				next = was->second;
+				const bool rewritten = starts && text.text != next.goal.text;
+				if (rewritten) next.goal.rolls = text.rolls;
+				else text.rolls = next.goal.rolls;   // it may still be on its way in
 				const float dx = text.at.x - next.goal.at.x, dy = text.at.y - next.goal.at.y;
 				const bool jumps = ReduceMotion() ? dx != 0.0f || dy != 0.0f || text.px != next.goal.px : std::fabs(dx) > text.longest.x || std::fabs(dy) > text.longest.y;
 				const float aside = Shift(dx < 0.0f ? -text.aside : text.aside);
 				if (starts && jumps) {
 					Leave(next, {next.goal.at.x - aside, next.goal.at.y}, next.goal.px);
 					next.Put({text.at.x + aside, text.at.y}, text.px);
-				} else if (starts && text.text != next.goal.text) {
+				} else if (rewritten) {
 					Leave(next, text.at, text.px);
 				}
-				if (starts && (jumps || text.text != next.goal.text)) next.since = g_frame.now;
+				if (rewritten || (starts && jumps)) next.since = g_frame.now;
 				before.erase(was);
 			}
 			next.goal = std::move(text);
@@ -14446,7 +14452,7 @@ class GlidingTexts {
 		for (const auto& [key, gone] : before) Leave(gone, gone.goal.at, gone.goal.px);
 
 		moving_ = false;
-		for (auto& [key, one] : shown_) moving_ |= one.Move() || one.Alpha() < 1.0f;
+		for (auto& [key, one] : shown_) moving_ |= one.Move() || one.Alpha() < 1.0f || one.Rise() != 0.0f;
 		for (Shown& one : leaving_) one.Move();
 		std::erase_if(leaving_, [](const Shown& one) { return one.Alpha() <= 0.003f; });
 		moving_ |= !leaving_.empty();
@@ -14461,8 +14467,8 @@ class GlidingTexts {
 		const auto one = [&](const Shown& shown) {
 			const float alpha = shown.Alpha();
 			if (alpha <= 0.003f) return;
-			const TextCache::Ahead rest({(shown.goal.at.y - shown.y) * place._22}, true);
-			draw(shown.goal, D2D1_POINT_2F{shown.x, shown.y}, static_cast<float>(shown.px), alpha);
+			const TextCache::Ahead rest({(shown.goal.at.y - shown.y - shown.Rise()) * place._22}, true);
+			draw(shown.goal, D2D1_POINT_2F{shown.x, shown.y + shown.Rise()}, static_cast<float>(shown.px), alpha);
 		};
 		for (const Shown& shown : leaving_) one(shown);
 		for (const auto& [key, shown] : shown_) one(shown);
@@ -14484,6 +14490,12 @@ class GlidingTexts {
 			const float sec = MotionSince(since, g_frame.now);
 			return leaves ? from * FadeOut(sec, Fades::kOut) : FadeIn(sec, Fades::kFollow);
 		}
+		float Rise() const {
+			const float sec = MotionSince(since, g_frame.now);
+			if (!goal.rolls || sec >= TextTurn::kSec) return 0.0f;
+			const TextTurn turn = TextTurn::At(sec, goal.px);
+			return leaves ? turn.goneDy : turn.dy;
+		}
 	};
 	void Leave(Shown one, D2D1_POINT_2F to, float px) {
 		one.from = one.Alpha();
@@ -14497,6 +14509,52 @@ class GlidingTexts {
 	std::vector<Shown> leaving_;
 	Presence seen_;
 	bool moving_ = false;
+};
+// @source src/ui/rolling_text.cpp
+// A text that a setting writes in another way: "3 PM" and "15:00". The old one rolls out as the new one rolls in. Any
+// other change is there at once.
+class RollingText {
+   public:
+	// Once a frame. `written`: how the setting has it. Says whether it is on its way.
+	bool Step(const std::wstring& to, int written) {
+		const bool here = seen_.Here(), other = std::exchange(written_, written) != written;
+		if (!here) {
+			at_ = -10.0;
+		} else if (other && to != text_) {
+			from_ = Turn(0.0f).alpha;
+			before_ = text_;
+			at_ = g_frame.now;
+		}
+		text_ = to;
+		if (Rolls()) KeepAnimating();
+		return Rolls();
+	}
+	bool Rolls() const { return MotionSince(at_, g_frame.now) < TextTurn::kSec; }
+	// `draw(text, alpha, dy)`: the old one, then the new one.
+	template <class DrawOne>
+	void Draw(float px, const DrawOne& draw) const {
+		const TextTurn turn = Turn(px);
+		if (from_ * turn.goneAlpha > 0.003f) draw(before_, from_ * turn.goneAlpha, turn.goneDy);
+		if (turn.alpha > 0.003f) draw(text_, turn.alpha, turn.dy);
+	}
+	const std::wstring& Before() const { return before_; }
+	// How far what is beside it has come to its new place, 0..1.
+	float Slid() const { return ReduceMotion() ? 1.0f : SpringCurve(MotionSince(at_, g_frame.now), Springs::kSlide); }
+	// The words that both begin with. They can stay where they are.
+	std::wstring Kept() const {
+		const auto differs = std::ranges::mismatch(text_, before_).in1;
+		const size_t space = text_.substr(0, static_cast<size_t>(differs - text_.begin())).rfind(L' ');
+		return space == std::wstring::npos ? std::wstring() : text_.substr(0, space + 1);
+	}
+
+   private:
+	TextTurn Turn(float px) const { return TextTurn::At(MotionSince(at_, g_frame.now), px); }
+
+	std::wstring text_, before_;
+	int written_ = -1;
+	double at_ = -10.0;
+	float from_ = 1.0f;   // how much there was to see of the old one
+	Presence seen_;
 };
 // @source src/clock/calendar_view.cpp
 namespace Clock {
@@ -14651,6 +14709,7 @@ struct Chrome {
 	Decimals* decimals = nullptr;   // of the large number
 	std::array<Animated, 6>* hourEnds = nullptr;   // how far right of its column's middle each hour's number ends
 	std::array<Animated, 6>* hourBars = nullptr;   // 0..1
+	const std::array<RollingText, 6>* hourTimes = nullptr;
 	EventSpot* eventAt = nullptr;
 	D2D1_RECT_F switchRect{};     // out: where the switch was drawn
 };
@@ -14887,7 +14946,7 @@ class CardPainter {
 			const Column at = ColumnOf(i);
 			// The times are the same in every mode, so they stay put while the rest crossfades. Drawn twice, they would
 			// seem to glow.
-			if (which == c_.mode) InColumn(at, h.time, 11.5f, 0, 15, SystemColor::kSecondaryLabel);
+			if (which == c_.mode) DrawHourTime(i, at);
 			if (h.event) continue;   // DrawEvents
 			if (which == 0) DrawHourWeather(h, at, alpha);
 			if (which == 1) DrawHourRain(i, at, alpha);
@@ -14897,6 +14956,13 @@ class CardPainter {
 			const float y = rowTop_ + S(70) - S(29) * static_cast<float>(k) * 0.5f;
 			ui_.rt->FillRectangle(D2D1::RectF(left_, y - S(0.35f), right_, y + S(0.35f)), line);
 		}
+	}
+	void DrawHourTime(size_t i, const Column& at) {
+		constexpr float kPx = 11.5f;
+		const auto draw = [&](const std::wstring& text, float alpha, float dy) { InColumn(at, text, kPx, dy, 15.0f + dy, SystemColor::A(SystemColor::kSecondaryLabel, alpha)); };
+		const RollingText& rolling = (*c_.hourTimes)[i];
+		if (rolling.Rolls()) rolling.Draw(kPx, draw);
+		else draw(hours_[i].time, 1.0f, 0.0f);
 	}
 	void InColumn(const Column& at, const std::wstring& text, float px, float from, float to, D2D1_COLOR_F color) {
 		Text(ui_, text, px, kBold, D2D1::RectF(at.left, rowTop_ + S(from), at.right, rowTop_ + S(to)), color, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -15279,6 +15345,7 @@ class View {
 	UnitPlace wxUnit_;
 	Decimals wxDecimals_;
 	std::array<Animated, 6> wxHourEnds_, wxHourBars_;
+	std::array<RollingText, 6> wxHourTimes_;
 	EventSpot wxEventAt_;
 	Card wxCard_, wxCardFrom_;   // as drawn last, and before the newest reading came
 	std::tuple<bool, bool, double, bool, bool, std::wstring> wxReading_;
@@ -15328,6 +15395,8 @@ class View {
 		chrome.decimals = &wxDecimals_;
 		chrome.hourEnds = &wxHourEnds_;
 		chrome.hourBars = &wxHourBars_;
+		for (size_t i = 0; i < std::min(view.hours.size(), wxHourTimes_.size()); ++i) wxHourTimes_[i].Step(view.hours[i].time, TimeStyle(settings));
+		chrome.hourTimes = &wxHourTimes_;
 		chrome.eventAt = &wxEventAt_;
 		chrome.mix = std::clamp(MotionSince(wxSwapAt_, now) / Change::kSec, 0.0f, 1.0f);
 		chrome.graphFrom = Further(wxGraphFrom_, wxGraphBefore_, Change::Onward(chrome.mix, wxFrame_));
@@ -15403,7 +15472,9 @@ class View {
 			if (line.key == kTime) parts.append_range(PartsOf(ui, line));
 			else parts.push_back(line);
 		}
-		std::tuple chosen{settings.clockFollowSystem, settings.use24HourClock, settings.secondsExpanded, settings.amPmExpanded, settings.dateFormat, settings.dateFirst, settings.zones};
+		std::tuple chosen{TimeStyle(settings), settings.secondsExpanded, settings.amPmExpanded, settings.dateFormat, settings.dateFirst, settings.zones};
+		const bool rewritten = std::get<0>(chosen) != std::get<0>(chosen_);
+		for (GlidingText& part : parts) part.rolls = rewritten && IsElsewhere(part.key);
 		const bool changed = std::exchange(chosen_, chosen) != chosen;
 		if (parts_.Step(std::move(parts), changed)) {
 			parts_.Draw(core_.target_.Get(), [&](const GlidingText& text, D2D1_POINT_2F at, float px, float alpha) { DrawWords(ui, text, at, px, alpha); });
@@ -15416,6 +15487,7 @@ class View {
 	// The three columns of time zones have a city, a time, and an offset each. A part of the time is a digit, counted from the
 	// right of its number, or what is between two numbers, before them, or after them.
 	enum : int { kDate, kZone, kTime, kColumn, kBefore = kColumn + 3 * kMostZones, kAfter, kNumber, kEachNumber = 8, kKeys = kNumber + 4 * kEachNumber };
+	static bool IsElsewhere(int key) { return key == kZone || (key >= kColumn && key < kBefore && (key - kColumn) % 3 == 1); }   // the time in another zone
 	static constexpr char kLines[kKeys] = {};   // tells them apart (TextCache::DrawLayout)
 	struct There { std::wstring city, time, day, offset; };   // offset: "+14h", empty when it is the same time
 	static std::vector<There> Elsewhere(const Settings& settings, const SYSTEMTIME& local) {
@@ -15530,7 +15602,7 @@ class View {
 	}
 
 	GlidingTexts parts_;
-	std::tuple<bool, bool, bool, bool, std::wstring, bool, std::vector<ZoneChoice>> chosen_;
+	std::tuple<int, bool, bool, std::wstring, bool, std::vector<ZoneChoice>> chosen_;
 };
 
 }
@@ -16781,7 +16853,9 @@ class View : public Lyrics::View {
 
 		const auto written = [](int64_t s) { return std::format(L"{}:{:02}", s / 60, s % 60); };
 		const TrackTimes times = ShownTrackTimes(seconds, duration);
-		DrawTimes({written(times.elapsed), settings.showTotalTime ? written(times.total) : L"-" + written(times.left)}, left, right, y, now);
+		Times shownTimes{written(times.elapsed), settings.showTotalTime ? written(times.total) : L"-" + written(times.left)};
+		timeLeft_.Step(shownTimes.left, settings.showTotalTime);
+		DrawTimes(std::move(shownTimes), left, right, y, now);
 
 		// No thumb: it gets thicker under the pointer and while it is dragged.
 		const float grown = scrubGrow_, half = kThinBar + (kThickBar - kThinBar) * grown;
@@ -16804,18 +16878,20 @@ class View : public Lyrics::View {
 		ScrollingText::SongTextMotion change;
 		if (!core_.titles_.SongTextMotionAt(now, change) || timesBefore_.elapsed.empty()) change = {};
 		constexpr float kRoom = 52.0f;   // room for the times of a song of an hour or more
-		const auto draw = [&](const Times& t, float alpha) {
+		const auto draw = [&](const Times& t, float alpha, bool rolls) {
 			if (alpha <= 0.01f) return;
-			const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side) {
+			const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side, float seen = 1.0f, float dy = 0.0f) {
 				const float low = IslandUI::FiguresBelowMiddle(core_.Kit(), 11, DWRITE_FONT_WEIGHT_NORMAL);
-				IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(from, y - low - 10.0f, from + kRoom, y - low + 10.0f),
-							   SystemColor::A(SystemColor::kSecondaryLabel, kQuieter * alpha), side, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+				IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(from, y + dy - low - 10.0f, from + kRoom, y + dy - low + 10.0f),
+							   SystemColor::A(SystemColor::kSecondaryLabel, kQuieter * alpha * seen), side, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 			};
 			time(t.elapsed, left - kBarGap - kRoom, DWRITE_TEXT_ALIGNMENT_TRAILING);
-			time(t.left, right + kBarGap, DWRITE_TEXT_ALIGNMENT_LEADING);
+			const auto last = [&](const std::wstring& text, float seen, float dy) { time(text, right + kBarGap, DWRITE_TEXT_ALIGNMENT_LEADING, seen, dy); };
+			if (rolls) timeLeft_.Draw(11.0f, last);
+			else last(t.left, 1.0f, 0.0f);
 		};
-		if (change.outA > 0.0f) draw(timesBefore_, change.outA);
-		draw(times_, change.inA);
+		if (change.outA > 0.0f) draw(timesBefore_, change.outA, false);
+		draw(times_, change.inA, true);
 	}
 
 	// Under the volume slider, only the keys get to a button, and that closes the slider.
@@ -16905,6 +16981,7 @@ class View : public Lyrics::View {
 	std::optional<Awaited> lyricsAwaited_;
 	bool songHasLyrics_ = true;     // as far as is known
 	Times times_, timesBefore_;
+	RollingText timeLeft_;          // the one at the right, which a setting changes to the song's length
 	double timesSwapAt_ = -10.0;    // the change they were last kept for
 	Presence timesSeen_;
 	HoverReveal volume_;
@@ -20092,14 +20169,36 @@ class ToolKit {
 		r.bottom += shift;
 		IslandUI::Text(ui, text, px, weight, r, color, align, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, tabular);
 	}
+	// Once the settings write its time in another way, only that rolls, and the words before it stay.
+	void RollLabel(IslandUI::Ui& ui, const RollingText& rolling, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, const Box& r, const D2D1_COLOR_F& color,
+				   DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false) {
+		if (!rolling.Rolls()) return Label(ui, text, px, weight, r, color, align, tabular);
+		const auto width = [&](const std::wstring& words) { return IslandUI::WidthOf(ui, words, px, weight, tabular); };
+		const std::wstring kept = rolling.Kept();
+		const float wide = width(kept);
+		const auto start = [&](const std::wstring& whole) { return align == DWRITE_TEXT_ALIGNMENT_TRAILING ? std::max(r.left, r.right - width(whole)) : r.left; };
+		const float from = std::lerp(start(rolling.Before()), start(text), rolling.Slid());
+		if (!kept.empty()) Label(ui, kept, px, weight, Box{from, r.top, r.right, r.bottom}, color, DWRITE_TEXT_ALIGNMENT_LEADING, tabular);
+		rolling.Draw(px, [&](const std::wstring& whole, float alpha, float dy) {
+			Label(ui, whole.substr(kept.size()), px, weight, Box{start(whole) + wide, r.top + dy, r.right, r.bottom + dy}, SystemColor::A(color, alpha),
+				  DWRITE_TEXT_ALIGNMENT_LEADING, tabular);
+		});
+	}
+	// The same for a text that fades when it changes in any other way.
+	void RollOrSwapLabel(IslandUI::Ui& ui, int key, const RollingText& rolling, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, const Box& r,
+						 const D2D1_COLOR_F& color, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
+		if (!rolling.Rolls()) return SwapLabel(ui, key, text, px, weight, r, color, align);
+		swaps_[key].text = text;
+		RollLabel(ui, rolling, text, px, weight, r, color, align);
+	}
 	// The middle of a smaller line on the same baseline as a larger one around `y`.
 	float OnLine(IslandUI::Ui& ui, float y, float px, float smaller) {
 		return y + 0.5f * (CapsOf(ui, px, DWRITE_FONT_WEIGHT_SEMI_BOLD).height - CapsOf(ui, smaller, DWRITE_FONT_WEIGHT_SEMI_BOLD).height);
 	}
 	// At the right of a page's title, on the same line.
-	void HeaderNote(IslandUI::Ui& ui, const std::wstring& text, DWRITE_FONT_WEIGHT weight, float room, const D2D1_COLOR_F& ink) {
+	void HeaderNote(IslandUI::Ui& ui, const std::wstring& text, DWRITE_FONT_WEIGHT weight, float room, const D2D1_COLOR_F& ink, const RollingText& rolling = {}) {
 		const float y = OnLine(ui, kHeader.Center().y, 15.0f, 12.0f);
-		SwapLabel(ui, kSwapNote, text, 12.0f, weight, Box{kHeader.right - room, y - 10.0f, kHeader.right, y + 10.0f}, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
+		RollOrSwapLabel(ui, kSwapNote, rolling, text, 12.0f, weight, Box{kHeader.right - room, y - 10.0f, kHeader.right, y + 10.0f}, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
 	}
 	void FillPill(D2D1_RECT_F box, D2D1_COLOR_F color) {
 		core_.FillRound(box, std::min(box.right - box.left, box.bottom - box.top) * 0.5f, color);
@@ -20189,7 +20288,7 @@ class ToolKit {
 	}
 
 	// One of the three at the top. `lit`: how far it has the color of something that is going.
-	void DrawCard(IslandUI::Ui& ui, int id, const char* icon, const Box& card, const CardText& text, float lit, const D2D1_COLOR_F& ink, bool live) {
+	void DrawCard(IslandUI::Ui& ui, int id, const char* icon, const Box& card, const CardText& text, float lit, const D2D1_COLOR_F& ink, bool live, const RollingText& note = {}) {
 		const float solid = FillCard(id, card, live);
 		const float left = card.left + 12.0f, right = card.right - 10.0f;
 		const D2D1_COLOR_F head = SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), solid);
@@ -20201,7 +20300,7 @@ class ToolKit {
 		if (!time) SwapLabel(ui, kSwapCardValue, text.value, text.size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left, card.top + 33.0f, right, card.top + 61.0f}, SystemColor::A(ink, solid));
 		else Label(ui, text.value, text.size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left - 1.0f, card.top + 33.0f, right, card.top + 61.0f}, SystemColor::A(ink, solid),
 			  DWRITE_TEXT_ALIGNMENT_LEADING, true);
-		SwapLabel(ui, kSwapNote - 1 - id, text.note, 11, DWRITE_FONT_WEIGHT_NORMAL, Box{left, card.top + 60.0f, right, card.top + 76.0f}, SystemColor::A(SystemColor::kSecondaryLabel, solid));
+		RollOrSwapLabel(ui, kSwapNote - 1 - id, note, text.note, 11, DWRITE_FONT_WEIGHT_NORMAL, Box{left, card.top + 60.0f, right, card.top + 76.0f}, SystemColor::A(SystemColor::kSecondaryLabel, solid));
 	}
 
 	void CardButton(int id, const Box& card, float lit, float runs, bool live) {
@@ -20497,7 +20596,8 @@ class TimerPage : ToolPart {
 			const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, going);
 			// Another time replaces the old one at once; only "Paused" and the time fade into each other.
 			if (std::wstring& there = kit_.swaps_[kSwapNote].text; there.starts_with(L"Ends") && timerNote_.starts_with(L"Ends")) there = timerNote_;
-			kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink);
+			ends_.Step(timerNote_, TimeStyle(*CurrentSettings()));
+			kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink, ends_);
 		}
 
 		// Cancel, and start, pause or carry on. A ring around the second one empties as the time runs out.
@@ -20606,6 +20706,7 @@ class TimerPage : ToolPart {
    private:
 	Animated ring_ = 1.0f;   // as drawn
 	std::wstring timerNote_;   // kept while it fades out
+	RollingText ends_;         // the same, as "Ends at 3:30 PM"
 	Animated picked_;   // where the orange is, in lengths
 	SliderGlide dial_;
 	float end_ = TimerDial::kMost;   // its last minute
@@ -20709,7 +20810,7 @@ class RemindersPage : ToolPart {
 	using ToolPart::ToolPart;
 
 	// By id. Rows glide to where they belong when one goes, and a new one fades in.
-	struct Row { Animated place, shown, tick; };
+	struct Row { Animated place, shown, tick; RollingText when; };
 	struct RowSet {
 		std::unordered_map<int64_t, Row> now, next;
 		bool known = false;   // drawn before, so a row it doesn't know is new
@@ -20755,7 +20856,7 @@ class RemindersPage : ToolPart {
 			// Clear of the month beside it and of the other rows.
 			const Box all{line.left - kBeyond, line.top, line.right, line.bottom};
 			const D2D1_POINT_2F circle{line.left + kTick, line.Center().y};
-			DrawRow(ui, r, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
+			DrawRow(ui, r, row, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
 			core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound));
 			if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->partOf = id;
 		}
@@ -20772,9 +20873,10 @@ class RemindersPage : ToolPart {
 			const Reminder& next = list.front();
 			std::wstring when = DescribeDueShort(next.dueUnix, *CurrentSettings());
 			if (IslandUI::WidthOf(ui, when, 11.0f, DWRITE_FONT_WEIGHT_NORMAL) > card.W() - 22.0f) when = DescribeDay(LocalFromUnix(next.dueUnix));   // no room for the time as well
+			nextDue_.Step(when, TimeStyle(*CurrentSettings()));
 			text = {L"Next up", next.message.empty() ? std::wstring(L"Reminder") : next.message, std::move(when), 14.0f};
 		}
-		kit_.DrawCard(ui, ToolHit::kReminders, FluentGlyphs::kReminder, card, text, kit_.Mix(kMixNextUp, !list.empty()), IslandUI::White(Ink::kPrimary), live);
+		kit_.DrawCard(ui, ToolHit::kReminders, FluentGlyphs::kReminder, card, text, kit_.Mix(kMixNextUp, !list.empty()), IslandUI::White(Ink::kPrimary), live, nextDue_);
 	}
 
 	// Soonest first. A click opens one for changing; its circle ticks it off.
@@ -20826,7 +20928,7 @@ class RemindersPage : ToolPart {
 			}
 			if (y > view.bottom || y + kReminderRowH < view.top) continue;
 			const auto [ticked, a] = Ticking(tools, r, row, now);
-			DrawRow(ui, r, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings);
+			DrawRow(ui, r, row, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings);
 		}
 		rows_.Done();
 	}
@@ -20834,7 +20936,7 @@ class RemindersPage : ToolPart {
 	// The same on its page and beside the calendar: the circle, the name, and when it is due. Once that is soon, how
 	// long until then is at the right. `all`: what lights up.
 	struct RowIds { int row, tick; };
-	void DrawRow(IslandUI::Ui& ui, const Reminder& r, const RowIds& ids, const Box& all, D2D1_POINT_2F circle, const Box& words, float ticked, float alpha, const std::wstring& due, const Settings& settings) {
+	void DrawRow(IslandUI::Ui& ui, const Reminder& r, Row& row, const RowIds& ids, const Box& all, D2D1_POINT_2F circle, const Box& words, float ticked, float alpha, const std::wstring& due, const Settings& settings) {
 		const float lit = kit_.Hover(ids.row, ids.tick), press = kit_.Press(ids.row);
 		if (lit > 0.003f || press > 0.003f) core_.FillRound(all, kRowRound, IslandUI::White((Fill::kCard * lit + 0.03f * press) * alpha));
 		DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);
@@ -20843,7 +20945,8 @@ class RemindersPage : ToolPart {
 				   IslandUI::Mix(IslandUI::White((Ink::kPrimary + (1.0f - Ink::kPrimary) * lit) * alpha), gray, ticked));
 		const std::wstring wait = DescribeWait(r.dueUnix);
 		const std::wstring when = wait.empty() ? due : FormatIslandTime(LocalFromUnix(r.dueUnix), settings.clockFollowSystem, settings.use24HourClock, false);
-		kit_.Label(ui, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
+		row.when.Step(when, TimeStyle(settings));
+		kit_.RollLabel(ui, row.when, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
 		const Box aside{words.left, words.top, std::min(words.right, all.right - 6.0f), words.bottom};
 		kit_.Label(ui, wait, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f), SystemColor::A(SystemColor::kOrange, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
 	}
@@ -20892,6 +20995,7 @@ class RemindersPage : ToolPart {
    private:
 	static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
 	RowSet rows_, upcoming_;   // on their page, and beside the calendar
+	RollingText nextDue_;    // on the card
 	Animated packed_;        // how far the calendar's day has made room for them
 };
 

@@ -113,14 +113,36 @@ class ToolKit {
         r.bottom += shift;
         IslandUI::Text(ui, text, px, weight, r, color, align, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, tabular);
     }
+    // Once the settings write its time in another way, only that rolls, and the words before it stay.
+    void RollLabel(IslandUI::Ui& ui, const RollingText& rolling, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, const Box& r, const D2D1_COLOR_F& color,
+                   DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false) {
+        if (!rolling.Rolls()) return Label(ui, text, px, weight, r, color, align, tabular);
+        const auto width = [&](const std::wstring& words) { return IslandUI::WidthOf(ui, words, px, weight, tabular); };
+        const std::wstring kept = rolling.Kept();
+        const float wide = width(kept);
+        const auto start = [&](const std::wstring& whole) { return align == DWRITE_TEXT_ALIGNMENT_TRAILING ? std::max(r.left, r.right - width(whole)) : r.left; };
+        const float from = std::lerp(start(rolling.Before()), start(text), rolling.Slid());
+        if (!kept.empty()) Label(ui, kept, px, weight, Box{from, r.top, r.right, r.bottom}, color, DWRITE_TEXT_ALIGNMENT_LEADING, tabular);
+        rolling.Draw(px, [&](const std::wstring& whole, float alpha, float dy) {
+            Label(ui, whole.substr(kept.size()), px, weight, Box{start(whole) + wide, r.top + dy, r.right, r.bottom + dy}, SystemColor::A(color, alpha),
+                  DWRITE_TEXT_ALIGNMENT_LEADING, tabular);
+        });
+    }
+    // The same for a text that fades when it changes in any other way.
+    void RollOrSwapLabel(IslandUI::Ui& ui, int key, const RollingText& rolling, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, const Box& r,
+                         const D2D1_COLOR_F& color, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
+        if (!rolling.Rolls()) return SwapLabel(ui, key, text, px, weight, r, color, align);
+        swaps_[key].text = text;
+        RollLabel(ui, rolling, text, px, weight, r, color, align);
+    }
     // The middle of a smaller line on the same baseline as a larger one around `y`.
     float OnLine(IslandUI::Ui& ui, float y, float px, float smaller) {
         return y + 0.5f * (CapsOf(ui, px, DWRITE_FONT_WEIGHT_SEMI_BOLD).height - CapsOf(ui, smaller, DWRITE_FONT_WEIGHT_SEMI_BOLD).height);
     }
     // At the right of a page's title, on the same line.
-    void HeaderNote(IslandUI::Ui& ui, const std::wstring& text, DWRITE_FONT_WEIGHT weight, float room, const D2D1_COLOR_F& ink) {
+    void HeaderNote(IslandUI::Ui& ui, const std::wstring& text, DWRITE_FONT_WEIGHT weight, float room, const D2D1_COLOR_F& ink, const RollingText& rolling = {}) {
         const float y = OnLine(ui, kHeader.Center().y, 15.0f, 12.0f);
-        SwapLabel(ui, kSwapNote, text, 12.0f, weight, Box{kHeader.right - room, y - 10.0f, kHeader.right, y + 10.0f}, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        RollOrSwapLabel(ui, kSwapNote, rolling, text, 12.0f, weight, Box{kHeader.right - room, y - 10.0f, kHeader.right, y + 10.0f}, ink, DWRITE_TEXT_ALIGNMENT_TRAILING);
     }
     void FillPill(D2D1_RECT_F box, D2D1_COLOR_F color) {
         core_.FillRound(box, std::min(box.right - box.left, box.bottom - box.top) * 0.5f, color);
@@ -210,7 +232,7 @@ class ToolKit {
     }
 
     // One of the three at the top. `lit`: how far it has the color of something that is going.
-    void DrawCard(IslandUI::Ui& ui, int id, const char* icon, const Box& card, const CardText& text, float lit, const D2D1_COLOR_F& ink, bool live) {
+    void DrawCard(IslandUI::Ui& ui, int id, const char* icon, const Box& card, const CardText& text, float lit, const D2D1_COLOR_F& ink, bool live, const RollingText& note = {}) {
         const float solid = FillCard(id, card, live);
         const float left = card.left + 12.0f, right = card.right - 10.0f;
         const D2D1_COLOR_F head = SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), solid);
@@ -222,7 +244,7 @@ class ToolKit {
         if (!time) SwapLabel(ui, kSwapCardValue, text.value, text.size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left, card.top + 33.0f, right, card.top + 61.0f}, SystemColor::A(ink, solid));
         else Label(ui, text.value, text.size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left - 1.0f, card.top + 33.0f, right, card.top + 61.0f}, SystemColor::A(ink, solid),
               DWRITE_TEXT_ALIGNMENT_LEADING, true);
-        SwapLabel(ui, kSwapNote - 1 - id, text.note, 11, DWRITE_FONT_WEIGHT_NORMAL, Box{left, card.top + 60.0f, right, card.top + 76.0f}, SystemColor::A(SystemColor::kSecondaryLabel, solid));
+        RollOrSwapLabel(ui, kSwapNote - 1 - id, note, text.note, 11, DWRITE_FONT_WEIGHT_NORMAL, Box{left, card.top + 60.0f, right, card.top + 76.0f}, SystemColor::A(SystemColor::kSecondaryLabel, solid));
     }
 
     void CardButton(int id, const Box& card, float lit, float runs, bool live) {

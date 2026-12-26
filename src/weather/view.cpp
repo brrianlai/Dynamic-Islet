@@ -228,6 +228,7 @@ class View {
     UnitPlace wxUnit_;
     Decimals wxDecimals_;
     std::array<Animated, 6> wxHourEnds_, wxHourBars_;
+    std::array<RollingText, 6> wxHourTimes_;
     EventSpot wxEventAt_;
     Card wxCard_, wxCardFrom_;   // as drawn last, and before the newest reading came
     std::tuple<bool, bool, double, bool, bool, std::wstring> wxReading_;
@@ -277,6 +278,8 @@ class View {
         chrome.decimals = &wxDecimals_;
         chrome.hourEnds = &wxHourEnds_;
         chrome.hourBars = &wxHourBars_;
+        for (size_t i = 0; i < std::min(view.hours.size(), wxHourTimes_.size()); ++i) wxHourTimes_[i].Step(view.hours[i].time, TimeStyle(settings));
+        chrome.hourTimes = &wxHourTimes_;
         chrome.eventAt = &wxEventAt_;
         chrome.mix = std::clamp(MotionSince(wxSwapAt_, now) / Change::kSec, 0.0f, 1.0f);
         chrome.graphFrom = Further(wxGraphFrom_, wxGraphBefore_, Change::Onward(chrome.mix, wxFrame_));

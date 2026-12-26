@@ -2138,6 +2138,7 @@ void TheMusicMovesEvenly() {
 // Settings, and what they rewrite, changed while it is in sight. Each has to end where it does without motion, also when
 // it is taken back halfway.
 void PublishShown() { g_publishedSettings = std::make_shared<Settings>(g_shown); }
+std::function<void()> HoursOnTheClock(bool all) { return [all] { g_shown.use24HourClock = all, PublishShown(); }; }
 void WhileSettingsChange(const std::function<void(const Settings& kept, const std::function<void()>& base)>& moves) {
     if (g_write || g_readmes) return;
     g_now = 1997.0;
@@ -2209,12 +2210,49 @@ void TheSystemKeepsUp() {
         TheCountPopsIn();
     });
 }
+void TheMusicKeepsUp() {
+    WhileSettingsChange([](const Settings& kept, const std::function<void()>& base) {
+        PlayTheMadeUpSong();
+        GoToTab(Tab::Media);
+        g_state.media.Edit().playing.reported = false;
+        const auto music = [&](bool words) {
+            return [&, words] {
+                base();
+                g_shown.mediaPillClock = g_shown.collapsedLyrics = true;
+                Media::g_ui.lyricsOpen = words;
+                g_state.media.Edit().positionTicks = 49000LL * 10000, ++g_state.media.Edit().seeks;
+            };
+        };
+        const auto total = [](bool on) { return [on] { g_shown.showTotalTime = on; }; };
+        MovesEvenly({"player_total_time", {{3, total(!kept.showTotalTime)}}, IslandKind::Media}, music(false));
+        MovesEvenly({"player_total_time_and_back", {{3, total(!kept.showTotalTime)}, {10, total(kept.showTotalTime)}}, IslandKind::Media}, music(false));
+        Media::g_ui.lyricsOpen = false;
+    });
+}
+void TheWeatherKeepsUp() {
+    WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
+        AddForecast();
+        GoToTab(Tab::Weather);
+        const auto page = [&](std::vector<int> pages, int mode = 0) {
+            return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherTabs = pages, g_state.weather.Edit().lastUpdated = g_now; };
+        };
+        const std::vector<int> every{0, 1, 2, 3, 4, 5, 6};
+        MovesEvenly({"weather_24_hours", {{3, HoursOnTheClock(true)}}}, page(every));
+        MovesEvenly({"weather_24_hours_and_back", {{3, HoursOnTheClock(true)}, {10, HoursOnTheClock(false)}}}, page(every));
+        Weather::mode = 0;
+    });
+}
 void TheToolsKeepUp() {
     WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
         using namespace Tools;
         GoToTab(Tab::Control);
         const auto tools = [&](int at, int reminders) { return [&, at, reminders] { base(), SomeReminders(reminders), g_ui.page = at; }; };
+        MovesEvenly({"card_24_hours", {{3, HoursOnTheClock(true)}}}, tools(ToolPage::kGrid, 1));
+        MovesEvenly({"reminders_24_hours", {{3, HoursOnTheClock(true)}}}, tools(ToolPage::kReminders, 4));
+        MovesEvenly({"reminders_24_hours_and_back", {{3, HoursOnTheClock(true)}, {10, HoursOnTheClock(false)}}}, tools(ToolPage::kReminders, 4));
         const auto timer = [&] { tools(ToolPage::kTimer, 0)(), StartTimer(ToolMs(25 * 60 * 1000), L""); };
+        g_eachFrame = [] { ToolsNow().timer.endsAt = ToolClock::now() + ToolMs(299900); };   // its seconds stay
+        MovesEvenly({"timer_24_hours", {{3, HoursOnTheClock(true)}}}, timer);
         const auto both = [&] {   // the timer is paused, and the stopwatch runs
             timer();
             g_ui.page = ToolPage::kGrid;   // the time stays on the pill
@@ -2229,6 +2267,8 @@ void TheToolsKeepUp() {
         g_eachFrame = nullptr;
         g_ui.page = 0;
         SomeReminders(3);
+        GoToTab(Tab::Calendar);
+        MovesEvenly({"calendar_reminders_24_hours", {{3, HoursOnTheClock(true)}}}, base);
     });
 }
 int main() {
@@ -2268,7 +2308,7 @@ int main() {
     SomethingToShow();
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
     struct Part { void (*draw)(); const wchar_t* film = nullptr; };
-    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheSystemKeepsUp}, {TheToolsKeepUp}, {TheReadmes},
+    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheSystemKeepsUp}, {TheMusicKeepsUp}, {TheWeatherKeepsUp}, {TheToolsKeepUp}, {TheReadmes},
                                {FilmTheTabs, L"tabs"}, {FilmMedia, L"media"}, {FilmTheClosedMusic, L"closed-music"}, {FilmTheIdleIsland, L"idle"}, {FilmAlerts, L"alerts"},
                                {FilmTheWeather, L"weather-pages"}, {FilmTheSystem, L"system-pages"}, {FilmTheIsland, L"island"}, {FilmTheToggles, L"quick-toggles"},
                                {FilmTheKeys, L"keyboard"}, {FilmControlCenter, L"control-center"}, {FilmTimer, L"timer"},

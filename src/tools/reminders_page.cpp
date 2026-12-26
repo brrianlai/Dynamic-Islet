@@ -6,7 +6,7 @@ class RemindersPage : ToolPart {
     using ToolPart::ToolPart;
 
     // By id. Rows glide to where they belong when one goes, and a new one fades in.
-    struct Row { Animated place, shown, tick; };
+    struct Row { Animated place, shown, tick; RollingText when; };
     struct RowSet {
         std::unordered_map<int64_t, Row> now, next;
         bool known = false;   // drawn before, so a row it doesn't know is new
@@ -52,7 +52,7 @@ class RemindersPage : ToolPart {
             // Clear of the month beside it and of the other rows.
             const Box all{line.left - kBeyond, line.top, line.right, line.bottom};
             const D2D1_POINT_2F circle{line.left + kTick, line.Center().y};
-            DrawRow(ui, r, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
+            DrawRow(ui, r, row, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
             core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound));
             if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->partOf = id;
         }
@@ -69,9 +69,10 @@ class RemindersPage : ToolPart {
             const Reminder& next = list.front();
             std::wstring when = DescribeDueShort(next.dueUnix, *CurrentSettings());
             if (IslandUI::WidthOf(ui, when, 11.0f, DWRITE_FONT_WEIGHT_NORMAL) > card.W() - 22.0f) when = DescribeDay(LocalFromUnix(next.dueUnix));   // no room for the time as well
+            nextDue_.Step(when, TimeStyle(*CurrentSettings()));
             text = {L"Next up", next.message.empty() ? std::wstring(L"Reminder") : next.message, std::move(when), 14.0f};
         }
-        kit_.DrawCard(ui, ToolHit::kReminders, FluentGlyphs::kReminder, card, text, kit_.Mix(kMixNextUp, !list.empty()), IslandUI::White(Ink::kPrimary), live);
+        kit_.DrawCard(ui, ToolHit::kReminders, FluentGlyphs::kReminder, card, text, kit_.Mix(kMixNextUp, !list.empty()), IslandUI::White(Ink::kPrimary), live, nextDue_);
     }
 
     // Soonest first. A click opens one for changing; its circle ticks it off.
@@ -123,7 +124,7 @@ class RemindersPage : ToolPart {
             }
             if (y > view.bottom || y + kReminderRowH < view.top) continue;
             const auto [ticked, a] = Ticking(tools, r, row, now);
-            DrawRow(ui, r, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings);
+            DrawRow(ui, r, row, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings);
         }
         rows_.Done();
     }
@@ -131,7 +132,7 @@ class RemindersPage : ToolPart {
     // The same on its page and beside the calendar: the circle, the name, and when it is due. Once that is soon, how
     // long until then is at the right. `all`: what lights up.
     struct RowIds { int row, tick; };
-    void DrawRow(IslandUI::Ui& ui, const Reminder& r, const RowIds& ids, const Box& all, D2D1_POINT_2F circle, const Box& words, float ticked, float alpha, const std::wstring& due, const Settings& settings) {
+    void DrawRow(IslandUI::Ui& ui, const Reminder& r, Row& row, const RowIds& ids, const Box& all, D2D1_POINT_2F circle, const Box& words, float ticked, float alpha, const std::wstring& due, const Settings& settings) {
         const float lit = kit_.Hover(ids.row, ids.tick), press = kit_.Press(ids.row);
         if (lit > 0.003f || press > 0.003f) core_.FillRound(all, kRowRound, IslandUI::White((Fill::kCard * lit + 0.03f * press) * alpha));
         DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);
@@ -140,7 +141,8 @@ class RemindersPage : ToolPart {
                    IslandUI::Mix(IslandUI::White((Ink::kPrimary + (1.0f - Ink::kPrimary) * lit) * alpha), gray, ticked));
         const std::wstring wait = DescribeWait(r.dueUnix);
         const std::wstring when = wait.empty() ? due : FormatIslandTime(LocalFromUnix(r.dueUnix), settings.clockFollowSystem, settings.use24HourClock, false);
-        kit_.Label(ui, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
+        row.when.Step(when, TimeStyle(settings));
+        kit_.RollLabel(ui, row.when, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
         const Box aside{words.left, words.top, std::min(words.right, all.right - 6.0f), words.bottom};
         kit_.Label(ui, wait, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f), SystemColor::A(SystemColor::kOrange, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
     }
@@ -189,6 +191,7 @@ class RemindersPage : ToolPart {
    private:
     static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
     RowSet rows_, upcoming_;   // on their page, and beside the calendar
+    RollingText nextDue_;    // on the card
     Animated packed_;        // how far the calendar's day has made room for them
 };
 

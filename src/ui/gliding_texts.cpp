@@ -10,6 +10,7 @@ struct GlidingText {
     bool ticks = false;                            // its digits are all as wide
     D2D1_POINT_2F longest{kIslandWidth, kIslandHeight};   // further than this, it fades
     float room = TextCache::kNoEnd;                // a longer one fades out at the end
+    bool rolls = false;                            // another text rolls in, as in RollingText, and doesn't only fade
     float aside = 0.0f;                            // it glides this jumps as it does, along with the others
 };
 
@@ -28,16 +29,19 @@ class GlidingTexts {
                 if (moves) next.since = g_frame.now;
             } else {
                 next = was->second;
+                const bool rewritten = starts && text.text != next.goal.text;
+                if (rewritten) next.goal.rolls = text.rolls;
+                else text.rolls = next.goal.rolls;   // it may still be on its way in
                 const float dx = text.at.x - next.goal.at.x, dy = text.at.y - next.goal.at.y;
                 const bool jumps = ReduceMotion() ? dx != 0.0f || dy != 0.0f || text.px != next.goal.px : std::fabs(dx) > text.longest.x || std::fabs(dy) > text.longest.y;
                 const float aside = Shift(dx < 0.0f ? -text.aside : text.aside);
                 if (starts && jumps) {
                     Leave(next, {next.goal.at.x - aside, next.goal.at.y}, next.goal.px);
                     next.Put({text.at.x + aside, text.at.y}, text.px);
-                } else if (starts && text.text != next.goal.text) {
+                } else if (rewritten) {
                     Leave(next, text.at, text.px);
                 }
-                if (starts && (jumps || text.text != next.goal.text)) next.since = g_frame.now;
+                if (rewritten || (starts && jumps)) next.since = g_frame.now;
                 before.erase(was);
             }
             next.goal = std::move(text);
@@ -46,7 +50,7 @@ class GlidingTexts {
         for (const auto& [key, gone] : before) Leave(gone, gone.goal.at, gone.goal.px);
 
         moving_ = false;
-        for (auto& [key, one] : shown_) moving_ |= one.Move() || one.Alpha() < 1.0f;
+        for (auto& [key, one] : shown_) moving_ |= one.Move() || one.Alpha() < 1.0f || one.Rise() != 0.0f;
         for (Shown& one : leaving_) one.Move();
         std::erase_if(leaving_, [](const Shown& one) { return one.Alpha() <= 0.003f; });
         moving_ |= !leaving_.empty();
@@ -61,8 +65,8 @@ class GlidingTexts {
         const auto one = [&](const Shown& shown) {
             const float alpha = shown.Alpha();
             if (alpha <= 0.003f) return;
-            const TextCache::Ahead rest({(shown.goal.at.y - shown.y) * place._22}, true);
-            draw(shown.goal, D2D1_POINT_2F{shown.x, shown.y}, static_cast<float>(shown.px), alpha);
+            const TextCache::Ahead rest({(shown.goal.at.y - shown.y - shown.Rise()) * place._22}, true);
+            draw(shown.goal, D2D1_POINT_2F{shown.x, shown.y + shown.Rise()}, static_cast<float>(shown.px), alpha);
         };
         for (const Shown& shown : leaving_) one(shown);
         for (const auto& [key, shown] : shown_) one(shown);
@@ -83,6 +87,12 @@ class GlidingTexts {
         float Alpha() const {
             const float sec = MotionSince(since, g_frame.now);
             return leaves ? from * FadeOut(sec, Fades::kOut) : FadeIn(sec, Fades::kFollow);
+        }
+        float Rise() const {
+            const float sec = MotionSince(since, g_frame.now);
+            if (!goal.rolls || sec >= TextTurn::kSec) return 0.0f;
+            const TextTurn turn = TextTurn::At(sec, goal.px);
+            return leaves ? turn.goneDy : turn.dy;
         }
     };
     void Leave(Shown one, D2D1_POINT_2F to, float px) {

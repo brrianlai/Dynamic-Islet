@@ -51,6 +51,7 @@ struct Chrome {
     Decimals* decimals = nullptr;   // of the large number
     std::array<Animated, 6>* hourEnds = nullptr;   // how far right of its column's middle each hour's number ends
     std::array<Animated, 6>* hourBars = nullptr;   // 0..1
+    const std::array<RollingText, 6>* hourTimes = nullptr;
     EventSpot* eventAt = nullptr;
     D2D1_RECT_F switchRect{};     // out: where the switch was drawn
 };
@@ -287,7 +288,7 @@ class CardPainter {
             const Column at = ColumnOf(i);
             // The times are the same in every mode, so they stay put while the rest crossfades. Drawn twice, they would
             // seem to glow.
-            if (which == c_.mode) InColumn(at, h.time, 11.5f, 0, 15, SystemColor::kSecondaryLabel);
+            if (which == c_.mode) DrawHourTime(i, at);
             if (h.event) continue;   // DrawEvents
             if (which == 0) DrawHourWeather(h, at, alpha);
             if (which == 1) DrawHourRain(i, at, alpha);
@@ -297,6 +298,13 @@ class CardPainter {
             const float y = rowTop_ + S(70) - S(29) * static_cast<float>(k) * 0.5f;
             ui_.rt->FillRectangle(D2D1::RectF(left_, y - S(0.35f), right_, y + S(0.35f)), line);
         }
+    }
+    void DrawHourTime(size_t i, const Column& at) {
+        constexpr float kPx = 11.5f;
+        const auto draw = [&](const std::wstring& text, float alpha, float dy) { InColumn(at, text, kPx, dy, 15.0f + dy, SystemColor::A(SystemColor::kSecondaryLabel, alpha)); };
+        const RollingText& rolling = (*c_.hourTimes)[i];
+        if (rolling.Rolls()) rolling.Draw(kPx, draw);
+        else draw(hours_[i].time, 1.0f, 0.0f);
     }
     void InColumn(const Column& at, const std::wstring& text, float px, float from, float to, D2D1_COLOR_F color) {
         Text(ui_, text, px, kBold, D2D1::RectF(at.left, rowTop_ + S(from), at.right, rowTop_ + S(to)), color, DWRITE_TEXT_ALIGNMENT_CENTER);

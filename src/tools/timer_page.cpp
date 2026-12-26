@@ -52,7 +52,8 @@ class TimerPage : ToolPart {
             const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, going);
             // Another time replaces the old one at once; only "Paused" and the time fade into each other.
             if (std::wstring& there = kit_.swaps_[kSwapNote].text; there.starts_with(L"Ends") && timerNote_.starts_with(L"Ends")) there = timerNote_;
-            kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink);
+            ends_.Step(timerNote_, TimeStyle(*CurrentSettings()));
+            kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink, ends_);
         }
 
         // Cancel, and start, pause or carry on. A ring around the second one empties as the time runs out.
@@ -161,6 +162,7 @@ class TimerPage : ToolPart {
    private:
     Animated ring_ = 1.0f;   // as drawn
     std::wstring timerNote_;   // kept while it fades out
+    RollingText ends_;         // the same, as "Ends at 3:30 PM"
     Animated picked_;   // where the orange is, in lengths
     SliderGlide dial_;
     float end_ = TimerDial::kMost;   // its last minute
