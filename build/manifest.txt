@@ -123,6 +123,7 @@ src/render/render_core.cpp
 src/render/pill_slot.cpp
 src/render/page_turn.cpp
 src/ui/figures.cpp
+src/ui/gliding_texts.cpp
 src/clock/calendar_view.cpp
 src/weather/card.cpp
 src/weather/view.cpp

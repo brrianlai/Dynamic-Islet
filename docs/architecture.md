@@ -75,6 +75,7 @@ An activity is what the closed island can be, and a tab is a page of the open on
 - `src/ui/layout.cpp` has `Box`, which strips can be cut from, and `Columns`, `Rows` and `Cell`. The tabs lay themselves out on a card of 380 by 184, which `CardSpace` stretches over the island.
 - `Animated` (`src/core/motion.cpp`) is a value that glides to where it is told. A view keeps its own as members and says where each should be. One that was off screen jumps into place.
 - A button draws itself and adds its click area from the same box, so the two can't drift apart.
+- `GlidingTexts` (`src/ui/gliding_texts.cpp`) moves the words of a page that a setting rearranges, as on the clock and the calendar. A view says where each belongs, and whether a setting has changed.
 - A page that moves as it gives way to another is drawn inside `OnPage` (`src/render/canvas.cpp`), as `TabStrip` and `PageTurn` do. The light on the button that Tab has reached is drawn last, and goes by that to move and fade with its page.
 - `ReduceMotion()` follows Windows' "Animation effects". With those off, things fade but don't travel.
 

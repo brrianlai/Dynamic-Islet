@@ -1970,6 +1970,43 @@ void TheTimesDoNotGlow() {
     Weather::mode = 0;
     Shot(nullptr, Open());
 }
+// The clock's and the calendar's settings, changed while they are open.
+void TheClockMovesEvenly() {
+    if (g_write || g_readmes) return;
+    g_now = 1997.0;
+    const Settings kept = g_shown;
+    g_fixedHour = 15;
+    const auto plain = [&] {
+        g_shown = kept;
+        g_shown.clockFollowSystem = g_shown.use24HourClock = g_shown.secondsExpanded = g_shown.amPmExpanded = g_shown.dateFirst = false;
+        g_shown.dateFormat = L"dddd, MMMM d";
+        g_shown.zones.clear();
+    };
+    const auto zones = [](size_t count) {
+        return [count] {
+            const std::vector<ZoneChoice> all = {{L"Tokyo Standard Time", L"Tokyo"}, {L"GMT Standard Time", L"London"}, {L"Eastern Standard Time", L"New York"}};
+            g_shown.zones.assign(all.begin(), all.begin() + static_cast<ptrdiff_t>(count));
+        };
+    };
+    const auto day = [] { g_shown.use24HourClock = true; };
+    const auto half = [] { g_shown.use24HourClock = false; };
+    GoToTab(Tab::Clock);
+    MovesEvenly({"clock_24_hours", {{3, day}}}, plain);
+    MovesEvenly({"clock_24_hours_and_back", {{3, day}, {10, half}}}, plain);
+    MovesEvenly({"clock_seconds", {{3, [] { g_shown.secondsExpanded = true; }}}}, plain);
+    MovesEvenly({"clock_am_pm", {{3, [] { g_shown.amPmExpanded = true; }}}}, plain);
+    MovesEvenly({"clock_date_format", {{3, [] { g_shown.dateFormat = L"ddd, MMM d"; }}}}, plain);
+    MovesEvenly({"clock_date_above", {{3, [] { g_shown.dateFirst = true; }}}}, plain);
+    MovesEvenly({"clock_one_zone", {{3, zones(1)}}}, plain);
+    MovesEvenly({"clock_three_zones", {{3, zones(3)}}}, [&] { plain(), zones(1)(); });
+    MovesEvenly({"clock_no_zones", {{3, zones(0)}}}, [&] { plain(), zones(3)(); });
+    const auto starts = [](int on) { return [on] { g_shown.firstDayOfWeek = on; }; };
+    GoToTab(Tab::Calendar);
+    MovesEvenly({"calendar_starts_on_monday", {{3, starts(1)}}}, starts(0));
+    MovesEvenly({"calendar_starts_on_sunday_and_back", {{3, starts(0)}, {10, starts(1)}}}, starts(1));
+    g_shown = kept;
+    g_fixedHour = 10;
+}
 void TheWeatherMovesEvenly() {
     if (g_write || g_readmes) return;
     g_now = 1997.0;
@@ -2134,7 +2171,7 @@ int main() {
     SomethingToShow();
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
     struct Part { void (*draw)(); const wchar_t* film = nullptr; };
-    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheMusicMovesEvenly}, {TheReadmes},
+    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheReadmes},
                                {FilmTheTabs, L"tabs"}, {FilmMedia, L"media"}, {FilmTheClosedMusic, L"closed-music"}, {FilmTheIdleIsland, L"idle"}, {FilmAlerts, L"alerts"},
                                {FilmTheWeather, L"weather-pages"}, {FilmTheSystem, L"system-pages"}, {FilmTheIsland, L"island"}, {FilmTheToggles, L"quick-toggles"},
                                {FilmTheKeys, L"keyboard"}, {FilmControlCenter, L"control-center"}, {FilmTimer, L"timer"},
