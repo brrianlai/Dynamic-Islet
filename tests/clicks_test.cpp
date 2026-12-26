@@ -1993,8 +1993,9 @@ void AnAlertMeetsAHalfOpenIsland() {
     Reducer::Apply(state, Alerts::CapsLockPressed{true}, g_testNow);
     CHECK(frame(caps, 300.0f, 140.0f) < 60.0f && g_testRenderer->mainLook_.prevSize.height > 100.0f);
 }
-// How much of what is on the closed island is lit, from `left` on.
-int Lit(UINT left = 0) {
+// The brightness and the alpha of each pixel of the closed island, from `left` on.
+template <typename See>
+void SeePixels(UINT left, const See& see) {
     const D2D1_SIZE_U stage = g_testRenderer->backBuffer_->GetPixelSize();
     const D2D1_SIZE_U size{stage.width, std::min(stage.height, 130u)};
     const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, g_testRenderer->backBuffer_->GetPixelFormat());
@@ -2004,15 +2005,25 @@ int Lit(UINT left = 0) {
     copy->CopyFromBitmap(nullptr, g_testRenderer->backBuffer_.Get(), &part);
     D2D1_MAPPED_RECT mapped = {};
     copy->Map(D2D1_MAP_OPTIONS_READ, &mapped);
-    int lit = 0;
     for (UINT y = 0; y < size.height; ++y) {
         for (UINT x = left; x < size.width; ++x) {
             const BYTE* p = mapped.bits + y * mapped.pitch + x * 4;
-            lit += p[3] > 250 && std::max({p[0], p[1], p[2]}) > 100;
+            see(std::max({p[0], p[1], p[2]}), p[3]);
         }
     }
     copy->Unmap();
+}
+// How many pixels are lit.
+int Lit(UINT left = 0) {
+    int lit = 0;
+    SeePixels(left, [&](BYTE bright, BYTE alpha) { lit += alpha > 250 && bright > 100; });
     return lit;
+}
+// All of the light together. Unlike the number of lit pixels, it stays the same when text lands between two pixels.
+float Light() {
+    float light = 0.0f;
+    SeePixels(0, [&](BYTE bright, BYTE) { light += static_cast<float>(bright) / 255.0f; });
+    return light;
 }
 // In the right half: the battery, where nothing else is.
 int LitOnTheRight() { return Lit(g_testRenderer->backBuffer_->GetPixelSize().width / 2 + 20); }
@@ -2095,15 +2106,17 @@ void WhatIsOnItGoesWithTheIsland() {
         GoingAway island(kind == IslandKind::Media);
         island.Rest(kind);
         const float tall = island.Height();
-        const int rest = Lit(), edges = rest / 20;   // px that count or not as it shrinks
+        const int rest = Lit();
+        const float light = Light();
         CHECK(rest > 30 && island.Look().vanish.Whole());
         bool faded = false;
-        for (int i = 0, before = rest; i < 60; ++i) {
+        float before = light;
+        for (int i = 0; i < 60; ++i) {
             island.Frame(kind, true);
-            const int lit = Lit();
-            CHECK(lit <= before + edges);   // it only gets less
-            before = lit;
-            if (island.Height() > 4.0f && island.Height() < 0.5f * tall) { faded = true; CHECK(lit == 0); }
+            const float now = Light();
+            CHECK(now <= before + 0.02f * light);   // it only gets less
+            before = now;
+            if (island.Height() > 4.0f && island.Height() < 0.5f * tall) { faded = true; CHECK(Lit() == 0); }
         }
         CHECK(faded && island.springs.Gone());
         bool coming = false;
