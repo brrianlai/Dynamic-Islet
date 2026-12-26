@@ -84,7 +84,7 @@ Task<> ReadAll() {
                 const auto found = co_await Answered(Enumeration::DeviceInformation::FindAllAsync(sel));
                 if (found) for (const auto& d : found) {
                     std::wstring n(d.Name());
-                    if (!n.empty() && std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
+                    if (!n.empty() && !std::ranges::contains(names, n)) names.push_back(n);
                 }
             }
             if (!names.empty()) btName = names.size() == 1 ? names[0] : std::format(L"{} +{}", names[0], names.size() - 1);

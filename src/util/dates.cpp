@@ -43,22 +43,15 @@ bool SameDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
 bool EarlierDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
     return std::tie(a.wYear, a.wMonth, a.wDay) < std::tie(b.wYear, b.wMonth, b.wDay);
 }
-// 0 = Sunday.
+// 0 = Sunday, here and below.
 bool IsWeekend(int weekday) { return weekday == 0 || weekday == 6; }
 
 int GetDaysInMonth(int year, int month) {
-    if (month == 2) {
-        bool leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-        return leap ? 29 : 28;
-    }
-    if (month == 4 || month == 6 || month == 9 || month == 11) return 30;
-    return 31;
+    const std::chrono::year_month_day last = std::chrono::year(year) / month / std::chrono::last;
+    return static_cast<int>(static_cast<unsigned>(last.day()));
 }
-
 int GetDayOfWeek(int year, int month, int day) {
-    if (month < 3) { month += 12; year -= 1; }
-    int k = year % 100;
-    int j = year / 100;
-    int h = (day + 13 * (month + 1) / 5 + k + k / 4 + j / 4 + 5 * j) % 7;
-    return (h + 6) % 7;
+    return static_cast<int>(std::chrono::weekday(std::chrono::sys_days(std::chrono::year(year) / month / day)).c_encoding());
 }
+// How many places its first week leaves empty, when weeks begin on that day.
+int DaysBeforeMonth(int year, int month, int firstWeekday) { return (GetDayOfWeek(year, month, 1) - firstWeekday + 7) % 7; }

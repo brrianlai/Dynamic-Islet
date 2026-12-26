@@ -80,7 +80,7 @@ struct State {
     int64_t nextId = 1;
     int clearings = 0;                  // for undoing the last one
     bool Full() const { return reminders.size() >= kMaxReminders; }   // with those ticked off, as they can come back
-    bool AnyRemoved() const { return std::any_of(reminders.begin(), reminders.end(), [](const Reminder& r) { return r.removed; }); }
+    bool AnyRemoved() const { return std::ranges::any_of(reminders, &Reminder::removed); }
     // The last time one was ticked off. The ticked ones leave together, so no row moves while others are being ticked.
     double LastTick() const {
         double last = 0.0;

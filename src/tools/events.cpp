@@ -83,7 +83,7 @@ SaveReminders ToSave(const State& s) {
 }
 
 Outcome Apply(State& s, ReminderSaved&& e, const ToolTime&) {
-    auto it = std::find_if(s.reminders.begin(), s.reminders.end(), [&](const Reminder& r) { return r.id == e.id; });
+    auto it = std::ranges::find(s.reminders, e.id, &Reminder::id);
     if (it == s.reminders.end()) {
         if (s.Full()) return {};
         it = s.reminders.insert(it, {.id = s.nextId++});
@@ -138,7 +138,7 @@ Outcome Apply(State& s, ReminderTicked&& e, const ToolTime& now) {
 
 // A timer that is up goes in front of the reminders, because it rings until it is stopped.
 void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
-    const auto firstReminder = std::find_if(s.alerts.begin(), s.alerts.end(), [](const ToolAlertItem& a) { return !a.timer; });
+    const auto firstReminder = std::ranges::find_if(s.alerts, [](const ToolAlertItem& a) { return !a.timer; });
     const auto at = alert.timer ? firstReminder : s.alerts.end();
     if (at != s.alerts.begin()) {
         s.alerts.insert(at, std::move(alert));
@@ -161,7 +161,7 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
         s.timer.total = again;
         s.timer.endsAt = now.clock + again;
     }
-    const auto it = std::find_if(s.reminders.begin(), s.reminders.end(), [&](const Reminder& r) { return !a.timer && r.id == a.reminderId; });
+    const auto it = std::ranges::find_if(s.reminders, [&](const Reminder& r) { return !a.timer && r.id == a.reminderId; });
     if (it != s.reminders.end()) {
         if (e.snooze) {
             it->dueUnix = now.unix + e.snoozeMin * 60;
@@ -203,7 +203,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
             due = true;
         }
         if (done) out.effects.push_back(ToSave(s));
-        const bool rings = std::any_of(out.effects.begin(), out.effects.end(), [](const Effect& effect) { return std::holds_alternative<Ring>(effect); });
+        const bool rings = std::ranges::any_of(out.effects, [](const Effect& effect) { return std::holds_alternative<Ring>(effect); });
         if (due && !rings) out.effects.push_back(Ring{.timer = false});   // two at once would cut each other off
     }
     out.changed = !out.effects.empty();

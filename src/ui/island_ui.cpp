@@ -110,7 +110,7 @@ struct Ui {
         if (fadeTarget != rt || fades.size() > 16) { fades.clear(); fadeTarget = rt; }
         const auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
         const uint32_t rgb = byte(c.r) << 16 | byte(c.g) << 8 | byte(c.b);
-        auto it = std::find_if(fades.begin(), fades.end(), [&](const Ramp& f) { return f.rgb == rgb; });
+        auto it = std::ranges::find(fades, rgb, &Ramp::rgb);
         if (it == fades.end()) {
             const D2D1_GRADIENT_STOP stops[2] = {{0.0f, {c.r, c.g, c.b, 1.0f}}, {1.0f, {c.r, c.g, c.b, 0.0f}}};
             Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> ramp;

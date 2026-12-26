@@ -112,8 +112,8 @@ class View {
             if (!st.gpuName.empty()) gpu.name = st.gpuName;
             const bool memory = st.vramUsedGB >= 0 && st.vramTotalGB > 0;
             if (memory) gpu.note = UsedOf(st.vramUsedGB, st.vramTotalGB);
-            if (st.gpuTempC > 0) {
-                const std::wstring warm = std::format(L"{:.0f}°C", st.gpuTempC);
+            if (st.gpuTempC) {
+                const std::wstring warm = std::format(L"{:.0f}°C", *st.gpuTempC);
                 gpu.note += (memory ? L" · " : L"") + warm;
                 if (six) gpu.aside = warm;
             }
@@ -129,8 +129,8 @@ class View {
         float fastest = 0.0f;
         for (const Past& p : st.past) fastest = std::max(fastest, p.diskRate);
         disk.above = std::format(L"Peak {} MB/s", FormatMegabytes(fastest));
-        if (st.diskTempC > -1000) {
-            disk.aside = std::format(L"{}°C", st.diskTempC);
+        if (st.diskTempC) {
+            disk.aside = std::format(L"{}°C", *st.diskTempC);
             disk.above += L" · " + disk.aside;
         }
 

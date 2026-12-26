@@ -49,3 +49,14 @@ bool ReadPower(SYSTEM_POWER_STATUS& s) {
     // @end testing
     return GetSystemPowerStatus(&s) != FALSE;
 }
+
+struct Charge {
+    int percent = 0;
+    bool charging = false;
+};
+// Nothing without a battery, or when Windows doesn't know.
+std::optional<Charge> ChargeOf(const SYSTEM_POWER_STATUS& s) {
+    constexpr BYTE kCharging = 8, kNone = 128;   // unknown is 255, so that has kNone in it
+    if ((s.BatteryFlag & kNone) || s.BatteryLifePercent > 100) return {};
+    return Charge{s.BatteryLifePercent, (s.BatteryFlag & kCharging) != 0};
+}

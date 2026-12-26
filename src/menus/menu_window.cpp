@@ -201,18 +201,18 @@ class MenuWindow {
         try {
             const auto& panels = menu_.Panels();
             std::erase_if(views_, [&](const PanelView& view) {
-                if (std::any_of(panels.begin(), panels.end(), [&](const MenuPanel& p) { return p.id == view.id; })) return false;
+                if (std::ranges::contains(panels, view.id, &MenuPanel::id)) return false;
                 visuals_.root.Children().Remove(view.group);
                 return true;
             });
             int above = 0;   // the id of the panel before
             for (const MenuPanel& panel : panels) {
-                auto it = std::find_if(views_.begin(), views_.end(), [&](const PanelView& v) { return v.id == panel.id; });
+                auto it = std::ranges::find(views_, panel.id, &PanelView::id);
                 if (it == views_.end()) {
                     views_.push_back(MakePanel(panel));
                     it = views_.end() - 1;
                     // A submenu slides out from behind the panel it belongs to.
-                    const auto under = std::find_if(views_.begin(), views_.end(), [&](const PanelView& v) { return v.id == above; });
+                    const auto under = std::ranges::find(views_, above, &PanelView::id);
                     if (under != views_.end()) visuals_.root.Children().InsertBelow(it->group, under->group);
                     else visuals_.root.Children().InsertAtTop(it->group);
                     Come(*it);
@@ -329,7 +329,7 @@ class MenuWindow {
 
     // Again when the labels change.
     void Write(const PanelView& view) {
-        const auto panel = std::find_if(menu_.Panels().begin(), menu_.Panels().end(), [&](const MenuPanel& p) { return p.id == view.id; });
+        const auto panel = std::ranges::find(menu_.Panels(), view.id, &MenuPanel::id);
         if (panel == menu_.Panels().end()) return;
         Compose::Paint(view.words, [&](ID2D1DeviceContext* context) {
             ui_.brush.Reset();   // it belongs to the last surface

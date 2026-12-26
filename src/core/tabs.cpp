@@ -37,7 +37,7 @@ int ActiveTabCount(const Settings& settings) { return static_cast<int>(TabList(s
 
 // -1 when it isn't there.
 int FindTab(const std::vector<Tab>& tabs, Tab tab) {
-    const auto it = std::find(tabs.begin(), tabs.end(), tab);
+    const auto it = std::ranges::find(tabs, tab);
     return it == tabs.end() ? -1 : static_cast<int>(it - tabs.begin());
 }
 // One that has gone (the player, once its app closes) gives way to the clock.

@@ -37,27 +37,32 @@ std::wstring ProcessorName() {
     return ShortHardwareName(name);
 }
 
-// Its LUID as GPU counter instances spell it, plus its name, LUID, and dedicated memory.
-std::wstring FindGpuLuid(const std::wstring& want, std::wstring* name, LUID* luidOut, double* vramGB) {
+struct Gpu {
+    LUID luid = {};
+    std::wstring inCounters;   // the LUID as the names of its counters spell it
+    std::wstring name;
+    double memoryGB = 0.0;     // its own, not shared
+};
+// The one with that in its name, or else the first.
+std::optional<Gpu> FindGpuLike(const std::wstring& want) {
     ComPtr<IDXGIFactory1> factory;
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(factory.GetAddressOf())))) return {};
     const std::wstring wanted = ToLowerCopy(want);
-    std::wstring chosen;
+    std::optional<Gpu> first;
     ComPtr<IDXGIAdapter1> adapter;
     for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); ++i) {
         DXGI_ADAPTER_DESC1 d = {};
         if (FAILED(adapter->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
         const bool match = !wanted.empty() && ToLowerCopy(d.Description).contains(wanted);
-        if (chosen.empty() || match) {
-            chosen = std::format(L"luid_0x{:08X}_0x{:08X}", static_cast<uint32_t>(d.AdapterLuid.HighPart),
-                                 static_cast<uint32_t>(d.AdapterLuid.LowPart));
-            *name = d.Description;
-            *luidOut = d.AdapterLuid;
-            *vramGB = double(d.DedicatedVideoMemory) / (1024.0 * 1024.0 * 1024.0);
-        }
-        if (match) break;
+        if (first && !match) continue;
+        Gpu gpu{.luid = d.AdapterLuid,
+                .inCounters = std::format(L"luid_0x{:08X}_0x{:08X}", static_cast<uint32_t>(d.AdapterLuid.HighPart), static_cast<uint32_t>(d.AdapterLuid.LowPart)),
+                .name = ShortHardwareName(d.Description),
+                .memoryGB = static_cast<double>(d.DedicatedVideoMemory) / (1024.0 * 1024.0 * 1024.0)};
+        if (match) return gpu;
+        first = std::move(gpu);
     }
-    return chosen;
+    return first;
 }
 
 // The GPU's temperature, the way Task Manager gets it (D3DKMTQueryAdapterInfo, KMTQAITYPE_ADAPTERPERFDATA = 62). Not
@@ -94,11 +99,12 @@ struct GpuSensors {
         if (adapter && close) { CloseInfo c = {adapter}; close(&c); }
         adapter = 0;
     }
-    bool Read(PerfData* pd) const {
-        if (!adapter || !query) return false;
-        *pd = {};
-        QueryInfo qi = {adapter, 62, pd, sizeof(*pd)};
-        return query(&qi) == 0;
+    std::optional<float> ReadC() const {
+        if (!adapter || !query) return {};
+        PerfData data = {};
+        QueryInfo qi = {adapter, 62, &data, sizeof(data)};
+        if (query(&qi) != 0 || data.temperature == 0 || data.temperature >= 1500) return {};   // in tenths
+        return static_cast<float>(data.temperature) / 10.0f;
     }
 };
 
@@ -118,18 +124,18 @@ struct DriveThermometer {
         const std::wstring path = std::format(L"\\\\.\\PhysicalDrive{}", dn.DeviceNumber);
         drive.reset(CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
     }
-    int ReadC() const {
-        if (!drive) return -1000;
+    std::optional<int> ReadC() const {
+        if (!drive) return {};
         STORAGE_PROPERTY_QUERY q = {};
         q.PropertyId = StorageDeviceTemperatureProperty;
         q.QueryType = PropertyStandardQuery;
         alignas(8) BYTE buf[512] = {};
         DWORD got = 0;
-        if (!DeviceIoControl(drive.get(), IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof(q), buf, sizeof(buf), &got, nullptr)) return -1000;
+        if (!DeviceIoControl(drive.get(), IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof(q), buf, sizeof(buf), &got, nullptr)) return {};
         const auto* t = reinterpret_cast<const STORAGE_TEMPERATURE_DATA_DESCRIPTOR*>(buf);
-        if (t->InfoCount == 0) return -1000;
+        if (t->InfoCount == 0) return {};
         const int c = t->TemperatureInfo[0].Temperature;
-        return c > -40 && c < 150 ? c : -1000;
+        return c > -40 && c < 150 ? std::optional(c) : std::nullopt;
     }
 };
 
@@ -218,12 +224,10 @@ class Sampler {
     void FindGpu(const std::wstring& wanted) {
         if (wantedGpu_ == wanted) return;
         wantedGpu_ = wanted;
-        LUID luid = {};
-        gpuName_.clear();
-        const std::wstring before = std::exchange(gpu_, FindGpuLuid(wanted, &gpuName_, &luid, &gpuMemory_));
-        gpuName_ = ShortHardwareName(gpuName_);
-        if (gpu_.empty()) sensors_.Unbind();
-        else if (gpu_ != before) sensors_.Bind(luid);
+        const std::wstring before = gpu_ ? gpu_->inCounters : L"";
+        gpu_ = FindGpuLike(wanted);
+        if (!gpu_) sensors_.Unbind();
+        else if (gpu_->inCounters != before) sensors_.Bind(gpu_->luid);
     }
     void ReadProcessor(Readings& r) const {
         r.cpuName = processor_;
@@ -232,23 +236,21 @@ class Sampler {
     }
     // As Task Manager does: the busiest part of the chosen card, over all programs.
     void ReadGpu(Readings& r) {
-        r.gpuName = gpuName_;
-        r.vramTotalGB = gpuMemory_;
-        r.gpu = gpu_.empty() ? -1.0f : 0.0f;
-        r.gpuTempC = -1.0f;
+        r.gpu = gpu_ ? 0.0f : -1.0f;
         r.vramUsedGB = -1.0;
-        if (gpu_.empty()) return;
+        if (!gpu_) return;
+        r.gpuName = gpu_->name;
+        r.vramTotalGB = gpu_->memoryGB;
         std::unordered_map<std::wstring, double> parts;
         counters_.Each(counters_.gpu, [&](std::wstring_view name, double value) {
             const size_t part = name.find(L"_eng_");
-            if (part != name.npos && name.contains(gpu_)) parts[std::wstring(name.substr(part))] += value;
+            if (part != name.npos && name.contains(gpu_->inCounters)) parts[std::wstring(name.substr(part))] += value;
         });
         for (const auto& [part, value] : parts) r.gpu = std::max(r.gpu, Percent(value));
         counters_.Each(counters_.gpuMemory, [&](std::wstring_view name, double value) {
-            if (name.contains(gpu_)) r.vramUsedGB = std::max(0.0, r.vramUsedGB) + value / kGiB;
+            if (name.contains(gpu_->inCounters)) r.vramUsedGB = std::max(0.0, r.vramUsedGB) + value / kGiB;
         });
-        GpuSensors::PerfData data;
-        if (sensors_.Read(&data) && data.temperature > 0 && data.temperature < 1500) r.gpuTempC = static_cast<float>(data.temperature) / 10.0f;
+        r.gpuTempC = sensors_.ReadC();
     }
     void ReadMemory(Readings& r) const {
         MEMORYSTATUSEX memory = {.dwLength = sizeof(memory)};
@@ -280,13 +282,12 @@ class Sampler {
     }
     static void ReadBattery(Readings& r) {
         SYSTEM_POWER_STATUS power = {};
-        constexpr BYTE kCharging = 8, kNone = 128, kUnknown = 255;
-        const bool there = ReadPower(power) && power.BatteryFlag != kUnknown && !(power.BatteryFlag & kNone) && power.BatteryLifePercent <= 100;
+        const std::optional<Charge> charge = ReadPower(power) ? ChargeOf(power) : std::nullopt;
         r.saver = CurrentState()->alerts->battery.saver;
-        r.battery = there ? power.BatteryLifePercent : -1;
-        r.plugged = there && power.ACLineStatus == 1;
-        r.charging = there && (power.BatteryFlag & kCharging) != 0;
-        r.batterySecondsLeft = there && power.BatteryLifeTime != static_cast<DWORD>(-1) ? static_cast<int>(power.BatteryLifeTime) : -1;
+        r.battery = charge ? charge->percent : -1;
+        r.plugged = charge && power.ACLineStatus == 1;
+        r.charging = charge && charge->charging;
+        r.batterySecondsLeft = charge && power.BatteryLifeTime != static_cast<DWORD>(-1) ? static_cast<int>(power.BatteryLifeTime) : -1;
     }
 
     Counters counters_;
@@ -298,8 +299,7 @@ class Sampler {
         return kb;
     }();
     std::optional<std::wstring> wantedGpu_;   // as in the settings; empty until it was looked for
-    std::wstring gpu_, gpuName_;              // its part of the counters' names, and what it is called
-    double gpuMemory_ = 0.0;                  // GB
+    std::optional<Gpu> gpu_;
     GpuSensors sensors_;
     DriveThermometer drive_;
 };

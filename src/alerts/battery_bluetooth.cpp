@@ -42,21 +42,19 @@ void Told(const POWERBROADCAST_SETTING& message) {
 
 void Look(const SYSTEM_POWER_STATUS& s, const Settings& settings) {
     const bool saver = known.energySaver > 0 || s.SystemStatusFlag == 1;
-    const bool none = (s.BatteryFlag & 128) || s.BatteryLifePercent > 100;
-    if (none || s.BatteryFlag != 255) {
-        const Battery is{none ? -1 : s.BatteryLifePercent, s.ACLineStatus == 1, saver};
-        if (std::exchange(known.said, is) != is) PostEvent(BatteryRead{is});
-    }
+    const std::optional<Charge> charge = ChargeOf(s);
+    const int pct = charge ? charge->percent : -1;
+    const Battery is{pct, s.ACLineStatus == 1, saver};
+    if (std::exchange(known.said, is) != is) PostEvent(BatteryRead{is});
     // On since before the island started: nothing new.
     if (std::exchange(known.saver, saver) == 0 && saver && settings.batteryAlerts) {
-        ShowLowPower(none ? -1 : s.BatteryLifePercent);
-        if (!none && s.BatteryLifePercent <= 20) known.lowShown = true;
-        if (!none && s.BatteryLifePercent <= 10) known.criticalShown = true;
+        ShowLowPower(pct);
+        if (charge && pct <= 20) known.lowShown = true;
+        if (charge && pct <= 10) known.criticalShown = true;
     }
-    if (none || s.BatteryFlag == 255) return;
-    const int pct = s.BatteryLifePercent;
+    if (!charge) return;
     const int ac = s.ACLineStatus == 1 ? 1 : 0;
-    const bool charging = (s.BatteryFlag & 8) != 0;
+    const bool charging = charge->charging;
     const bool first = known.percent < 0;
     const int prevAc = known.ac;
     const bool prevCharging = known.charging;

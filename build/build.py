@@ -232,6 +232,7 @@ TESTS = {
     "tests/http_test.cpp": "src/core/settings_load.cpp",
     "tests/settings_test.cpp": "src/core/settings_load.cpp",
     "tests/part_test.cpp": "src/core/part.cpp",
+    "tests/readings_test.cpp": "src/platform/power.cpp",
     "tests/reducer_test.cpp": "src/weather/events.cpp",
     "tests/devices_test.cpp": "src/weather/events.cpp",
     "tests/state_store_test.cpp": "src/core/state_store.cpp",

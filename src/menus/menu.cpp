@@ -77,7 +77,7 @@ class Menu {
 
     // In every row of a menu that has a tick, since the tick can move.
     static float TickRoom(const MenuItems& items) {
-        return std::any_of(items.begin(), items.end(), [](const MenuItem& i) { return i.checked; }) ? kTickW : 0.0f;
+        return std::ranges::any_of(items, &MenuItem::checked) ? kTickW : 0.0f;
     }
 
     struct Spot { int level = -1, row = -1; };   // level -1: beside the menu. row -1: on a panel, but not on anything usable
@@ -302,7 +302,7 @@ class Menu {
         if (withKeys) {
             level_ = level + 1;
             MenuPanel& panel = panels_[static_cast<size_t>(level_)];
-            const auto first = std::find_if(item.sub.begin(), item.sub.end(), [](const MenuItem& i) { return i.Usable(); });
+            const auto first = std::ranges::find_if(item.sub, &MenuItem::Usable);
             panel.hot = first == item.sub.end() ? -1 : static_cast<int>(first - item.sub.begin());
         }
         return {};

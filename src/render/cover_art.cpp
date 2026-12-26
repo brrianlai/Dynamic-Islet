@@ -133,8 +133,7 @@ class CoverArt {
         }
         canvas_.target_->SetTransform(old);
         std::erase_if(coverImages_, [&](const auto& image) {
-            return std::none_of(covers_.Layers().begin(), covers_.Layers().end(),
-                                [&](const CoverStack::Layer& layer) { return layer.id == image.first; });
+            return !std::ranges::contains(covers_.Layers(), image.first, &CoverStack::Layer::id);
         });
     }
 
@@ -197,7 +196,7 @@ class CoverArt {
             if (a >= 0.01f) DrawBadge(it->second, c, r, a);
         }
         std::erase_if(badgeImages_, [&](const auto& image) {
-            return std::none_of(layers.begin(), layers.end(), [&](const CoverStack::Layer& layer) { return layer.id == image.first; });
+            return !std::ranges::contains(layers, image.first, &CoverStack::Layer::id);
         });
     }
     void DrawBadge(BadgeImage& image, D2D1_POINT_2F c, float radius, float alpha) {

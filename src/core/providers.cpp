@@ -54,11 +54,11 @@ std::vector<const ActivityProvider*>& ActivityProviders() {
 }
 ActivityProvider::ActivityProvider(IslandKind k, int p, Place where) : kind(k), priority(p), place(where) {
     auto& all = ActivityProviders();
-    all.insert(std::find_if(all.begin(), all.end(), [p](const ActivityProvider* other) { return other->priority < p; }), this);
+    all.insert(std::ranges::find_if(all, [p](const ActivityProvider* other) { return other->priority < p; }), this);
 }
 const ActivityProvider& ProviderFor(IslandKind kind) {
     const auto& all = ActivityProviders();
-    const auto it = std::find_if(all.begin(), all.end(), [kind](const ActivityProvider* a) { return a->kind == kind; });
+    const auto it = std::ranges::find(all, kind, &ActivityProvider::kind);
     return it != all.end() ? **it : *all.back();
 }
 

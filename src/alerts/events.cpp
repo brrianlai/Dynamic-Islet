@@ -36,7 +36,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
         into = std::move(next);
     };
     if (alerts.held) {   // many can come meanwhile: only the latest of each app is kept
-        const auto same = std::find_if(alerts.toasts.begin(), alerts.toasts.end(), [&](const auto& waiting) { return waiting.app == next.app; });
+        const auto same = std::ranges::find_if(alerts.toasts, [&](const auto& waiting) { return waiting.app == next.app; });
         if (same != alerts.toasts.end()) {
             fold(*same);
             std::rotate(same, same + 1, alerts.toasts.end());

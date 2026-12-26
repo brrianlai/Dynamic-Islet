@@ -10,9 +10,9 @@ struct Readings {
     bool valid = false;               // two samples taken, so the rates mean something
     float cpu = 0, cpuGhz = 0, gpu = -1, mem = 0, disk = 0, net = 0;   // %; gpu -1 = none found
     double memUsedGB = 0, memTotalGB = 0;
-    float gpuTempC = -1;                       // -1 when the driver doesn't report it
+    std::optional<float> gpuTempC;             // not every driver reports it
     double vramUsedGB = -1, vramTotalGB = 0;
-    int diskTempC = -1000;                     // the system drive's sensor; -1000 = none
+    std::optional<int> diskTempC;              // the system drive's
     double diskReadBps = 0, diskWriteBps = 0;  // bytes/s, all drives
     double netDownBps = 0;                     // bytes/s on the busiest adapter
     int battery = -1;                          // %, -1 = no battery (desktop)

@@ -18,7 +18,7 @@ std::vector<std::wstring> AudioDeviceNames(const std::vector<AudioOutput>& devic
     std::vector<std::wstring> names;
     for (const AudioOutput& device : devices) names.push_back(AudioDeviceShortName(device.name));
     const std::vector<std::wstring> all = names;
-    for (size_t i = 0; i < names.size(); ++i) if (std::count(all.begin(), all.end(), all[i]) > 1) names[i] = devices[i].name;
+    for (size_t i = 0; i < names.size(); ++i) if (std::ranges::count(all, all[i]) > 1) names[i] = devices[i].name;
     return names;
 }
 
@@ -27,7 +27,7 @@ struct AudioDevices {
     std::vector<AudioOutput> list;
     Pending<std::wstring> inUse;
     std::wstring Name() const {
-        const auto it = std::find_if(list.begin(), list.end(), [id = inUse.Shown()](const AudioOutput& d) { return d.id == id; });
+        const auto it = std::ranges::find(list, inUse.Shown(), &AudioOutput::id);
         return it == list.end() ? std::wstring() : AudioDeviceNames(list)[static_cast<size_t>(it - list.begin())];
     }
     bool operator==(const AudioDevices&) const = default;

@@ -55,11 +55,10 @@ CoverColors SampleCoverColors(const BitmapPixels& pixels) {
     for (size_t i = 0; i < grid.size(); ++i) if (grid[i].weight > 0) fullest.push_back(i);
     if (fullest.empty()) return {};
     const size_t top = std::min<size_t>(3, fullest.size());
-    std::partial_sort(fullest.begin(), fullest.begin() + top, fullest.end(),
-                      [&](size_t a, size_t b) { return std::pair(grid[b].weight, a) < std::pair(grid[a].weight, b); });
+    std::ranges::partial_sort(fullest, fullest.begin() + top,
+                              [&](size_t a, size_t b) { return std::pair(grid[b].weight, a) < std::pair(grid[a].weight, b); });
     fullest.resize(top);
-    const size_t best = *std::max_element(fullest.begin(), fullest.end(),
-                                          [&](size_t a, size_t b) { return grid[a].Vividness() < grid[b].Vividness(); });
+    const size_t best = *std::ranges::max_element(fullest, {}, [&](size_t i) { return grid[i].Vividness(); });
     const D2D1_COLOR_F first = WithNeighbors(grid, best).Average();
 
     // The second color is another of the three if it is clearly different, or a lighter shade.

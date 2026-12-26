@@ -36,7 +36,7 @@ bool AnAlertIsUp(const Settings& settings) {
     const auto state = CurrentState();
     const double now = NowSeconds();
     const auto& all = ActivityProviders();
-    return std::any_of(all.begin(), all.end(), [&](const ActivityProvider* a) { return a->Passing() && a->Active(*state, settings, now); });
+    return std::ranges::any_of(all, [&](const ActivityProvider* a) { return a->Passing() && a->Active(*state, settings, now); });
 }
 
 // Asked for once, as a menu opens, so its rows stay as they are.

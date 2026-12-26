@@ -177,7 +177,7 @@ void TheComputer() {
     System::Readings r;
     r.valid = Chance(85);
     r.cpu = OneOfThese({0.0f, 100.0f, 33.0f}), r.gpu = OneOfThese({-1.0f, 50.0f}), r.mem = 60, r.disk = OneOfThese({0.0f, 100.0f}), r.net = 4;
-    r.memTotalGB = OneOfThese({0.0, 32.0}), r.memUsedGB = 12, r.gpuTempC = OneOfThese({-1.0f, 70.0f}), r.battery = OneOfThese({-1, 0, 100}), r.batterySecondsLeft = OneOfThese({-1, 0, 90000});
+    r.memTotalGB = OneOfThese({0.0, 32.0}), r.memUsedGB = 12, r.gpuTempC = OneOfThese({std::optional<float>(), std::optional(70.0f)}), r.battery = OneOfThese({-1, 0, 100}), r.batterySecondsLeft = OneOfThese({-1, 0, 90000});
     r.cpuName = Words(), r.gpuName = Words(), r.netDownBps = OneOfThese({0.0, 1e9});
     for (int i = Any(0, 80); i > 0; --i) r.past.push_back({NowSeconds() - i * 0.8, {}, 0.0f});
     PostEvent(System::Sampled{std::move(r)});

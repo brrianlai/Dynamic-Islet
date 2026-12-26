@@ -60,7 +60,7 @@ Outcome Apply(AppState& app, Devices::ToggleClicked&& e, double now) {
 
 Outcome Apply(AppState& app, Devices::SoundDevicePicked&& e, double now) {
     const AudioDevices& before = e.input ? app.audio->inputs : app.audio->outputs;
-    const bool known = std::any_of(before.list.begin(), before.list.end(), [&](const AudioOutput& d) { return d.id == e.id; });
+    const bool known = std::ranges::contains(before.list, e.id, &AudioOutput::id);
     if (!known || before.inUse.Shown() == e.id) return {};
     AudioState& audio = app.audio.Edit();
     (e.input ? audio.inputs : audio.outputs).inUse.Want(e.id, now);

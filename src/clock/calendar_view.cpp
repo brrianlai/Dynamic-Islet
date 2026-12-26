@@ -9,7 +9,7 @@ class CalendarView {
         Name(today, settings);
         IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
         Month month;
-        month.first = (GetDayOfWeek(today.wYear, today.wMonth, 1) - firstDay_ + 7) % 7;
+        month.first = DaysBeforeMonth(today.wYear, today.wMonth, firstDay_);
         month.days = GetDaysInMonth(today.wYear, today.wMonth);
         // Even rows: the month's name, the weekdays, and 4 to 6 weeks. The weekday on the left shares the first one.
         const int weeks = (month.first + month.days + 6) / 7;

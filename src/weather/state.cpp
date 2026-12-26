@@ -38,8 +38,8 @@ struct Snapshot {
     }
     // Leaves out the forecasts for up to `now`, in minutes as they count them.
     void ForgetHoursUntil(int now) {
-        const auto end = std::remove_if(hours.begin(), hours.begin() + hourCount, [now](const Hour& h) { return h.minutes <= now; });
-        hourCount = static_cast<int>(end - hours.begin());
+        const auto gone = std::ranges::remove_if(std::span(hours).first(static_cast<size_t>(hourCount)), [now](const Hour& h) { return h.minutes <= now; });
+        hourCount -= static_cast<int>(gone.size());
     }
     float Shown(bool feels) const { return feels && feelsLike == feelsLike ? feelsLike : temperature; }
 };
@@ -140,7 +140,7 @@ std::vector<int> ParseTabs(std::wstring_view text) {
     std::vector<int> tabs;
     for (const std::wstring& word : WordsIn(text)) {
         for (int i = 0; i < kModes; ++i) {
-            if (word == kModeNames[i].setting && std::find(tabs.begin(), tabs.end(), i) == tabs.end()) tabs.push_back(i);
+            if (word == kModeNames[i].setting && !std::ranges::contains(tabs, i)) tabs.push_back(i);
         }
     }
     if (tabs.empty()) for (int i = 0; i < kModes; ++i) tabs.push_back(i);

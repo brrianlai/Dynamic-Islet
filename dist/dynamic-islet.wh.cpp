@@ -1014,25 +1014,18 @@ bool SameDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
 bool EarlierDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
 	return std::tie(a.wYear, a.wMonth, a.wDay) < std::tie(b.wYear, b.wMonth, b.wDay);
 }
-// 0 = Sunday.
+// 0 = Sunday, here and below.
 bool IsWeekend(int weekday) { return weekday == 0 || weekday == 6; }
 
 int GetDaysInMonth(int year, int month) {
-	if (month == 2) {
-		bool leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
-		return leap ? 29 : 28;
-	}
-	if (month == 4 || month == 6 || month == 9 || month == 11) return 30;
-	return 31;
+	const std::chrono::year_month_day last = std::chrono::year(year) / month / std::chrono::last;
+	return static_cast<int>(static_cast<unsigned>(last.day()));
 }
-
 int GetDayOfWeek(int year, int month, int day) {
-	if (month < 3) { month += 12; year -= 1; }
-	int k = year % 100;
-	int j = year / 100;
-	int h = (day + 13 * (month + 1) / 5 + k + k / 4 + j / 4 + 5 * j) % 7;
-	return (h + 6) % 7;
+	return static_cast<int>(std::chrono::weekday(std::chrono::sys_days(std::chrono::year(year) / month / day)).c_encoding());
 }
+// How many places its first week leaves empty, when weeks begin on that day.
+int DaysBeforeMonth(int year, int month, int firstWeekday) { return (GetDayOfWeek(year, month, 1) - firstWeekday + 7) % 7; }
 // @source src/util/words.cpp
 // From a list typed into a setting, in lower case. Commas, semicolons, and spaces all separate them.
 std::vector<std::wstring> WordsIn(std::wstring_view text) {
@@ -1887,7 +1880,7 @@ struct Ui {
 		if (fadeTarget != rt || fades.size() > 16) { fades.clear(); fadeTarget = rt; }
 		const auto byte = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
 		const uint32_t rgb = byte(c.r) << 16 | byte(c.g) << 8 | byte(c.b);
-		auto it = std::find_if(fades.begin(), fades.end(), [&](const Ramp& f) { return f.rgb == rgb; });
+		auto it = std::ranges::find(fades, rgb, &Ramp::rgb);
 		if (it == fades.end()) {
 			const D2D1_GRADIENT_STOP stops[2] = {{0.0f, {c.r, c.g, c.b, 1.0f}}, {1.0f, {c.r, c.g, c.b, 0.0f}}};
 			Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> ramp;
@@ -2995,7 +2988,7 @@ std::vector<std::wstring> AudioDeviceNames(const std::vector<AudioOutput>& devic
 	std::vector<std::wstring> names;
 	for (const AudioOutput& device : devices) names.push_back(AudioDeviceShortName(device.name));
 	const std::vector<std::wstring> all = names;
-	for (size_t i = 0; i < names.size(); ++i) if (std::count(all.begin(), all.end(), all[i]) > 1) names[i] = devices[i].name;
+	for (size_t i = 0; i < names.size(); ++i) if (std::ranges::count(all, all[i]) > 1) names[i] = devices[i].name;
 	return names;
 }
 
@@ -3004,7 +2997,7 @@ struct AudioDevices {
 	std::vector<AudioOutput> list;
 	Pending<std::wstring> inUse;
 	std::wstring Name() const {
-		const auto it = std::find_if(list.begin(), list.end(), [id = inUse.Shown()](const AudioOutput& d) { return d.id == id; });
+		const auto it = std::ranges::find(list, inUse.Shown(), &AudioOutput::id);
 		return it == list.end() ? std::wstring() : AudioDeviceNames(list)[static_cast<size_t>(it - list.begin())];
 	}
 	bool operator==(const AudioDevices&) const = default;
@@ -3414,9 +3407,9 @@ struct Readings {
 	bool valid = false;               // two samples taken, so the rates mean something
 	float cpu = 0, cpuGhz = 0, gpu = -1, mem = 0, disk = 0, net = 0;   // %; gpu -1 = none found
 	double memUsedGB = 0, memTotalGB = 0;
-	float gpuTempC = -1;                       // -1 when the driver doesn't report it
+	std::optional<float> gpuTempC;             // not every driver reports it
 	double vramUsedGB = -1, vramTotalGB = 0;
-	int diskTempC = -1000;                     // the system drive's sensor; -1000 = none
+	std::optional<int> diskTempC;              // the system drive's
 	double diskReadBps = 0, diskWriteBps = 0;  // bytes/s, all drives
 	double netDownBps = 0;                     // bytes/s on the busiest adapter
 	int battery = -1;                          // %, -1 = no battery (desktop)
@@ -3518,7 +3511,7 @@ struct State {
 	int64_t nextId = 1;
 	int clearings = 0;                  // for undoing the last one
 	bool Full() const { return reminders.size() >= kMaxReminders; }   // with those ticked off, as they can come back
-	bool AnyRemoved() const { return std::any_of(reminders.begin(), reminders.end(), [](const Reminder& r) { return r.removed; }); }
+	bool AnyRemoved() const { return std::ranges::any_of(reminders, &Reminder::removed); }
 	// The last time one was ticked off. The ticked ones leave together, so no row moves while others are being ticked.
 	double LastTick() const {
 		double last = 0.0;
@@ -3596,8 +3589,8 @@ struct Snapshot {
 	}
 	// Leaves out the forecasts for up to `now`, in minutes as they count them.
 	void ForgetHoursUntil(int now) {
-		const auto end = std::remove_if(hours.begin(), hours.begin() + hourCount, [now](const Hour& h) { return h.minutes <= now; });
-		hourCount = static_cast<int>(end - hours.begin());
+		const auto gone = std::ranges::remove_if(std::span(hours).first(static_cast<size_t>(hourCount)), [now](const Hour& h) { return h.minutes <= now; });
+		hourCount -= static_cast<int>(gone.size());
 	}
 	float Shown(bool feels) const { return feels && feelsLike == feelsLike ? feelsLike : temperature; }
 };
@@ -3698,7 +3691,7 @@ std::vector<int> ParseTabs(std::wstring_view text) {
 	std::vector<int> tabs;
 	for (const std::wstring& word : WordsIn(text)) {
 		for (int i = 0; i < kModes; ++i) {
-			if (word == kModeNames[i].setting && std::find(tabs.begin(), tabs.end(), i) == tabs.end()) tabs.push_back(i);
+			if (word == kModeNames[i].setting && !std::ranges::contains(tabs, i)) tabs.push_back(i);
 		}
 	}
 	if (tabs.empty()) for (int i = 0; i < kModes; ++i) tabs.push_back(i);
@@ -3792,7 +3785,7 @@ namespace Weather {
 int ShownMode(const Settings& settings) {
 	const std::vector<int>& tabs = settings.weatherTabs;
 	const int at = mode;
-	return std::find(tabs.begin(), tabs.end(), at) != tabs.end() ? at : tabs.front();
+	return std::ranges::contains(tabs, at) ? at : tabs.front();
 }
 }
 
@@ -4194,7 +4187,7 @@ class Menu {
 
 	// In every row of a menu that has a tick, since the tick can move.
 	static float TickRoom(const MenuItems& items) {
-		return std::any_of(items.begin(), items.end(), [](const MenuItem& i) { return i.checked; }) ? kTickW : 0.0f;
+		return std::ranges::any_of(items, &MenuItem::checked) ? kTickW : 0.0f;
 	}
 
 	struct Spot { int level = -1, row = -1; };   // level -1: beside the menu. row -1: on a panel, but not on anything usable
@@ -4419,7 +4412,7 @@ class Menu {
 		if (withKeys) {
 			level_ = level + 1;
 			MenuPanel& panel = panels_[static_cast<size_t>(level_)];
-			const auto first = std::find_if(item.sub.begin(), item.sub.end(), [](const MenuItem& i) { return i.Usable(); });
+			const auto first = std::ranges::find_if(item.sub, &MenuItem::Usable);
 			panel.hot = first == item.sub.end() ? -1 : static_cast<int>(first - item.sub.begin());
 		}
 		return {};
@@ -4730,7 +4723,7 @@ Outcome Apply(AppState& app, Devices::ToggleClicked&& e, double now) {
 
 Outcome Apply(AppState& app, Devices::SoundDevicePicked&& e, double now) {
 	const AudioDevices& before = e.input ? app.audio->inputs : app.audio->outputs;
-	const bool known = std::any_of(before.list.begin(), before.list.end(), [&](const AudioOutput& d) { return d.id == e.id; });
+	const bool known = std::ranges::contains(before.list, e.id, &AudioOutput::id);
 	if (!known || before.inUse.Shown() == e.id) return {};
 	AudioState& audio = app.audio.Edit();
 	(e.input ? audio.inputs : audio.outputs).inUse.Want(e.id, now);
@@ -4809,7 +4802,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		into = std::move(next);
 	};
 	if (alerts.held) {   // many can come meanwhile: only the latest of each app is kept
-		const auto same = std::find_if(alerts.toasts.begin(), alerts.toasts.end(), [&](const auto& waiting) { return waiting.app == next.app; });
+		const auto same = std::ranges::find_if(alerts.toasts, [&](const auto& waiting) { return waiting.app == next.app; });
 		if (same != alerts.toasts.end()) {
 			fold(*same);
 			std::rotate(same, same + 1, alerts.toasts.end());
@@ -5335,7 +5328,7 @@ SaveReminders ToSave(const State& s) {
 }
 
 Outcome Apply(State& s, ReminderSaved&& e, const ToolTime&) {
-	auto it = std::find_if(s.reminders.begin(), s.reminders.end(), [&](const Reminder& r) { return r.id == e.id; });
+	auto it = std::ranges::find(s.reminders, e.id, &Reminder::id);
 	if (it == s.reminders.end()) {
 		if (s.Full()) return {};
 		it = s.reminders.insert(it, {.id = s.nextId++});
@@ -5390,7 +5383,7 @@ Outcome Apply(State& s, ReminderTicked&& e, const ToolTime& now) {
 
 // A timer that is up goes in front of the reminders, because it rings until it is stopped.
 void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
-	const auto firstReminder = std::find_if(s.alerts.begin(), s.alerts.end(), [](const ToolAlertItem& a) { return !a.timer; });
+	const auto firstReminder = std::ranges::find_if(s.alerts, [](const ToolAlertItem& a) { return !a.timer; });
 	const auto at = alert.timer ? firstReminder : s.alerts.end();
 	if (at != s.alerts.begin()) {
 		s.alerts.insert(at, std::move(alert));
@@ -5413,7 +5406,7 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
 		s.timer.total = again;
 		s.timer.endsAt = now.clock + again;
 	}
-	const auto it = std::find_if(s.reminders.begin(), s.reminders.end(), [&](const Reminder& r) { return !a.timer && r.id == a.reminderId; });
+	const auto it = std::ranges::find_if(s.reminders, [&](const Reminder& r) { return !a.timer && r.id == a.reminderId; });
 	if (it != s.reminders.end()) {
 		if (e.snooze) {
 			it->dueUnix = now.unix + e.snoozeMin * 60;
@@ -5448,7 +5441,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 			due = true;
 		}
 		if (done) out.effects.push_back(ToSave(s));
-		const bool rings = std::any_of(out.effects.begin(), out.effects.end(), [](const Effect& effect) { return std::holds_alternative<Ring>(effect); });
+		const bool rings = std::ranges::any_of(out.effects, [](const Effect& effect) { return std::holds_alternative<Ring>(effect); });
 		if (due && !rings) out.effects.push_back(Ring{.timer = false});   // two at once would cut each other off
 	}
 	out.changed = !out.effects.empty();
@@ -5795,12 +5788,7 @@ int64_t LyricsPositionMs(const AppState& state) {
 
 // -1 before the first line.
 int LyricLineAt(const LyricsLines& lines, int64_t posMs) {
-	int lo = 0, hi = static_cast<int>(lines.size());
-	while (lo < hi) {
-		const int mid = (lo + hi) / 2;
-		if (lines[mid].timeMs <= posMs) lo = mid + 1; else hi = mid;
-	}
-	return lo - 1;
+	return static_cast<int>(std::ranges::upper_bound(lines.vec(), posMs, {}, &LyricsLine::timeMs) - lines.vec().begin()) - 1;
 }
 
 // For the song that is playing, not for the one before it.
@@ -5836,7 +5824,7 @@ class SourcePicker {
 	// calls current; it counts as the newest when several start at once.
 	void Observe(const std::vector<std::pair<std::wstring, bool>>& live, const std::wstring& current, double now) {
 		std::erase_if(sources_, [&](const Source& s) {
-			return std::none_of(live.begin(), live.end(), [&](const auto& l) { return l.first == s.aumid; });
+			return std::ranges::none_of(live, [&](const auto& l) { return l.first == s.aumid; });
 		});
 		Source* startedCurrent = nullptr;
 		sources_.reserve(sources_.size() + live.size());   // startedCurrent points into it
@@ -5880,7 +5868,7 @@ class SourcePicker {
 
    private:
 	Source* Find(const std::wstring& aumid) {
-		const auto it = std::find_if(sources_.begin(), sources_.end(), [&](const Source& s) { return s.aumid == aumid; });
+		const auto it = std::ranges::find(sources_, aumid, &Source::aumid);
 		return it == sources_.end() ? nullptr : &*it;
 	}
 	std::wstring Show(const std::wstring& aumid) {
@@ -6111,11 +6099,11 @@ std::vector<const ActivityProvider*>& ActivityProviders() {
 }
 ActivityProvider::ActivityProvider(IslandKind k, int p, Place where) : kind(k), priority(p), place(where) {
 	auto& all = ActivityProviders();
-	all.insert(std::find_if(all.begin(), all.end(), [p](const ActivityProvider* other) { return other->priority < p; }), this);
+	all.insert(std::ranges::find_if(all, [p](const ActivityProvider* other) { return other->priority < p; }), this);
 }
 const ActivityProvider& ProviderFor(IslandKind kind) {
 	const auto& all = ActivityProviders();
-	const auto it = std::find_if(all.begin(), all.end(), [kind](const ActivityProvider* a) { return a->kind == kind; });
+	const auto it = std::ranges::find(all, kind, &ActivityProvider::kind);
 	return it != all.end() ? **it : *all.back();
 }
 
@@ -6512,7 +6500,7 @@ int ActiveTabCount(const Settings& settings) { return static_cast<int>(TabList(s
 
 // -1 when it isn't there.
 int FindTab(const std::vector<Tab>& tabs, Tab tab) {
-	const auto it = std::find(tabs.begin(), tabs.end(), tab);
+	const auto it = std::ranges::find(tabs, tab);
 	return it == tabs.end() ? -1 : static_cast<int>(it - tabs.begin());
 }
 // One that has gone (the player, once its app closes) gives way to the clock.
@@ -7214,6 +7202,17 @@ bool ShouldSuppressForForeground(HWND island) {
 
 bool ReadPower(SYSTEM_POWER_STATUS& s) {
 	return GetSystemPowerStatus(&s) != FALSE;
+}
+
+struct Charge {
+	int percent = 0;
+	bool charging = false;
+};
+// Nothing without a battery, or when Windows doesn't know.
+std::optional<Charge> ChargeOf(const SYSTEM_POWER_STATUS& s) {
+	constexpr BYTE kCharging = 8, kNone = 128;   // unknown is 255, so that has kNone in it
+	if ((s.BatteryFlag & kNone) || s.BatteryLifePercent > 100) return {};
+	return Charge{s.BatteryLifePercent, (s.BatteryFlag & kCharging) != 0};
 }
 // @source generated/read_settings.cpp
 // Made by build/settings.py from mod/settings.yaml.
@@ -7957,11 +7956,10 @@ CoverColors SampleCoverColors(const BitmapPixels& pixels) {
 	for (size_t i = 0; i < grid.size(); ++i) if (grid[i].weight > 0) fullest.push_back(i);
 	if (fullest.empty()) return {};
 	const size_t top = std::min<size_t>(3, fullest.size());
-	std::partial_sort(fullest.begin(), fullest.begin() + top, fullest.end(),
-					  [&](size_t a, size_t b) { return std::pair(grid[b].weight, a) < std::pair(grid[a].weight, b); });
+	std::ranges::partial_sort(fullest, fullest.begin() + top,
+							  [&](size_t a, size_t b) { return std::pair(grid[b].weight, a) < std::pair(grid[a].weight, b); });
 	fullest.resize(top);
-	const size_t best = *std::max_element(fullest.begin(), fullest.end(),
-										  [&](size_t a, size_t b) { return grid[a].Vividness() < grid[b].Vividness(); });
+	const size_t best = *std::ranges::max_element(fullest, {}, [&](size_t i) { return grid[i].Vividness(); });
 	const D2D1_COLOR_F first = WithNeighbors(grid, best).Average();
 
 	// The second color is another of the three if it is clearly different, or a lighter shade.
@@ -11106,7 +11104,7 @@ Task<> ReadAll() {
 				const auto found = co_await Answered(Enumeration::DeviceInformation::FindAllAsync(sel));
 				if (found) for (const auto& d : found) {
 					std::wstring n(d.Name());
-					if (!n.empty() && std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
+					if (!n.empty() && !std::ranges::contains(names, n)) names.push_back(n);
 				}
 			}
 			if (!names.empty()) btName = names.size() == 1 ? names[0] : std::format(L"{} +{}", names[0], names.size() - 1);
@@ -11503,7 +11501,7 @@ bool AnAlertIsUp(const Settings& settings) {
 	const auto state = CurrentState();
 	const double now = NowSeconds();
 	const auto& all = ActivityProviders();
-	return std::any_of(all.begin(), all.end(), [&](const ActivityProvider* a) { return a->Passing() && a->Active(*state, settings, now); });
+	return std::ranges::any_of(all, [&](const ActivityProvider* a) { return a->Passing() && a->Active(*state, settings, now); });
 }
 
 // Asked for once, as a menu opens, so its rows stay as they are.
@@ -13522,8 +13520,7 @@ class CoverArt {
 		}
 		canvas_.target_->SetTransform(old);
 		std::erase_if(coverImages_, [&](const auto& image) {
-			return std::none_of(covers_.Layers().begin(), covers_.Layers().end(),
-								[&](const CoverStack::Layer& layer) { return layer.id == image.first; });
+			return !std::ranges::contains(covers_.Layers(), image.first, &CoverStack::Layer::id);
 		});
 	}
 
@@ -13586,7 +13583,7 @@ class CoverArt {
 			if (a >= 0.01f) DrawBadge(it->second, c, r, a);
 		}
 		std::erase_if(badgeImages_, [&](const auto& image) {
-			return std::none_of(layers.begin(), layers.end(), [&](const CoverStack::Layer& layer) { return layer.id == image.first; });
+			return !std::ranges::contains(layers, image.first, &CoverStack::Layer::id);
 		});
 	}
 	void DrawBadge(BadgeImage& image, D2D1_POINT_2F c, float radius, float alpha) {
@@ -14347,7 +14344,7 @@ class CalendarView {
 		Name(today, settings);
 		IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
 		Month month;
-		month.first = (GetDayOfWeek(today.wYear, today.wMonth, 1) - firstDay_ + 7) % 7;
+		month.first = DaysBeforeMonth(today.wYear, today.wMonth, firstDay_);
 		month.days = GetDaysInMonth(today.wYear, today.wMonth);
 		// Even rows: the month's name, the weekdays, and 4 to 6 weeks. The weekday on the left shares the first one.
 		const int weeks = (month.first + month.days + 6) / 7;
@@ -14942,20 +14939,19 @@ class View {
 			return d;
 		}
 		d.unit = settings.weatherFahrenheit ? L"in" : L"mm";
-		const auto most = std::max_element(w.hours.begin(), w.hours.begin() + w.hourCount, [](const auto& a, const auto& b) {
-			return std::pair{a.precipMm, std::max(a.chanceRain, a.chanceSnow)} < std::pair{b.precipMm, std::max(b.chanceRain, b.chanceSnow)};
-		});
-		const std::wstring what = most->chanceSnow > most->chanceRain ? L"Snow" : L"Rain";
+		const auto hours = std::span(w.hours).first(static_cast<size_t>(w.hourCount));
+		const Snapshot::Hour& most = *std::ranges::max_element(hours, {}, [](const Snapshot::Hour& h) { return std::pair{h.precipMm, std::max(h.chanceRain, h.chanceSnow)}; });
+		const std::wstring what = most.chanceSnow > most.chanceRain ? L"Snow" : L"Rain";
 		if (total > 0) {
 			bool alike = false, wet = false;   // another hour has about as much
 			int spells = 0;
-			for (auto h = w.hours.begin(); h != w.hours.begin() + w.hourCount; ++h) {
-				alike |= h != most && most->precipMm < 1.25 * h->precipMm + 0.05;
-				const bool was = std::exchange(wet, h->precipMm > 0.05);
+			for (const Snapshot::Hour& h : hours) {
+				alike |= &h != &most && most.precipMm < 1.25 * h.precipMm + 0.05;
+				const bool was = std::exchange(wet, h.precipMm > 0.05);
 				spells += wet && !was;
 			}
-			d.note = !alike ? what + L" heaviest at " + HourLabel(most->minutes, settings) : spells > 1 ? what + L" at times" : L"Steady " + ToLowerCopy(what);
-		} else d.note = std::max(most->chanceRain, most->chanceSnow) < 20 ? L"None expected" : what + L" possible";
+			d.note = !alike ? what + L" heaviest at " + HourLabel(most.minutes, settings) : spells > 1 ? what + L" at times" : L"Steady " + ToLowerCopy(what);
+		} else d.note = std::max(most.chanceRain, most.chanceSnow) < 20 ? L"None expected" : what + L" possible";
 		return d;
 	}
 
@@ -15071,8 +15067,7 @@ class View {
 					v.hours.push_back(ev);
 				}
 			}
-			std::stable_sort(v.hours.begin(), v.hours.end(),
-							 [](const HourView& a, const HourView& b) { return a.minutes < b.minutes; });
+			std::ranges::stable_sort(v.hours, {}, &HourView::minutes);
 		}
 
 		return v;
@@ -15129,7 +15124,7 @@ class View {
 		Chrome chrome;
 		chrome.mode = wxMode_;
 		chrome.tabs = settings.weatherTabs;
-		const float at = static_cast<float>(std::find(chrome.tabs.begin(), chrome.tabs.end(), chosen) - chrome.tabs.begin());
+		const float at = static_cast<float>(std::ranges::find(chrome.tabs, chosen) - chrome.tabs.begin());
 		chrome.prevMode = wxPrev_;
 		chrome.turn = wxTurn_;
 		chrome.figureFrom = wxFigureFrom_;
@@ -17130,27 +17125,32 @@ std::wstring ProcessorName() {
 	return ShortHardwareName(name);
 }
 
-// Its LUID as GPU counter instances spell it, plus its name, LUID, and dedicated memory.
-std::wstring FindGpuLuid(const std::wstring& want, std::wstring* name, LUID* luidOut, double* vramGB) {
+struct Gpu {
+	LUID luid = {};
+	std::wstring inCounters;   // the LUID as the names of its counters spell it
+	std::wstring name;
+	double memoryGB = 0.0;     // its own, not shared
+};
+// The one with that in its name, or else the first.
+std::optional<Gpu> FindGpuLike(const std::wstring& want) {
 	ComPtr<IDXGIFactory1> factory;
 	if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(factory.GetAddressOf())))) return {};
 	const std::wstring wanted = ToLowerCopy(want);
-	std::wstring chosen;
+	std::optional<Gpu> first;
 	ComPtr<IDXGIAdapter1> adapter;
 	for (UINT i = 0; SUCCEEDED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf())); ++i) {
 		DXGI_ADAPTER_DESC1 d = {};
 		if (FAILED(adapter->GetDesc1(&d)) || (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
 		const bool match = !wanted.empty() && ToLowerCopy(d.Description).contains(wanted);
-		if (chosen.empty() || match) {
-			chosen = std::format(L"luid_0x{:08X}_0x{:08X}", static_cast<uint32_t>(d.AdapterLuid.HighPart),
-								 static_cast<uint32_t>(d.AdapterLuid.LowPart));
-			*name = d.Description;
-			*luidOut = d.AdapterLuid;
-			*vramGB = double(d.DedicatedVideoMemory) / (1024.0 * 1024.0 * 1024.0);
-		}
-		if (match) break;
+		if (first && !match) continue;
+		Gpu gpu{.luid = d.AdapterLuid,
+				.inCounters = std::format(L"luid_0x{:08X}_0x{:08X}", static_cast<uint32_t>(d.AdapterLuid.HighPart), static_cast<uint32_t>(d.AdapterLuid.LowPart)),
+				.name = ShortHardwareName(d.Description),
+				.memoryGB = static_cast<double>(d.DedicatedVideoMemory) / (1024.0 * 1024.0 * 1024.0)};
+		if (match) return gpu;
+		first = std::move(gpu);
 	}
-	return chosen;
+	return first;
 }
 
 // The GPU's temperature, the way Task Manager gets it (D3DKMTQueryAdapterInfo, KMTQAITYPE_ADAPTERPERFDATA = 62). Not
@@ -17187,11 +17187,12 @@ struct GpuSensors {
 		if (adapter && close) { CloseInfo c = {adapter}; close(&c); }
 		adapter = 0;
 	}
-	bool Read(PerfData* pd) const {
-		if (!adapter || !query) return false;
-		*pd = {};
-		QueryInfo qi = {adapter, 62, pd, sizeof(*pd)};
-		return query(&qi) == 0;
+	std::optional<float> ReadC() const {
+		if (!adapter || !query) return {};
+		PerfData data = {};
+		QueryInfo qi = {adapter, 62, &data, sizeof(data)};
+		if (query(&qi) != 0 || data.temperature == 0 || data.temperature >= 1500) return {};   // in tenths
+		return static_cast<float>(data.temperature) / 10.0f;
 	}
 };
 
@@ -17211,18 +17212,18 @@ struct DriveThermometer {
 		const std::wstring path = std::format(L"\\\\.\\PhysicalDrive{}", dn.DeviceNumber);
 		drive.reset(CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
 	}
-	int ReadC() const {
-		if (!drive) return -1000;
+	std::optional<int> ReadC() const {
+		if (!drive) return {};
 		STORAGE_PROPERTY_QUERY q = {};
 		q.PropertyId = StorageDeviceTemperatureProperty;
 		q.QueryType = PropertyStandardQuery;
 		alignas(8) BYTE buf[512] = {};
 		DWORD got = 0;
-		if (!DeviceIoControl(drive.get(), IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof(q), buf, sizeof(buf), &got, nullptr)) return -1000;
+		if (!DeviceIoControl(drive.get(), IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof(q), buf, sizeof(buf), &got, nullptr)) return {};
 		const auto* t = reinterpret_cast<const STORAGE_TEMPERATURE_DATA_DESCRIPTOR*>(buf);
-		if (t->InfoCount == 0) return -1000;
+		if (t->InfoCount == 0) return {};
 		const int c = t->TemperatureInfo[0].Temperature;
-		return c > -40 && c < 150 ? c : -1000;
+		return c > -40 && c < 150 ? std::optional(c) : std::nullopt;
 	}
 };
 
@@ -17311,12 +17312,10 @@ class Sampler {
 	void FindGpu(const std::wstring& wanted) {
 		if (wantedGpu_ == wanted) return;
 		wantedGpu_ = wanted;
-		LUID luid = {};
-		gpuName_.clear();
-		const std::wstring before = std::exchange(gpu_, FindGpuLuid(wanted, &gpuName_, &luid, &gpuMemory_));
-		gpuName_ = ShortHardwareName(gpuName_);
-		if (gpu_.empty()) sensors_.Unbind();
-		else if (gpu_ != before) sensors_.Bind(luid);
+		const std::wstring before = gpu_ ? gpu_->inCounters : L"";
+		gpu_ = FindGpuLike(wanted);
+		if (!gpu_) sensors_.Unbind();
+		else if (gpu_->inCounters != before) sensors_.Bind(gpu_->luid);
 	}
 	void ReadProcessor(Readings& r) const {
 		r.cpuName = processor_;
@@ -17325,23 +17324,21 @@ class Sampler {
 	}
 	// As Task Manager does: the busiest part of the chosen card, over all programs.
 	void ReadGpu(Readings& r) {
-		r.gpuName = gpuName_;
-		r.vramTotalGB = gpuMemory_;
-		r.gpu = gpu_.empty() ? -1.0f : 0.0f;
-		r.gpuTempC = -1.0f;
+		r.gpu = gpu_ ? 0.0f : -1.0f;
 		r.vramUsedGB = -1.0;
-		if (gpu_.empty()) return;
+		if (!gpu_) return;
+		r.gpuName = gpu_->name;
+		r.vramTotalGB = gpu_->memoryGB;
 		std::unordered_map<std::wstring, double> parts;
 		counters_.Each(counters_.gpu, [&](std::wstring_view name, double value) {
 			const size_t part = name.find(L"_eng_");
-			if (part != name.npos && name.contains(gpu_)) parts[std::wstring(name.substr(part))] += value;
+			if (part != name.npos && name.contains(gpu_->inCounters)) parts[std::wstring(name.substr(part))] += value;
 		});
 		for (const auto& [part, value] : parts) r.gpu = std::max(r.gpu, Percent(value));
 		counters_.Each(counters_.gpuMemory, [&](std::wstring_view name, double value) {
-			if (name.contains(gpu_)) r.vramUsedGB = std::max(0.0, r.vramUsedGB) + value / kGiB;
+			if (name.contains(gpu_->inCounters)) r.vramUsedGB = std::max(0.0, r.vramUsedGB) + value / kGiB;
 		});
-		GpuSensors::PerfData data;
-		if (sensors_.Read(&data) && data.temperature > 0 && data.temperature < 1500) r.gpuTempC = static_cast<float>(data.temperature) / 10.0f;
+		r.gpuTempC = sensors_.ReadC();
 	}
 	void ReadMemory(Readings& r) const {
 		MEMORYSTATUSEX memory = {.dwLength = sizeof(memory)};
@@ -17373,13 +17370,12 @@ class Sampler {
 	}
 	static void ReadBattery(Readings& r) {
 		SYSTEM_POWER_STATUS power = {};
-		constexpr BYTE kCharging = 8, kNone = 128, kUnknown = 255;
-		const bool there = ReadPower(power) && power.BatteryFlag != kUnknown && !(power.BatteryFlag & kNone) && power.BatteryLifePercent <= 100;
+		const std::optional<Charge> charge = ReadPower(power) ? ChargeOf(power) : std::nullopt;
 		r.saver = CurrentState()->alerts->battery.saver;
-		r.battery = there ? power.BatteryLifePercent : -1;
-		r.plugged = there && power.ACLineStatus == 1;
-		r.charging = there && (power.BatteryFlag & kCharging) != 0;
-		r.batterySecondsLeft = there && power.BatteryLifeTime != static_cast<DWORD>(-1) ? static_cast<int>(power.BatteryLifeTime) : -1;
+		r.battery = charge ? charge->percent : -1;
+		r.plugged = charge && power.ACLineStatus == 1;
+		r.charging = charge && charge->charging;
+		r.batterySecondsLeft = charge && power.BatteryLifeTime != static_cast<DWORD>(-1) ? static_cast<int>(power.BatteryLifeTime) : -1;
 	}
 
 	Counters counters_;
@@ -17391,8 +17387,7 @@ class Sampler {
 		return kb;
 	}();
 	std::optional<std::wstring> wantedGpu_;   // as in the settings; empty until it was looked for
-	std::wstring gpu_, gpuName_;              // its part of the counters' names, and what it is called
-	double gpuMemory_ = 0.0;                  // GB
+	std::optional<Gpu> gpu_;
 	GpuSensors sensors_;
 	DriveThermometer drive_;
 };
@@ -17550,8 +17545,8 @@ class View {
 			if (!st.gpuName.empty()) gpu.name = st.gpuName;
 			const bool memory = st.vramUsedGB >= 0 && st.vramTotalGB > 0;
 			if (memory) gpu.note = UsedOf(st.vramUsedGB, st.vramTotalGB);
-			if (st.gpuTempC > 0) {
-				const std::wstring warm = std::format(L"{:.0f}°C", st.gpuTempC);
+			if (st.gpuTempC) {
+				const std::wstring warm = std::format(L"{:.0f}°C", *st.gpuTempC);
 				gpu.note += (memory ? L" · " : L"") + warm;
 				if (six) gpu.aside = warm;
 			}
@@ -17567,8 +17562,8 @@ class View {
 		float fastest = 0.0f;
 		for (const Past& p : st.past) fastest = std::max(fastest, p.diskRate);
 		disk.above = std::format(L"Peak {} MB/s", FormatMegabytes(fastest));
-		if (st.diskTempC > -1000) {
-			disk.aside = std::format(L"{}°C", st.diskTempC);
+		if (st.diskTempC) {
+			disk.aside = std::format(L"{}°C", *st.diskTempC);
 			disk.above += L" · " + disk.aside;
 		}
 
@@ -18444,21 +18439,19 @@ void Told(const POWERBROADCAST_SETTING& message) {
 
 void Look(const SYSTEM_POWER_STATUS& s, const Settings& settings) {
 	const bool saver = known.energySaver > 0 || s.SystemStatusFlag == 1;
-	const bool none = (s.BatteryFlag & 128) || s.BatteryLifePercent > 100;
-	if (none || s.BatteryFlag != 255) {
-		const Battery is{none ? -1 : s.BatteryLifePercent, s.ACLineStatus == 1, saver};
-		if (std::exchange(known.said, is) != is) PostEvent(BatteryRead{is});
-	}
+	const std::optional<Charge> charge = ChargeOf(s);
+	const int pct = charge ? charge->percent : -1;
+	const Battery is{pct, s.ACLineStatus == 1, saver};
+	if (std::exchange(known.said, is) != is) PostEvent(BatteryRead{is});
 	// On since before the island started: nothing new.
 	if (std::exchange(known.saver, saver) == 0 && saver && settings.batteryAlerts) {
-		ShowLowPower(none ? -1 : s.BatteryLifePercent);
-		if (!none && s.BatteryLifePercent <= 20) known.lowShown = true;
-		if (!none && s.BatteryLifePercent <= 10) known.criticalShown = true;
+		ShowLowPower(pct);
+		if (charge && pct <= 20) known.lowShown = true;
+		if (charge && pct <= 10) known.criticalShown = true;
 	}
-	if (none || s.BatteryFlag == 255) return;
-	const int pct = s.BatteryLifePercent;
+	if (!charge) return;
 	const int ac = s.ACLineStatus == 1 ? 1 : 0;
-	const bool charging = (s.BatteryFlag & 8) != 0;
+	const bool charging = charge->charging;
 	const bool first = known.percent < 0;
 	const int prevAc = known.ac;
 	const bool prevCharging = known.charging;
@@ -18915,7 +18908,7 @@ void FocusField(int id) {
 // Tab and Shift+Tab: the fields and the buttons as they are read, from the cross at the top left on.
 int NextInOrder(const std::vector<int>& order, int now, int by) {
 	const int count = static_cast<int>(order.size());
-	const int at = static_cast<int>(std::find(order.begin(), order.end(), now) - order.begin()) % count;
+	const int at = static_cast<int>(std::ranges::find(order, now) - order.begin()) % count;
 	return order[(at + by + count) % count];
 }
 void FocusNextField(int by) {
@@ -19160,7 +19153,7 @@ bool StepNumber(int by) {
 	const std::vector<int> order = !g_form.ForReminder() ? std::vector{kFieldHours, kFieldMinutes, kFieldSeconds}
 								   : g_form.use12        ? std::vector{kFieldHours, kFieldMinutes, kAmPm}
 														 : std::vector{kFieldHours, kFieldMinutes};
-	const auto at = std::find(order.begin(), order.end(), g_form.focus);
+	const auto at = std::ranges::find(order, g_form.focus);
 	if (at == order.end() || (by < 0 && at == order.begin()) || (by > 0 && at + 1 == order.end())) return false;
 	FocusField(*(at + by));
 	return true;
@@ -19295,7 +19288,7 @@ void FormChar(wchar_t c) {
 
 std::vector<Reminder> UpcomingReminders(const State& tools) {   // soonest first
 	std::vector<Reminder> list = tools.reminders;
-	std::stable_sort(list.begin(), list.end(), [](const Reminder& a, const Reminder& b) { return a.dueUnix < b.dueUnix; });
+	std::ranges::stable_sort(list, {}, &Reminder::dueUnix);
 	return list;
 }
 // Pointing at the timer or stopwatch beside the island: open on its page, this once. The timer goes first.
@@ -19372,7 +19365,7 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 	const bool card = tab == Tab::Control && g_ui.page == ToolPage::kGrid && id == ToolHit::kReminders;
 	if (!(page || card)) return {};
 	MenuItems items;
-	if (std::any_of(list.begin(), list.end(), [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .run = [] { Do(RemindersCleared{}); }});
+	if (std::ranges::any_of(list, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .run = [] { Do(RemindersCleared{}); }});
 	if (Latest().AnyRemoved()) items.push_back({.label = L"Undo clear", .run = [] { Do(RemindersBroughtBack{}); }});
 	return items;
 }
@@ -21001,8 +20994,7 @@ class FormView : ToolPart {
 	static constexpr Box kMonth{kMonthLeft, 48.0f, kPage.right, 164.0f};
 	static constexpr float kFirstWeek = 73.0f, kLastWeek = 155.0f, kDayRound = 10.0f;   // the middles of a month's first and last row
 	static int WeeksOf(const SYSTEMTIME& at) {
-		const int lead = (GetDayOfWeek(at.wYear, at.wMonth, 1) - FirstWeekday(*CurrentSettings()) + 7) % 7;
-		return (lead + GetDaysInMonth(at.wYear, at.wMonth) + 6) / 7;
+		return (DaysBeforeMonth(at.wYear, at.wMonth, FirstWeekday(*CurrentSettings())) + GetDaysInMonth(at.wYear, at.wMonth) + 6) / 7;
 	}
 	void DrawDatePicker(IslandUI::Ui& ui, bool live) {
 		const SYSTEMTIME& at = g_form.picking;
@@ -21046,7 +21038,7 @@ class FormView : ToolPart {
 	void DrawMonth(IslandUI::Ui& ui, const SYSTEMTIME& at, bool live) {
 		const SYSTEMTIME today = Today();
 		const int first = FirstWeekday(*CurrentSettings());
-		const int lead = (GetDayOfWeek(at.wYear, at.wMonth, 1) - first + 7) % 7;
+		const int lead = DaysBeforeMonth(at.wYear, at.wMonth, first);
 		const int days = GetDaysInMonth(at.wYear, at.wMonth);
 		const int weeks = WeeksOf(at);
 		const float half = 0.5f * (kLastWeek - kFirstWeek) / static_cast<float>(weeks - 1);
@@ -23184,18 +23176,18 @@ class MenuWindow {
 		try {
 			const auto& panels = menu_.Panels();
 			std::erase_if(views_, [&](const PanelView& view) {
-				if (std::any_of(panels.begin(), panels.end(), [&](const MenuPanel& p) { return p.id == view.id; })) return false;
+				if (std::ranges::contains(panels, view.id, &MenuPanel::id)) return false;
 				visuals_.root.Children().Remove(view.group);
 				return true;
 			});
 			int above = 0;   // the id of the panel before
 			for (const MenuPanel& panel : panels) {
-				auto it = std::find_if(views_.begin(), views_.end(), [&](const PanelView& v) { return v.id == panel.id; });
+				auto it = std::ranges::find(views_, panel.id, &PanelView::id);
 				if (it == views_.end()) {
 					views_.push_back(MakePanel(panel));
 					it = views_.end() - 1;
 					// A submenu slides out from behind the panel it belongs to.
-					const auto under = std::find_if(views_.begin(), views_.end(), [&](const PanelView& v) { return v.id == above; });
+					const auto under = std::ranges::find(views_, above, &PanelView::id);
 					if (under != views_.end()) visuals_.root.Children().InsertBelow(it->group, under->group);
 					else visuals_.root.Children().InsertAtTop(it->group);
 					Come(*it);
@@ -23312,7 +23304,7 @@ class MenuWindow {
 
 	// Again when the labels change.
 	void Write(const PanelView& view) {
-		const auto panel = std::find_if(menu_.Panels().begin(), menu_.Panels().end(), [&](const MenuPanel& p) { return p.id == view.id; });
+		const auto panel = std::ranges::find(menu_.Panels(), view.id, &MenuPanel::id);
 		if (panel == menu_.Panels().end()) return;
 		Compose::Paint(view.words, [&](ID2D1DeviceContext* context) {
 			ui_.brush.Reset();   // it belongs to the last surface

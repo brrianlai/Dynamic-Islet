@@ -52,12 +52,7 @@ int64_t LyricsPositionMs(const AppState& state) {
 
 // -1 before the first line.
 int LyricLineAt(const LyricsLines& lines, int64_t posMs) {
-    int lo = 0, hi = static_cast<int>(lines.size());
-    while (lo < hi) {
-        const int mid = (lo + hi) / 2;
-        if (lines[mid].timeMs <= posMs) lo = mid + 1; else hi = mid;
-    }
-    return lo - 1;
+    return static_cast<int>(std::ranges::upper_bound(lines.vec(), posMs, {}, &LyricsLine::timeMs) - lines.vec().begin()) - 1;
 }
 
 // For the song that is playing, not for the one before it.

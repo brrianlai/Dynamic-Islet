@@ -76,7 +76,7 @@ namespace Weather {
 int ShownMode(const Settings& settings) {
     const std::vector<int>& tabs = settings.weatherTabs;
     const int at = mode;
-    return std::find(tabs.begin(), tabs.end(), at) != tabs.end() ? at : tabs.front();
+    return std::ranges::contains(tabs, at) ? at : tabs.front();
 }
 }
 

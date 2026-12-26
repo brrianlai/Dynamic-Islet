@@ -20,7 +20,7 @@ class SourcePicker {
     // calls current; it counts as the newest when several start at once.
     void Observe(const std::vector<std::pair<std::wstring, bool>>& live, const std::wstring& current, double now) {
         std::erase_if(sources_, [&](const Source& s) {
-            return std::none_of(live.begin(), live.end(), [&](const auto& l) { return l.first == s.aumid; });
+            return std::ranges::none_of(live, [&](const auto& l) { return l.first == s.aumid; });
         });
         Source* startedCurrent = nullptr;
         sources_.reserve(sources_.size() + live.size());   // startedCurrent points into it
@@ -64,7 +64,7 @@ class SourcePicker {
 
    private:
     Source* Find(const std::wstring& aumid) {
-        const auto it = std::find_if(sources_.begin(), sources_.end(), [&](const Source& s) { return s.aumid == aumid; });
+        const auto it = std::ranges::find(sources_, aumid, &Source::aumid);
         return it == sources_.end() ? nullptr : &*it;
     }
     std::wstring Show(const std::wstring& aumid) {

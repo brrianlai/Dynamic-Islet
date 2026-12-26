@@ -321,8 +321,7 @@ class FormView : ToolPart {
     static constexpr Box kMonth{kMonthLeft, 48.0f, kPage.right, 164.0f};
     static constexpr float kFirstWeek = 73.0f, kLastWeek = 155.0f, kDayRound = 10.0f;   // the middles of a month's first and last row
     static int WeeksOf(const SYSTEMTIME& at) {
-        const int lead = (GetDayOfWeek(at.wYear, at.wMonth, 1) - FirstWeekday(*CurrentSettings()) + 7) % 7;
-        return (lead + GetDaysInMonth(at.wYear, at.wMonth) + 6) / 7;
+        return (DaysBeforeMonth(at.wYear, at.wMonth, FirstWeekday(*CurrentSettings())) + GetDaysInMonth(at.wYear, at.wMonth) + 6) / 7;
     }
     void DrawDatePicker(IslandUI::Ui& ui, bool live) {
         const SYSTEMTIME& at = g_form.picking;
@@ -366,7 +365,7 @@ class FormView : ToolPart {
     void DrawMonth(IslandUI::Ui& ui, const SYSTEMTIME& at, bool live) {
         const SYSTEMTIME today = Today();
         const int first = FirstWeekday(*CurrentSettings());
-        const int lead = (GetDayOfWeek(at.wYear, at.wMonth, 1) - first + 7) % 7;
+        const int lead = DaysBeforeMonth(at.wYear, at.wMonth, first);
         const int days = GetDaysInMonth(at.wYear, at.wMonth);
         const int weeks = WeeksOf(at);
         const float half = 0.5f * (kLastWeek - kFirstWeek) / static_cast<float>(weeks - 1);

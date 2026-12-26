@@ -72,20 +72,19 @@ class View {
             return d;
         }
         d.unit = settings.weatherFahrenheit ? L"in" : L"mm";
-        const auto most = std::max_element(w.hours.begin(), w.hours.begin() + w.hourCount, [](const auto& a, const auto& b) {
-            return std::pair{a.precipMm, std::max(a.chanceRain, a.chanceSnow)} < std::pair{b.precipMm, std::max(b.chanceRain, b.chanceSnow)};
-        });
-        const std::wstring what = most->chanceSnow > most->chanceRain ? L"Snow" : L"Rain";
+        const auto hours = std::span(w.hours).first(static_cast<size_t>(w.hourCount));
+        const Snapshot::Hour& most = *std::ranges::max_element(hours, {}, [](const Snapshot::Hour& h) { return std::pair{h.precipMm, std::max(h.chanceRain, h.chanceSnow)}; });
+        const std::wstring what = most.chanceSnow > most.chanceRain ? L"Snow" : L"Rain";
         if (total > 0) {
             bool alike = false, wet = false;   // another hour has about as much
             int spells = 0;
-            for (auto h = w.hours.begin(); h != w.hours.begin() + w.hourCount; ++h) {
-                alike |= h != most && most->precipMm < 1.25 * h->precipMm + 0.05;
-                const bool was = std::exchange(wet, h->precipMm > 0.05);
+            for (const Snapshot::Hour& h : hours) {
+                alike |= &h != &most && most.precipMm < 1.25 * h.precipMm + 0.05;
+                const bool was = std::exchange(wet, h.precipMm > 0.05);
                 spells += wet && !was;
             }
-            d.note = !alike ? what + L" heaviest at " + HourLabel(most->minutes, settings) : spells > 1 ? what + L" at times" : L"Steady " + ToLowerCopy(what);
-        } else d.note = std::max(most->chanceRain, most->chanceSnow) < 20 ? L"None expected" : what + L" possible";
+            d.note = !alike ? what + L" heaviest at " + HourLabel(most.minutes, settings) : spells > 1 ? what + L" at times" : L"Steady " + ToLowerCopy(what);
+        } else d.note = std::max(most.chanceRain, most.chanceSnow) < 20 ? L"None expected" : what + L" possible";
         return d;
     }
 
@@ -201,8 +200,7 @@ class View {
                     v.hours.push_back(ev);
                 }
             }
-            std::stable_sort(v.hours.begin(), v.hours.end(),
-                             [](const HourView& a, const HourView& b) { return a.minutes < b.minutes; });
+            std::ranges::stable_sort(v.hours, {}, &HourView::minutes);
         }
 
         return v;
@@ -259,7 +257,7 @@ class View {
         Chrome chrome;
         chrome.mode = wxMode_;
         chrome.tabs = settings.weatherTabs;
-        const float at = static_cast<float>(std::find(chrome.tabs.begin(), chrome.tabs.end(), chosen) - chrome.tabs.begin());
+        const float at = static_cast<float>(std::ranges::find(chrome.tabs, chosen) - chrome.tabs.begin());
         chrome.prevMode = wxPrev_;
         chrome.turn = wxTurn_;
         chrome.figureFrom = wxFigureFrom_;

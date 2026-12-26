@@ -199,7 +199,7 @@ void FocusField(int id) {
 // Tab and Shift+Tab: the fields and the buttons as they are read, from the cross at the top left on.
 int NextInOrder(const std::vector<int>& order, int now, int by) {
     const int count = static_cast<int>(order.size());
-    const int at = static_cast<int>(std::find(order.begin(), order.end(), now) - order.begin()) % count;
+    const int at = static_cast<int>(std::ranges::find(order, now) - order.begin()) % count;
     return order[(at + by + count) % count];
 }
 void FocusNextField(int by) {
@@ -444,7 +444,7 @@ bool StepNumber(int by) {
     const std::vector<int> order = !g_form.ForReminder() ? std::vector{kFieldHours, kFieldMinutes, kFieldSeconds}
                                    : g_form.use12        ? std::vector{kFieldHours, kFieldMinutes, kAmPm}
                                                          : std::vector{kFieldHours, kFieldMinutes};
-    const auto at = std::find(order.begin(), order.end(), g_form.focus);
+    const auto at = std::ranges::find(order, g_form.focus);
     if (at == order.end() || (by < 0 && at == order.begin()) || (by > 0 && at + 1 == order.end())) return false;
     FocusField(*(at + by));
     return true;
@@ -579,7 +579,7 @@ void FormChar(wchar_t c) {
 
 std::vector<Reminder> UpcomingReminders(const State& tools) {   // soonest first
     std::vector<Reminder> list = tools.reminders;
-    std::stable_sort(list.begin(), list.end(), [](const Reminder& a, const Reminder& b) { return a.dueUnix < b.dueUnix; });
+    std::ranges::stable_sort(list, {}, &Reminder::dueUnix);
     return list;
 }
 // Pointing at the timer or stopwatch beside the island: open on its page, this once. The timer goes first.
@@ -656,7 +656,7 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
     const bool card = tab == Tab::Control && g_ui.page == ToolPage::kGrid && id == ToolHit::kReminders;
     if (!(page || card)) return {};
     MenuItems items;
-    if (std::any_of(list.begin(), list.end(), [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .run = [] { Do(RemindersCleared{}); }});
+    if (std::ranges::any_of(list, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .run = [] { Do(RemindersCleared{}); }});
     if (Latest().AnyRemoved()) items.push_back({.label = L"Undo clear", .run = [] { Do(RemindersBroughtBack{}); }});
     return items;
 }
