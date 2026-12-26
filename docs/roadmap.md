@@ -14,6 +14,7 @@ Ideas for future versions.
 - **Choose the apps** whose notifications show.
 - **Keyboard shortcut to expand the island**, so it can be used without the mouse.
 - **Light mode**: a light version of the island.
+- **Weather texts that change on their own**: when the units change or a new forecast arrives, only the texts that differ fade, such as "km/h", instead of the whole page. It should look the same, but nothing is drawn twice.
 
 ## Ideas
 
