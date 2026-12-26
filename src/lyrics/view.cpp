@@ -276,10 +276,16 @@ class View {
         rest += (std::max(rest, kPointed) - rest) * PointerMotion::Hover(lineHover_[i], i >= 0 && g_store.pointer.Hovered(HitKind::LyricLine) == i);
         const float opacity = (rest + (1.0f - rest) * light) * seen;
         if (line.note) return DrawNoteLine(f, line, top, opacity);
-        if (!f.settings.karaokeLyrics || i != f.list.highlight) return DrawLine(f, line, top, opacity);
-        DrawLine(f, line, top, (rest + (0.38f - rest) * light) * seen);
-        DrawSungPart(f, line, top, light * seen, std::clamp(Sung(f.state, i).Gliding(posMs), 0.0, static_cast<double>(line.length)));
+        const float sing = SingAlong(f.settings.karaokeLyrics);
+        if (sing <= 0.0f || i != f.list.highlight) return DrawLine(f, line, top, opacity);
+        DrawLine(f, line, top, std::lerp(opacity, (rest + (kUnsung - rest) * light) * seen, sing));
+        DrawSungPart(f, line, top, light * seen * SungSeen(sing), std::clamp(Sung(f.state, i).Gliding(posMs), 0.0, static_cast<double>(line.length)));
     }
+    static constexpr float kUnsung = 0.38f;
+    // 0..1: how far the rest of the line is dimmed. With the setting, it dims or lights up in place.
+    float SingAlong(bool on) { return std::clamp(singAlong_.To(on ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f); }
+    // The sung part lies on the rest, and goes last: until then, it keeps its brightness while that lights up.
+    static float SungSeen(float sing) { return SmoothStep01(sing * 4.0f); }
     // Sing-along: up to `sung`, in letters, the line lights up behind a soft edge, row by row.
     void DrawSungPart(const ListFrame& f, const LyricLayout& line, float top, float opacity, double sung) {
         if (sung <= 0.0) return;
@@ -516,7 +522,7 @@ class View {
         CollapsedLyricLine& line = collapsedLyricCur_;
         const float room = area.right - area.left, over = line.width - room;
         const bool sung = !line.isTitle && !line.isNote && index >= 0;
-        const float wipe = karaoke && sung ? CollapsedWipe(state, line, index, posMs) : -1.0f;
+        const float sing = SingAlong(karaoke), wipe = sing > 0.0f && sung ? CollapsedWipe(state, line, index, posMs) : -1.0f;
 
         float x = area.left + (room - line.width) * 0.5f, scrolled = over * 0.5f, cycle = 0.0f;   // cycle: only of a title that goes round
         if (over > 0.0f && line.isTitle) {
@@ -527,7 +533,7 @@ class View {
             core_.titles_.KeepScrolling(core_.titles_.titleScroll_.startedAt, now);
         } else if (over > 0.0f && index >= 0) {
             // On a spring, which evens out the letters' steps and any correction of the position.
-            scrolled = std::clamp(collapsedLyricPan_.Drift(CollapsedPan(state, index, posMs, room, over, wipe), 0.6f), 0.0f, over);
+            scrolled = std::clamp(collapsedLyricPan_.Drift(CollapsedPan(state, index, posMs, room, over, karaoke ? wipe : -1.0f), 0.6f), 0.0f, over);
             x = area.left - scrolled;
         }
         line.x = x;
@@ -538,11 +544,11 @@ class View {
         line.cutLeft = over > 0.0f ? std::clamp(scrolled / 10.0f, 0.0f, 1.0f) : 0.0f;
         line.cutRight = over <= 0.0f ? 0.0f : cycle > 0.0f ? 1.0f : std::clamp((over - scrolled) / 10.0f, 0.0f, 1.0f);
         const ScrollingText::SoftLine soft(core_.titles_, area, line.cutLeft, line.cutRight);
-        DrawPillLine(line, x, y, px, wipe >= 0.0f ? opacity * 0.38f : opacity);
+        DrawPillLine(line, x, y, px, wipe >= 0.0f ? opacity * std::lerp(1.0f, kUnsung, sing) : opacity);
         if (wipe >= 0.0f && wipe < line.width && state.media->playing.Shown()) KeepAnimatingGently();   // the light needs more frames than the waveform
         if (wipe > 0.0f) {
             constexpr float kEdge = 14.0f;
-            if (ID2D1Brush* b = WipeAt(x + EdgeAt(0.0f, line.width, wipe, kEdge), y, kEdge, opacity)) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b);
+            if (ID2D1Brush* b = WipeAt(x + EdgeAt(0.0f, line.width, wipe, kEdge), y, kEdge, opacity * SungSeen(sing))) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b);
         }
         if (cycle > 0.0f) DrawPillText(line, x + cycle, y, opacity);
     }
@@ -647,6 +653,7 @@ class View {
     Presence immSeen_;
     LyricList lyricsPane_;   // beside the player
     std::unordered_map<int, Animated> lineHover_;
+    Animated singAlong_{0.0f, kForever};
     Animated browsing_;      // 1 while the wheel looks around
     RenderCore::LinearGradientSlot lyricWipe_;   // the soft edge of the sing-along
 };

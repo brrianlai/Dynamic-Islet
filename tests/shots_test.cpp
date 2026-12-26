@@ -2270,10 +2270,14 @@ void TheMusicKeepsUp() {
                 g_state.media.Edit().positionTicks = 49000LL * 10000, ++g_state.media.Edit().seeks;
             };
         };
+        const auto sings = [](bool on) { return [on] { g_shown.karaokeLyrics = on; }; };
         const auto total = [](bool on) { return [on] { g_shown.showTotalTime = on; }; };
         MovesEvenly({"music_24_hours", {{3, HoursOnTheClock(true)}}, IslandKind::Media, true}, music(false));
         MovesEvenly({"music_24_hours_and_back", {{3, HoursOnTheClock(true)}, {10, HoursOnTheClock(false)}}, IslandKind::Media, true}, music(false));
         MovesEvenly({"music_seconds", {{3, seconds(true)}}, IslandKind::Media, true}, music(false));
+        MovesEvenly({"music_sings_along", {{3, sings(false)}}, IslandKind::Media, true}, music(false));
+        MovesEvenly({"words_sing_along", {{3, sings(false)}}, IslandKind::Media}, music(true));
+        MovesEvenly({"words_sing_along_and_back", {{3, sings(false)}, {8, sings(true)}}, IslandKind::Media}, music(true));
         MovesEvenly({"player_total_time", {{3, total(!kept.showTotalTime)}}, IslandKind::Media}, music(false));
         MovesEvenly({"player_total_time_and_back", {{3, total(!kept.showTotalTime)}, {10, total(kept.showTotalTime)}}, IslandKind::Media}, music(false));
         Media::g_ui.lyricsOpen = false;
