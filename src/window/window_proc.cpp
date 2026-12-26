@@ -104,7 +104,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_KILLFOCUS: IslandKeys::Lost(); return 0;
         case WM_HOTKEY:
             RequestFrame();
-            if (wParam == ID_ESCAPE_HOTKEY) Tools::GoBack();
+            if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);
             else if (wParam == ID_HIDE_SHOW_HOTKEY) HideOrShow();
             else if (wParam == ID_TAB_HOTKEY || wParam == ID_TAB_BACK_HOTKEY) StartBrowsing(wParam == ID_TAB_HOTKEY ? 1 : -1);
             else if (wParam == ID_PAGE_UP_HOTKEY || wParam == ID_PAGE_DOWN_HOTKEY) StepIdleTab(wParam == ID_PAGE_DOWN_HOTKEY ? 1 : -1);

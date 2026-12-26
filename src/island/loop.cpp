@@ -558,15 +558,14 @@ class IslandLoop {
         wasOpen_ = scene.open;
         g_store.view.open = scene.Opened();
         const TabProvider* tab = ProviderFor(CurrentTab(*settings_));
-        const bool free = scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active;
-        // After a click on the open island, Tab, Page Up, Page Down, and Space are for it. Any other key means that
-        // somebody types elsewhere, and it is over (WM_APP_OTHER_KEY). A click just before it opens counts too, while
-        // the pointer stays.
+        // After a click on the open island, Esc, Tab, Page Up, Page Down, and Space are for it. Any other key means
+        // that somebody types elsewhere, and it is over (WM_APP_OTHER_KEY). A click just before it opens counts too,
+        // while the pointer stays.
         const bool opens = pointerOver_ && scene.provider->HasTabs() && !Tools::g_ui.holdClosed;
         if (!scene.Opened() && !g_menu.Open() && !opens) g_store.keys.ready = false;
-        const bool ready = free && g_store.keys.ready && !g_onIsland.Covered();
+        const bool ready = g_store.keys.ready && scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active && !g_onIsland.Covered();
         if (!Tools::g_tabKeys.Want(ready)) g_store.keys.ready = false;   // another program has it: no use in asking each time
-        Tools::g_escapeKey.Want(ready && tab && tab->HidesDots());   // goes back (a form sees its own Esc)
+        Tools::g_escapeKey.Want(ready && tab && tab->CanGoBack());   // goes back (a form sees its own Esc)
         Tools::g_pageKeys.Want(ready && tab && !tab->HidesDots());   // a page inside a tab stays where it is
         Tools::g_spaceKey.Want(ready && CanPlayPause(*state_, *settings_));
         if (g_store.keys.armed.exchange(ready) != ready) NotifyInputThreadSettingChanged();   // it listens for the other keys meanwhile

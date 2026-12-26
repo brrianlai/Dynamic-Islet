@@ -6119,6 +6119,7 @@ class TabProvider {
 	virtual void Draw(const PillContext& c, D2D1_RECT_F rect) const = 0;
 	virtual MenuItems Menu(const Settings&) const { return {}; }
 	virtual bool HidesDots() const { return false; }   // it is on a page of its own with a way back: the wheel stays there too
+	virtual bool CanGoBack() const { return HidesDots(); }   // on one that Esc and the mouse's back button leave
 };
 std::array<const TabProvider*, kTabCount>& TabProviders() {
 	static std::array<const TabProvider*, kTabCount> all{};
@@ -22614,6 +22615,7 @@ const struct SystemTab : TabProvider {
 		for (int i = 0; i <= StatCount(waiting ? *waiting : *state->system); ++i) items.push_back({.label = kNames[i], .run = [i] { shown = i; }, .checked = shown == i});
 		return items;
 	}
+	bool CanGoBack() const override { return shown != 0; }
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		const std::optional<Readings> waiting = BeforeTheFirst(c.state);
 		c.renderer.system_.Draw(waiting ? *waiting : *c.state.system, rect, c.settings, c.now);
@@ -23867,9 +23869,10 @@ bool PlayPauseWithKeys(const Settings& settings) {
 bool LeavePage(const Settings& settings) {
 	if (!g_store.view.open || g_onIsland.Covered()) return false;
 	const Tab tab = CurrentTab(settings);
-	if (tab == Tab::Control && Tools::g_ui.page != Tools::ToolPage::kGrid) Tools::GoBack();
-	else if (tab == Tab::System && System::shown != 0) System::shown = 0;
-	else return false;
+	const TabProvider* page = ProviderFor(tab);
+	if (!page || !page->CanGoBack()) return false;
+	if (tab == Tab::System) System::shown = 0;
+	else Tools::GoBack();
 	RequestFrame();
 	return true;
 }
@@ -24024,7 +24027,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 		case WM_KILLFOCUS: IslandKeys::Lost(); return 0;
 		case WM_HOTKEY:
 			RequestFrame();
-			if (wParam == ID_ESCAPE_HOTKEY) Tools::GoBack();
+			if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);
 			else if (wParam == ID_HIDE_SHOW_HOTKEY) HideOrShow();
 			else if (wParam == ID_TAB_HOTKEY || wParam == ID_TAB_BACK_HOTKEY) StartBrowsing(wParam == ID_TAB_HOTKEY ? 1 : -1);
 			else if (wParam == ID_PAGE_UP_HOTKEY || wParam == ID_PAGE_DOWN_HOTKEY) StepIdleTab(wParam == ID_PAGE_DOWN_HOTKEY ? 1 : -1);
@@ -24611,15 +24614,14 @@ class IslandLoop {
 		wasOpen_ = scene.open;
 		g_store.view.open = scene.Opened();
 		const TabProvider* tab = ProviderFor(CurrentTab(*settings_));
-		const bool free = scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active;
-		// After a click on the open island, Tab, Page Up, Page Down, and Space are for it. Any other key means that
-		// somebody types elsewhere, and it is over (WM_APP_OTHER_KEY). A click just before it opens counts too, while
-		// the pointer stays.
+		// After a click on the open island, Esc, Tab, Page Up, Page Down, and Space are for it. Any other key means
+		// that somebody types elsewhere, and it is over (WM_APP_OTHER_KEY). A click just before it opens counts too,
+		// while the pointer stays.
 		const bool opens = pointerOver_ && scene.provider->HasTabs() && !Tools::g_ui.holdClosed;
 		if (!scene.Opened() && !g_menu.Open() && !opens) g_store.keys.ready = false;
-		const bool ready = free && g_store.keys.ready && !g_onIsland.Covered();
+		const bool ready = g_store.keys.ready && scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active && !g_onIsland.Covered();
 		if (!Tools::g_tabKeys.Want(ready)) g_store.keys.ready = false;   // another program has it: no use in asking each time
-		Tools::g_escapeKey.Want(ready && tab && tab->HidesDots());   // goes back (a form sees its own Esc)
+		Tools::g_escapeKey.Want(ready && tab && tab->CanGoBack());   // goes back (a form sees its own Esc)
 		Tools::g_pageKeys.Want(ready && tab && !tab->HidesDots());   // a page inside a tab stays where it is
 		Tools::g_spaceKey.Want(ready && CanPlayPause(*state_, *settings_));
 		if (g_store.keys.armed.exchange(ready) != ready) NotifyInputThreadSettingChanged();   // it listens for the other keys meanwhile

@@ -75,6 +75,7 @@ class TabProvider {
     virtual void Draw(const PillContext& c, D2D1_RECT_F rect) const = 0;
     virtual MenuItems Menu(const Settings&) const { return {}; }
     virtual bool HidesDots() const { return false; }   // it is on a page of its own with a way back: the wheel stays there too
+    virtual bool CanGoBack() const { return HidesDots(); }   // on one that Esc and the mouse's back button leave
 };
 std::array<const TabProvider*, kTabCount>& TabProviders() {
     static std::array<const TabProvider*, kTabCount> all{};

@@ -605,6 +605,10 @@ void EscGoesBackAfterAClick() {
     CHECK(look() && !s_escape);
     click();
     CHECK(Within(1.0, [&] { return look(), s_escape; }) && !s_pages);
+    // The key itself doesn't count as typing elsewhere.
+    RawKey(VK_ESCAPE, false);
+    Sleep(100);
+    CHECK(look() && s_escape);
     // Somebody types elsewhere: it is theirs again, until the next click.
     RawKey('H', false);
     CHECK(Within(1.0, [&] { return look(), !s_escape; }));
@@ -613,8 +617,13 @@ void EscGoesBackAfterAClick() {
     SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_ESCAPE_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
     static bool s_back;
     CHECK(Within(1.0, [&] { OnWindow([] { s_back = Tools::g_ui.page == Tools::ToolPage::kGrid; }); return look(), s_back && !s_escape && s_pages; }));
+    // One of the system's pages is left the same way. The wheel and Page Down still turn the tabs there.
+    OnWindow([] { GoToTab(Tab::System); System::shown = 1; });
+    CHECK(Within(1.0, [&] { return look(), s_escape && s_pages; }));
+    SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_ESCAPE_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
+    CHECK(Within(1.0, [&] { OnWindow([] { s_back = System::shown == 0 && CurrentTab(*CurrentSettings()) == Tab::System; }); return look(), s_back && !s_escape; }));
     // The pointer leaves: no key stays behind.
-    OnWindow([] { Tools::g_ui.page = Tools::ToolPage::kStopwatch; RequestFrame(); });
+    OnWindow([] { GoToTab(Tab::Control); Tools::g_ui.page = Tools::ToolPage::kStopwatch; RequestFrame(); });
     CHECK(Within(1.0, [&] { return look(), s_escape; }));
     OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; });
     CHECK(Within(3.0, [&] { return !look(); }) && !s_escape && !s_pages);

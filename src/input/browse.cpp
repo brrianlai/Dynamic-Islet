@@ -104,9 +104,10 @@ bool PlayPauseWithKeys(const Settings& settings) {
 bool LeavePage(const Settings& settings) {
     if (!g_store.view.open || g_onIsland.Covered()) return false;
     const Tab tab = CurrentTab(settings);
-    if (tab == Tab::Control && Tools::g_ui.page != Tools::ToolPage::kGrid) Tools::GoBack();
-    else if (tab == Tab::System && System::shown != 0) System::shown = 0;
-    else return false;
+    const TabProvider* page = ProviderFor(tab);
+    if (!page || !page->CanGoBack()) return false;
+    if (tab == Tab::System) System::shown = 0;
+    else Tools::GoBack();
     RequestFrame();
     return true;
 }
