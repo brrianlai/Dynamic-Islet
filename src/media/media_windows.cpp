@@ -13,7 +13,7 @@ std::vector<MediaWindow> MediaWindowsOf(const std::wstring& source) {
         const std::wstring program = ProgramName(ProgramPath(hwnd));
         const bool own = IsProgramOf(program, source), hosted = !own && packaged && program == L"applicationframehost";
         if (own || hosted) windows.push_back({hwnd, WindowTitle(hwnd), hwnd == GetForegroundWindow(), hosted});
-        return false;   // all of them
+        return false;   // false: keep looking
     });
     return windows;
 }
@@ -24,8 +24,8 @@ HWND SeenMediaWindow(const std::wstring& source) {
     return it == g_seenWindows.end() ? nullptr : it->second;
 }
 
-// Called when a song or video starts, while its tab is most likely still the one in front. `started`: it was started
-// in the player itself, so if no title names it, the window being used is the one.
+// Called when a song or video starts, while its tab is most likely still in front. `started`: it was started in the
+// player itself, so if no title names it, it is the window being used.
 void NoteMediaWindow(const std::wstring& source, const std::wstring& song, bool started) {
     if (!IsBrowser(source)) return;
     const std::vector<MediaWindow> windows = MediaWindowsOf(source);
@@ -44,4 +44,4 @@ void NoteMediaWindow(const std::wstring& source, const std::wstring& song, bool 
     g_seenWindows[source] = now;
 }
 
-}  // namespace Media
+}

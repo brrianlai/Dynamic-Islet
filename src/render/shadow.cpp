@@ -1,10 +1,8 @@
 // Island shadow
 //
-// The shadow is a small pre-computed sprite rather than a per-frame blur effect:
-// the gaussian-blurred silhouette of a rounded square, computed per pixel from
-// its signed distance (erfc), so it has no edges or bands at all. It is drawn
-// nine-slice: corners 1:1, the straight middle stretched along the island. Opening and closing go through every
-// corner radius there is, so one for each is kept, and making one has to be quick.
+// A small sprite instead of a blur per frame: the blurred silhouette of a rounded square, computed per pixel from its
+// distance (erfc). It is drawn nine-slice, with the straight middle stretched along the island. One is kept for each
+// corner radius, and making one has to be quick.
 class IslandShadow {
    public:
     void Draw(ID2D1RenderTarget* target, D2D1_RECT_F rect, float radius, float s) {
@@ -25,8 +23,7 @@ class IslandShadow {
         const float cy = std::min(corner, std::floor((B - T) * 0.5f));
         const float dxs[4] = {L, L + cx, R - cx, R};
         const float dys[4] = {T, T + cy, B - cy, B};
-        // The middle source slice comes from inside the straight run, so
-        // stretching it never picks up any of the corner falloff.
+        // The middle slice comes from inside the straight run, so stretching it never picks up the corner falloff.
         const float edge[4] = {0.0f, corner, corner + kShadowMid, size};
         const float mid[2] = {corner + 1.0f, corner + kShadowMid - 1.0f};
         for (int j = 0; j < 3; ++j) {

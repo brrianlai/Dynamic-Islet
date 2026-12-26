@@ -1,8 +1,7 @@
 // Passing alerts
 //
-// Each one checks its own setting here; that is what keeps it off the island. While something is typed on the
-// island, none of them shows, so the form stays where it is. Notifications and a low battery wait for as long as the
-// island is open (AlertsHeld); the others only tell of something that has just happened, and pass.
+// Each one checks its own setting here. While something is typed on the island, none of them shows, so the form stays
+// where it is. Notifications and a low battery wait while the island is open (AlertsHeld); the others are dropped.
 namespace Alerts {
 
 class PassingAlert : public ActivityProvider {
@@ -12,14 +11,14 @@ class PassingAlert : public ActivityProvider {
         return !IslandKeys::active && (Pressing(state) || !BehindFullScreen()) && Showing(state, settings, now);
     }
     bool OverFullScreen(const Settings& settings) const override { return settings.alertsInFullscreen; }
-    // Worth coming up for over a full-screen app. The others don't even take the place of one that is.
+    // Worth coming up for over a full-screen app. The others don't even replace one that is.
     virtual bool Pressing(const AppState&) const { return false; }
     bool Passing() const override { return true; }
     virtual bool Showing(const AppState& state, const Settings& settings, double now) const = 0;
 
    protected:
-    // For what only confirms something that was just done. An open island isn't taken away for that, and the pointer on the
-    // alert opens it at once.
+    // For what only confirms something that was just done: it doesn't replace an open island, and pointing at it opens
+    // the island at once.
     static bool InTheWay() { return g_store.view.open || g_store.view.opening; }
     template <typename Alert>
     static bool Up(const Alert& alert, double now) { return alert.active && now < alert.expiresAt; }
@@ -49,7 +48,6 @@ const struct OutputActivity : PassingAlert {
     void Dismiss() const override { Send(QuickDismissed{.output = true}); }
 } g_outputActivity;
 
-// Battery, Bluetooth, USB, Do Not Disturb and airplane mode.
 const struct StatusActivity : PassingAlert {
     StatusActivity() : PassingAlert(IslandKind::Status, 50) {}
     static StatusKind Kind(const AppState& state) { return state.alerts->status.kind; }
@@ -80,7 +78,8 @@ const struct StatusActivity : PassingAlert {
     bool MadeWay(const AppState& state, double now) const override { return InTheWay() && !IsLow(Kind(state)) && Up(state.alerts->status, now); }
     void Dismiss() const override { Send(QuickDismissed{.status = true}); }
     bool Clickable(const AppState& state) const override { return IsLow(Kind(state)); }
-    // To Windows' settings for the battery and the energy saver. Without a battery, that one is among those for power.
+    // Opens Windows' settings for the battery or the energy saver. Without a battery, that one is among those for
+    // power.
     bool OnClick(const AppState& state, const Settings& settings, bool beside) const override {
         if (beside || !Clickable(state)) return PassingAlert::OnClick(state, settings, beside);
         const wchar_t* page = state.alerts->status.percent < 0 ? L"ms-settings:powersleep" : L"ms-settings:batterysaver";
@@ -100,11 +99,11 @@ const struct NotificationActivity : PassingAlert {
     double Item(const AppState& state) const override { return state.alerts->notification.shownAt; }
     void Dismiss() const override { Send(NotificationDismissed{}); }
     bool Clickable(const AppState&) const override { return true; }
-    // A click opens the sender, like a banner tap.
+    // A click opens the sender.
     bool OnClick(const AppState& state, const Settings&, bool beside) const override {
         if (beside) return false;
         const NotificationSnapshot& from = state.alerts->notification;
-        // Not on g_slowWork: another program that doesn't answer would hold it up, with the notification gone already.
+        // Not on g_slowWork: another program that doesn't answer would hold it up.
         Tasks::Run([](std::wstring id, std::wstring app) -> Task<> {
             OpenNotificationApp(id, app);
             co_return;
@@ -115,4 +114,4 @@ const struct NotificationActivity : PassingAlert {
     }
 } g_notificationActivity;
 
-}  // namespace Alerts
+}

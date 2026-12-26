@@ -145,7 +145,7 @@ void ATickCanBeTakenBack() {
     CHECK(Saved(b.Wait(static_cast<int>(Tools::kTickSec) + 1)) && b.S().reminders.empty());
 }
 
-// The way every version so far has saved them.
+// The way earlier versions saved them, with line breaks.
 void OldRemindersStillLoad() {
     const std::wstring saved = L"3\t1767225600\tCall the bank\n7\t1767312000\ttab\\tline\\nslash\\\\\nbroken\n0\t5\tno id\n9\t1767400000\t\n";
     const std::vector<Tools::Reminder> list = Tools::RemindersFrom(saved);
@@ -153,7 +153,7 @@ void OldRemindersStillLoad() {
     if (list.size() != 3) return;
     CHECK(list[0].id == 3 && list[0].dueUnix == 1767225600 && list[0].message == L"Call the bank");
     CHECK(list[1].message == L"tab\tline\nslash\\" && list[2].message.empty());
-    CHECK(Tools::TextOf(list) == L"3\t1767225600\tCall the bank\n7\t1767312000\ttab\\tline\\nslash\\\\\n9\t1767400000\t\n");
+    CHECK(Tools::TextOf(list) == L"3\t1767225600\tCall the bank\x1e" L"7\t1767312000\ttab\\tline\\nslash\\\\\x1e" L"9\t1767400000\t\x1e");
     Bench b;
     b.Send(Tools::RemindersLoaded{list});
     const Outcome out = b.Send(Tools::ReminderSaved{0, 1767500000, L"new"});
@@ -172,6 +172,37 @@ void RemindersAreSaved() {
     const std::vector<Tools::Reminder> back = Tools::RemindersFrom(Tools::TextOf({{.id = 1, .dueUnix = 1767225600, .message = L"a\tb"}, {.id = 2, .dueUnix = 1767225600, .message = L"once"}}));
     CHECK(back.size() == 2 && back[0].message == L"a\tb" && back[1].message == L"once" && back[1].dueUnix == 1767225600);
     CHECK(Tools::RemindersFrom(L"3\t99999999999999\tbroken\n").empty());   // no such date
+}
+// Portable Windhawk keeps them in an INI file, and trims what is at the end.
+void RemindersSurviveAnIniFile() {
+    wchar_t folder[MAX_PATH] = {}, file[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, folder);
+    CHECK(GetTempFileNameW(folder, L"rem", 0, file) != 0);
+    if (FILE* start = _wfopen(file, L"wb")) std::fwrite("\xFF\xFE", 1, 2, start), std::fclose(start);   // as Windhawk begins it, or only the PC's own letters are kept
+    const auto kept = [&](const std::vector<Tools::Reminder>& list) {
+        std::vector<wchar_t> read(65536);
+        WritePrivateProfileStringW(L"Mod", L"Reminders", Tools::TextOf(list).c_str(), file);
+        const DWORD n = GetPrivateProfileStringW(L"Mod", L"Reminders", L"", read.data(), static_cast<DWORD>(read.size()), file);
+        return Tools::RemindersFrom(std::wstring(read.data(), n));
+    };
+    const std::vector<Tools::Reminder> few = kept({{.id = 1, .dueUnix = 1767225600, .message = L"a\nb \x8336\xD83C\xDF75"}, {.id = 2, .dueUnix = 1767225600}});
+    CHECK(few.size() == 2 && few[0].message == L"a\nb \x8336\xD83C\xDF75" && few[1].id == 2 && few[1].message.empty());
+    const std::wstring longest(Tools::kMaxMessage, L'\\');
+    const std::vector<Tools::Reminder> all = kept(std::vector<Tools::Reminder>(Tools::kMaxReminders, {.id = INT64_MAX, .dueUnix = Tools::kYear3000, .message = longest}));
+    CHECK(all.size() == Tools::kMaxReminders && all.back().message == longest);
+    DeleteFileW(file);
+}
+void ThereIsRoomForSoMany() {
+    Bench b;
+    for (size_t i = 0; i < Tools::kMaxReminders; ++i) b.Send(Tools::ReminderSaved{0, b.now.unix + 9000, L"a"});
+    CHECK(b.S().reminders.size() == Tools::kMaxReminders);
+    const Outcome out = b.Send(Tools::ReminderSaved{0, b.now.unix + 9000, L"one more"});
+    CHECK(!out.changed && !Saved(out) && b.S().reminders.size() == Tools::kMaxReminders);
+    CHECK(Saved(b.Send(Tools::ReminderSaved{1, b.now.unix + 9000, L"changed"})) && b.S().reminders[0].message == L"changed");
+    b.Send(Tools::ReminderTicked{1});   // it can still come back
+    CHECK(!b.Send(Tools::ReminderSaved{0, b.now.unix + 9000, L"one more"}).changed);
+    b.Wait(static_cast<int>(Tools::kTickSec) + 1);
+    CHECK(b.Send(Tools::ReminderSaved{0, b.now.unix + 9000, L"one more"}).changed);
 }
 // Several ticked off in a row leave together, so no row moves under the pointer. They are saved as done at once.
 void TickedOnesLeaveTogether() {
@@ -217,6 +248,8 @@ void ClearedOnesCanComeBack() {
 
 int main() {
     RemindersAreSaved();
+    RemindersSurviveAnIniFile();
+    ThereIsRoomForSoMany();
     TickedOnesLeaveTogether();
     ClearedOnesCanComeBack();
     OldRemindersStillLoad();

@@ -1,3 +1,4 @@
+#include <windhawk_utils.h>
 #include <windows.h>
 #include <winioctl.h>
 #include <unknwn.h>

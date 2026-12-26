@@ -1,4 +1,4 @@
-// Asks LRCLIB (https://lrclib.net) for a song's lyrics, and picks the best of what it answers.
+// Asks LRCLIB (https://lrclib.net) for a song's lyrics, and picks the best answer.
 namespace Lyrics {
 
 struct Wanted {
@@ -28,22 +28,22 @@ Found ReadLyrics(const SharedJson::Json& song) {
     return found.lines.empty() ? Found{} : found;
 }
 
-// How many seconds longer or shorter it is than what is playing, if both are known.
+// Nothing if either length is unknown.
 std::optional<int> SecondsApart(const SharedJson::Json& song, const Wanted& wanted) {
     const auto length = song.Number("duration", 0.5, 86400);
     if (!length || wanted.seconds <= 0) return {};
     return std::abs(static_cast<int>(*length + 0.5) - wanted.seconds);
 }
 
-// The words are the same in a live version or a remix, but they come at other times.
+// A live version or a remix has the same words at other times.
 void ForgetTimes(Found& lyrics) {
     lyrics.synced = false;
     std::erase_if(lyrics.lines, [](const LyricsLine& line) { return line.text.empty(); });   // the breaks
     for (LyricsLine& line : lyrics.lines) line = {.text = std::move(line.text)};
 }
 
-// How well a song fits what is playing, or nothing if it is another one. `exact`: LRCLIB found it by name itself.
-// `sure`: names that are only alike won't do.
+// How well a song fits, or nothing if it is another one. `exact`: LRCLIB found it by name itself. `sure`: names that
+// are only alike won't do.
 std::optional<int> Score(const SharedJson::Json& song, const Found& lyrics, const Wanted& wanted, bool exact, bool sure = false) {
     const std::optional<int> apart = SecondsApart(song, wanted);
     int score = 0;
@@ -69,7 +69,7 @@ void Consider(const std::string& answer, const Wanted& wanted, bool exact, Found
     for (const SharedJson::Json& song : root->IsObject() ? std::span(&*root, 1) : root->Items()) {
         const auto apart = SecondsApart(song, wanted);
         if (song.True("instrumental")) {
-            // A karaoke version of a song with words is one too, so only the very song counts.
+            // A karaoke version of a song with words is instrumental too, so only the very song counts.
             best.instrumental |= Score(song, {}, wanted, exact, true) && apart.value_or(0) <= kSameTimes;
             continue;
         }
@@ -94,7 +94,7 @@ std::optional<Wanted> InTitle(const Wanted& song) {
     }
     return {};
 }
-// The song without what players add. The artist goes from the title if it is the one who is playing.
+// The song without what players add. The artist is only cut from the title if it is the one playing.
 Wanted Cleaned(const Wanted& playing) {
     Wanted clean{.title = CleanTitle(playing.title), .artist = MainArtist(playing.artist), .seconds = playing.seconds};
     if (clean.title.empty()) clean.title = playing.title;
@@ -105,14 +105,14 @@ Wanted Cleaned(const Wanted& playing) {
 
 struct Question {
     std::wstring path;
-    Wanted wanted;        // what its answer should be
+    Wanted wanted;        // what the answer should be
     bool exact = false;
     bool sure = false;
 };
 
-// What to ask, in this order until there are lyrics with times: the song as the player calls it, then with a clean name,
-// then a search, and one by the title alone, whose answers still have to be by that artist. A title with a dash may have the artist in
-// it, or it may just have a dash: then only the very names count.
+// What to ask, in this order until there are lyrics with times: the song as the player calls it, then with a clean
+// name, then a search, and one by the title alone, still by that artist. A title with a dash may have the artist in it,
+// or may just have a dash: then only the very names count.
 std::vector<Question> Questions(const Wanted& playing, const Wanted& clean) {
     const auto get = [](const Wanted& song, bool album) {
         std::wstring path = L"/api/get?track_name=" + UrlEncode(song.title) + L"&artist_name=" + UrlEncode(song.artist);
@@ -136,16 +136,16 @@ std::vector<Question> Questions(const Wanted& playing, const Wanted& clean) {
 
 struct Answer {
     Found lyrics;
-    bool heard = true;   // false: LRCLIB couldn't be reached, so nothing found doesn't mean that there is nothing
+    bool heard = true;   // false: LRCLIB couldn't be reached, so nothing found means nothing
     bool over = false;   // another song plays by now, so it wasn't asked everything
 };
 
-// Whether the player has gone on to another song.
 bool IsOver(const Wanted& song) {
     const auto state = CurrentState();
     return state->media->title != song.title || state->media->artist != song.artist;
 }
-// `get` asks one question. Between two of them, it looks whether anybody still wants to know: the next song waits for this.
+// `get` asks one question. Between two of them, it looks whether the song is still playing, since the next one waits
+// for this.
 using Get = Task<HttpResult> (*)(std::wstring path);
 Task<HttpResult> GetFromLrclib(std::wstring path) { co_return co_await HttpGet(L"lrclib.net", std::move(path)); }
 Task<Answer> AskAll(Wanted playing, Get get) {
@@ -163,4 +163,4 @@ Task<Answer> AskAll(Wanted playing, Get get) {
 }
 Task<Answer> AskLrclib(Wanted playing) { return AskAll(std::move(playing), GetFromLrclib); }
 
-}  // namespace Lyrics
+}

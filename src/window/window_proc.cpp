@@ -1,7 +1,7 @@
-// The island's window: which message goes where.
+// Which message goes where.
 
-// Windows tells the window about plugging in, unplugging, each percent of charge, the energy saver and the display (0 off,
-// 1 on, 2 dimmed; over Remote Desktop it is about the screen there).
+// For plugging in, unplugging, each percent of charge, the energy saver, and the display (0 off, 1 on, 2 dimmed; over
+// Remote Desktop it is about the screen there).
 void AskForPowerNews(HWND hwnd) {
     for (const GUID* what : {&GUID_ACDC_POWER_SOURCE, &GUID_BATTERY_PERCENTAGE_REMAINING, &Alerts::kBatterySaverStatus, &Alerts::kEnergySaverStatus, &GUID_SESSION_DISPLAY_STATUS}) {
         RegisterPowerSettingNotification(hwnd, what, DEVICE_NOTIFY_WINDOW_HANDLE);
@@ -51,7 +51,7 @@ bool KeyPressed(UINT msg, WPARAM key, bool again, const Settings& settings) {
         return true;
     }
     if (!IslandKeys::active) return false;
-    // Under an alert, the form isn't to be seen: what is typed still goes there, and nothing is saved, closed or moved.
+    // Under an alert, the form isn't seen: what is typed still goes there, and nothing is saved, closed, or moved.
     if (g_onIsland.Covered() && msg != WM_CHAR && key != VK_BACK) return true;
     if (msg != WM_CHAR) g_store.keys.held = again;
     const bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0, shift = GetKeyState(VK_SHIFT) < 0;   // Ctrl with Alt is AltGr, which types characters

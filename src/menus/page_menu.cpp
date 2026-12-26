@@ -1,11 +1,8 @@
-// Menu per page
-//
-// What a right click is about: the timer, stopwatch or reminder under the pointer, the page that is open, or what the closed
-// pill shows. It is settled when the menu opens, so the menu keeps its items if the island closes behind it.
+// What a right click is about: the timer, stopwatch, or reminder under the pointer, the open page, or what the closed
+// pill shows. Settled when the menu opens, so it keeps its items if the island closes.
 std::function<MenuItems()> MenuUnder(const HitRegion& hit, int x, const Settings& settings) {
-    // The player's own menu always has its lyrics option. The others get it while there is media on the collapsed pill, unless
-    // the song is known to have no lyrics for it. One that wasn't looked up yet may have them. Paused for long, the pill is the
-    // clock's, also while the island is open.
+    // The player's menu always has its lyrics option. The others get it while there is media on the collapsed pill,
+    // unless the song is known to have no lyrics for it. Paused for long, the pill is the clock's.
     const auto state = CurrentState();
     const bool wanted = Media::HasPlayer(*state, settings) && !Media::g_ui.idle && !Lyrics::NoSyncedLyricsFor(*state);
     const auto withLyrics = [wanted](std::function<MenuItems()> page) -> std::function<MenuItems()> {

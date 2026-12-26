@@ -1,7 +1,7 @@
 // The fonts of the pill and the player, and how wide their texts are.
 class Fonts {
    public:
-    // By the text alone: EnsureTextFormats empties them whenever it makes the formats anew. The format's address wouldn't do,
+    // By the text alone: EnsureTextFormats empties them when it makes the formats anew. A format's address wouldn't do,
     // since a new one can get the address of the old.
     struct TextWidthCache {
         std::wstring key;
@@ -38,8 +38,7 @@ class Fonts {
 
     float lastFontScale_ = 0.0f, lastFontSize_ = 0.0f;   // with the monitor's scaling, and without
     std::wstring lastFontFamily_;
-    // Ascent and cap height of the face a format resolves to, as fractions of the
-    // em, so text can be centered on its capitals whatever font is in use.
+    // As fractions of the em, so text can be centered on its capitals whatever font is in use.
     struct CapMetrics { float ascent = 0.92f, cap = 0.70f; };
     CapMetrics CapMetricsFor(IDWriteTextFormat* format) {
         CapMetrics m;
@@ -72,8 +71,7 @@ class Fonts {
             return;
         }
 
-        // Every format below is about to be recreated at a new size, so any
-        // width measured against the old ones is stale.
+        // Widths measured against the old formats are stale.
         idleClockWidthCache_.valid = false;
         idleDateWidthCache_.valid = false;
         pillTitleWidthCache_.valid = false;
@@ -95,7 +93,7 @@ class Fonts {
         };
 
         createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0f, textFormat_);
-        // Player title and artist, sized for the expanded player.
+        // For the expanded player.
         createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, 15.0f, mediaTitleFormat_);
         createFormat(DWRITE_FONT_WEIGHT_NORMAL, 14.0f, mediaArtistFormat_);
         createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, kPillTextPx, idleTextFormat_);

@@ -1,13 +1,12 @@
-// Pausing the alerts for a while, from the right-click menu. It outlives a restart.
+// Pausing the alerts for a while. It outlives a restart.
 namespace Alerts {
 
 constexpr const wchar_t* kPausedKey = L"AlertsPausedUntil";   // in Unix seconds
 
-void PauseUntil(int64_t unix) {   // 0: they are back
+void PauseUntil(int64_t unix) {   // 0: not paused
     PostEvent(AlertsPaused{unix > 0 ? NowSeconds() + static_cast<double>(unix - UnixNowSeconds()) : 0.0});
     Wh_SetStringValue(kPausedKey, unix > 0 ? std::to_wstring(unix).c_str() : L"");
 }
-// At the start.
 void LoadPause() {
     wchar_t stored[32] = {};
     Wh_GetStringValue(kPausedKey, stored, std::size(stored));
@@ -32,9 +31,9 @@ MenuItem PauseItem() {
     items.push_back({.label = L"For 30 minutes", .run = during(kHourSec / 2)});
     items.push_back({.label = L"For 1 hour", .run = during(kHourSec)});
     items.push_back({.label = L"Until tomorrow", .run = [] { PauseUntil(Midnight(LocalTimeNow())); }});
-    // Both clocks were read in whole seconds: rounded up, midnight is not the minute before it.
+    // Both clocks were read in whole seconds: rounded up, or midnight shows as the minute before.
     std::wstring note = left > 0.0 ? PausedNote(UnixNowSeconds() + std::llround(left) + 1, *CurrentSettings()) : L"";
     return {.label = L"Pause alerts", .detail = std::move(note), .sub = std::move(items)};
 }
 
-}  // namespace Alerts
+}

@@ -1,5 +1,4 @@
-// The timer or stopwatch beside the collapsed island, its time on the way to its page, and the alert when a timer has run out
-// or a reminder is due.
+// The timer or stopwatch beside the collapsed island, its time on the way to its page, and the alert when one is due.
 namespace Tools {
 
 class LiveView : ToolPart {
@@ -10,8 +9,8 @@ class LiveView : ToolPart {
     static constexpr float kAlertBtnW = 76.0f;
     static constexpr float kBubbleRight = 14.0f;   // the time on the small pill, smaller from ten hours on
 
-    // The timer or stopwatch beside the collapsed island: a ring (timer) or a dial (stopwatch), each with a hand, then the time.
-    // `alpha` fades it in as the pill comes out from behind the main one.
+    // A ring (timer) or a dial (stopwatch), each with a hand, then the time. `alpha` fades it in as the pill comes out
+    // from behind the main one.
     void DrawLiveBubble(const State& tools, D2D1_RECT_F rect, float alpha) {
         if (alpha < 0.01f || rect.right - rect.left < 30.0f || rect.bottom - rect.top < 20.0f) return;
         const auto tnow = ToolClock::now();
@@ -26,7 +25,7 @@ class LiveView : ToolPart {
             bubbleTail_.clear();
             bubbleTurn_ = bubbleTimer_ ? TimeLeft(tools.timer, tnow) : SecondHand(tools.stopwatch.Elapsed(tnow));
         }
-        // Paused: the ring dims, and a pause sign comes up inside it or in the dial, in place of the hand.
+        // Paused: the ring dims, and a pause sign replaces the hand.
         if (live) bubblePaused_ = bubbleTimer_ ? tools.timer.phase == TimerState::Phase::Paused : !tools.stopwatch.running;
         const float paused = kit_.Mix(kMixBubblePaused, bubblePaused_);
         const D2D1_COLOR_F orange = SystemColor::A(SystemColor::kOrange, alpha * (1.0f - 0.35f * paused));   // as on its page
@@ -57,11 +56,11 @@ class LiveView : ToolPart {
         kit_.Raised(ui, bubbleTail_, px, right, cy, orange);
     }
 
-    // How much of the timer is left, 0..1.
+    // 0..1.
     static float TimeLeft(const TimerState& t, ToolClock::time_point now) {
         return t.total.count() > 0 ? std::clamp(static_cast<float>(t.Remaining(now).count()) / t.total.count(), 0.0f, 1.0f) : 0.0f;
     }
-    // Once round in a minute. With animations off it goes from second to second.
+    // With animations off, it goes from second to second.
     static float SecondHand(ToolMs elapsed) {
         const auto ms = elapsed.count() % 60000;
         return static_cast<float>(ReduceMotion() ? ms / 1000 * 1000 : ms) / 60000.0f;
@@ -69,8 +68,8 @@ class LiveView : ToolPart {
 
     // The small pill has no room for the hundredths next to the hours.
     static std::wstring BubbleTail(ToolMs elapsed) { return elapsed < std::chrono::hours(1) ? Hundredths(elapsed) : std::wstring(); }
-    // The running time between the small pill and its page, where it is large. `way` as in Journey. `bubble` and `card` are
-    // drawn `scale` times as big about the middle of their pills.
+    // The running time between the small pill and its page. `way` as in Journey. `bubble` and `card` are drawn `scale`
+    // times as big about the middle of their pills.
     void DrawTimeOnItsWay(const State& tools, const Settings& settings, float way, float scale, Box bubble, D2D1_POINT_2F bubbleMid, Box card, D2D1_POINT_2F cardMid, float floor) {
         IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
         const bool timer = LiveToolNow(tools) == LiveTool::Timer;
@@ -87,9 +86,8 @@ class LiveView : ToolPart {
                   SystemColor::A(SystemColor::kOrange, paused ? 0.65f : 1.0f)}, way, scale, true, floor);
     }
 
-    // A time between a small place and a large one. The two are different cuts of the font, so one turns into the other
-    // underway, stretched to the same width. The tails are their hundredths, if they show any.
-    // `floor` is the bottom of the pill, which it stays clear of.
+    // The small and the large time are different cuts of the font, so one turns into the other underway, stretched to
+    // the same width. The tails are their hundredths. `floor` is the bottom of the pill, which it stays clear of.
     void OnItsWay(IslandUI::Ui& ui, const std::wstring& text, const std::wstring& smallTail, const std::wstring& bigTail,
                   const TimePlace& a, const TimePlace& b, float way, float scale, bool tabular, float floor) {
         const auto along = [way](float from, float to) { return from + (to - from) * way; };
@@ -107,7 +105,7 @@ class LiveView : ToolPart {
                        DWRITE_TEXT_ALIGNMENT_LEADING, tabular);
             kit_.Raised(ui, tail, cut, cutW, 0.0f, SystemColor::A(color, tailAlpha));
         };
-        // The large one comes up over the small one before that goes, so it never looks thinner in between.
+        // The large one comes up before the small one goes, so it never looks thinner in between.
         const float smallA = 1.0f - SmoothStep01((way - 0.45f) / 0.25f), bigA = SmoothStep01((way - 0.20f) / 0.25f);
         put(smallTail, a.px, smallW, smallA, smallA);
         put(bigTail, b.px, bigW, bigA, smallTail.empty() ? SmoothStep01((way - 0.55f) / 0.40f) : bigA);
@@ -155,12 +153,12 @@ class LiveView : ToolPart {
     }
     static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }
 
-    float bubbleTurn_ = 0.0f;    // where the small pill's hand points, in turns. The timer's ring ends there
+    float bubbleTurn_ = 0.0f;    // of the small pill's hand, in turns. The timer's ring ends there
 
    private:
-    bool bubbleTimer_ = false;   // the small pill: the timer rather than the stopwatch, and the time on it
+    bool bubbleTimer_ = false;   // the timer rather than the stopwatch
     bool bubblePaused_ = false;
     std::wstring bubbleText_, bubbleTail_;
 };
 
-}  // namespace Tools
+}

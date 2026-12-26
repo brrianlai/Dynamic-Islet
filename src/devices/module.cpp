@@ -1,4 +1,3 @@
-// The Toggles tab.
 namespace Devices {
 
 const struct TogglesTab : TabProvider {
@@ -12,4 +11,4 @@ const struct TogglesTab : TabProvider {
     }
 } g_togglesTab;
 
-}  // namespace Devices
+}

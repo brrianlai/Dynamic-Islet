@@ -1,4 +1,3 @@
-// The weather module: its task and its tab.
 namespace Weather {
 
 std::atomic<unsigned> revision{0};
@@ -67,4 +66,4 @@ const struct WeatherTab : TabProvider {
     }
 } g_tab;
 
-}  // namespace Weather
+}

@@ -1993,6 +1993,11 @@ void TheWeatherMovesEvenly() {
     MovesEvenly({.name = "rain_comes", .acts = {{0, [] { g_shown.weatherRainNote = true; }}}, .closed = true}, [&] { closed(), g_shown.weatherRainNote = false; });
     MovesEvenly({.name = "rain_another_hour", .acts = {{0, [] { for (auto& h : g_state.weather.Edit().hours) h.minutes += 60; }}}, .closed = true}, closed);
 }
+// So many reminders, a day apart.
+void SomeReminders(size_t count) {
+    ToolsNow().reminders.clear();
+    for (size_t i = 0; i < count; ++i) ToolsNow().reminders.push_back({static_cast<int64_t>(i) + 1, UnixNowSeconds() + 86400 * (static_cast<int64_t>(i) + 1), std::format(L"Reminder {}", i + 1)});
+}
 void TheToolsMoveEvenly() {
     if (g_write || g_readmes) return;
     g_now = 1997.0;
@@ -2015,6 +2020,29 @@ void TheToolsMoveEvenly() {
     MovesEvenly({"month_six_to_five_weeks", {{0, month(-1)}}}, [&] { picker(), MovePickerMonth(1); });
     MovesEvenly({"month_twice", {{0, month(1)}, {8, month(1)}}}, picker);
     MovesEvenly({"month_and_back", {{0, month(1)}, {8, month(-1)}}}, picker);
+    // The list of reminders fills up, and has room again.
+    const auto holds = [](size_t count) {
+        return [count] {
+            g_ui.page = ToolPage::kReminders;
+            SomeReminders(count);
+        };
+    };
+    // As in the mod: they were ticked off a while ago, fade, and then go.
+    const auto fade = [](size_t count) {
+        return [count] { for (size_t i = 0; i < count; ++i) ToolsNow().reminders[i].tickedAt = g_now - kTickSec + Fades::kRow.sec; };
+    };
+    const auto go = [] { std::erase_if(ToolsNow().reminders, [](const Reminder& r) { return r.tickedAt > 0.0; }); };
+    constexpr int kFaded = 22;
+    const auto full = holds(kMaxReminders), almost = holds(kMaxReminders - 1);
+    MovesEvenly({"reminders_fill_up", {{0, full}}}, almost);
+    MovesEvenly({"reminders_fill_up_hovered", {{0, full}}}, [&] { almost(), g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kReminderNew}; });
+    g_store.pointer.hovered = Spot{};
+    MovesEvenly({"reminders_have_room", {{0, fade(1)}, {kFaded, go}}}, full);
+    MovesEvenly({"reminders_fill_up_and_have_room", {{0, full}, {8, almost}}}, almost);
+    MovesEvenly({"reminders_have_room_and_fill_up", {{0, almost}, {8, full}}}, full);
+    MovesEvenly({"reminders_all_go", {{0, fade(kMaxReminders)}, {kFaded, go}}}, full);
+    MovesEvenly({"reminders_last_one_saved", {{0, full}}}, [&] { almost(), g_ui.page = ToolPage::kReminderForm; });
+    holds(0)();
     g_ui.page = 0;
 
     SomeDevices();

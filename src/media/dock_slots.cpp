@@ -1,8 +1,7 @@
-// Source switcher slots
 namespace Media {
 
 struct DockSlots {
-    int count = 0;                      // slots drawn
+    int count = 0;
     int sourceIndex[3] = {-1, -1, -1};  // index into mediaSources; -1 = the "+N" slot
     int overflow = 0;                   // N in "+N" (0 = none)
 };
@@ -26,7 +25,7 @@ DockSlots ComputeDockSlots(int sourceCount, int activeIndex) {
 
 struct DockHit {
     int slot = -1;
-    bool overflow = false;  // the "+N" slot
+    bool overflow = false;
     bool isActive = false;
     std::wstring aumid;
 };
@@ -51,4 +50,4 @@ DockHit ResolveSourceDockSlot(int slot) {
     return hit;
 }
 
-}  // namespace Media
+}

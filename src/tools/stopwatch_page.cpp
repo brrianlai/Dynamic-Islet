@@ -1,4 +1,4 @@
-// The stopwatch: its page with the laps, and its card among the others.
+// The stopwatch: its page with the laps, and its card.
 namespace Tools {
 
 class StopwatchPage : ToolPart {
@@ -38,8 +38,8 @@ class StopwatchPage : ToolPart {
         const Pushed b = kit_.RoundButton(ToolHit::kSwStart, go, kRound, SystemColor::A(SystemColor::kOrange, 1.0f - 0.72f * run), live);
         kit_.PlayPause(go, 0.87f * b.size, run, SystemColor::A(IslandUI::Mix(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, run), b.alpha));
 
-        // The laps beside it from the first one on, newest first with the one being timed on top. The fastest is green and
-        // the slowest red once there are three. The wheel scrolls them.
+        // Newest first, with the one being timed on top. The fastest is green and the slowest red once there are three.
+        // The wheel scrolls them.
         if (s.running) KeepAnimatingGently();
         const float shown = kit_.Mix(kMixLaps, n > 0);
         if (n == 0) {
@@ -80,7 +80,7 @@ class StopwatchPage : ToolPart {
 
    private:
     size_t lapsShown_ = 0;   // when there are more, the list makes room for the new one
-    Animated resetIcon_;   // the stopwatch's left button: Lap, or reset
+    Animated resetIcon_;   // the left button: Lap, or reset
 };
 
-}  // namespace Tools
+}

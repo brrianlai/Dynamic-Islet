@@ -1,4 +1,4 @@
-// What events ask for outside the state. Window thread; the slow ones go to a queue of their own.
+// What events ask for outside the state. Window thread; the slow ones go to a queue.
 void RunEffect(const Effect& effect) {
     struct {
         void operator()(const SetVolume& e) const { SetOutputVolume(e.level); }

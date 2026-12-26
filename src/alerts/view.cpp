@@ -1,14 +1,14 @@
-// Alerts that go by themselves: a new song, notifications, the audio output and Caps Lock.
+// How the alerts look.
 namespace Alerts {
 
-// The battery on the closed island, for its alert to carry on from. Places are from the middle of the pill.
+// Where the closed island's battery is, for its alert to carry on from. Measured from the middle of the pill.
 struct ClosedBattery {
     float icon = 0.0f, text = 0.0f;   // the middle of each
     int percent = 0;
     bool plugged = false;
     D2D1_COLOR_F color{};
 };
-// How far a battery alert has come, 0..1. The battery stays on the right all the way, or grows there if there was none.
+// How far a battery alert has come, 0..1. The battery stays on the right, or grows there if there was none.
 struct Arrival {
     float way = 1.0f;
     std::optional<ClosedBattery> from;
@@ -24,9 +24,8 @@ class View {
    public:
     explicit View(RenderCore& core) : core_(core) {}
     RenderCore& core_;
-    // Notification banner in the island: the app icon as a squircle on the
-    // left, the title in semibold with how long ago it came at the right, and the message in
-    // gray underneath. Long lines fade out.
+    // Notification banner: the app icon on the left, the title with its age, and the message underneath. Long lines
+    // fade out.
     void DrawNotification(const AppState& state, D2D1_RECT_F rect) {
         if (rect.bottom - rect.top < 48.0f || rect.right - rect.left < 120.0f) return;
         const auto settings = CurrentSettings();
@@ -36,7 +35,7 @@ class View {
         const float h = rect.bottom - rect.top;
         const float cy = (rect.top + rect.bottom) * 0.5f;
         const float iconSz = std::min(38.0f, h - 20.0f);
-        const float inset = (h - iconSz) * 0.5f;   // same gap above, below and to the left
+        const float inset = (h - iconSz) * 0.5f;   // same gap above, below, and to the left
         const D2D1_RECT_F icon = D2D1::RectF(rect.left + inset, cy - iconSz * 0.5f,
                                              rect.left + inset + iconSz, cy + iconSz * 0.5f);
         const float iconR = iconSz * 0.2237f;      // app-icon corner ratio
@@ -49,11 +48,11 @@ class View {
                            IslandUI::White(Ink::kPrimary));
         }
 
-        // One that is fading out is drawn from an older state, beside the one that takes its place.
+        // One that is fading out is drawn from an older state, beside its replacement.
         const float since = n.shownAt < noteShownAt_ ? 10.0f : StepNote(n);
         const TextTurn turn = TextTurn::At(since, 15.0f);
 
-        // Folded stack: the count in a red badge on the icon's corner. It pops as the count goes up.
+        // The count, in a red badge on the icon's corner.
         if (n.count > 1) {
             const float pop = since < 0.8f ? (n.count == 2 ? 0.0f : 0.72f) + (n.count == 2 ? 1.0f : 0.28f) * SpringCurve(since, Springs::kPop) : 1.0f;
             const Transformed popped(core_.target_.Get(), D2D1::Matrix3x2F::Scale(std::max(pop, 0.01f), std::max(pop, 0.01f), {icon.right - 2.0f, icon.top + 2.0f}));
@@ -69,8 +68,7 @@ class View {
             IslandUI::Text(ui, label, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, badge, IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
         }
 
-        // Title: the sender or subject, falling back to the app's name. The
-        // message line falls back to the app's name when there is no body.
+        // Without a body, the app's name takes the message line.
         const Words now = WordsOf(n);
         const float tx = icon.right + 12.0f;
         const float right = rect.right - 18.0f;
@@ -88,7 +86,6 @@ class View {
         words(wordsBefore_, turn.goneAlpha, turn.goneDy);
         words(now, turn.alpha, turn.dy);
     }
-    // The two lines of a notification.
     struct Words {
         std::wstring title, body;
         bool operator==(const Words&) const = default;
@@ -96,7 +93,8 @@ class View {
     static Words WordsOf(const NotificationSnapshot& n) {
         return {!n.title.empty() ? n.title : !n.app.empty() ? n.app : L"Notification", !n.body.empty() ? n.body : !n.title.empty() ? n.app : std::wstring()};
     }
-    // Several from one app share a banner: the words of the last one fade into the next one's. How long ago that was.
+    // Several from one app share a banner: the last one's words fade into the next one's. Returns how long ago that
+    // was.
     float StepNote(const NotificationSnapshot& n) {
         Words now = WordsOf(n);
         if (std::exchange(noteShownAt_, n.shownAt) != n.shownAt) {
@@ -113,13 +111,13 @@ class View {
         return since;
     }
 
-    // Still on its way from nothing: there is no room for anything yet.
+    // Still growing from nothing: no room to draw yet.
     static bool TooSmall(const D2D1_RECT_F& rect) { return rect.bottom - rect.top < 24.0f || rect.right - rect.left < 110.0f; }
-    // How large an icon is that arrives, `age` seconds after.
+    // An arriving icon's size, `age` seconds after.
     static float PopIn(float age) { return 0.55f + 0.45f * SpringCurve(age, Springs::kPop); }
     // A small alert arrives: its icon pops in, and the words rise after it.
     struct Entrance {
-        float pop, icon, words, rise;   // the icon's size, how much there is to see of both, and how far down the words still are
+        float pop, icon, words, rise;   // `rise`: how far down the words still are
         explicit Entrance(double at) : Entrance(MotionSince(at, g_frame.now)) {
         }
 
@@ -129,8 +127,8 @@ class View {
             if (age < 0.8f) KeepAnimating();
         }
     };
-    // Something that was turned on or off: one spring that carries on from wherever it is, so quick changes only turn it around.
-    // A new alert starts from the other state. The icon goes along with its speed: it hops as it turns on, and dips as it turns off.
+    // One spring, so quick changes only turn it around. A new alert starts from the other state. The icon hops as it
+    // turns on, and dips as it turns off.
     struct OnOff {
         float on = 0.0f, hop = 0.0f;
         float Ink() const { return 0.62f + 0.34f * on; }
@@ -145,8 +143,7 @@ class View {
         double shownAt_ = -1.0;
     };
 
-    // The default output changed: the speaker glyph pops in, the device's name
-    // rises in beside it, the way a newly connected device is announced.
+    // The default output changed: the speaker pops in, and the device's name rises beside it.
     ComPtr<ID2D1PathGeometry> outputPillGlyph_;
     void DrawOutputPill(const AppState& state, D2D1_RECT_F rect) {
         if (TooSmall(rect)) return;
@@ -158,9 +155,7 @@ class View {
 
     // Fluent keyboard_shift_uppercase's arrow, in the icon's 24-unit grid, y up.
     static constexpr const char* kSvgCapsArrow = "M 13.321 -2.603 C 12.623 -1.799 11.375 -1.799 10.677 -2.603 L 2.432 -12.107 C 1.449 -13.24 2.253 -15.004 3.753 -15.004 L 6.999 -15.004 L 6.999 -17.251 C 6.999 -18.217 7.783 -19.001 8.749 -19.001 L 15.249 -19.001 C 16.216 -19.001 16.999 -18.217 16.999 -17.251 L 16.999 -15.004 L 20.244 -15.004 C 21.744 -15.004 22.549 -13.24 21.566 -12.107 L 13.321 -2.603 Z";
-    // Caps Lock: the key glyph that pops in on a
-    // spring, lifts (on) or drops (off), and fills or empties; the status word
-    // rises in just after it.
+    // Caps Lock: the key pops in, lifts (on) or drops (off), and fills or empties. The status word follows.
     void DrawCapsLock(const AppState& state, D2D1_RECT_F rect) {
         if (TooSmall(rect)) return;
         const Entrance in(state.alerts->capsLock.shownAt);
@@ -168,8 +163,7 @@ class View {
         const float fill = caps_.on, hop = caps_.hop, g = 18.0f * in.pop, gx = rect.left + 24.0f, gy = (rect.top + rect.bottom) * 0.5f;
         const D2D1_COLOR_F ink = IslandUI::White(caps_.Ink() * in.icon);
         {
-            // An arrow over a bar; the arrow carries the hop. The arrow is built once in unit
-            // space (a unit is the glyph's size) and placed with a transform.
+            // An arrow over a bar; only the arrow hops. Built once in unit space and placed with a transform.
             if (!capsArrow_) capsArrow_ = core_.glyphs_.BuildSvgGlyph(kSvgCapsArrow, 0.96f / 21.10f, 0.0f);
             if (capsArrow_ && g > 0.01f) {
                 const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, -0.12f) * D2D1::Matrix3x2F::Scale(g, g) * D2D1::Matrix3x2F::Translation(gx, gy + hop));
@@ -186,15 +180,13 @@ class View {
             }
         }
 
-        // Status: "On" in system green and "Off" in secondary gray cross-fade in place
-        // with the same spring, so a press mid-change just turns the fade around.
+        // "On" and "Off" cross-fade on the same spring, so a press halfway turns the fade around.
         DrawOnOff(L"Caps Lock", rect, fill, SystemColor::kGreen, in.icon, in.words);
     }
 
-    // The name of what is on or off, beside its glyph, and which of the two it is. `on`: 0..1 while it changes.
+    // The name of what is on or off, and its status. `on`: 0..1 while it changes.
     void DrawOnOff(const wchar_t* name, D2D1_RECT_F rect, float on, D2D1_COLOR_F color, float nameIn, float statusIn) {
-        // Text, its capitals centered on the glyph: the layout box puts the cap
-        // center at ascent - cap / 2 from its top.
+        // The layout box puts the capitals' center at ascent - cap / 2 from its top.
         const RenderCore::CapMetrics capM = core_.CapMetricsFor(core_.textFormat_.Get());
         const float textTop = (rect.top + rect.bottom) * 0.5f - (capM.ascent - 0.5f * capM.cap) * core_.textFormat_->GetFontSize();
         const float tx = rect.left + 44.0f;
@@ -208,7 +200,6 @@ class View {
         if (offA > 0.004f) text(L"Off", statusRect, SystemColor::A(SystemColor::kSecondaryLabel, offA));
     }
 
-    // A symbol, the title, and the detail on the right. Devices have only their name.
     void DrawStatusPill(const AppState& state, D2D1_RECT_F rect) {
         const StatusSnapshot& s = state.alerts->status;
         if (IsMode(s.kind)) return DrawMode(s, rect);
@@ -229,7 +220,7 @@ class View {
         IslandUI::NameInPill(ui, s.detail, rect, in.rise, 0.95f * in.words);
     }
 
-    // Do Not Disturb or airplane mode, turned on or off. It moves as Caps Lock does: one spring that turns around if it is changed back.
+    // Do Not Disturb or airplane mode. It moves as Caps Lock does.
     void DrawMode(const StatusSnapshot& s, D2D1_RECT_F rect) {
         if (TooSmall(rect)) return;
         const Entrance in(s.changedAt);
@@ -245,7 +236,6 @@ class View {
         else DrawCharging(state, rect, come);
     }
 
-    // What happens on the left, and the battery with its charge on the right.
     void DrawCharging(const AppState& state, const Box& pill, const Arrival& come) {
         constexpr float kText = 14.0f, kIcon = 24.0f;
         const StatusSnapshot& s = state.alerts->status;
@@ -266,7 +256,7 @@ class View {
             if (alpha > 0.003f) core_.glyphs_.DrawBattery({icon, middle.y}, size, static_cast<float>(s.percent) / 100.0f, with, SystemColor::A(color, alpha));
         }
 
-        // The charge grows from one size to the other as a picture, or its figures would twitch.
+        // The charge grows as a picture, or its figures would twitch.
         const float zoom = come.from ? come.At(kPillTextPx / kText, 1.0f) : 1.0f;
         const float lift = come.from ? (1.0f - part) * IslandUI::FiguresBelowMiddle(ui, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD) : 0.0f;   // as on the closed island
         {
@@ -280,8 +270,7 @@ class View {
         IslandUI::Text(ui, s.title, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD, words, IslandUI::White(Ink::kPrimary * come.Words()));
     }
 
-    // A low battery: what is left and what to do about it, and the battery on a red glow. Only the ring around the fill moves.
-    // With low power mode on, it is a dark battery on yellow, also when that comes on while the alert is up.
+    // A low battery on a red glow, or a dark battery on yellow in low power mode. Only the ring around the fill moves.
     void DrawLowBattery(const AppState& state, D2D1_RECT_F rect, const Arrival& come) {
         const Box pill = rect;
         if (come.way >= 1.0f && (pill.H() < 50.0f || pill.W() < 200.0f)) return;
@@ -304,7 +293,7 @@ class View {
         detail(lowDetail_, SystemColor::kSecondaryLabel, 1.0f - SmoothStep01(on * 2.0f));
         if (saver) detail(s.detail, SystemColor::kYellow, SmoothStep01(on * 2.0f - 1.0f));
 
-        // The small battery of the closed island turns into the large one on the way.
+        // The closed island's small battery turns into the large one.
         const float large = come.from ? SmoothStep01((come.way - 0.15f) / 0.5f) : come.Seen();
         const D2D1_POINT_2F rest = glow.Center(), at = {come.from ? come.At(pill.Center().x + come.from->icon, rest.x) : rest.x, rest.y};
         if (come.from) {
@@ -321,7 +310,7 @@ class View {
         DrawLargeBattery(glow, s.percent, on, large, come.way >= 1.0f ? age : 0.0f);
     }
 
-    // On a red glow with a ring that beats, or dark on yellow in low power mode (`on`).
+    // `on`: 0 a red glow with a ring, 1 yellow for low power mode.
     void DrawLargeBattery(const Box& glow, int percent, float on, float alpha, float age) {
         const D2D1_COLOR_F red = SystemColor::A(SystemColor::kRed, alpha), light = IslandUI::White(alpha), yellow = SystemColor::A(SystemColor::kYellow, alpha);
         const D2D1_COLOR_F ink = IslandUI::Mix(SystemColor::A(red, 0.45f), IslandUI::Black(alpha), on);
@@ -341,11 +330,11 @@ class View {
     }
 
     static constexpr float kPillBattery = 21.0f;    // the icon on the closed island
-    static constexpr float kLargeBattery = 47.0f;   // an icon as large as the one on the glow
+    static constexpr float kLargeBattery = 47.0f;   // as large as the one on the glow
     ComPtr<ID2D1PathGeometry> bluetoothGlyph_;
     OnOff caps_, mode_;
     float beats_ = 1.0f;       // of the low battery alert
-    Animated lowPower_;        // the low battery alert: 1 with low power mode on
+    Animated lowPower_;        // 1 with low power mode on
     std::wstring lowDetail_;   // what it said before that
     ComPtr<ID2D1PathGeometry> capsArrow_;
     uint64_t notificationIconGeneration_ = 0;
@@ -354,4 +343,4 @@ class View {
     Words words_, wordsBefore_;
 };
 
-}  // namespace Alerts
+}

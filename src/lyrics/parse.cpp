@@ -1,7 +1,7 @@
 // The three ways LRCLIB writes lyrics down: with a time for each line, in a file with times for the words too, and plain.
 namespace Lyrics {
 
-// Takes the time off the front of a line: "[01:15.50]". Whatever follows the dot is a fraction, however many digits it has.
+// Takes the time off the front of a line: "[01:15.50]". Whatever follows the dot is a fraction.
 std::optional<int64_t> TakeTime(std::wstring_view& line) {
     const size_t close = line.find(L']');
     if (!line.starts_with(L'[') || close == std::wstring_view::npos) return {};
@@ -43,7 +43,7 @@ std::vector<LyricsLine> ParseSyncedLyrics(const std::wstring& text) {
 // `text`, `start_ms`, `end_ms` and maybe `words`, a list of items with a `text` and `start_ms` of their own.
 namespace LyricsFile {
 
-// It comes from the internet, so there is an end to what it can ask for. Without its words, a line still has its own time.
+// It comes from the internet, so there are limits. Without its words, a line still has its own time.
 constexpr size_t kMostLines = 5000, kMostWordsInALine = 300, kMostWords = 40000;
 constexpr size_t kLongestLine = 1000, kLongestWord = 80;   // letters, for lines whose words are placed
 constexpr int64_t kLatest = 24LL * 60 * 60 * 1000;
@@ -75,8 +75,8 @@ std::optional<wchar_t> HexLetter(std::wstring_view digits) {
     }
     return static_cast<wchar_t>(code);
 }
-// Text as it is, or in quotes: in 'single' ones '' is a quote, in "double" ones a backslash says what comes next.
-// It is drawn on one line, so a line break or a tab in it becomes a space.
+// Text as it is, or in quotes: in 'single' ones '' is a quote, in "double" ones a backslash says what comes next. Line
+// breaks and tabs become spaces.
 std::wstring TextOf(std::wstring_view value) {
     std::wstring text;
     const auto add = [&](wchar_t c) { if (c != 0) text += c < 0x20 || c == 0x7F ? L' ' : c; };
@@ -118,7 +118,7 @@ struct Line : LyricsLine {
         if (row.key == L"text") texts.back() = TextOf(row.value);
         else if (row.key == L"start_ms") words.back().startMs = TimeOf(row.value);
     }
-    // Finds each word in the text, one after the other. False if one isn't there, or is sung before the one in front of it.
+    // Finds each word in the text, one after the other. False if one is missing or out of order.
     bool PlaceWords() {
         if (tooMany || text.size() > kLongestLine) return false;
         size_t from = 0;
@@ -149,7 +149,7 @@ std::vector<Line> Read(const std::wstring& file) {
         } else if (!inLines) {
             continue;
         } else if (row.item && (depth < 0 || row.indent == depth)) {
-            if (lines.size() == kMostLines) return {};   // that is no song
+            if (lines.size() == kMostLines) return {};   // too many to be a song
             depth = row.indent;
             inWords = false;
             lines.emplace_back().timeMs = -1;
@@ -174,7 +174,7 @@ std::vector<Line> Read(const std::wstring& file) {
     return lines;
 }
 
-}  // namespace LyricsFile
+}
 
 // Nothing if a line has no time: then the lyrics come from elsewhere.
 std::vector<LyricsLine> ParseLyricsFile(const std::wstring& file) {
@@ -183,7 +183,7 @@ std::vector<LyricsLine> ParseLyricsFile(const std::wstring& file) {
     std::ranges::stable_sort(read, {}, &LyricsLine::timeMs);
     std::vector<LyricsLine> lines;
     for (LyricsFile::Line& line : read) {
-        // It says nothing about a long break. One gets an empty line, as in the other files, for the note that is shown there.
+        // A long break gets an empty line, as in the other files, for the music note.
         constexpr int64_t kBreak = 5000, kAfterTheLine = 800;
         const int64_t end = lines.empty() ? -1 : lines.back().endMs;
         if (end > 0 && line.timeMs - end > kBreak) lines.push_back({.timeMs = end + kAfterTheLine});
@@ -203,4 +203,4 @@ std::vector<LyricsLine> ParsePlainLyrics(const std::wstring& text) {
     return lines;
 }
 
-}  // namespace Lyrics
+}

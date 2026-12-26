@@ -1,17 +1,15 @@
-// Icons, built from their outlines.
 class Glyphs {
    public:
     explicit Glyphs(Canvas& canvas) : canvas_(canvas) {}
 
-    // A glyph from a Fluent icon in its 24-unit grid (y up, as svg2glyph writes it), centered on the grid's center
-    // rather than its own bounds, so pieces of one icon (a speaker's body and its waves) line up when drawn apart.
+    // From a Fluent icon in its 24-unit grid (y up, as svg2glyph writes it), centered on the grid's center rather than
+    // its own bounds, so pieces of one icon line up when drawn apart.
     ComPtr<ID2D1PathGeometry> BuildGridGlyph(const char* d, float pxPerUnit) {
         const SvgPath path = ParseSvgPath(d);
         return EmitSvgGlyph(path.cmds.data(), path.cmds.size(), 12.0f, -12.0f, pxPerUnit, 0.0f);
     }
-    // One of FluentGlyphs' 24-unit icons, `size` px across its grid, with what the eye takes for its middle on `c`.
-    // Built on first use and kept.
-    // `rim`: the width of a black line around it, in grid units, to keep it clear of what is behind.
+    // One of FluentGlyphs' icons, `size` px across its grid, with its visual middle on `c`. `rim`: the width of a black
+    // line around it, in grid units, to keep it clear of what is behind.
     void DrawIcon(const char* glyph, D2D1_POINT_2F c, float size, D2D1_COLOR_F color, float rim = 0.0f) {
         ComPtr<ID2D1PathGeometry>& shape = icons_[glyph];
         if (!shape) shape = BuildGridGlyph(glyph, 1.0f);
@@ -28,11 +26,10 @@ class Glyphs {
         }
         canvas_.target_->FillGeometry(shape.Get(), b);
     }
-    // Green while plugged in, yellow in low power mode and red when it is low.
     static D2D1_COLOR_F BatteryColor(int percent, bool plugged, bool saver, const D2D1_COLOR_F& otherwise) {
         return plugged ? SystemColor::kGreen : saver ? SystemColor::kYellow : percent <= 20 ? SystemColor::kRed : otherwise;
     }
-    // A battery filled in to its charge, 0..1. The bolt has a black rim, which keeps it clear of the fill.
+    // Filled in to its charge, 0..1. The bolt has a black rim, which keeps it clear of the fill.
     void DrawBattery(D2D1_POINT_2F c, float size, float level, bool plugged, D2D1_COLOR_F color) {
         const float unit = size / 24.0f;
         const float w = std::max(12.0f * level, 1.6f) * unit, r = std::min(unit, w * 0.5f);
@@ -54,7 +51,7 @@ class Glyphs {
         return BuildSvg(canvas_.d2dFactory_.Get(), std::span(cmds, count), cx, cy, scale, dx);
     }
 
-    // Fills a transport glyph centered on `center`, shrunk by `sf`.
+    // Centered on `center`, shrunk by `sf`.
     void FillTransportGlyph(ID2D1Geometry* glyph, D2D1_POINT_2F center, float sf, float opacity, const D2D1_COLOR_F& color = IslandUI::White(1.0f)) {
         if (!glyph || opacity <= 0.0f) return;
         ID2D1SolidColorBrush* ink = canvas_.AcquireBrush(SystemColor::A(color, std::clamp(opacity, 0.0f, 1.0f)));

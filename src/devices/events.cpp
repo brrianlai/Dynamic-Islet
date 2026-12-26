@@ -1,9 +1,8 @@
-// What changes the state of the radios, the microphone and the brightness.
 constexpr double kTogglePatience = 3.0;   // a radio takes a while
 constexpr double kBrightnessPatience = 1.0;
 
 namespace Devices {
-// When a clicked tile has waited long enough for its answer and should be read again. 0: none is waiting.
+// When a clicked tile has waited long enough and should be read again. 0: none is waiting.
 double LookAgainAt(const AppState& app) {
     double at = 0.0;
     const auto look = [&at](const auto& asked, double patience = kTogglePatience) {
@@ -17,7 +16,7 @@ double LookAgainAt(const AppState& app) {
     look(app.audio->inputs.inUse, kDevicePatience);
     return at;
 }
-}  // namespace Devices
+}
 
 namespace Reducer {
 
@@ -100,4 +99,4 @@ Outcome Apply(AppState& app, Devices::BrightnessDragged&& e, double now) {
     return out;
 }
 
-}  // namespace Reducer
+}

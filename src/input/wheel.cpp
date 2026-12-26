@@ -1,18 +1,15 @@
-// The mouse wheel over the island.
-
-constexpr ULONGLONG kWheelRestMs = 220;   // without a turn for this long, the next one is a new one
-// Turns what the wheel sends into steps. A notch is one step, and the many small amounts of a touchpad add up to one.
+constexpr ULONGLONG kWheelRestMs = 220;   // after a pause this long, it starts anew
+// A notch is one step, and the many small amounts of a touchpad add up to one.
 class WheelSteps {
    public:
     // +1 up, -1 down, or 0 while there isn't enough for a step.
     int Take(int delta, ULONGLONG now) {
-        // After a pause or the other way round, it starts anew.
         if (now - lastAt_ > kWheelRestMs || (sum_ != 0 && (delta > 0) != (sum_ > 0))) sum_ = 0;
         lastAt_ = now;
         sum_ += delta;
         if (std::abs(sum_) < WHEEL_DELTA) return 0;
         const int way = sum_ > 0 ? 1 : -1;
-        // A wheel that spins freely, or a touchpad that runs on, would race through the tabs. One step waits, never more.
+        // A free-spinning wheel or a touchpad would race through the tabs, so only one step waits.
         const bool touchpad = std::abs(delta) < WHEEL_DELTA;
         if (now - steppedAt_ < (touchpad ? 200u : 85u)) {
             sum_ = way * WHEEL_DELTA;
@@ -43,8 +40,7 @@ class WheelWay {
     ULONGLONG lastAt_ = 0;
 };
 
-// It turned the tabs a moment ago, or the pointer hasn't moved since: over whatever else can be turned it only happened to
-// get there.
+// It turned the tabs a moment ago, or the pointer hasn't moved since: whatever is under it now isn't meant.
 bool WheelIsForTheTabs(int x, int y) {
     const auto& from = g_store.tabs.wheelFrom;
     return NowSeconds() - g_store.tabs.wheelAt < 0.6 || (from && from->x == x && from->y == y);
@@ -54,7 +50,7 @@ void NoteTabWheel(int x, int y) {
     g_store.tabs.wheelFrom = POINT{x, y};
 }
 
-// The volume, over the player's speaker or slider or the one among the toggles, and the brightness above that.
+// Over the player's speaker or slider or the one among the toggles, and the brightness above that.
 bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
     const bool bright = hit.kind == HitKind::Toggle && hit.index == Devices::ToggleHit::kBrightness;
     const bool volume = hit.kind == HitKind::Volume || (hit.kind == HitKind::Transport && hit.index == kSpeaker) ||
@@ -74,7 +70,7 @@ bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
     return true;
 }
 
-// What it turns: the list or the lyrics under the pointer, a slider, the month, the dial or the number there, else the tabs. Sideways
+// The list or the lyrics under the pointer, a slider, the month, the dial or the number there, else the tabs. Sideways,
 // it is always the tabs.
 void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings) {
     static WheelWay way;

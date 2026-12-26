@@ -8,7 +8,7 @@ class Samples {
    public:
     Samples(const BYTE* data, const WAVEFORMATEX& format) : data_(data), bytes_(format.wBitsPerSample / 8u), channels_(format.nChannels) {
         WORD kind = format.wFormatTag;
-        // Then the format is in the id, which starts with the same number and ends as all of them do.
+        // The format is in the id then, which starts with the same number.
         if (kind == WAVE_FORMAT_EXTENSIBLE && format.cbSize >= sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)) {
             GUID id = reinterpret_cast<const WAVEFORMATEXTENSIBLE&>(format).SubFormat;
             const DWORD number = std::exchange(id.Data1, kSubTypeIeeeFloat.Data1);
@@ -20,7 +20,7 @@ class Samples {
     }
     explicit operator bool() const { return known_; }
 
-    // All channels of one moment as one, from -1 to 1.
+    // All channels mixed into one, from -1 to 1.
     float Mono(size_t frame) const {
         float sum = 0.0f;
         for (unsigned channel = 0; channel < channels_; ++channel) sum += One(data_ + (frame * channels_ + channel) * bytes_);
@@ -50,14 +50,14 @@ class Spectrum {
 
     Spectrum() {
         for (size_t i = 0; i < kWindow; ++i) {
-            fade_[i] = 0.5f - 0.5f * std::cos(kTau * static_cast<float>(i) / (kWindow - 1));   // Hann
+            fade_[i] = 0.5f - 0.5f * std::cos(kTau * static_cast<float>(i) / (kWindow - 1));   // a Hann window
             for (size_t bit = 1, to = kWindow / 2; to > 0; bit <<= 1, to >>= 1) if (i & bit) order_[i] |= static_cast<uint16_t>(to);
         }
         for (size_t i = 0; i < turns_.size(); ++i) turns_[i] = std::polar(1.0f, -kTau * static_cast<float>(i) / kWindow);
     }
 
     const Bands& Now() const { return bands_; }
-    // Whether the bands have changed. Sound in a format that it can't read counts as silence.
+    // True when the bands have changed. A format it can't read counts as silence.
     bool Hear(const BYTE* data, UINT32 frames, const WAVEFORMATEX& format) {
         const Samples samples(data, format);
         if (!samples || frames == 0) {
@@ -80,11 +80,11 @@ class Spectrum {
     }
 
    private:
-    static constexpr size_t kWindow = 1024;   // samples at a time, 21 ms. Each half is used twice.
+    static constexpr size_t kWindow = 1024;   // 21 ms of samples. Each half is used twice.
     using Wave = std::array<std::complex<float>, kWindow>;
 
-    // From 50 Hz to 14 kHz, each band as much higher than the one before as it is above the one before that. A band has at
-    // least the step of the transform that is closest to it.
+    // From 50 Hz to 14 kHz, each band wider than the one before by the same factor, and at least one step of the
+    // transform wide.
     void SetRate(float rate) {
         if (rate < 8000.0f) rate = 48000.0f;
         if (std::exchange(rate_, rate) == rate) return;
@@ -133,12 +133,13 @@ class Spectrum {
                 sum += power;
                 most = std::max(most, power);
             }
-            // Halfway between the mean and the most, so a single clear note counts too. High sounds are quieter in music.
+            // Halfway between the mean and the peak, so a single clear note counts too. High sounds are quieter in
+            // music.
             const float lift = 1.0f + 2.2f * static_cast<float>(band) / (kSpectrumBands - 1);
             loud[band] = std::sqrt((sum / static_cast<float>(to - from) + most) / 2.0f) * (4.0f / kWindow) * lift;
             loudest = std::max(loudest, loud[band]);
         }
-        // Quiet music fills the bars as well, within some two seconds. Next to nothing stays nothing.
+        // Quiet music fills the bars as well, within some two seconds. Near silence stays silent.
         range_ = std::max(loudest, range_ * 0.9965f);
         const float audible = std::min(loudest * 400.0f, 1.0f);
         for (size_t band = 0; band < loud.size(); ++band) {
@@ -148,10 +149,10 @@ class Spectrum {
     }
 
     std::array<float, kWindow> heard_{}, fade_{};
-    size_t at_ = 0;   // the oldest, and where the next one goes
+    size_t at_ = 0;   // the oldest sample, and where the next one goes
     std::array<uint16_t, kWindow> order_{};
     std::array<std::complex<float>, kWindow / 2> turns_{};
-    std::array<std::pair<int, int>, kSpectrumBands> steps_{};   // of the transform, from and up to
+    std::array<std::pair<int, int>, kSpectrumBands> steps_{};   // the first and last step of the transform for each band
     float rate_ = 0.0f, range_ = 0.04f;
     Bands bands_{};
 };

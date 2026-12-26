@@ -1,12 +1,11 @@
-// The System tab: how busy the computer is.
 namespace System {
 
 enum { kCpu, kGpu, kMem, kDisk, kNet, kBattery, kStats };
 constexpr int kCells = 10, kBack = kCells + kStats;   // what can be clicked: the switch's segments from 0, the stats from kCells, the arrow back
-constexpr double kMinute = 60.0;   // how much of it a graph shows
+constexpr double kMinute = 60.0;   // in a graph
 struct Past { double at = 0.0; std::array<float, kStats> level{}; float diskRate = 0.0f; };   // %, and the network and the disk's rate in bytes/s
 
-// One sample of the System tab's numbers, and the ones before it.
+// One sample, and the ones before it.
 struct Readings {
     bool valid = false;               // two samples taken, so the rates mean something
     float cpu = 0, cpuGhz = 0, gpu = -1, mem = 0, disk = 0, net = 0;   // %; gpu -1 = none found
@@ -25,10 +24,10 @@ struct Readings {
 // Without a battery, there is one less.
 constexpr int StatCount(const Readings& r) { return r.battery >= 0 ? kStats : kStats - 1; }
 
-// What the page shows: 0 all of them, then one each, in the order above.
+// 0 all of them, then one each, in the order above.
 Drawn<int> shown{0};
 
 struct Sampled { Readings readings; };
 using Event = std::variant<Sampled>;
 
-}  // namespace System
+}

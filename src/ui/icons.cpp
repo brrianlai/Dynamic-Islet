@@ -65,8 +65,8 @@ inline constexpr const char* kStopwatch =
     "19.416 -7.316 L 18.267 -6.316 C 17.954 -6.044 17.922 -5.57 18.194 -5.258 C 18.443 -4.971 18.862 -4.92 19.17 "
     "-5.123 Z M 14.25 -2.5 C 14.664 -2.5 15 -2.836 15 -3.25 C 15 -3.63 14.718 -3.943 14.352 -3.993 L 14.25 -4 L "
     "9.75 -4 C 9.336 -4 9 -3.664 9 -3.25 C 9 -2.87 9.282 -2.557 9.648 -2.507 L 9.75 -2.5 L 14.25 -2.5 Z";
-// The same for the small pill, with thicker buttons: at that size the thin ones fall between pixels and look faded. It has no
-// hand, because that one turns (LiveView).
+// timer_24_filled for the small pill, with thicker buttons: at that size the thin ones look faded. It has no hand,
+// because that one turns (LiveView).
 inline constexpr const char* kStopwatchSmall =
     "M 12 -5 C 16.694 -5 20.5 -8.806 20.5 -13.5 C 20.5 -18.194 16.694 -22 12 -22 C 7.306 -22 3.5 -18.194 3.5 "
     "-13.5 C 3.5 -8.806 7.306 -5 12 -5 Z M 20.202 -4.52 L 20.98 -5.298 C 21.468 "
@@ -328,9 +328,8 @@ inline constexpr const char* kMic =
     "-12.25 L 17.5 -11.75 C 17.5 -11.336 17.836 -11 18.25 -11 Z M 12 -2 C 14.209 -2 16 -3.791 16 -6 L 16 -12 C 16 "
     "-14.209 14.209 -16 12 -16 C 9.791 -16 8 -14.209 8 -12 L 8 -6 C 8 -3.791 9.791 -2 12 -2 Z";
 
-// Where the eye finds an icon's middle, in grid units from the top left, and how much to resize it. The grid's own
-// middle is right for a plain square or circle. The stopwatch's buttons make its dial sit
-// low, and the bell hangs a little high. A chevron looks centered when it sits a little toward its point.
+// An icon's visual middle, in grid units from the top left, and how much to resize it. The grid's own middle is right
+// for a plain square or circle, but not for a stopwatch, a bell, or a chevron.
 struct Fit { float x = 12.0f, y = 12.0f, scale = 1.0f; };
 inline Fit FitOf(const char* icon) {
     if (icon == kStopwatch || icon == kStopwatchSmall || icon == kStopwatchPaused) return {12.1f, 12.6f, 1.0f};
@@ -343,9 +342,9 @@ inline Fit FitOf(const char* icon) {
 }
 // bluetooth_32_filled, in units of its own
 inline constexpr const char* kBluetooth = "M 26.818 68.393 C 27.843 68.818 29.023 68.583 29.808 67.799 L 43.527 54.079 C 44.079 53.528 44.369 52.767 44.326 51.988 C 44.283 51.208 43.91 50.484 43.301 49.997 L 32.26 41.164 L 43.301 32.331 C 43.91 31.844 44.283 31.12 44.326 30.341 C 44.369 29.561 44.079 28.8 43.527 28.249 L 29.808 14.53 C 29.023 13.745 27.843 13.51 26.818 13.935 C 25.793 14.359 25.124 15.36 25.124 16.47 L 25.124 35.455 L 15.863 28.046 C 14.679 27.1 12.953 27.291 12.006 28.475 C 11.06 29.658 11.251 31.385 12.435 32.331 L 23.476 41.164 L 12.435 49.997 C 11.251 50.943 11.06 52.67 12.006 53.853 C 12.953 55.037 14.679 55.229 15.863 54.282 L 25.124 46.873 L 25.124 65.858 C 25.124 66.968 25.793 67.969 26.818 68.393 Z M 30.611 35.455 L 30.611 23.094 L 37.479 29.961 L 30.611 35.455 Z M 30.611 46.873 L 37.479 52.367 L 30.611 59.234 L 30.611 46.873 Z";
-}  // namespace FluentGlyphs
+}
 
-// Drawn by more than one feature, in units of their own.
+// In units of their own.
 namespace SharedGlyphs {
 inline constexpr const char* kPlay =
         "M 6.554 46.593 C 6.554 50.708 10.956 53.324 14.57 51.357 L 44.37 35.143 C 48.145 33.089 48.145 27.669 44.37 25.615 L 14.57 9.4 C 10.956 7.434 6.554 10.05 6.554 14.165 L 6.554 46.593 Z";
@@ -353,4 +352,4 @@ inline constexpr const char* kPause =
         "M 8.319 51.355 C 5.989 51.355 4.101 49.466 4.101 47.136 L 4.101 12.182 C 4.101 9.852 5.989 7.963 8.319 7.963 L 16.756 7.963 C 19.086 7.963 20.975 9.852 20.975 12.182 L 20.975 47.136 C 20.975 49.466 19.086 51.355 16.756 51.355 L 8.319 51.355 Z M 30.015 51.355 C 27.685 51.355 25.796 49.466 25.796 47.136 L 25.796 12.182 C 25.796 9.852 27.685 7.963 30.015 7.963 L 38.452 7.963 C 40.782 7.963 42.67 9.852 42.67 12.182 L 42.67 47.136 C 42.67 49.466 40.782 51.355 38.452 51.355 L 30.015 51.355 Z";
 inline constexpr float kPlayPauseScale = 18.4f / 45.89f;
 inline constexpr const char* kOutput = "M 41.579 61.332 L 41.579 17.687 C 41.579 14.649 37.989 13.037 35.719 15.056 L 23.068 26.305 C 22.681 26.649 22.182 26.839 21.664 26.839 L 11.3 26.839 C 7.8 26.839 4.963 29.676 4.963 33.176 L 4.963 45.845 C 4.963 49.345 7.8 52.182 11.3 52.182 L 21.664 52.182 C 22.182 52.182 22.681 52.372 23.068 52.716 L 35.719 63.963 C 37.989 65.982 41.579 64.37 41.579 61.332 Z M 52.822 56.692 C 53.759 57.387 55.082 57.189 55.776 56.252 C 59.244 51.571 61.295 45.773 61.295 39.503 C 61.295 33.233 59.244 27.436 55.776 22.755 C 55.082 21.817 53.759 21.62 52.822 22.314 C 51.884 23.009 51.687 24.332 52.381 25.269 C 55.328 29.248 57.07 34.169 57.07 39.503 C 57.07 44.837 55.328 49.759 52.381 53.737 C 51.687 54.675 51.884 55.998 52.822 56.692 Z M 47.615 49.73 C 48.641 50.285 49.923 49.903 50.478 48.877 C 51.988 46.087 52.845 42.892 52.845 39.503 C 52.845 36.114 51.988 32.92 50.478 30.129 C 49.923 29.103 48.641 28.722 47.615 29.277 C 46.589 29.833 46.207 31.115 46.762 32.14 C 47.947 34.328 48.62 36.834 48.62 39.503 C 48.62 42.173 47.947 44.678 46.762 46.866 C 46.207 47.892 46.589 49.174 47.615 49.73 Z";
-}  // namespace SharedGlyphs
+}

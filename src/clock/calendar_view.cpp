@@ -1,4 +1,3 @@
-// The calendar tab: the day on the left, its month on the right.
 namespace Clock {
 
 class CalendarView {
@@ -12,7 +11,7 @@ class CalendarView {
         Month month;
         month.first = (GetDayOfWeek(today.wYear, today.wMonth, 1) - firstDay_ + 7) % 7;
         month.days = GetDaysInMonth(today.wYear, today.wMonth);
-        // Even rows: the name of the month, the weekdays, and 4 to 6 weeks. The weekday on the left shares the first one.
+        // Even rows: the month's name, the weekdays, and 4 to 6 weeks. The weekday on the left shares the first one.
         const int weeks = (month.first + month.days + 6) / 7;
         const float top = rect.top + IslandSpacing::kEdge - IslandSpacing::kTextLead;
         month.grid = {rect.left + kMonthLeft, top, rect.right - IslandSpacing::kEdge, rect.bottom - IslandSpacing::kEdge + 2.0f};
@@ -51,7 +50,7 @@ class CalendarView {
     void DrawDay(IslandUI::Ui& ui, const Box& row, int day, float room) {
         IslandUI::Text(ui, weekday_, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, row, SystemColor::kRed);
         const float top = row.top + 12.0f + (row.H() - 16.0f) * 0.5f, size = 1.0f - 0.55f * room;
-        // About the top left corner of the figure itself, which goes up to just under the weekday.
+        // Scaled about the figure's own top left corner, just under the weekday.
         const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(size, size, {row.left, top + 32.0f}) * D2D1::Matrix3x2F::Translation(0.0f, -19.0f * room));
         IslandUI::Text(ui, std::to_wstring(day), 80, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{row.left - 3.0f, top + 2.0f, row.right, top + 108.0f}, IslandUI::White(1.0f));
     }
@@ -71,11 +70,11 @@ class CalendarView {
     }
 
     RenderCore& core_;
-    SYSTEMTIME day_{};                       // what the names are for
+    SYSTEMTIME day_{};                       // the day the names are for
     std::wstring month_, weekday_;
     std::array<std::wstring, 7> initials_;   // from Sunday
     int firstDay_ = 0;                       // 0 is Sunday
     int firstDaySetting_ = -2;
 };
 
-}  // namespace Clock
+}

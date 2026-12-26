@@ -25,7 +25,7 @@ std::optional<double> ToNumber(std::string_view text) {
     return number;
 }
 
-// One value. Asked for something it isn't, it answers with nothing: no field is ever taken for granted.
+// One value. Asked for something it isn't, it answers with nothing.
 class Json {
    public:
     using Array = std::vector<Json>;
@@ -39,7 +39,7 @@ class Json {
         }
         return nullptr;
     }
-    // The items of a list; of anything else none.
+    // Empty if it isn't a list.
     std::span<const Json> Items() const {
         const Array* items = std::get_if<Array>(&value);
         return items ? std::span<const Json>(*items) : std::span<const Json>();
@@ -127,7 +127,6 @@ class JsonReader {
         out.value = *number;
         return true;
     }
-    // What is between the brackets, with commas between.
     template <class One>
     bool List(std::string_view end, One&& one) {
         if (TakeSign(end)) return true;
@@ -190,4 +189,4 @@ class JsonReader {
 
 std::optional<Json> ParseJson(std::string_view text) { return JsonReader(text).Read(); }
 
-}  // namespace SharedJson
+}

@@ -1,8 +1,7 @@
-// Opens the app a notification came from: its window if one is open (matched by the
-// app id Windows stamps on it, or by exe name), otherwise launches it by app id.
+// Opens the app a notification came from: its window if one is open (matched by app id or exe name), otherwise it is
+// started by app id.
 namespace Alerts {
 
-// The app id that a window has, or nothing.
 std::wstring AppIdOf(HWND hwnd) {
     static constexpr PROPERTYKEY kAppId = {{0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}, 5};
     ComPtr<IPropertyStore> store;
@@ -11,7 +10,7 @@ std::wstring AppIdOf(HWND hwnd) {
     return id.vt == VT_LPWSTR && id.pwszVal ? id.pwszVal : L"";
 }
 
-// Its window, by the id, or else by the program that is called like the app.
+// By the app id, or else by a program with the app's name.
 HWND FindNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
     const std::wstring name = AppKey(appName);
     HWND named = nullptr;
@@ -44,4 +43,4 @@ void OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName)
     }
 }
 
-}  // namespace Alerts
+}

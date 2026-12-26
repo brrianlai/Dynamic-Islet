@@ -2,12 +2,12 @@ HANDLE g_inputThread = nullptr;
 std::atomic<DWORD> g_inputThreadId = 0;
 
 // The input thread's own.
-int g_lastLockToggles = -1;       // the state that was posted last
+int g_lastLockToggles = -1;
 bool g_capsKeyDown = false;       // held, so auto-repeat isn't a press
 bool g_capsPressed = false;       // a press waiting to be shown
 ULONGLONG g_capsSettleAt = 0;     // when to look after a press or release, 0 = nothing to wait for
 
-// Windows' own state, never a count of presses: one that is missed would leave the pill wrong for good. This works on this
+// Windows' own state, never a count of presses: a missed one would leave the pill wrong for good. This works on this
 // thread though it gets no keyboard focus.
 int ReadLockToggles() { return GetKeyState(VK_CAPITAL) & 1; }
 void PublishLockToggles(bool force) {
@@ -17,14 +17,14 @@ void PublishLockToggles(bool force) {
     g_capsPressed = false;   // this shows it: not again once it settles
     if (HWND hwnd = g_hwnd) PostMessageW(hwnd, WM_APP_CAPSLOCK, VK_CAPITAL, state);
 }
-// Raw Input can tell of a press before Windows flips the state, so look once it has had a moment. The release
-// looks again: the last one of many fast presses leaves the pill right.
+// Raw Input can tell of a press before Windows flips the state, so look a moment later. The release looks again, for
+// fast presses.
 void LookOnceCapsSettles() { g_capsSettleAt = GetTickCount64() + 30; }
-// Not during a game: those have uses of their own for the key.
+// Not during a game: those have their own uses for the key.
 bool CapsLockWanted() { return CurrentSettings()->capsLock && !BehindFullScreen(); }
 
 // Caps Lock, and Previous and Next so the new song slides the right way. They come through Raw Input, not a hook: it
-// holds up nobody's typing, and is queued like any message, so a press can arrive late but is never lost.
+// doesn't hold up typing, and a press can arrive late but is never lost.
 void RawKey(USHORT key, bool released) {
     // Somebody types in the app in front, with the pointer still on the island: a space is theirs then. Which key it was isn't told.
     static constexpr USHORT kIslands[] = {VK_TAB, VK_SPACE, VK_PRIOR, VK_NEXT, VK_ESCAPE, VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN};
@@ -58,7 +58,7 @@ void NotifyInputThreadSettingChanged() {
     }
 }
 
-// A driver can route the wheel to the focused window even over a no-activate dashboard.
+// A driver can send the wheel to the focused window even with the pointer over the island.
 HHOOK g_mouseHook = nullptr;
 
 void RouteDashboardWheel(bool active) {
@@ -71,7 +71,7 @@ LRESULT CALLBACK LowLevelMouseProc(int code, WPARAM msg, LPARAM param) {
     if (code == HC_ACTION && (msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL) && g_store.tabs.routeWheel.load()) {
         const auto* info = reinterpret_cast<const MSLLHOOKSTRUCT*>(param);
         HWND hwnd = g_hwnd;
-        // Respect foreground menus, other windows, and the click-through stage.
+        // Not over a menu or another window, or while clicks go through.
         if (hwnd && WindowFromPoint(info->pt) == hwnd &&
             !(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) &&
             PostMessageW(hwnd, static_cast<UINT>(msg), MAKEWPARAM(0, HIWORD(info->mouseData)),
@@ -119,8 +119,7 @@ DWORD WINAPI InputThreadProc(void*) {
             g_mouseHook = nullptr;
         }
 
-        // A low-level hook is delivered through the installing thread's message
-        // queue, so this has to keep pumping while the hook is up.
+        // The hook is delivered through this thread's message queue, so this has to keep pumping while it is up.
         MSG msg;
         bool woken = false;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -137,9 +136,8 @@ DWORD WINAPI InputThreadProc(void*) {
         }
         if (woken) continue;   // the message may have been about what is wanted: look again before sleeping
 
-        // A press is shown once Windows has had a moment to flip the state, even if it
-        // didn't flip. Any other change is shown when a key next wakes this thread.
-        // Nothing here repeats: without a press or release to look after, it sleeps.
+        // A press is shown once Windows has had a moment to flip the state. Without a press or release to look after,
+        // this sleeps.
         DWORD waitMs = INFINITE;
         if (capsWanted) {
             const ULONGLONG nowMs = GetTickCount64();

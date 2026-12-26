@@ -1,12 +1,12 @@
 // Figures and graphs
 //
-// What the pages with a large figure share: numbers that count to the next one, graphs that bend into each other, and the
+// For the pages with a large figure: numbers that count to the next one, graphs that bend into each other, and the
 // switch at the top right.
 namespace FigureUI {
 using namespace IslandUI;
 
-// A graph, so that one can bend into the next: how high the line and the area are at even steps from
-// left to right, in design pixels above the bottom of the band, and the line's colors from the bottom up.
+// How high the line and the area are at even steps from left to right, in design pixels above the bottom of the band,
+// and the line's colors from the bottom up.
 struct GraphShape {
     static constexpr int kSteps = 336, kColors = 21;
     float shift = 0.0f;   // its points sit this much of a step to the left, to stay on the same spots of a line that moves
@@ -31,7 +31,7 @@ GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool 
     return to;
 }
 
-// One page's figures and graph turning into another's, on a spring. `mix`: how much of kSec has gone by, 0..1.
+// One page's figures and graph turning into another's. `mix`: how much of kSec has gone by, 0..1.
 struct Change {
     static constexpr float kSec = 0.48f;
     static constexpr Spring kSpring{0.34f, 1.0f};   // a number that went past its end would count back
@@ -39,8 +39,8 @@ struct Change {
         if (mix >= 1.0f) return 1.0f;
         return ReduceMotion() ? SmoothStep01(mix) : SpringCurve(mix * kSec, kSpring);
     }
-    // Changed again on the way, it keeps its speed. Of the last two frames `frame` seconds apart, it goes on from the last one
-    // as if that were this many times their difference further on.
+    // Changed again on the way, it keeps its speed: from the last two frames, `frame` seconds apart, it goes on in the
+    // same direction.
     static float Onward(float mix, float frame) {
         const float sec = mix * kSec;
         return frame > 0.0f && !ReduceMotion() ? sec / (1.0f + kTau / kSpring.response * sec) / frame : 0.0f;
@@ -64,8 +64,8 @@ size_t NumberEnd(const std::wstring& s) {
     while (digit(i) || (i < s.size() && (s[i] == L',' || s[i] == L'.') && digit(i + 1))) ++i;
     return i;
 }
-// `t` of the way from one number to another, without a sign. Decimals count by themselves, from .00 if there were none, and
-// come and go one by one: "9" on its way to "0.57" is "7.1" and "2.43", and never "2.99". Empty if either isn't a number.
+// `t` of the way from one number to another, without a sign. Decimals count by themselves and come and go one by one:
+// "9" on its way to "0.57" is "7.1" and "2.43", and never "2.99". Empty if either isn't a number.
 std::wstring Counted(const std::wstring& from, const std::wstring& to, float t) {
     struct Number { double value = 0.0; int decimals = 0; };
     const auto read = [](std::wstring s) -> std::optional<Number> {
@@ -91,13 +91,12 @@ std::wstring Counted(const std::wstring& from, const std::wstring& to, float t) 
     return out;
 }
 
-// The unit after a number that counts to another. The digits come and go in jumps, so a unit that went along with them would
-// look jumpy however smoothly it moved. It doesn't move: the new one comes up where it belongs once the digits are clear of
-// that, and the one before goes where it was. A number that gets longer waits for that (WaitsForUnit). Places are from the
-// number's start.
+// The unit after a number that counts to another. Moving with the digits, it would look jumpy, so it doesn't move: the
+// new one comes up where it belongs once the digits are clear of that, and the old one goes where it was. A number that
+// gets longer waits for that (WaitsForUnit). Places are from the number's start.
 struct UnitPlace {
     static constexpr float kGoes = 0.10f;   // seconds, for the one before
-    // `same`: the next unit is the same one. If its place is as well, it just stays.
+    // `same`: the next unit is the same one. If its place is as well, it stays.
     void Changes(bool same = false) { fresh_ = true, same_ = same; }
     // Without a number that counts: there at once.
     void Put(float place) {
@@ -114,8 +113,7 @@ struct UnitPlace {
             before_ = at_;
             at_ = end;
             since_ = g_frame.now;
-            // A number can be longer on its way than where it ends, also one that gets longer: it may still be on its way from
-            // something else. A little is fine, and is drawn narrower then.
+            // A number can be longer on its way than where it ends. A little is fine, and is drawn narrower then.
             clearAt_ = 0.0f;
             // One that gets longer has to be about there first: "5" on its way to "1,030" would be far from its "hPa".
             for (float sec = 0.0f; sec < kLooks; sec += 0.01f) {
@@ -128,12 +126,11 @@ struct UnitPlace {
     }
     float At() const { return at_; }
     float Before() const { return before_; }
-    // How long after the change the new one starts to come, in seconds.
+    // In seconds after the change.
     float StartsAfter() const { return std::max(clearAt_, soonest_); }
     // How much there is to see of the new one, and of the one before.
     float Comes() const { return FadeIn(MotionSince(since_, g_frame.now) - StartsAfter(), Fades::kOut); }
     float Goes() const { return goneFrom_ * FadeOut(MotionSince(since_, g_frame.now), Fades::kGone); }
-    // How long it has been coming.
     float ComingFor() const { return std::max(0.0f, MotionSince(since_, g_frame.now) - StartsAfter()); }
 
    private:
@@ -151,9 +148,9 @@ float WaitsForUnit(float mix, bool longer, float seconds) {
     return std::max(0.0f, (mix - waits) / (1.0f - waits));
 }
 
-// The decimals of a large number that counts to one with others: "9" to "0.57". As part of the number, they would come and go
-// digit by digit, which looks jumpy. So only the whole number counts. The decimals before fade where they were, and the
-// new ones come up where they belong and count from .00.
+// The decimals of a large number that counts to one with others: "9" to "0.57". Digit by digit, they would look jumpy,
+// so only the whole number counts. The old decimals fade where they were, and the new ones come up where they belong
+// and count from .00.
 struct Decimals {
     static std::wstring Whole(const std::wstring& s) { return s.substr(0, std::min(s.find(L'.'), NumberEnd(s))); }
     static std::wstring Part(const std::wstring& s) {
@@ -178,7 +175,7 @@ struct Decimals {
         return apart_;
     }
     bool Apart() const { return apart_; }
-    // The new ones as they are now. Empty until there is something to see of them.
+    // Empty until there is something to see of them.
     std::wstring Now() const {
         if (after_.empty() || place_.Comes() <= 0.0f) return {};
         const float left = 1.0f - std::min(1.0f, place_.ComingFor() / kCounts);
@@ -186,7 +183,7 @@ struct Decimals {
     }
     const std::wstring& Before() const { return before_; }
     const UnitPlace& Place() const { return place_; }
-    // How long the whole number and its decimals are, `sec` from the change on.
+    // `sec` from the change on.
     template <class Width>
     float LengthAt(float sec, float whole, const Width& width) const {
         if (sec < UnitPlace::kGoes && !before_.empty()) whole = std::max(whole, place_.Before() + width(before_));
@@ -201,7 +198,7 @@ struct Decimals {
     bool fresh_ = false, apart_ = false;
 };
 
-// Where a point of a graph is, 0..1. The first and the last stay at its ends.
+// 0..1. The first and the last stay at the ends.
 float PlaceOf(size_t step, float shift) {
     return step >= GraphShape::kSteps ? 1.0f : std::max(0.0f, static_cast<float>(step) - shift) / GraphShape::kSteps;
 }
@@ -230,8 +227,8 @@ std::array<float, GraphShape::kSteps + 1> CurveThrough(std::vector<D2D1_POINT_2F
     return out;
 }
 
-// One page's texts giving way to another's. Changed again on the way, it carries on from what there is to see: whichever of the
-// two shows more is the one that leaves.
+// One page's texts giving way to another's. Changed again on the way, whichever of the two shows more is the one that
+// leaves.
 struct Handover {
     int before = 0;                          // the one that leaves
     float beforeFrom = 1.0f, nowFrom = 0.0f; // how much there was to see of each as it began
@@ -275,15 +272,15 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
     }
 }
 
-// A bar that unfolds into a graph of one color, and folds up again. It is one shape all the way: the bar gets as thin as the
-// line while its color runs on to the right, and only then bends. So the area comes to light under it as it rises.
+// A bar that unfolds into a graph of one color, and folds up again. It is one shape all the way: the bar gets as thin
+// as the line while its color runs on to the right, and only then bends.
 struct Unfolding {
     static constexpr float kBar = 4.0f, kLine = 2.0f, kSoft = 110.0f;
     float open = 1.0f;    // 0 the bar .. 1 the graph
     float level = 0.0f;   // how far the bar is filled, 0..1
     float track = 0.0f;   // how much white there is in the rest of it
 
-    // How far a bar is filled, in design pixels.
+    // In design pixels.
     static float BarEnd(float width, float level) { return level > 0.004f ? std::max(kBar, width * level) : 0.0f; }
     float Thickness() const { return std::lerp(kBar, kLine, SmoothStep01(open / 0.4f)); }
     // It starts gently, and lands along with what else is opening.
@@ -310,7 +307,7 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 
     const auto heightOf = [&](size_t i) { return std::lerp(Unfolding::kBar * 0.5f, g.line[i], bend); };
     const auto at = [&](float x, float height) { return D2D1::Point2F(band.left + ui.S(x), band.bottom - ui.S(height)); };
-    // The line from one place to another, in design pixels from the left, `under` it.
+    // In design pixels from the left, `under` the line.
     const auto points = [&](float from, float to, float under) {
         std::vector<D2D1_POINT_2F> out;
         out.reserve(GraphShape::kSteps + 1);
@@ -375,8 +372,8 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
     brush->SetOpacity(before);
 }
 
-// The switch at the top right of a page: a capsule of segments, the selected one lit. `selected` is a place between two of
-// them while it moves. `hover` and `press` give 0..1 for a segment, and `icon` draws it. Returns where it is.
+// The switch at the top right of a page. `selected` is a place between two segments while it moves. `hover` and `press`
+// give 0..1 for a segment, and `icon` draws it. Returns where it is.
 constexpr float kSwitchHeight = 28.0f;
 float SwitchSegment(int segments) { return std::clamp(182.0f / static_cast<float>(std::max(segments, 1)), 26.0f, 28.0f); }
 template <class Hover, class Icon>
@@ -399,7 +396,7 @@ D2D1_RECT_F DrawSwitch(Ui& ui, float right, float middle, int segments, float se
         if (pointed > 0.003f) light(static_cast<float>(i), Fill::kHover * pointed);
     }
     light(selected, 0.22f);
-    // The one that is on is bright, and so is one that is pointed at. It goes from one to the next along with the light.
+    // The one that is on is bright, and so is one that is pointed at. It changes along with the light.
     constexpr float kOff = 0.60f;
     for (int i = 0; i < segments; ++i) {
         const float on = SmoothStep01(1.0f - std::fabs(selected - static_cast<float>(i)));
@@ -408,4 +405,4 @@ D2D1_RECT_F DrawSwitch(Ui& ui, float right, float middle, int segments, float se
     return all;
 }
 
-}  // namespace FigureUI
+}

@@ -1,5 +1,5 @@
-// Reads the answers of wttr.in (format=j1). They come from outside: every number has to be within reason, and every text
-// is cut to a length before it gets to the screen.
+// Reads the answers of wttr.in (format=j1). They come from outside: every number has to be within reason, and every
+// text is cut to a length.
 namespace Weather::Wttr {
 
 using SharedJson::Json;
@@ -17,7 +17,7 @@ std::wstring ReadText(const Json& root, const char* list, size_t longest) {
     return text;
 }
 
-// False without a usable one: pages about too many requests and places nobody knows come without it.
+// Pages about too many requests and unknown places come without a usable one.
 bool ReadNow(const Json& now, bool fahrenheit, Snapshot& w) {
     w.weatherCode = static_cast<int>(Read(now, "weatherCode", 100, 999, 0));
     const auto degrees = [&](const char* celsius, const char* other, double least, double most) {
@@ -53,8 +53,8 @@ Snapshot::Hour ReadHour(const Json& from, int minutes) {
             .pressureHpa = Read(from, "pressure", 800, 1100)};
 }
 
-// How far the place's clock is from UTC, in minutes, which wttr.in doesn't say. It does say when the sun rises there, by
-// that clock; when it rises by UTC is math. The two may disagree by some minutes, and clocks go by quarters of an hour.
+// In minutes. wttr.in doesn't say it, but it does say when the sun rises there, by that clock; when it rises by UTC is
+// math. The two may disagree by some minutes, and clocks go by quarters of an hour.
 int ZoneOf(int sunriseMin, double lat, double lon, double nowUtc) {
     const IslandWeather::Sun sun = IslandWeather::SolarPosition(lat, lon, nowUtc);
     int zone = static_cast<int>(std::lround((sunriseMin - sun.sunriseUtcMin) / 15.0)) * 15;
@@ -77,8 +77,8 @@ void ReadHours(std::span<const Json> days, int now, Snapshot& w) {
     w.gustKmph = gusts.value_or(-1);
 }
 
-// All of an answer. `utcOffsetMin`: the place's zone as last known, for when the sun doesn't tell. False if it has no
-// weather in it.
+// `utcOffsetMin`: the place's zone as last known, for when the sun doesn't tell. False if the answer has no weather in
+// it.
 bool Parse(const std::string& body, bool fahrenheit, int utcOffsetMin, Snapshot* w, double nowUtc = UnixNowUtc()) {
     constexpr size_t kLongest = 2 * 1024 * 1024;
     const auto root = body.size() <= kLongest ? SharedJson::ParseJson(body) : std::nullopt;
@@ -107,7 +107,7 @@ bool Parse(const std::string& body, bool fahrenheit, int utcOffsetMin, Snapshot*
     return true;
 }
 
-}  // namespace Weather::Wttr
+}
 
 namespace Weather {
 
@@ -115,12 +115,11 @@ namespace Weather {
 bool IsEscaped(const std::wstring& city, size_t at) {
     return at < city.size() && city.size() - at > 2 && city[at] == L'%' && iswxdigit(city[at + 1]) && iswxdigit(city[at + 2]);
 }
-// The place in the address.
 std::wstring CityInAddress(const std::wstring& city) {
     return IsEscaped(city, city.find(L'%')) ? city : UrlEncode(city);
 }
 
-// The place as the island writes it: as it was typed, but tidied up. `found` is what wttr.in calls it.
+// As it was typed, but tidied up. `found` is what wttr.in calls it.
 std::wstring ShownCity(const std::wstring& typed, const std::wstring& found) {
     std::string bytes;
     for (size_t at = 0; at < typed.size();) {
@@ -146,8 +145,8 @@ std::wstring ShownCity(const std::wstring& typed, const std::wstring& found) {
     return city;
 }
 
-// Asks for the weather in the chosen city, or without one, where wttr.in thinks that the PC is. Nothing else in the mod
-// knows where the weather comes from.
+// Without a city, it is where wttr.in thinks that the PC is. Nothing else in the mod knows where the weather comes
+// from.
 Task<std::optional<Snapshot>> Fetch(const Settings& settings, int utcOffsetMin) {
     const HttpResult answer = co_await HttpGet(L"wttr.in", L"/" + CityInAddress(settings.weatherCity) + L"?format=j1");
     Snapshot fresh;
@@ -163,4 +162,4 @@ Task<std::optional<Snapshot>> Fetch(const Settings& settings, int utcOffsetMin) 
     co_return fresh;
 }
 
-}  // namespace Weather
+}

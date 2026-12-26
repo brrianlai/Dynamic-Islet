@@ -1,4 +1,3 @@
-// Battery and Bluetooth alerts
 namespace Alerts {
 
 void ShowStatusPill(StatusKind kind, std::wstring title, std::wstring detail, int percent = 0) {
@@ -15,16 +14,16 @@ void ShowLowPower(int percent) {
     else ShowStatusPill(StatusKind::LowPower, BatteryTitle(percent), L"Low power mode on", percent);
 }
 
-// Battery saver going on or off. Its value is in SYSTEM_POWER_STATUS too.
+// Its value is in SYSTEM_POWER_STATUS too.
 constexpr GUID kBatterySaverStatus = {0xE00958C0, 0xC213, 0x4ACE, {0xAC, 0x77, 0xFE, 0xCC, 0xED, 0x2E, 0xEE, 0xA5}};
-// Tells of the energy saver, also on PCs without a battery. From Windows 11 24H2 on: 0 off, 1 or 2 on.
+// The energy saver, also on PCs without a battery. From Windows 11 24H2 on: 0 off, 1 or 2 on.
 constexpr GUID kEnergySaverStatus = {0x550E8400, 0xE29B, 0x41D4, {0xA7, 0x16, 0x44, 0x66, 0x55, 0x44, 0x00, 0x00}};
 
 // Window thread: called on power notifications, and now and then while plugged in, as charging may stop without one.
-// Windows has no general charge limit, but Surface smart charging and some laptop makers' apps stop at about 80%, so
-// "Charged" means the battery stopped charging while plugged in, not only that it reached 100%.
+// Windows has no general charge limit, but some laptops stop at about 80%, so "Charged" means the battery stopped
+// charging while plugged in, not only that it reached 100%.
 namespace BatteryWatch {
-// What Windows said last, -1 when it hasn't yet, and which alerts that has led to.
+// -1: Windows hasn't said yet.
 struct Known {
     int percent = -1, ac = -1, energySaver = -1, saver = -1;
     bool charging = false, lowShown = false, criticalShown = false, chargedShown = false;
@@ -37,7 +36,7 @@ void Told(const POWERBROADCAST_SETTING& message) {
     DWORD value = 0;
     if (!IsEqualGUID(message.PowerSetting, kEnergySaverStatus) || message.DataLength < sizeof(value)) return;
     memcpy(&value, message.Data, sizeof(value));
-    // Its first word says how things are, not that something happened.
+    // The first word says how things are, not that something happened.
     if (std::exchange(known.energySaver, value != 0) < 0 && value) known.saver = 1;
 }
 
@@ -48,7 +47,7 @@ void Look(const SYSTEM_POWER_STATUS& s, const Settings& settings) {
         const Battery is{none ? -1 : s.BatteryLifePercent, s.ACLineStatus == 1, saver};
         if (std::exchange(known.said, is) != is) PostEvent(BatteryRead{is});
     }
-    // On since before the island was: nothing new.
+    // On since before the island started: nothing new.
     if (std::exchange(known.saver, saver) == 0 && saver && settings.batteryAlerts) {
         ShowLowPower(none ? -1 : s.BatteryLifePercent);
         if (!none && s.BatteryLifePercent <= 20) known.lowShown = true;
@@ -99,10 +98,9 @@ void Check(const Settings& settings) {
     SYSTEM_POWER_STATUS s{};
     if (ReadPower(s)) Look(s, settings);
 }
-}  // namespace BatteryWatch
+}
 
-// Paired Bluetooth devices (classic and LE), watched for their connected flag going from off to on. Windows calls back
-// with the changes, on threads of its own.
+// Paired Bluetooth devices (classic and LE), watched for connecting. Windows calls back on threads of its own.
 namespace BluetoothWatch {
 using namespace winrt::Windows::Devices;
 std::mutex m;
@@ -161,6 +159,6 @@ void Stop() {   // once the tasks are done
     }
     watchers.clear();
 }
-}  // namespace BluetoothWatch
+}
 
-}  // namespace Alerts
+}

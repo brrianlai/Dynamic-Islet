@@ -1,6 +1,6 @@
 // Pictures and icons, read into pixels that Direct2D can draw.
 
-// Covers are kept this wide and high, enough for the player at its largest on a screen at 300 %.
+// Enough for the player at its largest on a screen at 300%.
 constexpr UINT kCoverSide = 384;
 constexpr UINT kIconSide = 64;
 
@@ -12,7 +12,7 @@ ComPtr<IWICImagingFactory> ImagingFactory() {
 
 // Makes it smaller until its short side is `side`. One that is smaller stays as it is.
 bool ReadPixels(IWICImagingFactory* factory, IWICBitmapSource* picture, UINT side, BitmapPixels* out) {
-    constexpr UINT kMostSide = 4096;   // covers are some 640, 3000 from a file of your own; past this something is wrong
+    constexpr UINT kMostSide = 4096;   // covers are some 640, 3000 from the user's own file; past this something is wrong
     ComPtr<IWICFormatConverter> converter;   // premultiplied before it gets smaller, so clear pixels don't tint the edges
     UINT width = 0, height = 0;
     if (FAILED(factory->CreateFormatConverter(&converter)) ||
@@ -36,7 +36,7 @@ bool ReadPixels(IWICImagingFactory* factory, IWICBitmapSource* picture, UINT sid
     return true;
 }
 
-// A picture in any format Windows can read.
+// In any format Windows can read.
 bool DecodeImage(const std::vector<uint8_t>& bytes, UINT side, BitmapPixels* out) {
     const auto factory = bytes.empty() ? nullptr : ImagingFactory();
     ComPtr<IWICStream> stream;   // reads `bytes` where they are
@@ -57,8 +57,8 @@ PixelsRef IconPixels(HICON icon) {
     return PixelsRef(std::move(pixels));
 }
 
-// A bitmap of the shell's. Some are premultiplied already, and some aren't: those have a color that is stronger than its
-// alpha somewhere. One without any transparency has nothing there at all.
+// A bitmap of the shell's. Some are premultiplied already: if no color is stronger than its alpha. One with no
+// transparency at all counts as solid.
 PixelsRef BitmapPixelsOf(HBITMAP bitmap) {
     BITMAP is = {};
     if (!GetObjectW(bitmap, sizeof(is), &is) || is.bmWidth <= 0 || is.bmHeight <= 0 || is.bmWidth > 512 || is.bmHeight > 512) return {};

@@ -1,13 +1,9 @@
-// The waveform next to the title.
 class WaveBars {
    public:
     explicit WaveBars(Canvas& canvas) : canvas_(canvas) {}
 
-    // Audio bars: thin capsules that rise and fall independently with
-    // the music (one frequency band each, low to high), tinted left to right with
-    // two colors from the cover. Quiet bars shrink to round dots.
-    // Paused, the bars settle to gray dots, and the cover's colors ease back on play.
-    // `closed`: on the closed island.
+    // One thin capsule per frequency band, low to high, in two colors from the cover. Quiet bars shrink to round dots.
+    // Paused, they settle to gray dots. `closed`: on the closed island.
     void Draw(bool playing, const CoverColors& colors, D2D1_RECT_F rect, bool closed = false) {
         const auto& [first, second] = colors;
         const bool here = specSeen_.Here();
@@ -38,7 +34,7 @@ class WaveBars {
             if (!here) {
                 waveBarLevel_[i] = v;
             } else {
-                // Eased rise, slow settle; slower still as the music stops, so the bars sink to rest.
+                // Rises fast and settles slowly, slower still as the music stops.
                 const float tau = v > waveBarLevel_[i] ? 0.10f : (playTarget > 0.0f ? 0.26f : 0.34f);
                 waveBarLevel_[i] += (v - waveBarLevel_[i]) * (1.0f - std::exp(-dt / tau));
             }
@@ -53,7 +49,6 @@ class WaveBars {
                                                 idle.b + (ab - idle.b) * play, idle.a + (1.0f - idle.a) * play);
             canvas_.FillRound(bar, barW * 0.5f, c);
         }
-        // Keep the bars moving while they are on screen; paused and settled, stay still.
         if (playTarget > 0.0f || moving) closed ? KeepAnimatingSlowly() : KeepAnimatingGently();
     }
 
@@ -61,6 +56,6 @@ class WaveBars {
     Canvas& canvas_;
     static constexpr int kWaveBars = 16;
     float waveBarLevel_[kWaveBars] = {};
-    float spectrumPlay_ = 0.0f;   // 1 playing, 0 paused; eases the bars' color and height
+    float spectrumPlay_ = 0.0f;   // 1 playing, 0 paused
     Presence     specSeen_;
 };

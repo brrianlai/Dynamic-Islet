@@ -1,13 +1,11 @@
-// HTTP
-//
-// HTTP GET that distinguishes "the server answered" from "the transport failed".
+// HTTP GET that tells "the server answered" from "the transport failed".
 struct HttpResult {
     bool ok = false;     // headers received AND the body was read to the end
     DWORD status = 0;    // HTTP status, valid only when ok
     std::string body;
 
-    // A real answer: lyrics (200 with a body) or "no such track" (404). Anything
-    // else (timeout, 429, 5xx, empty 200) is a failure that must never be cached.
+    // A real answer: lyrics (200 with a body) or "no such track" (404). Anything else (timeout, 429, 5xx, empty 200)
+    // must never be cached.
     bool IsDefinitive() const {
         return ok && ((status == 200 && !body.empty()) || status == 404);
     }
@@ -16,8 +14,8 @@ struct HttpResult {
 // One request. WinHTTP answers each call on a thread of its own, through Answered; a call is awaited with Do.
 class HttpRequest {
    public:
-    // `handle` is closed by Close. False with the network blocked, or if the mod is being unloaded: then nothing is asked any more.
-    // It looks while CancelAll has to wait, so a request that begins just then either sees that or is ended.
+    // `handle` is closed by Close. False with the network blocked, or if the mod is being unloaded. It looks while
+    // CancelAll has to wait, so a request that begins just then either sees that or is ended.
     explicit HttpRequest(HINTERNET handle) : handle_(handle) {
         DWORD_PTR context = reinterpret_cast<DWORD_PTR>(this);
         WinHttpSetOption(handle, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context));
@@ -41,8 +39,8 @@ class HttpRequest {
                     request.ok_ = false;
                     return false;
                 }
-                // The answer can come before the call that asked for it returns. Then there is nothing to wait for, and it
-                // mustn't look as if there were: closing would carry on from here a second time.
+                // The answer can come before the call that asked for it returns. Then there is nothing to wait for, and
+                // closing must not carry on from here a second time.
                 At asking = At::Asking;
                 return request.at_.compare_exchange_strong(asking, At::Waiting);
             }
@@ -52,7 +50,7 @@ class HttpRequest {
         at_ = At::Asking;
         return Call{*this, std::move(start)};
     }
-    // To be awaited before this goes: until then WinHTTP still knows about it.
+    // To be awaited before this goes: until then, WinHTTP still knows about it.
     Task<> Close() {
         {
             std::lock_guard lock(mutex);
@@ -70,9 +68,9 @@ class HttpRequest {
             if (failed) self->ok_ = false;
             if (self->at_.exchange(At::Answered) == At::Waiting) self->next_.resume();
         }
-        if (closing) SetEvent(self->closed_.get());   // always the last word
+        if (closing) SetEvent(self->closed_.get());   // always the last callback
     }
-    // Once the network is blocked, and for unloading: a server that is slow to answer must not hold it up.
+    // Once the network is blocked, and for unloading: a slow server must not hold it up.
     static void CancelAll() {
         std::lock_guard lock(mutex);
         while (!all.empty()) all.extract(all.begin()).value()->CloseHandleOnce();
@@ -96,8 +94,8 @@ class HttpRequest {
 
 constexpr wchar_t kUserAgent[] = L"DynamicIslet/" WH_MOD_VERSION;
 
-// Windows keeps the connection for the next request to the same server, though each has a session of its own.
-// `secure`: only the tests' own server does without. The only way out to the network, so "Block network access" ends here.
+// The only way out to the network, so "Block network access" ends here. `secure`: only the tests' own server does
+// without. Windows keeps the connection for the next request.
 Task<HttpResult> HttpGet(std::wstring host, std::wstring path, INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT, bool secure = true) {
     HttpResult result;
     const unique_internet session(WinHttpOpen(kUserAgent, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
@@ -137,7 +135,6 @@ Task<HttpResult> HttpGet(std::wstring host, std::wstring path, INTERNET_PORT por
     co_return result;
 }
 
-// Text as a part of an address.
 std::wstring UrlEncode(const std::wstring& text) {
     std::wstring out;
     for (const unsigned char c : SharedJson::ToUtf8(text)) {

@@ -5,8 +5,8 @@ bool StartThreads() {
     g_renderThread = CreateThread(nullptr, 0, RenderThreadProc, nullptr, 0, nullptr);
     if (!g_renderThread) return false;
 
-    // Capturing sound can't wait its turn, and neither can input: while the pointer is on the open island, every turn
-    // of the wheel on the PC passes through its hook.
+    // Audio capture and input get threads of their own: neither can wait its turn. While the pointer is on the open
+    // island, every turn of the wheel on the PC passes through the input hook.
     g_audioThread = CreateThread(nullptr, 0, AudioThreadProc, nullptr, 0, nullptr);
     if (!g_audioThread) Wh_Log(L"No thread to capture the sound (%lu); the waveform stays still.", GetLastError());
     g_inputThread = CreateThread(nullptr, 0, InputThreadProc, nullptr, 0, nullptr);
@@ -30,7 +30,7 @@ void StopThreads() {
     if (g_stopEvent) SetEvent(g_stopEvent);
     Tools::StopToolSound();
 
-    // Something may hang (a player, a driver). The process ends right after this, so what is still in use then is left.
+    // Something may hang (a player, a driver). The process ends right after this, so what is still in use is left.
     if (!Tasks::Stop(3000, HttpRequest::CancelAll)) {
         Wh_Log(L"Background work still busy on shutdown, leaving cleanup to the tool process");
         return;
@@ -49,7 +49,7 @@ void StopThreads() {
     if (g_stopEvent) CloseHandle(std::exchange(g_stopEvent, nullptr));
 }
 
-}  // namespace
+}
 
 BOOL WhTool_ModInit() {
     LoadSettings();

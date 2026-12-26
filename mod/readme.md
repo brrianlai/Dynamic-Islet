@@ -80,7 +80,7 @@ Current conditions, the forecast for the next few hours, precipitation, wind, UV
 
 ### Quick toggles
 
-Turn Wi-Fi, Bluetooth, your microphone, and sound on or off, and adjust brightness and volume.
+Turn Wi-Fi, Bluetooth, your microphone, and sound on or off, and adjust brightness and volume. These changes stay in place after the mod is disabled.
 
 ![Turning off Wi-Fi, muting the sound, and changing the brightness](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/quick-toggles.webp)
 

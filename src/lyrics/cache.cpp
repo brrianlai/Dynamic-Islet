@@ -2,7 +2,7 @@
 // CacheStatus.
 namespace Lyrics {
 
-// What the right-click menu shows, and asks for. It never touches the files itself.
+// For the right-click menu, which never touches the files itself.
 struct CacheStatus {
     std::atomic<bool> counted{false};   // the folder was looked through
     std::atomic<int> songs{0};
@@ -15,7 +15,6 @@ class CacheFolder {
    public:
     explicit CacheFolder(std::wstring path) : path_(std::move(path)) {}
 
-    // The very recording.
     std::optional<CacheEntry> Exact(const SongKey& key, int64_t now) const {
         if (path_.empty()) return {};
         auto entry = Load(key.FileName(), now);
@@ -58,7 +57,7 @@ class CacheFolder {
         Count(replaces ? 0 : 1, static_cast<int64_t>(text.size()) - (replaces ? static_cast<int64_t>(Size(before)) : 0));
     }
 
-    // Just used: the ones that weren't for the longest time go first.
+    // The least recently used ones go first.
     void Touch(const SongKey& key) const {
         if (path_.empty()) return;
         const wil::unique_hfile file(CreateFileW(PathOf(key.FileName()).c_str(), FILE_WRITE_ATTRIBUTES, kShared, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -76,7 +75,7 @@ class CacheFolder {
         std::vector<File> files;
         uint64_t bytes = 0;
         ForEachOfOurs([&](const std::wstring& path, const WIN32_FIND_DATAW& file) {
-            const auto savedAt = CacheFile::SavedAt(StartOf(path));   // nothing for one that was only half written
+            const auto savedAt = CacheFile::SavedAt(StartOf(path));   // nothing if it was only half written
             if (IsPartial(path) || !savedAt || CacheEntry::TooOld(*savedAt, now)) {
                 DeleteFileW(path.c_str());
                 return;
@@ -181,7 +180,7 @@ class Cache {
 
     explicit Cache(std::wstring folder) : folder_(std::move(folder)) {}
 
-    // How much the files may take up, from the settings. 0: only the memory is used.
+    // From the settings. 0: only the memory is used.
     void Allow(uint64_t bytes) { most_ = bytes; }
 
     std::optional<Kept> Find(const SongKey& key, const std::wstring& title, const std::wstring& artist) {
@@ -216,7 +215,7 @@ class Cache {
         Remember(std::move(entry));
     }
 
-    // The menu's wish. Lyrics that are on screen stay there.
+    // Lyrics that are on screen stay there.
     void ClearIfAsked() {
         if (!g_cacheStatus.clear.exchange(false)) return;
         recent_.clear();
@@ -226,8 +225,8 @@ class Cache {
         Wh_Log(L"Lyrics cache cleared.");
     }
 
-    // Every file is opened for it. So at once the first time and when the limit changed, but after that only when what was added
-    // is too much, and once a day for those that are old by then.
+    // This opens every file, so only the first time, when the limit changed, when what was added is too much, and once
+    // a day for old ones.
     void CleanUpWhenDue(double now) {
         if (most_ == 0) return;
         const double since = now - cleanedAt_;
@@ -274,4 +273,4 @@ std::wstring CacheFolderPath() {
     return Wh_GetModStoragePath(storage, ARRAYSIZE(storage)) ? std::wstring(storage) + L"\\lyrics" : std::wstring();
 }
 
-}  // namespace Lyrics
+}

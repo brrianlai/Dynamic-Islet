@@ -1,8 +1,8 @@
 // Going through the island's buttons with the keyboard, after a click on it: Tab and the arrows move, Enter or Space clicks,
 // Page Up and Page Down turn the tabs, and Esc leaves the page and then hands the keyboard back.
 
-// What Tab stops at, row by row as it is read. All of it is what the last frame drew, so it can never be something out of
-// sight. Left out: what only opens under the pointer, and the lines of the lyrics.
+// What Tab stops at, row by row, from what the last frame drew. Left out: what only opens under the pointer, and the
+// lines of the lyrics.
 std::vector<HitRegion> KeyStops() {
     const auto stops = [](const HitRegion& r) {
         switch (r.kind) {
@@ -16,7 +16,7 @@ std::vector<HitRegion> KeyStops() {
     for (const HitRegion& r : g_store.hits.regions) {
         if (stops(r) && RegionOf(g_store.hits.regions, {r.kind, r.index}) == &r) left.push_back(r);
     }
-    // What lies on something else comes right after it, wherever it is on it.
+    // What lies on something else comes right after it.
     std::vector<HitRegion> parts;
     std::ranges::copy_if(left, std::back_inserter(parts), [](const HitRegion& r) { return r.partOf >= 0; });
     std::erase_if(left, [](const HitRegion& r) { return r.partOf >= 0; });
@@ -32,7 +32,7 @@ std::vector<HitRegion> KeyStops() {
             std::ranges::copy_if(parts, std::back_inserter(order), [&](const HitRegion& part) { return part.kind == r.kind && part.partOf == r.index; });
         }
     }
-    // The toggles are two columns, and read down one and then the other.
+    // The toggles are two columns, read one after the other.
     if (!order.empty() && std::ranges::all_of(order, [](const HitRegion& r) { return r.kind == HitKind::Toggle; })) {
         const float middle = (std::ranges::min(order, {}, &HitRegion::l).l + std::ranges::max(order, {}, &HitRegion::r).r) * 0.5f;
         std::ranges::stable_partition(order, [middle](const HitRegion& r) { return r.l < middle; });
@@ -52,7 +52,7 @@ void PutKeysOn(const HitRegion& to) {
     g_store.keys.on = Spot{to.kind, to.index};
     if (to.kind == HitKind::Tool) Tools::BringIntoSight(to.index);
 }
-// Round and round. With nowhere to come from, it begins at the first, or going back at the last.
+// Goes round. With nowhere to come from, it begins at the first, or going back at the last.
 void StepKeyFocus(int by) {
     const std::vector<HitRegion> stops = KeyStops();
     if (stops.empty() || !KeysMoveNow()) return;
@@ -61,7 +61,6 @@ void StepKeyFocus(int by) {
     const int at = now == stops.end() ? (by > 0 ? -1 : count) : static_cast<int>(now - stops.begin());
     PutKeysOn(stops[static_cast<size_t>((at + by + count) % count)]);
 }
-// To the nearest one above or below.
 void StepKeyRow(int way) {
     const std::vector<HitRegion> stops = KeyStops();
     const auto now = KeyStopNow(stops);
@@ -76,7 +75,7 @@ void StepKeyRow(int way) {
     }
     if (best) PutKeysOn(*best);
 }
-// The arrows on a slider, the timeline and the ruler; on the speaker, up and down. False: there is nothing to move.
+// The arrows on a slider, the timeline, and the ruler; on the speaker, up and down. False: there is nothing to move.
 bool NudgeWithKeys(const Spot& on, int by, bool upright) {
     const auto state = CurrentState();
     const bool speaker = upright && IsSpeaker(on.kind, on.index);
@@ -94,14 +93,14 @@ bool NudgeWithKeys(const Spot& on, int by, bool upright) {
     }
     return true;
 }
-// Space, where it has nothing to click: on the player, like in one.
+// Space, where it has nothing to click: plays or pauses on the player.
 bool CanPlayPause(const AppState& state, const Settings& settings) { return state.media->available && CurrentTab(settings) == Tab::Media; }
 bool PlayPauseWithKeys(const Settings& settings) {
     if (!CanPlayPause(*CurrentState(), settings)) return false;
     Media::Press(Media::Button::PlayPause);
     return true;
 }
-// The mouse's back button and Esc: out of a page inside a tab, like the arrow at its top. False if it is on none.
+// The mouse's back button and Esc leave a page inside a tab. False if it is on none.
 bool LeavePage(const Settings& settings) {
     if (!g_store.view.open || g_onIsland.Covered()) return false;
     const Tab tab = CurrentTab(settings);
@@ -116,7 +115,7 @@ void ClickWithKeys(const Settings& settings) {
     const std::vector<HitRegion> stops = KeyStops();
     const auto now = KeyStopNow(stops);
     if (now == stops.end()) return;
-    // The pointer opens the slider by being on the speaker. Here Enter does, and Tab goes on to it; once more, and it mutes.
+    // Enter on the speaker opens the slider, as pointing at it does. Tab goes on to the slider, and Enter again mutes.
     if (IsSpeaker(now->kind, now->index) && !g_store.keys.volume) {
         g_store.keys.volume = true;
         return;
@@ -148,7 +147,7 @@ void BrowseKey(WPARAM key, bool ctrl, bool shift, bool again, const Settings& se
             return;
     }
 }
-// Tab was pressed, and the app in front still had the keyboard.
+// Tab was pressed while the app in front still had the keyboard.
 void StartBrowsing(int by) {
     g_store.keys.held = g_store.keys.volume = false;
     IslandKeys::Take();

@@ -1,4 +1,4 @@
-// The lyrics task: finds the lyrics of the song that is playing, while somebody looks at them.
+// Finds the lyrics of the song that is playing, while somebody looks at them.
 namespace Lyrics {
 
 std::atomic<double> g_lyricsShownAt{0.0};
@@ -17,8 +17,7 @@ class LyricsWatch {
     using Ask = Task<Answer> (*)(Wanted);
     explicit LyricsWatch(std::wstring folder, Ask ask = AskLrclib) : cache_(std::move(folder)), ask_(ask) {}
 
-    // One look at what is playing. Says how long until the next one, in ms, or Signal::kForGood when something else has to
-    // happen first.
+    // Returns how long until the next look, in ms, or Signal::kForGood when something else has to happen first.
     Task<int> Look() {
         const auto settings = CurrentSettings();
         cache_.Allow(static_cast<uint64_t>(std::max(0, settings->lyricsCacheMaxMB)) * 1024 * 1024);
@@ -53,13 +52,13 @@ class LyricsWatch {
         }
         const bool again = song->title == title_ && song->artist == artist_;
         if (again) {
-            if (retryAt_ <= 0.0) co_return Signal::kForGood;   // done with this one
+            if (retryAt_ <= 0.0) co_return Signal::kForGood;
             if (const double left = retryAt_ - NowSeconds(); left > 0.0) co_return static_cast<int>(left * 1000.0) + 1;
         } else {
             failures_ = 0;
             old_ = false;
             if (song->seconds > 0 && Kept(*song)) co_return kAtOnce;
-            // Title, artist and length don't always change together. LRCLIB is asked when they have settled.
+            // Title, artist, and length don't always change together, so LRCLIB is asked once they have settled.
             if (co_await Pause(1500)) co_return kAtOnce;
             song = Playing();
             if (!song) co_return kAtOnce;
@@ -75,7 +74,6 @@ class LyricsWatch {
         artist_ = song.artist;
     }
 
-    // Shows its lyrics if they are in the cache.
     bool Kept(const Wanted& song) {
         const SongKey key = KeyOf(song);
         auto kept = cache_.Find(key, song.title, song.artist);
@@ -119,7 +117,7 @@ class LyricsWatch {
             lyrics.hasData = true;
             lyrics.synced = answer.lyrics.synced;
             lyrics.lines = LyricsLines(std::move(answer.lyrics.lines));
-            // Those with times may still be there if the search was cut short.
+            // Not if the search was cut short: there may still be lyrics with times.
             if (lyrics.synced || answer.heard) cache_.Keep(key, lyrics);
         } else if (answer.heard) {
             failures_ = 0;
@@ -152,4 +150,4 @@ Task<> LyricsTask() {
     }
 }
 
-}  // namespace Lyrics
+}

@@ -1,4 +1,3 @@
-// Menu contents
 void ShowAudioOutputPopup(POINT at, std::function<void()> closed) {
     OpenMenu(at, [] { return Devices::DeviceItems(false); }, std::move(closed));
 }
@@ -6,8 +5,8 @@ void ShowAudioOutputPopup(POINT at, std::function<void()> closed) {
 void ShowMediaSourcePopup(POINT at) { OpenMenu(at, Media::MediaSourceItems); }
 
 void OpenWindhawk() {
-    // Launch the Windhawk UI: windhawk.exe, found beside our own host executable
-    // (Windhawk 2 runs tool mods in a separate windhawk-mod.exe next to it).
+    // windhawk.exe is beside our own host executable (Windhawk 2 runs tool mods in a separate windhawk-mod.exe next to
+    // it).
     wchar_t windhawkPath[MAX_PATH] = {};
     const DWORD pathLen =
         GetModuleFileNameW(nullptr, windhawkPath, ARRAYSIZE(windhawkPath));
@@ -61,7 +60,7 @@ void OpenWindhawk() {
     }
 }
 
-// An alert that goes by itself is on the island, or waiting for it to close.
+// On the island, or waiting for it to close.
 bool AnAlertIsUp(const Settings& settings) {
     const auto state = CurrentState();
     const double now = NowSeconds();
@@ -69,7 +68,7 @@ bool AnAlertIsUp(const Settings& settings) {
     return std::any_of(all.begin(), all.end(), [&](const ActivityProvider* a) { return a->Passing() && a->Active(*state, settings, now); });
 }
 
-// The screens the island can be on, by name. They are asked for once, as a menu opens, so its rows stay as they are.
+// Asked for once, as a menu opens, so its rows stay as they are.
 struct NamedScreen { std::wstring id, name; };
 std::vector<NamedScreen> NamedScreens() {
     const std::vector<HMONITOR> screens = Screens();
@@ -109,7 +108,7 @@ MenuItems AnimationSpeedItems();
 MenuItem EnterIdleItem();
 // @end testing
 
-// The whole menu: what `page` has, then what is there everywhere. `alert`: there is one to dismiss. `screens`: to choose from.
+// What `page` has, then what is there everywhere. `alert`: there is one to dismiss. `screens`: to choose from.
 MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = false, const std::vector<NamedScreen>& screens = {}) {
     MenuItems items;
     if (page) items = page();

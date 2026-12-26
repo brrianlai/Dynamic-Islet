@@ -17,4 +17,4 @@ const struct CalendarTab : TabProvider {
     }
 } g_calendarTab;
 
-}  // namespace Clock
+}

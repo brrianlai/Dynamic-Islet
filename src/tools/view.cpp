@@ -1,4 +1,3 @@
-// The control center tab: the tools at a glance, and a page for each.
 namespace Tools {
 
 class View {
@@ -23,7 +22,7 @@ class View {
         const int page = g_ui.page;
         if (turn_.Turning(core_, page, where, draw)) return;
         const RenderCore::OnPage on(core_, page);
-        // While the time comes in across the page, the rest of it waits for that.
+        // While the time flies in across the page, the rest of it waits for that.
         if (kit_.timeTravels_) DrawFaded(core_, SmoothStep01((kit_.timeWay_ - 0.50f) / 0.45f), 0.0f, [&] { draw(page, true); });
         else draw(page, true);
     }
@@ -50,7 +49,7 @@ class View {
         }
     }
 
-    // The timer, the stopwatch and the next reminder along the top, and the two apps under them.
+    // The timer, the stopwatch, and the next reminder along the top, and the two apps under them.
     void DrawGrid(const State& tools, IslandUI::Ui& ui, bool live) {
         const Box page{kPage.left, IslandSpacing::kEdge, kPage.right, kIslandHeight - IslandSpacing::kEdge};
         const auto [cards, apps] = Rows(page, {Fixed(84.0f), Share()}, 8.0f);
@@ -64,7 +63,7 @@ class View {
             const App& app = kApps[i];
             const Box card = Cell(apps, 2, 1, i, 8.0f);
             const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary * kit_.FillCard(app.id, card, live));
-            // The icon and the name sit in the middle together.
+            // The icon and the name are centered together.
             constexpr float kIcon = 18.0f, kGap = 9.0f;
             const Box both = card.Middle(kIcon + kGap + std::ceil(IslandUI::WidthOf(ui, app.name, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD)), 18.0f);
             kit_.Icon(app.icon, both.Left(kIcon).Center(), kIcon, ink);
@@ -76,4 +75,4 @@ class View {
     PageTurn turn_;
 };
 
-}  // namespace Tools
+}

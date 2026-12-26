@@ -1,6 +1,4 @@
-// Pictures
-
-// What a cover gives the waveform and the badge behind an icon: its most vivid color and another one of it.
+// A cover's most vivid color, and another one of it, for the waveform and the badge.
 struct CoverColors {
     D2D1_COLOR_F accent = D2D1::ColorF(0x4cc9f0);
     D2D1_COLOR_F accent2 = D2D1::ColorF(0x9b8cff);
@@ -14,7 +12,7 @@ struct BitmapPixels {
     CoverColors colors;   // of a cover only
 };
 
-// Half as wide and high, each pixel the average of four. (An odd last row or column is left out.)
+// Each pixel is the average of four. An odd last row or column is left out.
 BitmapPixels Halved(const BitmapPixels& from) {
     BitmapPixels half{.width = from.width / 2, .height = from.height / 2};
     half.bgra.resize(static_cast<size_t>(half.width) * half.height * 4);
@@ -28,8 +26,8 @@ BitmapPixels Halved(const BitmapPixels& from) {
     return half;
 }
 
-// An icon without the clear margin around it: store apps give a big tile with the icon small in its middle. Stays square,
-// and as it is if the icon fills most of it already.
+// Cuts the clear margin around an icon: store apps give a big tile with a small icon in it. Stays square, and unchanged
+// if the icon already fills most of it.
 BitmapPixels WithoutMargins(BitmapPixels from) {
     UINT left = from.width, top = from.height, right = 0, bottom = 0;
     for (UINT y = 0; y < from.height; ++y) {
@@ -52,9 +50,8 @@ BitmapPixels WithoutMargins(BitmapPixels from) {
     return icon;
 }
 
-// Immutable, shared pixel data. Copying one is a refcount bump, so copying
-// the state for every change doesn't copy album art / icons.
-// Null-safe: operator-> on an empty ref points at a static empty BitmapPixels.
+// Immutable, shared pixel data, so copying the state doesn't copy pictures. Null-safe: operator-> on an empty ref
+// points at a static empty BitmapPixels.
 class PixelsRef {
    public:
     PixelsRef() = default;

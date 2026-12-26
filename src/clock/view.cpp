@@ -1,12 +1,10 @@
-// The clock tab.
 namespace Clock {
 
 class View {
    public:
     explicit View(RenderCore& core) : core_(core) {}
     RenderCore& core_;
-    // Lock-screen style clock: the date in small semibold text over a large time,
-    // centered as one block. Laid out on the 380 x 184 card and scaled to fit.
+    // The date over a large time, centered as one block. Laid out on the 380 x 184 card and scaled to fit.
     void Draw(D2D1_RECT_F rect, const Settings& settings, const SYSTEMTIME& local) {
         const float w = rect.right - rect.left, h = rect.bottom - rect.top;
         if (w <= 1.0f || h <= 1.0f || !core_.dwriteFactory_) return;
@@ -46,16 +44,13 @@ class View {
         const float datePx = 15.0f;
         Run date = make(dateText, datePx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
 
-        // Date and figures with a gap between, centered as one block. "Date
-        // first" puts the date on top; otherwise it
-        // sits under the time.
-        // Another time zone: "Tokyo  9:56 AM · Tomorrow, +14h", small, under the block. Several have a column each, with the
-        // city over the time and how far off it is.
+        // The date, the time, and the other time zones, centered as one block. One zone gets a line: "Tokyo  9:56 AM ·
+        // Tomorrow, +14h". Several get a column each.
         const std::vector<There> others = Elsewhere(settings, local);
         const bool columns = others.size() > 1;
         const std::wstring zoneText = others.size() == 1 ? std::format(L"{}  {}  \u00B7  {}{}{}", others[0].city, others[0].time, others[0].day,
                                                                        others[0].offset.empty() ? L"" : L", ", others[0].offset) : std::wstring();
-        constexpr float kColumns = 32.0f;   // how tall those are
+        constexpr float kColumns = 32.0f;   // their height
         const float zonePx = 13.0f, zoneGap = others.empty() ? 0.0f : columns ? 14.0f : 16.0f;
         Run zone = zoneText.empty() ? Run{} : make(zoneText, zonePx, DWRITE_FONT_WEIGHT_MEDIUM);
         const float zoneCap = columns ? kColumns : zone.cap;
@@ -85,7 +80,7 @@ class View {
     }
 
    private:
-    static constexpr char kLines[3] = {};   // the date, the time and the zone, to tell them apart (TextCache::DrawLayout)
+    static constexpr char kLines[3] = {};   // tells the date, the time, and the zone apart (TextCache::DrawLayout)
     struct There { std::wstring city, time, day, offset; };   // offset: "+14h", empty when it is the same time
     static std::vector<There> Elsewhere(const Settings& settings, const SYSTEMTIME& local) {
         std::vector<There> out;
@@ -111,7 +106,6 @@ class View {
             const There& at = others[i];
             const Box cell = Cell(area, static_cast<int>(others.size()), 1, static_cast<int>(i), kGap);
             IslandUI::Text(ui, at.city, kSmall, DWRITE_FONT_WEIGHT_MEDIUM, cell.Top(16.0f), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
-            // The time and, quieter, how far off it is, as one in the middle.
             const float time = IslandUI::WidthOf(ui, at.time, kTime, DWRITE_FONT_WEIGHT_SEMI_BOLD, true), off = IslandUI::WidthOf(ui, at.offset, kSmall, DWRITE_FONT_WEIGHT_MEDIUM);
             const float left = cell.Center().x - 0.5f * (time + (off > 0.0f ? 5.0f + off : 0.0f));
             const Box line = cell.Bottom(17.0f);
@@ -124,4 +118,4 @@ class View {
 
 };
 
-}  // namespace Clock
+}

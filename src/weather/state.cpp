@@ -1,4 +1,3 @@
-// The weather: the last reading, and what changes it.
 namespace Weather {
 
 struct Snapshot {
@@ -29,7 +28,7 @@ struct Snapshot {
     std::array<Hour, 6> hours{};           // the next 3-hourly forecasts
     int hourCount = 0;
 
-    // How much rain or snow falls in the hours of the forecast. -1: unknown.
+    // -1: unknown.
     double ExpectedMm() const {
         double sum = -1;
         for (int i = 0; i < hourCount; ++i) {
@@ -45,7 +44,7 @@ struct Snapshot {
     float Shown(bool feels) const { return feels && feelsLike == feelsLike ? feelsLike : temperature; }
 };
 
-// An amount of rain in mm or inches, without the unit: "4.5", "14", "0.57". Empty when it is unknown.
+// In mm or inches, without the unit: "4.5", "14", "0.57". Empty when it is unknown.
 std::wstring RainAmount(double mm, bool imperial) {
     if (mm < 0) return {};
     const double amount = imperial ? mm / 25.4 : mm;
@@ -65,7 +64,7 @@ inline double UnixNowUtc() {
     return SecondsOf(UnixNowTicks());
 }
 
-// The day and the minutes after midnight at the weather's place (its UTC offset when known, else this PC's time zone).
+// At the weather's place (its UTC offset when known, else this PC's time zone).
 struct PlaceTime { int64_t day = 0; int minutes = 0; };
 inline PlaceTime TimeThere(int utcOffsetMin) {
     SYSTEMTIME st;
@@ -75,7 +74,7 @@ inline PlaceTime TimeThere(int utcOffsetMin) {
     return {all / kDayMin, static_cast<int>(all % kDayMin)};
 }
 inline int MinutesNow(int utcOffsetMin) { return TimeThere(utcOffsetMin).minutes; }
-// Now, as the hours of a reading count: from the midnight before it was read, so after the next one it is 1440 and more.
+// As the hours of a reading count: from the midnight before it was read, so after the next one it is 1440 and more.
 inline int MinutesOf(const Snapshot& w) {
     const PlaceTime now = TimeThere(w.utcOffsetMin);
     return now.minutes + (w.day < 0 ? 0 : static_cast<int>(now.day - w.day) * kDayMin);
@@ -113,24 +112,23 @@ inline IslandWeather::Look LookFor(const Snapshot& w) {
 }
 
 struct State : Snapshot {
-    unsigned revision = 0;   // counts changes of the city or unit: an answer asked for before the latest is dropped
+    unsigned revision = 0;   // counts changes of the city or unit: older answers are dropped
 };
 
-struct Reset { unsigned revision = 0; };   // the city or unit changed: older answers no longer count
+struct Reset { unsigned revision = 0; };   // the city or unit changed
 struct Fetched { unsigned revision = 0; Snapshot weather; };
 struct Failed { unsigned revision = 0; };
 struct Awake {};                           // back from sleep
 using Event = std::variant<Reset, Fetched, Failed, Awake>;
 
-// How long to wait after so many failures. After sleep, the network takes a few seconds, so that starts sooner. Otherwise,
-// it asks less often each time: wttr.in is a free community service, and asking too much is one of the reasons it stops
-// answering.
+// After sleep, the network takes a few seconds, so that starts sooner. Otherwise, it asks less often each time: wttr.in
+// is a free community service, and asking too much makes it stop answering.
 int RetryMs(size_t failures, bool awake) {
     static constexpr int kSeconds[] = {5, 10, 20, 60, 2 * 60, 5 * 60, 15 * 60};
     return 1000 * kSeconds[std::min(failures + (awake ? 0 : 3), std::size(kSeconds) - 1)];
 }
 
-// What the tab shows: 0 conditions, 1 precipitation, 2 wind, 3.. the graphs.
+// 0 conditions, 1 precipitation, 2 wind, 3.. the graphs.
 constexpr int kModes = 7;
 Drawn<int> mode{0};
 struct ModeName { const wchar_t *setting, *label; };   // as Weather.Tabs spells it, and in the menu
@@ -154,6 +152,6 @@ void Start();
 void SettingsChanged();   // another city or unit, or the weather was turned on
 void Woke();              // the PC was asleep
 void InSight();           // the full-screen app is gone
-void Refresh();           // asks for the weather now
+void Refresh();
 
-}  // namespace Weather
+}

@@ -1,9 +1,7 @@
 // System stats
 //
-// CPU, GPU, memory, disk and network use (and the battery on laptops), read through
-// the same counters Task Manager uses. A background task samples once a second,
-// and only while the System tab is on screen; the rest of the time it sleeps.
-// Each sample is posted as an event, like everything else the workers find out.
+// Read through the same counters Task Manager uses. A background task samples once a second, only while the System tab
+// is on screen, and posts each sample as an event.
 namespace System {
 
 struct StatsSampler {
@@ -39,8 +37,7 @@ std::wstring ProcessorName() {
     return ShortHardwareName(name);
 }
 
-// The chosen adapter: its LUID as GPU counter instances spell it, plus its name,
-// LUID and dedicated memory.
+// Its LUID as GPU counter instances spell it, plus its name, LUID, and dedicated memory.
 std::wstring FindGpuLuid(const std::wstring& want, std::wstring* name, LUID* luidOut, double* vramGB) {
     ComPtr<IDXGIFactory1> factory;
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(factory.GetAddressOf())))) return {};
@@ -63,9 +60,8 @@ std::wstring FindGpuLuid(const std::wstring& want, std::wstring* name, LUID* lui
     return chosen;
 }
 
-// The GPU's own sensors, the way Task Manager gets its temperature: the driver's
-// adapter performance data (D3DKMTQueryAdapterInfo, KMTQAITYPE_ADAPTERPERFDATA = 62).
-// Not every driver fills it in (integrated graphics often doesn't).
+// The GPU's temperature, the way Task Manager gets it (D3DKMTQueryAdapterInfo, KMTQAITYPE_ADAPTERPERFDATA = 62). Not
+// every driver fills it in (integrated graphics often doesn't).
 struct GpuSensors {
     struct OpenFromLuid { LUID luid; UINT adapter; };
     struct QueryInfo { UINT adapter; int type; void* data; UINT size; };
@@ -106,7 +102,7 @@ struct GpuSensors {
     }
 };
 
-// The system drive's temperature sensor (NVMe and most SATA SSDs), in °C.
+// NVMe and most SATA SSDs, in °C.
 struct DriveThermometer {
     wil::unique_hfile drive;
     DriveThermometer() {
@@ -137,7 +133,7 @@ struct DriveThermometer {
     }
 };
 
-// Windows' own counters, the ones that Task Manager shows.
+// The counters that Task Manager shows.
 class Counters {
    public:
     Counters() {
@@ -191,7 +187,6 @@ class Counters {
     std::vector<BYTE> buffer_;
 };
 
-// Reads everything the tab shows, once a second.
 class Sampler {
    public:
     explicit operator bool() const { return static_cast<bool>(counters_); }
@@ -346,4 +341,4 @@ std::wstring FormatBitRate(double bytesPerSec) {
     return std::format(L"{:.0f} Kbps", b / 1e3);
 }
 
-}  // namespace System
+}

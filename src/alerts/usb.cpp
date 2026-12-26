@@ -1,24 +1,24 @@
-// Something plugged into USB. Windows tells of every new device, on threads of its own. A dock or a headset is several at
-// once, and a device gets its proper name a moment after it is there, so they are looked at together once it is quiet.
+// Something plugged into USB. A dock or a headset is several devices at once, and each gets its proper name a moment
+// later, so they are looked at together once it is quiet. Windows calls back on threads of its own.
 namespace Alerts::UsbWatch {
 using namespace winrt::Windows::Devices;
 constexpr wchar_t kUsbDevices[] = L"System.Devices.InterfaceClassGuid:=\"{A5DCBF10-6530-11D2-901F-00C04FB951ED}\""
                                   L" AND System.Devices.InterfaceEnabled:=System.StructuredQueryType.Boolean#True";
-constexpr wchar_t kContainer[] = L"System.Devices.ContainerId";   // which whole thing it is a part of
+constexpr wchar_t kContainer[] = L"System.Devices.ContainerId";   // the whole thing it is a part of
 constexpr winrt::guid kThisPc{0x00000000, 0x0000, 0x0000, {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}};
 constexpr int kSettleMs = 1200;
 
 std::mutex m;
 std::vector<winrt::hstring> arrived;
 Signal plugged;
-std::atomic<bool> listed{false};        // those that were there all along have been counted
+std::atomic<bool> listed{false};        // the devices that were there all along have been counted
 std::atomic<double> quietUntil{-1.0};
 Enumeration::DeviceWatcher watcher{nullptr};
 
-// Back from sleep, all of them turn up again.
+// After sleep, all of them turn up again.
 void Woke() { quietUntil = NowSeconds() + 10.0; }
 
-// What the pill says about devices that came together. Empty: nothing.
+// Empty: nothing to say.
 std::wstring Say(const std::vector<std::wstring>& names) {
     std::set<std::wstring> things(names.begin(), names.end());
     things.erase(L"");
@@ -32,7 +32,7 @@ Task<std::wstring> NameOf(winrt::hstring id) {
         if (!device || winrt::unbox_value_or<winrt::guid>(device.Properties().TryLookup(kContainer), {}) == kThisPc) co_return std::wstring();
         co_return std::wstring(device.Name());
     } catch (...) {
-        co_return std::wstring();   // gone again
+        co_return std::wstring();
     }
 }
 
@@ -74,4 +74,4 @@ void Stop() {   // once the tasks are done
     }
     watcher = nullptr;
 }
-}  // namespace Alerts::UsbWatch
+}

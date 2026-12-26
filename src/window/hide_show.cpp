@@ -1,6 +1,6 @@
 // The shortcut that hides the island and brings it back. Window thread only: a hot key belongs to its window's thread.
 
-// Again after each change of the settings, so the one before is always let go of first.
+// Again after each change of the settings, so the old one is always let go of first.
 void ApplyHideShowHotkey() {
     if (!g_hwnd) return;
     if (std::exchange(g_hotkeyRegistered, false)) UnregisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY);

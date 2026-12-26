@@ -1,5 +1,5 @@
-// A piece of the state. Copies share it: Edit() makes a private copy the first time after a publish, so a reader keeps
-// what it has, and publishing costs one pointer for a piece that didn't change.
+// A piece of the state. Edit() makes a private copy the first time after a publish, so readers keep what they have, and
+// an unchanged piece costs only a pointer.
 template <typename T>
 class Part {
    public:

@@ -5,8 +5,8 @@ using SessionManager = winrt::Windows::Media::Control::GlobalSystemMediaTranspor
 using Session = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSession;
 using SessionStatus = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus;
 
-// A session may be gone by the time it is asked. Then it is none, and plays nothing. While its app closes, there may be no error
-// either, but nothing where the answer should be: using that would crash.
+// A session may be gone by the time it is asked. While its app closes, there may be no error either, but an empty
+// answer: using that would crash.
 std::wstring IdOf(const Session& session) {
     try {
         return session ? std::wstring(session.SourceAppUserModelId()) : std::wstring();
@@ -60,7 +60,7 @@ std::vector<std::pair<std::wstring, bool>> SourcesOf(const std::vector<Session>&
     return sources;
 }
 
-// The session of an app, which may have several: the one that plays, or else the first.
+// An app may have several: the one that plays, or else the first.
 Session SessionOf(const std::vector<Session>& sessions, const std::wstring& id) {
     Session paused{nullptr};
     for (const Session& session : sessions) {
@@ -70,8 +70,8 @@ Session SessionOf(const std::vector<Session>& sessions, const std::wstring& id) 
     }
     return paused;
 }
-// The one to show: `chosen` if it is there, playing or not. Else one that plays, first the one Windows calls current: that
-// is often a paused one of another player. Without any, the current one, or the first when that is none.
+// The one to show: `chosen` if it is there, playing or not. Else one that plays, first the one Windows calls current.
+// Without any, the current one, or the first.
 Session SessionToShow(const std::vector<Session>& sessions, const Session& current, const std::wstring& chosen) {
     if (!chosen.empty()) {
         if (const Session its = SessionOf(sessions, chosen)) return its;
@@ -82,7 +82,7 @@ Session SessionToShow(const std::vector<Session>& sessions, const Session& curre
     return current || sessions.empty() ? current : sessions.front();
 }
 
-// Wakes the media task when a session comes or goes, and when one of them has something new.
+// Wakes the media task when a session comes or goes, and when one has something new.
 class SessionEvents {
    public:
     SessionEvents() = default;
@@ -146,4 +146,4 @@ class SessionEvents {
     std::shared_ptr<std::atomic<bool>> others_ = std::make_shared<std::atomic<bool>>(true);   // the event may outlive this
 };
 
-}  // namespace Media
+}

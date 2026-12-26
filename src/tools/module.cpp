@@ -1,4 +1,3 @@
-// The control center tab, and the timer, stopwatch and reminders on the closed island.
 // A reminder that is due or a timer that finished. It comes before everything else: it waits for an answer.
 namespace Tools {
 
@@ -11,18 +10,18 @@ const struct ToolAlertActivity : ActivityProvider {
     bool OverFullScreen(const Settings& settings) const override { return settings.alertsInFullscreen; }
 } g_toolAlertActivity;
 
-// Seconds until the time on the small pill reads differently; never while it is paused.
+// Never while it is paused.
 double ToNextToolSecond(const State& tools) {
     const auto now = ToolClock::now();
     const bool timer = LiveToolNow(tools) == LiveTool::Timer;
     if (timer ? tools.timer.phase != TimerState::Phase::Running : !tools.stopwatch.running) return kForever;
-    // Hundredths, at 30 pictures a second: they go by too fast for more to show.
+    // Hundredths, at 30 frames a second: they go by too fast for more to show.
     if (!timer && tools.stopwatch.Elapsed(now) < std::chrono::hours(1)) return 1.0 / 30.0;
     const int64_t ms = (timer ? tools.timer.Remaining(now) : tools.stopwatch.Elapsed(now)).count() % 1000;
     return ((timer ? ms : 1000 - ms) + 1) / 1000.0;
 }
 
-// A running timer or stopwatch. Music keeps the main pill; the timer wins over the stopwatch.
+// Music keeps the main pill; the timer wins over the stopwatch.
 const struct ToolLiveActivity : ActivityProvider {
     ToolLiveActivity() : ActivityProvider(IslandKind::ToolLive, 10, Place::Beside) {}
     bool Active(const AppState& state, const Settings&, double) const override {
@@ -50,4 +49,4 @@ const struct ControlTab : TabProvider {
     bool HidesDots() const override { return g_ui.page != ToolPage::kGrid; }
 } g_controlTab;
 
-}  // namespace Tools
+}

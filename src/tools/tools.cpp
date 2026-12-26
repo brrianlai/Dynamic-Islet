@@ -1,7 +1,7 @@
 // Control center
 //
-// The pages, their buttons, and what each does. All of it runs on the window thread. The state is in state.cpp, what
-// changes it in events.cpp, and the forms are in forms.cpp.
+// The pages, their buttons, and what each does. Window thread only. The state is in state.cpp, what changes it in
+// events.cpp, and the forms are in forms.cpp.
 namespace Tools {
 
 // Hit ids for HitKind::Tool.
@@ -33,19 +33,18 @@ namespace ToolHit {
 constexpr int kTimerPresetsMin[ToolHit::kPresetCount] = {5, 15, 30};
 constexpr int kAddMin[3] = {1, 5, 10};
 
-// The control center's pages.
 namespace ToolPage {
     constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kTimerForm = 3, kReminders = 4, kReminderForm = 5,
                   kDatePicker = 6;
-    // How many steps in from the grid, so going deeper slides one way and coming back the other.
+    // Steps in from the grid, so going deeper slides one way and coming back the other.
     constexpr bool IsSheet(int page) { return page != kGrid && page != kDatePicker; }   // comes up from below
     constexpr int Depth(int page) { return page == kGrid ? 0 : page == kDatePicker ? 3 : page == kTimerForm || page == kReminderForm ? 2 : 1; }
 }
 
 // Timer dial
 //
-// A ruler with a tick for every minute that is pulled along under a line in the middle, to the left for more time. It
-// comes to rest on a whole minute, and runs on a little when it is let go of in a swing.
+// A ruler with a tick for every minute that is pulled along under a line in the middle. It comes to rest on a whole
+// minute, and runs on a little when it is let go of in a swing.
 struct TimerDial {
     static constexpr float kSpan = 30.0f, kMost = 120.0f, kGives = 3.0f;   // in minutes; kSpan is how many show, kGives how far it goes past its ends
     struct Spot { double at = 0.0; float minutes = 0.0f; };
@@ -72,8 +71,8 @@ struct TimerDial {
         if (now - last.at >= 0.03) before = std::exchange(last, {now, minutes});
         movedAt = now;
     }
-    // Where it comes to rest. A click without a drag brings the minute that was clicked under the line; on the line itself
-    // it changes nothing.
+    // Where it comes to rest. A click without a drag brings the clicked minute under the line; on the line itself it
+    // changes nothing.
     std::optional<float> Release(double now) {
         held = false;
         float to = clicked;
@@ -94,12 +93,12 @@ struct Ui {
     Drawn<int> page{ToolPage::kGrid};
     ScrollList lapScroll, reminderScroll;
     bool holdClosed = false;   // an alert was answered: stay small until the pointer has left
-    int visitPage = 0, pageBehind = -1;   // the page that pointing at the timer led to, and the one it took the place of, or -1
-    bool loaded = false;       // the reminders have been read from storage
+    int visitPage = 0, pageBehind = -1;   // the page that pointing at the timer led to, and the one it replaced, or -1
+    bool loaded = false;       // the reminders, from storage
 };
 Ui g_ui;
 
-// Window thread: the tools as they are now, with every click so far.
+// Window thread: with every click so far.
 const State& Latest() { return *StateStore::app.tools; }
 
 void Do(Action what) { Send(Happened{std::move(what), {ToolClock::now(), UnixNowSeconds(), NowSeconds()}}); }
@@ -113,7 +112,7 @@ void LoadReminders() {
     if (!list.empty()) Do(RemindersLoaded{std::move(list)});
 }
 
-// The seconds until the next timer or reminder is due, for loops that otherwise sleep.
+// Until the next timer or reminder is due, for loops that otherwise sleep.
 double SecondsToNextTool(const Settings& settings) {
     double best = 1e9;
     if (Latest().timer.phase == TimerState::Phase::Running) {
@@ -128,7 +127,7 @@ double SecondsToNextTool(const Settings& settings) {
     return std::max(0.0, best);
 }
 
-// Rings what is due. Returns true when something new needs showing.
+// True when something new needs showing.
 bool PollTools(const Settings& settings) {
     if (settings.controlCenter) LoadReminders();
     if (SecondsToNextTool(settings) > 0.0) return false;
@@ -137,7 +136,6 @@ bool PollTools(const Settings& settings) {
     return Latest().alerts.size() > waiting;
 }
 
-// Snooze (or dismiss) the alert on screen.
 void AnswerToolAlert(bool snooze, const Settings& settings) {
     if (Latest().alerts.empty()) return;
     Do(AlertAnswered{snooze, settings.snoozeMin});
@@ -170,8 +168,8 @@ void LaunchToolApp(int id) {
     g_slowWork.Post([target] { ShellExecuteW(nullptr, L"open", target, nullptr, nullptr, SW_SHOWNORMAL); });
 }
 
-// What the small pill beside the island shows: the timer before the stopwatch. One that is paused leaves the pill after
-// a few minutes. It keeps its time, and comes back when it is resumed.
+// The timer before the stopwatch. One that is paused leaves the pill after a few minutes, but keeps its time, and comes
+// back when it is resumed.
 enum class LiveTool { None, Timer, Stopwatch };
 LiveTool LiveToolNow(const State& tools) {
     const auto stays = [now = ToolClock::now()](ToolClock::time_point since) { return now - since < std::chrono::minutes(5); };
@@ -197,4 +195,4 @@ void BringIntoSight(int id) {
     if (list) list->Show(static_cast<float>(row) * kReminderRowH, static_cast<float>(row + 1) * kReminderRowH);
 }
 
-}  // namespace Tools
+}

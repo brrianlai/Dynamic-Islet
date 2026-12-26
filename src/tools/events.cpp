@@ -1,5 +1,5 @@
-// What each action does to the timer, the stopwatch and the reminders. The time comes in with it, and a sound or saving
-// goes out as an effect. tests/tools_state_test.cpp runs all of it.
+// What each action does to the timer, the stopwatch, and the reminders. A sound or saving goes out as an effect
+// (tests/tools_state_test.cpp).
 namespace Tools {
 
 Outcome Apply(State& s, TimerStarted&& e, const ToolTime& now) {
@@ -84,7 +84,10 @@ SaveReminders ToSave(const State& s) {
 
 Outcome Apply(State& s, ReminderSaved&& e, const ToolTime&) {
     auto it = std::find_if(s.reminders.begin(), s.reminders.end(), [&](const Reminder& r) { return r.id == e.id; });
-    if (it == s.reminders.end()) it = s.reminders.insert(it, {.id = s.nextId++});
+    if (it == s.reminders.end()) {
+        if (s.Full()) return {};
+        it = s.reminders.insert(it, {.id = s.nextId++});
+    }
     it->message = std::move(e.message);
     if (!it->firing) it->dueUnix = e.dueUnix;   // on the island right now: it stays there
     return {.changed = true, .effects = {ToSave(s)}};
@@ -133,7 +136,7 @@ Outcome Apply(State& s, ReminderTicked&& e, const ToolTime& now) {
     return {.changed = true, .effects = {ToSave(s)}};
 }
 
-// A timer that is up goes in front of the reminders, because it rings until it is stopped; the rest wait their turn.
+// A timer that is up goes in front of the reminders, because it rings until it is stopped.
 void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
     const auto firstReminder = std::find_if(s.alerts.begin(), s.alerts.end(), [](const ToolAlertItem& a) { return !a.timer; });
     const auto at = alert.timer ? firstReminder : s.alerts.end();
@@ -146,7 +149,6 @@ void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
     s.alertShownAt = now.seconds;
 }
 
-// The next alert in line then shows.
 Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
     if (s.alerts.empty() || now.seconds < s.answerableAt) return {};
     const ToolAlertItem a = std::move(s.alerts.front());
@@ -216,7 +218,12 @@ Outcome Apply(State& s, RemindersLoaded&& e, const ToolTime&) {
 
 // Reminder storage
 //
-// One line per reminder: id, due time and message, with tabs in between.
+// A record per reminder: id, due time and message, with tabs in between. Portable Windhawk keeps them in an INI file, which
+// can't hold line breaks, may trim the tabs and separators at the end, and reads no value longer than kMaxStored.
+constexpr wchar_t kRecordEnd = L'\x1e';
+constexpr size_t kMaxStored = 32766;
+constexpr size_t kMaxRecord = 20 + 1 + 20 + 1 + 2 * kMaxMessage + 1;   // two numbers, and a message that is all backslashes
+static_assert(kMaxReminders * kMaxRecord <= kMaxStored);
 std::wstring Escape(const std::wstring& s) {
     std::wstring out;
     for (wchar_t c : s) {
@@ -240,20 +247,23 @@ std::wstring Unescape(const std::wstring& s) {
     return out;
 }
 constexpr int64_t kYear3000 = 32503680000;
+// Earlier versions ended each record with a line break.
 std::vector<Reminder> RemindersFrom(const std::wstring& text) {
     std::vector<Reminder> list;
+    const std::wstring ends{kRecordEnd, L'\n'};
     size_t start = 0;
     while (start < text.size()) {
-        size_t end = text.find(L'\n', start);
+        size_t end = text.find_first_of(ends, start);
         if (end == std::wstring::npos) end = text.size();
-        const std::wstring line = text.substr(start, end - start);
+        const std::wstring record = text.substr(start, end - start);
         start = end + 1;
-        const size_t a = line.find(L'\t'), b = a == std::wstring::npos ? a : line.find(L'\t', a + 1);
-        if (b == std::wstring::npos) continue;
+        const size_t a = record.find(L'\t');
+        if (a == std::wstring::npos) continue;
+        const size_t b = std::min(record.find(L'\t', a + 1), record.size());   // trimmed off when the last one has no message
         Reminder r;
-        r.id = _wtoi64(line.substr(0, a).c_str());
-        r.dueUnix = _wtoi64(line.substr(a + 1, b - a - 1).c_str());
-        r.message = Unescape(line.substr(b + 1));
+        r.id = _wtoi64(record.substr(0, a).c_str());
+        r.dueUnix = _wtoi64(record.substr(a + 1, b - a - 1).c_str());
+        if (b < record.size()) r.message = Unescape(record.substr(b + 1));
         if (r.id <= 0 || r.dueUnix <= 0 || r.dueUnix > kYear3000) continue;
         list.push_back(std::move(r));
     }
@@ -263,12 +273,12 @@ std::wstring TextOf(const std::vector<Reminder>& reminders) {
     std::wstring text;
     for (const Reminder& r : reminders) {
         text += std::to_wstring(r.id) + L"\t" + std::to_wstring(r.dueUnix) + L"\t" + Escape(r.message);
-        text += L"\n";
+        text += kRecordEnd;
     }
     return text;
 }
 
-}  // namespace Tools
+}
 
 namespace Reducer {
 
@@ -277,4 +287,4 @@ Outcome Apply(AppState& app, Tools::Happened&& e, double) {
     return std::visit([&](auto& what) { return Tools::Apply(tools, std::move(what), e.at); }, e.what);
 }
 
-}  // namespace Reducer
+}

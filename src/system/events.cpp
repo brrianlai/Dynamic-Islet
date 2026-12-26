@@ -1,4 +1,3 @@
-// What changes the System tab's numbers.
 namespace Reducer {
 
 Outcome Apply(AppState& app, System::Sampled&& e, double now) {
@@ -12,4 +11,4 @@ Outcome Apply(AppState& app, System::Sampled&& e, double now) {
     return {.changed = true};
 }
 
-}  // namespace Reducer
+}

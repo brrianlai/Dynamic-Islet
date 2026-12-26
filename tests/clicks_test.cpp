@@ -1384,6 +1384,46 @@ void TurningTheWeatherOffKeepsWhatFadesOut() {
     g_publishedSettings = published;
     PublishState();
 }
+// Better lyrics for the same song: the old ones fade out, and the new ones are at the line that is sung. The same ones once more
+// change nothing.
+void BetterLyricsTakeOver() {
+    AppState state;
+    Media::State& song = state.media.Edit();
+    song.available = song.shuffleSupported = true;
+    song.title = L"Song", song.artist = L"Someone", song.sourceAppUserModelId = L"player", song.endTicks = 2000000000, song.positionTicks = 450000000;
+    g_store.tabs.mediaViewActive = true;
+    GoToTab(Tab::Media);
+    const Activity open = ActivityForKind(IslandKind::Media, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    const auto found = [&](const std::wstring& words, bool synced) {
+        std::vector<Lyrics::LyricsLine> lines;
+        for (int i = 0; i < 8; ++i) lines.push_back({.timeMs = synced ? i * 10000 : -1, .text = words});
+        state.lyrics.Edit() = {.hasData = true, .synced = synced, .matchedTitle = L"Song", .matchedArtist = L"Someone", .lines = Lyrics::LyricsLines(std::move(lines))};
+    };
+    const auto frames = [&](int count) { for (int i = 0; i < count; ++i) Draw(state, open, std::nullopt); };
+    Media::g_ui.lyricsOpen = true;
+    const Lyrics::LyricList& list = g_testRenderer->media_.lyricsPane_;
+    const Lyrics::LyricsSwap& swap = g_testRenderer->media_.lyricsPaneSwap_;
+    const auto shows = [](const Lyrics::LyricList& which, size_t letters) {
+        return !which.layouts.empty() && std::ranges::all_of(which.layouts, [&](const auto& line) { return line.second.length == letters; });
+    };
+    found(L"Old", false);
+    frames(90);
+    CHECK(shows(list, 3) && list.highlight == -1);
+    found(L"Better", true);
+    frames(2);
+    CHECK(shows(list, 6) && list.highlight == 4 && list.scrollPos == 4.0f);
+    CHECK(swap.prevKind == 0 && swap.prevLook.plain && shows(swap.prevList, 3));
+    frames(90);
+    found(L"Other words", true);
+    frames(2);
+    CHECK(shows(list, 11) && swap.prevKind == 0 && shows(swap.prevList, 6));
+    frames(90);
+    found(L"Other words", true);
+    frames(2);
+    CHECK(shows(list, 11) && swap.prevKind == -1);
+    Media::g_ui.lyricsOpen = false;
+    g_store.tabs.mediaViewActive = false;
+}
 // Lyrics without times stay at the top, and that is where they fade out from when the song changes: not from where the
 // ones before had scrolled to.
 void PlainLyricsLeaveFromTheTop() {
@@ -3598,6 +3638,19 @@ void TabGoesThroughTheReminders() {
     g_store.keys.on = Spot{HitKind::Tool, kBack};
     StepKeyFocus(-1);
     CHECK(g_store.keys.on.Value().index == kReminderTick + 4);
+    // It fills up while they are on the button: that takes no click, and Tab goes past it. With room again, it is back.
+    const std::vector<Tools::Reminder> few = ToolsNow().reminders;
+    g_store.keys.on = Spot{HitKind::Tool, kReminderNew};
+    while (!ToolsNow().Full()) ToolsNow().reminders.push_back({100 + static_cast<int64_t>(ToolsNow().reminders.size()), UnixNowSeconds() + 86400 * 9, L"More"});
+    draw();
+    CHECK(!RegionOf(g_store.hits.regions, Spot{HitKind::Tool, kReminderNew}));
+    step(VK_RETURN);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
+    g_store.keys.on = Spot{HitKind::Tool, kBack};
+    CHECK(step(VK_TAB) == kReminderFirst);
+    ToolsNow().reminders = few;
+    draw();
+    CHECK(RegionOf(g_store.hits.regions, Spot{HitKind::Tool, kReminderNew}));
     // Beside the calendar, it is the same.
     GoToTab(Tab::Calendar);
     draw();
@@ -3700,7 +3753,7 @@ int main() {
     if (only <= 0) TheTabsAndControls();
     if (only < 0 || only == 5) TheRest();
     if (only < 0 || only == 6) TheMenusAndTheWindow();
-    if (only < 0 || only == 7) PlainLyricsLeaveFromTheTop();
+    if (only < 0 || only == 7) PlainLyricsLeaveFromTheTop(), BetterLyricsTakeOver();
     if (only < 0 || only == 8) g_store.tabs.mediaViewActive = true, ALongTitleTravelsWithoutAJump();
     if (only < 0 || only == 9) TabGoesThroughTheReminders();
     std::printf(g_failures ? "%d check(s) failed\n" : "all click tests passed\n", g_failures);

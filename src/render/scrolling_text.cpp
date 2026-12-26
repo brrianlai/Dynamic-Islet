@@ -17,7 +17,7 @@ class ScrollingText {
             sw.prevArtist = sw.artist;
             sw.at = now;
             sw.dir = (now - media.skips.at < 4.0 && media.skips.direction < 0) ? -1 : 1;
-            // The expanded player's marquees still hold the old song; keep them for the fade-out.
+            // The player's titles still hold the old song; keep them for the fade-out.
             marqueeTitleOld_ = marqueeTitleCache_;
             marqueeArtistOld_ = sw.prevArtist.empty() ? MarqueeLayoutCache{} : marqueeArtistCache_;   // with no artist it still has an older one
         }
@@ -28,8 +28,8 @@ class ScrollingText {
         return sw;
     }
 
-    // Song-change text motion: the old text slides out (toward -dir) and fades, the new
-    // one slides in from +dir and fades up. Returns false once the change has settled.
+    // The old text slides out (toward -dir) and fades, the new one slides in from +dir. Returns false once the change
+    // has settled.
     struct SongTextMotion { float outA = 0.0f, outDx = 0.0f, inA = 1.0f, inDx = 0.0f; };
     bool SongTextMotionAt(double now, SongTextMotion& m, float distance = 10.0f) {
         const SongSwap& sw = songSwap_;
@@ -45,9 +45,8 @@ class ScrollingText {
         return true;
     }
 
-    // Marquee motion: rest 3 s at the start, ease into the glide, then keep scrolling at
-    // a steady pace for good (the text repeats seamlessly). Returns the distance
-    // traveled; the draw offset is that modulo the repeat cycle. With animations off, it stays, and fades out at the end.
+    // Rests at the start, eases into the glide, then keeps scrolling. Returns the distance traveled; the draw offset is
+    // that modulo the repeat cycle. With animations off, it stays, and fades out at the end.
     static float MarqueeTravel(double sinceStart, float speed) {
         if (ReduceMotion()) return 0.0f;
         constexpr double kAccel = 0.45;
@@ -57,9 +56,8 @@ class ScrollingText {
         return static_cast<float>(t < kAccel ? v * t * t / (2.0 * kAccel) : v * kAccel * 0.5 + v * (t - kAccel));
     }
 
-    // The playing title scrolls in step everywhere it shows: the pill, the player and the lyrics pane. This is how far
-    // it has gone, in whole trips, so each place multiplies by its own length and opening the island doesn't start
-    // it over. A title that hasn't been on screen for a moment starts from its beginning again.
+    // How far the playing title has scrolled, in whole trips. The pill, the player, and the lyrics pane each multiply
+    // by their own length, so they stay in step. A title that hasn't been on screen for a moment starts over.
     float TitleTrips(const std::wstring& text, double now) {
         IDWriteTextFormat* format = canvas_.mediaTitleFormat_.Get();
         const bool here = titleScroll_.seen.Here(0.5);   // while it rests no frames are drawn
@@ -75,7 +73,7 @@ class ScrollingText {
         }
         return MarqueeTravel(now - titleScroll_.startedAt, kTitleSpeed) / titleScroll_.trip;
     }
-    // Asks for the next picture of a text that goes round: none while it rests at its start, and few, as it is slow.
+    // None while it rests at its start, and few, as it is slow.
     static void KeepScrolling(double startedAt, double now) {
         if (ReduceMotion()) return;
         if (now - startedAt < kMarqueeHold) DrawAgainAt(startedAt + kMarqueeHold);
@@ -90,7 +88,7 @@ class ScrollingText {
         Presence seen;
     } titleScroll_;
 
-    // Soft black edges for scrolling text on the island (0..1 strength each side).
+    // 0..1 strength each side.
     static constexpr float kMarqueeEdge = 14.0f;
     void DrawMarqueeEdges(D2D1_RECT_F rect, float top, float bottom, float left, float right, float fw = kMarqueeEdge) {
         const D2D1_GRADIENT_STOP stops[2] = {{0.0f, IslandUI::Black(1.0f)},
@@ -117,12 +115,11 @@ class ScrollingText {
     // Frozen: stays where it was last drawn, for a title that is leaving.
     enum class Marquee { Own, Title, Frozen };
     struct MarqueeLook {
-        float scrolls = 0.0f;   // 1: too long for its room, 0: all of it shows. Between the two on the way from one to the other
+        float scrolls = 0.0f;   // 1: too long for its room, 0: all of it shows, and between the two on the way
         float px = 1.0f;        // the gap and the soft edges are this much larger
         Marquee mode = Marquee::Own;
     };
-    // How wide it is, on one line. The layout is made anew only when the text, the format or the height changed: scrolling
-    // moves the place it is drawn at instead.
+    // On one line. The layout is made anew only when the text, the format, or the height changed.
     float MeasureMarquee(const std::wstring& text, IDWriteTextFormat* format, float height, MarqueeLayoutCache& cache) {
         if (!format || text.empty()) return 0.0f;
         if (cache.text != text || cache.format != format || cache.fontsMade != canvas_.fontsMade_ ||
@@ -160,7 +157,7 @@ class ScrollingText {
                 const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
                 cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
                 const float at = (trips - std::floor(trips)) * cycle;
-                // Where all of it shows, it stands at its start: the nearer one, its own or the one that comes round.
+                // Where all of it shows, it goes to its nearest start: its own or the one that comes round.
                 if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
                 else if (at < cycle * 0.5f) cache.forward = false;
                 cache.offset = cache.forward ? cycle - (cycle - at) * look.scrolls : at * look.scrolls;
@@ -185,6 +182,6 @@ class ScrollingText {
     MarqueeLayoutCache marqueeTitleOld_, marqueeArtistOld_;
     MarqueeLayoutCache marqueeTitleCache_;
     MarqueeLayoutCache marqueeArtistCache_;
-    Canvas::LinearGradientSlot marqueeEdgeGrad_;                   // soft ends on scrolling titles
+    Canvas::LinearGradientSlot marqueeEdgeGrad_;
     Canvas& canvas_;
 };

@@ -6,10 +6,10 @@ class FormView : ToolPart {
     using ToolPart::ToolPart;
 
     static constexpr float kLinePad = 10.0f;
-    static constexpr float kFade = 22.0f, kSeen = 16.0f;   // of a name that is too long: its fade, and what shows beside the caret
+    static constexpr float kFade = 22.0f, kSeen = 16.0f;   // for a name that is too long: its fade, and what shows beside the caret
     static constexpr float kTileRadius = 20.0f, kDayRadius = 14.0f;
 
-    // How far the fields are pushed aside just now: Enter with nothing to start or save shakes them.
+    // Enter with nothing to start or save shakes the fields.
     float Shake(double now) {
         const float el = MotionSince(g_form.refusedAt, now);
         if (el < 0.0f || el > 0.5f) return 0.0f;
@@ -17,7 +17,7 @@ class FormView : ToolPart {
         return 6.0f * std::exp(-el * 7.0f) * std::sin(el * 38.0f);
     }
 
-    // The form's line of text. It scrolls to keep the caret in view.
+    // It scrolls to keep the caret in view.
     void DrawField(IslandUI::Ui& ui, int id, D2D1_RECT_F box, float px, const wchar_t* hint, double now, bool live) {
         TextField& field = *g_form.Text(id);
         const bool typing = live && IslandKeys::active && g_form.focus == id;
@@ -56,7 +56,7 @@ class FormView : ToolPart {
             const float ahead = caret < width - 0.5f ? kSeen : 0.0f;   // some of what comes next, clear of the fade
             field.scroll = std::clamp(field.scroll, caret - inner + ahead, std::max(caret - inner + ahead, caret - kSeen));
         } else {
-            field.scroll = 0.0f;   // left alone it shows how it begins
+            field.scroll = 0.0f;   // left alone, it shows its beginning
         }
         field.scroll = std::clamp(field.scroll, 0.0f, std::max(0.0f, width - inner));
         left -= field.scroll;
@@ -73,7 +73,7 @@ class FormView : ToolPart {
             }
         }
         if (layout) {
-            // Where there is more of it, it fades out at that end. The fade grows with what is cut off, so it never pops in.
+            // It fades out at the end where there is more. The fade grows with what is cut off, so it never pops in.
             const float from = box.left + kLinePad - 2.0f, to = box.right - kLinePad + 2.0f, long_ = to - from;
             const float before = std::clamp(2.0f * field.scroll, 0.0f, kFade) / long_, after = std::clamp(2.0f * (width - inner - field.scroll), 0.0f, kFade) / long_;
             const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary), none = IslandUI::White(0.0f);
@@ -84,7 +84,6 @@ class FormView : ToolPart {
                 TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(left, textTop), layout, b);
             }
         }
-        // The caret fades in and out instead of switching.
         const float blink = static_cast<float>(std::fmod(std::max(0.0, now - g_form.caretAt), 1.06));
         const float caretA = 1.0f - SmoothStep01((blink - 0.46f) / 0.12f) + SmoothStep01((blink - 0.94f) / 0.12f);
         if (typing && !field.HasSelection() && caretA > 0.01f) {
@@ -98,13 +97,13 @@ class FormView : ToolPart {
             kit_.Label(ui, hint, px, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(box.left + kLinePad, box.top, box.right - kLinePad, box.bottom),
                        SystemColor::kFaintLabel);
         }
-        if (typing) KeepAnimatingGently();   // the caret blinks
+        if (typing) KeepAnimatingGently();
     }
 
-    // A form's top row: a cross to leave it, its name to type where a page has its title, and a check mark that finishes it.
+    // A cross to leave the form, its name to type where a page has its title, and a check mark that finishes it.
     void FormHeader(IslandUI::Ui& ui, const wchar_t* hint, double now, bool live, bool changing = false) {
         constexpr float kR = 14.0f;
-        // The cross is where the arrow is on other pages, and looks like it: a circle only under the pointer.
+        // In the place of other pages' arrow: a circle only under the pointer.
         const D2D1_POINT_2F leave{kHeader.left + 5.0f, kHeader.Center().y}, finish{kHeader.right - kR, leave.y};
         const float hover = kit_.Hover(ToolHit::kBack), size = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kBack);
         if (hover > 0.003f) core_.FillCircle(leave, kR * size, IslandUI::White(Fill::kButton * hover));
@@ -113,7 +112,7 @@ class FormView : ToolPart {
         if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, Around(leave, 16.0f));
         Box line{kHeader.left + kBackIndent - kLinePad, kHeader.top, finish.x - kR - (changing ? 12.0f : 6.0f), kHeader.bottom};
         if (changing) {
-            // Quiet, as it can be brought back for a moment. It turns red once the pointer or the keys are on it.
+            // Turns red once the pointer or the keys are on it.
             const D2D1_POINT_2F bin = line.CutRight(2.0f * kR, 4.0f).Center();
             const float over = kit_.Hover(ToolHit::kDelete), warns = std::max(over, kit_.Focused(ToolHit::kDelete, live)), sunk = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kDelete);
             if (over > 0.003f) core_.FillCircle(bin, kR * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
@@ -142,7 +141,7 @@ class FormView : ToolPart {
     void DrawPlace(IslandUI::Ui& ui, Place& place, wchar_t digit, float x, float y, float width, const D2D1_COLOR_F& ink) {
         const bool here = place.seen.Here();
         if (digit != place.shown) {
-            // One after another, as with the wheel, they are simply there: they would never get to be read.
+            // One after another, as with the wheel, they are there at once: there is no time to fade.
             const bool quick = MotionSince(std::exchange(place.changed, g_frame.now), g_frame.now) < 0.15f;
             place.before = std::exchange(place.shown, digit);
             place.at = here && !quick ? g_frame.now : -10.0;
@@ -157,16 +156,14 @@ class FormView : ToolPart {
         draw(place.before, turn.goneAlpha, turn.goneDy);
         draw(place.shown, turn.alpha, turn.dy);
     }
-    // Returns where it ends.
-    // `clock`: of a time of day. The form it is on may have closed already, and only be on its way out.
-    // `tile`: what it lies on, and takes the click for it.
+    // Returns where it ends. `clock`: of a time of day. `tile`: what it lies on, and takes the click for it.
     float BigNumber(IslandUI::Ui& ui, int id, float left, float y, bool live, const D2D1_COLOR_F& ink, bool clock, const Box* tile = nullptr) {
         const NumberField& number = *g_form.Number(id);
         const bool out = number.text.empty();
         const std::wstring& text = out ? number.before : number.text;
         const bool one = text.size() < 2, bare = clock && g_form.use12 && id == ToolHit::kFieldHours;   // "9", not "09"
         const wchar_t first = !one ? text[0] : bare ? 0 : L'0', second = text.empty() ? L'0' : text.back();
-        // A zero in front that nobody typed is faint, and so is a number that was taken out. A timer's hours are too, without any.
+        // Faint: a leading zero that nobody typed, a number that was taken out, and a timer's hours without any.
         const bool faintFirst = out || (first == L'0' && (!clock || one)), faintSecond = out || (!clock && number.fresh && number.Value() == 0);
         const float width = DigitWidth(ui), end = left + 2.0f * width;
         const Box box{left - kNumberPad, y - kNumberHalf, end + kNumberPad, y + kNumberHalf};
@@ -178,7 +175,7 @@ class FormView : ToolPart {
         DrawPlace(ui, places_[place + 1], second, left + width, y, width, shown(2, faintSecond));
         return end;
     }
-    // The orange behind the number, or AM and PM, that the keys go to. Coming from somewhere else, it fades in in place.
+    // Behind the number, or AM and PM, that the keys go to. Coming from somewhere else, it fades in in place.
     void NumberFocus(const std::optional<Box>& at, float aside, float radius = 9.0f) {
         const float on = std::clamp(focusOn_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
         if (at) {
@@ -190,7 +187,7 @@ class FormView : ToolPart {
         }
         if (on > 0.01f) core_.FillRound(Box{focus_[0], focus_[1], focus_[2], focus_[3]}.Moved(aside, 0.0f), radius, SystemColor::A(SystemColor::kOrange, Tint::kSelected * on));
     }
-    // Where that is. nullopt: the keys go elsewhere, or nowhere.
+    // nullopt: the keys go elsewhere, or nowhere.
     std::optional<Box> FocusOn(float width, float y, bool live, const std::function<float(int)>& leftOf, const std::optional<Box>& half) {
         if (!live || !IslandKeys::active) return {};
         if (g_form.Number(g_form.focus)) return Box{leftOf(g_form.focus) - kNumberPad, y - kNumberHalf, leftOf(g_form.focus) + 2.0f * width + kNumberPad, y + kNumberHalf};
@@ -220,7 +217,6 @@ class FormView : ToolPart {
         }
     }
 
-    // A small round button with a chevron, for the day and the month.
     void ArrowButton(int id, D2D1_POINT_2F c, bool back, bool live, bool enabled) {
         const float on = kit_.Mix(id * 4 + 1, enabled), hv = kit_.Hover(id) * on;
         core_.FillCircle(c, 13.0f * (1.0f - 0.5f * PointerMotion::kSink * kit_.Press(id)), IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hv) * (0.4f + 0.6f * on)));
@@ -258,7 +254,7 @@ class FormView : ToolPart {
             kit_.SwapLabel(ui, ToolHit::kAmPm, g_form.pm ? L"PM" : L"AM", kHalfPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, amPm, SystemColor::A(ink, there * (1.0f - Ink::kPressed * press)), DWRITE_TEXT_ALIGNMENT_CENTER);
             if (live && g_form.use12) core_.AddHit(HitKind::Tool, ToolHit::kAmPm, amPm);
         }
-        // Today was picked, and there that time is over. It says so beside the time, and a little louder if it is to be saved anyway.
+        // Today was picked, and that time is over: it says so beside the time, and louder if it is to be saved anyway.
         if (const float late = kit_.Mix(kMixLate, g_form.Passed()); late > 0.003f) {
             const float since = MotionSince(g_form.refusedAt, now), loud = since < 0.0f || since > 1.4f ? 0.0f : FadeIn(since, Fades::kGone) * FadeOut(since, Fades::kHint), y = onLine(12.0f);
             if (since >= 0.0f && since < 1.4f) KeepAnimating();
@@ -305,7 +301,7 @@ class FormView : ToolPart {
             if (other) calendar(ink, 1.0f - on);
             if (live) core_.AddHit(HitKind::Tool, id, tile(k).Inset(-0.5f * kApart, 0.0f), 0, RenderCore::Outline{tile(k), kDayRadius});
         }
-        // What is on a tile is black where the orange is over it, also while that slides from one to another.
+        // What is on a tile is black where the orange is over it, also while that slides.
         const float at = std::clamp(chosen_.Travel(static_cast<float>(chosen), Springs::kMark), 0.0f, static_cast<float>(ToolHit::kDayCount));
         const Box pill = tile(0).Moved(step * at, 0.0f);
         core_.FillRound(pill, kDayRadius, SystemColor::kOrange);
@@ -320,8 +316,8 @@ class FormView : ToolPart {
         for (int k = 0; k < kTiles; ++k) kit_.KeysHere(k == ToolHit::kDayCount ? ToolHit::kDayLabel : ToolHit::kDayRow + k, tile(k), kDayRadius, live);
     }
 
-    // The day to pick: the month and the way to the next ones along the top, the day at the left, its month at the right. Days
-    // gone by are dim; today is orange; the light is where the keys are, once they are used.
+    // The month and its arrows along the top, the day at the left, its month at the right. Days gone by are dim, today
+    // is orange, and the light is where the keys are.
     static constexpr Box kMonth{kMonthLeft, 48.0f, kPage.right, 164.0f};
     static constexpr float kFirstWeek = 73.0f, kLastWeek = 155.0f, kDayRound = 10.0f;   // the middles of a month's first and last row
     static int WeeksOf(const SYSTEMTIME& at) {
@@ -349,7 +345,7 @@ class FormView : ToolPart {
             kit_.Label(ui, WeekdayInitial(weekday), kWeekdayPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Cell(kMonth.Top(16.0f), 7, 1, i),
                        IsWeekend(weekday) ? SystemColor::kSecondaryLabel : IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
         }
-        // Another month comes in with its name, from the right going forward and from the left going back.
+        // The next month comes in from the right, the previous one from the left.
         const int month = at.wYear * 12 + at.wMonth;
         const bool here = monthSeen_.Here();
         if (month != monthShown_) {
@@ -396,8 +392,8 @@ class FormView : ToolPart {
 
    private:
     RenderCore::LinearGradientSlot fieldFade_;
-    std::array<Place, 6> places_;   // of the hours, the minutes and the seconds
-    std::array<Animated, 4> focus_;   // the orange behind the one the keys go to: left, top, right and bottom
+    std::array<Place, 6> places_;   // of the hours, the minutes, and the seconds
+    std::array<Animated, 4> focus_;   // the orange behind the one the keys go to: left, top, right, and bottom
     Animated focusOn_;
     std::wstring otherDay_;   // the day picked in the calendar; it stays while it fades
     Animated chosen_;   // where the orange behind the day is, in days from today
@@ -407,4 +403,4 @@ class FormView : ToolPart {
     Presence monthSeen_;
 };
 
-}  // namespace Tools
+}

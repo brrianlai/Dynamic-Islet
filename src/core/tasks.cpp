@@ -1,10 +1,9 @@
 // Background work
 //
-// Media, weather, lyrics, notifications, Bluetooth, brightness and the system readings are coroutines on Windows' thread
-// pool. One that waits (for a player, a server, a timer) holds no thread. Only drawing, input hooks and audio capture
-// have threads of their own.
+// Coroutines on Windows' thread pool. One that waits holds no thread. Only drawing, input hooks, and audio capture have
+// threads of their own.
 
-// A coroutine that gives back a T. It starts when it is awaited, and carries on in whoever awaited it when it is done.
+// A coroutine that gives back a T. It starts when it is awaited, and then carries on in whoever awaited it.
 template <class T = void>
 class [[nodiscard]] Task {
     using Result = std::expected<T, std::exception_ptr>;
@@ -70,7 +69,6 @@ Function* FromCombase(const char* name) {
 }
 bool Stopping() { return stopping.load(); }
 
-// Starts one on the thread pool and lets it run by itself.
 winrt::fire_and_forget Run(Task<> task) {
     {
         std::lock_guard lock(mutex);
@@ -89,11 +87,11 @@ winrt::fire_and_forget Run(Task<> task) {
     std::lock_guard lock(mutex);
     if (--running == 0) SetEvent(idle.get());
 }
-}  // namespace Tasks
+}
 
-// The answer to something that Windows, a player or a device was asked for. What it is about may have just gone: then there can
-// be nothing to wait for, without any error, and the answer is nothing or false. So it is after `ms` without one: what hangs
-// never answers, and what comes after has to go on.
+// Waits for Windows, a player, or a device. If what was asked has just gone, there may be nothing to wait for, without
+// any error: the answer is then nothing or false. The same after `ms` without an answer, so that what hangs holds up
+// nothing.
 constexpr int kAnswerMs = 5000;
 template <class T>
 Task<T> Answered(winrt::Windows::Foundation::IAsyncOperation<T> asked, int ms = kAnswerMs) {
@@ -108,7 +106,7 @@ Task<T> Answered(winrt::Windows::Foundation::IAsyncOperation<T> asked, int ms = 
     else co_return T{};
 }
 
-// Waits without holding a thread. True if the mod is being unloaded: time to give up.
+// Holds no thread. True if the mod is being unloaded: time to give up.
 Task<bool> Pause(int ms) {
     if (!Tasks::Stopping() && ms > 0) co_await winrt::resume_on_signal(Tasks::stopped.get(), std::chrono::milliseconds(ms));
     co_return Tasks::Stopping();
@@ -125,7 +123,7 @@ class Signal {
     void Clear() { ResetEvent(event_.get()); }
     HANDLE Handle() const { return event_.get(); }   // for Windows to set
     static constexpr int kForGood = 0;
-    // True if it was set, false when the time ran out.
+    // False when the time ran out.
     Task<bool> Wait(int ms = kForGood) {
         if (Tasks::Stopping()) co_return true;
         co_return co_await winrt::resume_on_signal(event_.get(), std::chrono::milliseconds(ms));
@@ -189,7 +187,7 @@ class WorkQueue {
 
 namespace Tasks {
 void Start() {
-    // The pool's threads belong to the multithreaded COM apartment for as long as there is one: this keeps it.
+    // Keeps the pool's threads in the multithreaded COM apartment.
     if (const auto keep = FromCombase<decltype(CoIncrementMTAUsage)>("CoIncrementMTAUsage")) keep(&mta);
     ResetEvent(stopped.get());
     stopping = false;
@@ -208,4 +206,4 @@ bool Stop(DWORD ms, void (*cancel)() = nullptr) {
     if (mta && letGo) letGo(std::exchange(mta, nullptr));
     return true;
 }
-}  // namespace Tasks
+}

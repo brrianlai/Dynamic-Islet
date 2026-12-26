@@ -1,9 +1,9 @@
 // Timer and reminder sound
 //
-// Windows' PlaySound has no volume, so below 100% the sound file is read, made quieter and played from memory.
+// Windows' PlaySound has no volume, so below 100% the sound file is read, made quieter, and played from memory.
 namespace Tools {
 
-// Makes a .wav quieter in place. False if it isn't plain PCM or float audio, or is cut short.
+// In place. False if it isn't plain PCM or float audio, or is cut short.
 bool ScaleWav(std::vector<uint8_t>& wav, float gain) {
     auto u16 = [&](size_t at) { return static_cast<uint32_t>(wav[at] | (wav[at + 1] << 8)); };
     auto u32 = [&](size_t at) { return u16(at) | (u16(at + 2) << 16); };
@@ -47,7 +47,7 @@ bool ScaleWav(std::vector<uint8_t>& wav, float gain) {
     return false;
 }
 
-// The .wav picked for a sound in Windows' sound settings; empty for "(None)".
+// From Windows' sound settings; empty for "(None)".
 std::wstring SoundFileFor(const wchar_t* alias) {
     const std::wstring key = std::format(L"AppEvents\\Schemes\\Apps\\.Default\\{}\\.Current", alias);
     wchar_t path[1024] = {};
@@ -72,13 +72,13 @@ std::wstring WindowsSound(const std::wstring& name) {
     return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES ? path : std::wstring();
 }
 
-// Plays the sound chosen in the settings: one of Windows', or the one Windows itself has set for alarms or reminders
-// (Settings > System > Sound > More sound settings > Sounds), falling back to its default notification sound. Silent
-// when turned off, or during Do Not Disturb when asked to be.
+// The sound chosen in the settings: one of Windows', or the one Windows itself has set for alarms or reminders
+// (Settings > System > Sound > More sound settings > Sounds), or else its default notification sound. Silent when
+// turned off, or during Do Not Disturb when asked to be.
 void PlayToolSound(const Settings& settings, bool timer) {
     if (!settings.toolSound || settings.toolVolume <= 0) return;
     if (settings.notificationRespectDnD && g_isDnDActive.load()) return;
-    // A timer's alarm that is still going is left alone by a reminder.
+    // A reminder doesn't interrupt a timer's alarm.
     const DWORD how = SND_ASYNC | SND_NODEFAULT | (timer ? 0 : SND_NOSTOP);
     const std::wstring chosen = WindowsSound(timer ? settings.timerSound : settings.reminderSound);
     const wchar_t* aliases[] = {timer ? L"Notification.Looping.Alarm" : L"Notification.Reminder", L"Notification.Default"};
@@ -101,4 +101,4 @@ void PlayToolSound(const Settings& settings, bool timer) {
     }
 }
 
-}  // namespace Tools
+}

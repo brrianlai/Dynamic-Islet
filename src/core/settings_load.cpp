@@ -1,5 +1,3 @@
-// Reads Windhawk's settings, and tells everyone what has changed.
-
 void NotifyInputThreadSettingChanged();   // defined with the input thread
 
 // "A" to "Z", "0" to "9", "Space" or "F1" to "F12". Anything else: `fallback`.
@@ -11,7 +9,7 @@ UINT HotkeyKey(const std::wstring& typed, UINT fallback) {
     return fallback;
 }
 
-// The rows of Media.IgnoredApps, joined: names with commas between them, in lower case. "C:\\...\\Firefox.exe" counts as "firefox", so it fits the
+// Media.IgnoredApps, joined with commas in lower case. "C:\\...\\Firefox.exe" becomes "firefox", which fits the
 // player's name and its app id too.
 std::vector<std::wstring> ParseIgnoredApps(const std::wstring& typed) {
     std::vector<std::wstring> apps;
@@ -29,7 +27,7 @@ std::vector<std::wstring> ReadIgnoredApps() {
     return ParseIgnoredApps(all);
 }
 
-// Behavior.HiddenApps, a row for each: names and whole paths, in lower case.
+// Names and whole paths, in lower case.
 std::vector<std::wstring> ReadHiddenApps() {
     std::vector<std::wstring> apps;
     for (int row = 0; row < 128; ++row) {   // an empty row in the middle isn't the end
@@ -40,15 +38,13 @@ std::vector<std::wstring> ReadHiddenApps() {
     return apps;
 }
 
-// What the right-click menu picks in place of a setting is kept with the setting it was picked over, and is forgotten once
-// that setting is changed.
+// What the right-click menu picks in place of a setting. It is forgotten once that setting is changed.
 namespace PickedOver {
 std::wstring Stored(int setting, const std::wstring& picked) { return std::format(L"{} {}", setting, picked); }
 std::wstring From(const std::wstring& stored, int setting) {
     const std::wstring over = Stored(setting, L"");
     return stored.starts_with(over) ? stored.substr(over.size()) : L"";
 }
-// What was picked under `name`, or nothing.
 std::wstring Read(PCWSTR name, int setting) {
     wchar_t stored[256] = {};
     Wh_GetStringValue(name, stored, std::size(stored));
@@ -56,9 +52,8 @@ std::wstring Read(PCWSTR name, int setting) {
     if (*stored && picked.empty()) Wh_SetStringValue(name, L"");   // the setting was changed since
     return picked;
 }
-}  // namespace PickedOver
+}
 
-// Publishes the settings again with one thing changed.
 template <class F>
 void ChangeSettings(F&& change) {
     std::lock_guard lock(g_settingsMutex);
@@ -67,7 +62,7 @@ void ChangeSettings(F&& change) {
     g_publishedSettings = std::move(next);
 }
 
-// From the right-click menu. The island goes there on its next turn.
+// The island goes there on its next turn.
 void PickShowOn(const std::wstring& picked) {
     ChangeSettings([&](Settings& s) { s.showOn = picked; });
     Wh_SetStringValue(L"ShowOn", PickedOver::Stored(CurrentSettings()->targetMonitor, picked).c_str());
@@ -75,7 +70,6 @@ void PickShowOn(const std::wstring& picked) {
     RequestFrame();
 }
 
-// From the right-click menu: lyrics on the collapsed island.
 void PickCollapsedLyrics(bool shown) {
     ChangeSettings([&](Settings& s) { s.collapsedLyrics = shown; });
     Wh_SetStringValue(L"CollapsedLyrics", PickedOver::Stored(CurrentSettings()->collapsedLyricsSet, shown ? L"1" : L"0").c_str());
@@ -83,7 +77,7 @@ void PickCollapsedLyrics(bool shown) {
     RequestFrame();
 }
 
-// Without the network, there is no weather and there are no lyrics, as if both were turned off. HttpRequest asks for nothing then either.
+// As if weather and lyrics were turned off. HttpRequest asks for nothing then either.
 void ApplyNetworkBlock(Settings& settings) {
     if (settings.blockNetwork) settings.weather = settings.collapsedLyrics = settings.lyricsButton = false;
 }
@@ -106,16 +100,15 @@ Settings ReadSettings() {
     return read;
 }
 
-// Tells those who go by a setting that it is another one now.
 void TellWhatChanged(const Settings& before, const Settings& now) {
     const auto changed = [&](auto... setting) { return ((now.*setting != before.*setting) || ...); };
 
-    if (now.blockNetwork) HttpRequest::CancelAll();   // what was asked before
+    if (now.blockNetwork) HttpRequest::CancelAll();   // ends the requests that are still out
     LookAgain(kEverything);
     RequestFrame();
     PostEvent(Alerts::AlertTimesSet{{now.quickAlertSec, now.readingAlertSec}});
     if (!now.notificationBanners) PostEvent(Alerts::NotificationsCleared{});
-    // Turned off, the last reading stays, to fade out with. Turned on, it begins anew.
+    // Turned off, the last reading stays, to fade out with.
     if (now.weather && changed(&Settings::weather, &Settings::weatherCity, &Settings::weatherFahrenheit)) Weather::SettingsChanged();
     if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
     if (changed(&Settings::capsLock, &Settings::media)) NotifyInputThreadSettingChanged();
@@ -128,7 +121,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
 // At the start, before there is a window, and on Windhawk's thread after each change.
 void LoadSettings() {
     Settings next = ReadSettings();
-    if (!g_islandOn) g_screenScale = GetMonitorDpiScale(GetAnchorMonitorFor(next));   // from then on the loop does it, as the island gets there
+    if (!g_islandOn) g_screenScale = GetMonitorDpiScale(GetAnchorMonitorFor(next));   // from then on, the loop does it
     g_motionSpeed = next.motionSpeed;
     Lyrics::PublishLyricsOffsets(next.lyricsOffsetMs);
     g_bannersEnabled = next.notificationBanners;

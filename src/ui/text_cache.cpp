@@ -1,17 +1,14 @@
 // Text layout cache
 //
-// DrawText shapes its string from scratch on every call, and most labels (the clock,
-// the calendar's day numbers, weather) are the same every frame. Layouts are kept
-// here by everything that affects them: the string, the format's face, size, weight
-// and alignment, and the box. Keyed by the format's properties, not its address, so a
-// rebuilt format at a reused address can never pick up a stale layout.
+// DrawText shapes its string from scratch on every call, and most labels are the same every frame. Keyed by everything
+// that affects the layout, including the format's properties, not its address: a rebuilt format can reuse an address.
 namespace TextCache {
 constexpr float kNoEnd = 4096.0f;   // a line that is measured has all the room it wants
 struct Key {
     std::wstring text, family;
     float size = 0, w = 0, h = 0;
     int weight = 0, style = 0, align = 0, para = 0, wrap = 0;
-    bool tabular = false;   // tabular figures: every digit the same width, so changing numbers don't jitter
+    bool tabular = false;   // every digit the same width, so changing numbers don't jitter
     bool operator==(const Key&) const = default;
 };
 struct KeyHash {
@@ -34,8 +31,8 @@ inline void EndFrame() {
     std::erase_if(g_layouts, [](const auto& kv) { return g_frame - kv.second.usedAt > 330; });
 }
 
-// Segoe UI Variable's small and text cuts have a 7 that is narrower than the other digits even among the tabular
-// figures, so a running time shifted a hair at every 7. Narrow digits get the difference as space around them.
+// Segoe UI Variable's small and text cuts have a 7 that is narrower even among the tabular figures. Narrow digits get
+// the difference as space around them, or a running time shifts at every 7.
 inline void EvenDigits(IDWriteTextLayout* layout, const std::wstring& text, float widest) {
     Microsoft::WRL::ComPtr<IDWriteTextLayout1> spacing;
     if (FAILED(layout->QueryInterface(IID_PPV_ARGS(&spacing)))) return;
@@ -101,11 +98,10 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 
 // Text that moves
 //
-// Direct2D puts each line of text on whole pixels. At rest, that keeps it sharp, but at the end of a movement one line after
-// another would hop to its next pixel, some of them back again. So text in motion isn't put on pixels. What moves it says how
-// far it still has to go (Ahead), and it keeps the distance from where it is told to be that it will have there: so it arrives
-// on its pixel. Where nobody can say, it glides the last bit when it has come to rest. Plain logic (tests/clicks_test.cpp), with one of these for each picture that is
-// drawn over and over. Window thread only.
+// Direct2D puts each line of text on whole pixels, so at the end of a movement one line after another would hop to its
+// last pixel. So text in motion isn't put on pixels. What moves it says how far it still has to go (Ahead), and so it
+// arrives on its pixel. Where nobody can say, it glides the last bit once it rests. Plain logic
+// (tests/clicks_test.cpp), with one of these for each picture that is drawn over and over. Window thread only.
 class Resting {
    public:
     void BeginFrame(float dt) {
@@ -137,8 +133,8 @@ class Resting {
         at->frame = frame_;
         return at->aside;
     }
-    // The nearest one. Half way it is the one below, as in Direct2D, also when it is off by a hair: words of two sizes on one
-    // baseline stay on it.
+    // The nearest one. Halfway, it is the one below, as in Direct2D, also when it is off by a hair: words of two sizes
+    // on one baseline stay on it.
     static float PixelFor(float y) { return std::floor(y + 0.51f); }
     // From where something is drawn now to where that will be at rest, in pixels down: times `scale`, and `by` further.
     struct Way {
@@ -171,18 +167,18 @@ class Ahead {
     Resting::Way was_;
 };
 
-// Where the first line's baseline is, from the top of the layout.
+// From the top of the layout.
 inline float BaselineOf(IDWriteTextLayout* layout) {
     std::array<DWRITE_LINE_METRICS, 24> lines;
     UINT32 count = 0;
     DWRITE_TEXT_METRICS m{};
     return SUCCEEDED(layout->GetLineMetrics(lines.data(), UINT32(lines.size()), &count)) && count && SUCCEEDED(layout->GetMetrics(&m)) ? m.top + lines[0].baseline : 0.0f;
 }
-// DirectWrite fits the height of letters to whole sizes: at 125 % the 14 px ones are 17.5, which is as good as 17 and 18. Which
-// of the two mustn't hang on the last digits of a scale that was worked out from places, or they flip while something moves.
+// DirectWrite fits the height of letters to whole sizes: at 125% the 14 px ones are 17.5, which is as good as 17 and
+// 18. That mustn't hang on the last digits of a scale, or they flip while something moves.
 inline float CleanScale(float scale) { return std::round(scale * 16384.0f) / 16384.0f; }
-// DrawTextLayout, for text that may move. `line` says which one it is, if its layout is made anew each time: another could get
-// the same address.
+// For text that may move. `line` says which one it is, if its layout is made anew each time: another could get the same
+// address.
 inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayout* layout, ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE,
                        const void* line = nullptr) {
     if (!layout || !brush) return;
@@ -202,7 +198,6 @@ inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayou
     rt->DrawTextLayout(at, layout, brush, options);
 }
 
-// DrawText, through the cache.
 inline void Draw(ID2D1RenderTarget* rt, IDWriteFactory* dw, std::wstring_view s, IDWriteTextFormat* f, D2D1_RECT_F r,
                  ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options, bool tabular = false) {
     if (!rt || s.empty() || !f || !brush) return;
@@ -212,4 +207,4 @@ inline void Draw(ID2D1RenderTarget* rt, IDWriteFactory* dw, std::wstring_view s,
         rt->DrawTextW(s.data(), UINT32(s.size()), f, r, brush, options);
     }
 }
-}  // namespace TextCache
+}

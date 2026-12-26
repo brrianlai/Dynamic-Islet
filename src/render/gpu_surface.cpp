@@ -1,4 +1,4 @@
-// The graphics device, and the swap chain the island is shown through: D3D11 and a D2D device context on it.
+// The graphics device, and the swap chain the island is shown through.
 class GpuSurface {
    public:
     static inline D3D_DRIVER_TYPE driver = D3D_DRIVER_TYPE_HARDWARE;   // the screenshot tests draw with WARP
@@ -6,9 +6,8 @@ class GpuSurface {
     static inline UINT refreshes = 1;   // 0: a frame doesn't wait for the screen, for tests with a clock of their own
     // @end testing
 
-    // D3D11 device (the hardware one, or WARP if there is none), D2D device context
-    // and the composition device the menus draw with. The swap chain comes later,
-    // once the stage size is known.
+    // D3D11 device (the hardware one, or WARP if there is none), D2D device context, and the composition device the
+    // menus draw with. The swap chain comes later, once the stage size is known.
     bool CreateGpuDevice() {
         const auto create = [this](D3D_DRIVER_TYPE type) {
             UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
@@ -32,8 +31,8 @@ class GpuSurface {
         return interop && SUCCEEDED(interop->CreateGraphicsDevice(d2dDevice_.Get(), winrt::put_abi(surfaces_)));
     }
 
-    // A premultiplied-alpha flip swap chain the size of the stage, shown through
-    // the composition visual. Resized only when the stage size changes.
+    // Premultiplied alpha, the size of the stage, shown through the composition visual. Resized only when the stage
+    // size changes.
     bool EnsureSwapChain(int width, int height) {
         width = std::max(width, 1);
         height = std::max(height, 1);
@@ -85,9 +84,8 @@ class GpuSurface {
 
     bool recreateTarget_ = false;
     HWND hwnd_ = nullptr;
-    int bitmapWidth_ = 0;     // swap chain size = stage size
+    int bitmapWidth_ = 0;     // the swap chain's size
     int bitmapHeight_ = 0;
-    // GPU presentation: D3D11 + D2D device context into a composition swap chain.
     ComPtr<ID3D11Device> d3dDevice_;
     ComPtr<IDXGIDevice> dxgiDevice_;
     ComPtr<ID2D1Device> d2dDevice_;

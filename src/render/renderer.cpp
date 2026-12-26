@@ -1,5 +1,4 @@
-// The island itself: sets a frame up, works out where its pills go and shows it. What is on them is in island_pill.cpp and
-// music_island.cpp.
+// Sets a frame up, places the pills, and shows it. What is on them is in island_pill.cpp and music_island.cpp.
 class Renderer : public RenderCore {
    public:
     Clock::CalendarView calendar_{*this};
@@ -42,7 +41,7 @@ class Renderer : public RenderCore {
         return true;
     }
 
-    // With no player, the last song stays as it was, for as long as it takes to leave. The next one doesn't come from it.
+    // With no player, the last song stays as it was while it leaves.
     void NoteSong(const Media::State& media, double now) {
         if (!media.available) {
             if (playerGoneAt_ < 0.0) playerGoneAt_ = now;
@@ -76,23 +75,23 @@ class Renderer : public RenderCore {
         return EndPicture() && Present(at, full, now);
     }
 
-    std::array<Animated, 5> light_;   // where the keys' light is, in client px: left, top, right, bottom and its corners
+    std::array<Animated, 5> light_;   // the keyboard light, in client px: left, top, right, bottom, and its corners
     Animated lightShown_;
     Page lightPage_;          // the page that it is on, as it was in the last frame that had it
     float lightOut_ = 0.0f;   // how much larger than at rest it is, in content px
     float tabsAhead_ = 0.0f;   // how far down the tabs still have to go, in client px
-    float drop_ = 0.0f;   // how far down it is from its place, for the push when something arrives (IslandSprings)
-    SidePill livePill_;       // the timer's or stopwatch's small pill, also while it is hidden (IslandSprings)
+    float drop_ = 0.0f;   // how far down it is pushed when something arrives (IslandSprings)
+    SidePill livePill_;       // also while it is hidden (IslandSprings)
 
    private:
-    // Where everything goes in this frame, in the window's px.
+    // In the window's px.
     struct Placed {
         StageLayout stage;
         float left = 0.0f, top = 0.0f, mainWidth = 0.0f, width = 0.0f, height = 0.0f;   // width: with the small one beside it
         float gap = 0.0f, sideOut = 0.0f;
-        float restTop = 0.0f;   // where the main pill's top will be
+        float restTop = 0.0f;   // of the main pill, once it has settled
         std::optional<PairLayout> pair;
-        RECT bounds{};   // what may be drawn on
+        RECT bounds{};
         bool resized = false, moved = false;   // the window
     };
     Placed Place(const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary, float sideOut, float mainWidth, float height) const {
@@ -123,8 +122,8 @@ class Renderer : public RenderCore {
         return at;
     }
 
-    // Whether Windows is told that all of the window is new, or only where the pills are and were. All of it when
-    // something about the window or the pills changed, and once a second to be safe (sleep, another screen).
+    // Whether Windows is told that all of the window is new, or only where the pills are and were. All of it when the
+    // window or the pills changed, and once a second to be safe (sleep, another screen).
     bool NeedsAll(const Placed& at, const Activity& primary, const std::optional<Activity>& secondary, double now) {
         const std::pair kinds{static_cast<int>(primary.kind), secondary ? static_cast<int>(secondary->kind) : -1};
         const bool changed = std::exchange(lastKinds_, kinds) != kinds;
@@ -177,8 +176,8 @@ class Renderer : public RenderCore {
         }
 
         if (at.pair) {
-            // The small one first, so it comes out from behind the main pill. It fades as it slides in, before the main
-            // pill's corner opens up in front of it.
+            // The small one first, so it is behind the main pill. It fades as it slides in, before the main pill's
+            // corner opens up in front of it.
             if (const Box side(at.pair->side); side.W() > 2.0f && side.H() > 2.0f) {
                 sidePresent_ = at.sideOut;
                 const float alpha = SmoothStep01((at.sideOut - 0.12f) / 0.45f);
@@ -203,11 +202,11 @@ class Renderer : public RenderCore {
         const TextCache::Ahead rest({middle});
         DrawPill(state, settings, primary, pill, scale, now);
     }
-    // The light on the button that Tab has reached. It glides from one to the next, also through a form,
-    // and moves and fades with its page. While the key is held, it jumps. `resting`, `scale`: the pill, as DrawPill gets them.
+    // The light on the button that Tab has reached. It glides from one to the next, and moves and fades with its page.
+    // While the key is held, it jumps. `resting`, `scale`: the pill, as DrawPill gets them.
     void DrawKeyLight(const Settings& settings, const Box& resting, float scale) {
         std::optional<Outline> at = frameKeys_;
-        const bool form = IslandKeys::active && Tools::OnToolForm() && CurrentTab(settings) == Tab::Control;   // that says it itself
+        const bool form = IslandKeys::active && Tools::OnToolForm() && CurrentTab(settings) == Tab::Control;   // a form sets it itself
         if (!form) {
             const HitRegion* region = RegionOf(frameHits_, g_store.keys.browsing ? g_store.keys.on.Value() : Spot{});
             at = region ? std::optional(Outline{region->outline, region->radius, region->page}) : std::nullopt;
@@ -222,14 +221,15 @@ class Renderer : public RenderCore {
                 else light_[i].Travel(to[i], Springs::kFocus, 0.05f);
             }
         }
-        // It closes in on its button as it comes, and shrinks as it goes. In step with the fade, so it can turn round half way.
+        // It shrinks onto its button as it comes, and shrinks as it goes. In step with the fade, so it can turn round
+        // halfway.
         if (before <= 0.01f) lightOut_ = Shift(3.0f);
         if (at) lightOut_ *= before < 1.0f ? std::clamp((1.0f - shown) / (1.0f - before), 0.0f, 1.0f) : 0.0f;
         else lightOut_ -= Shift(3.0f) * std::max(0.0f, before - shown);
         if (shown <= 0.01f) return;
         const float out = (KeyLight::kReach + lightOut_) * SizeScale(settings);
         const Box box = Box{light_[0], light_[1], light_[2], light_[3]}.Inset(-out, -out);
-        // A page on its way out can take it past the island's edge, and so can an island that goes away.
+        // A page or an island on its way out can take it past the island's edge.
         ID2D1Layer* layer = lightPage_.alpha < 0.999f || !mainLook_.vanish.Whole() ? AcquireLayer() : nullptr;
         if (layer) {
             const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
@@ -239,8 +239,8 @@ class Renderer : public RenderCore {
         FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown * lightPage_.alpha * mainLook_.vanish.Alpha()));
         if (layer) target_->PopLayer();
     }
-    // Moves the light as far as its page has moved since the last frame. `to`: the button it goes to, if any. When the page has gone, what
-    // is left of the light fades where it was, as faint as the page was by then.
+    // Moves the light along with its page. `to`: the button it goes to, if any. When the page has gone, what is left of
+    // the light fades where it was.
     void RideWithPage(const std::optional<Outline>& to) {
         if (const Page* page = PageOf(lightPage_.id)) {
             D2D1::Matrix3x2F by = lightPage_.place;
@@ -258,7 +258,7 @@ class Renderer : public RenderCore {
         }
         if (to && to->page != lightPage_.id) lightPage_ = *PageOf(to->page);
     }
-    // The time of a timer or stopwatch goes from its small pill to its page, and back.
+    // A timer's or stopwatch's time goes from its small pill to its page, and back.
     bool StepTimeTrip(const AppState& state, const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary, const Placed& at) {
         const Tools::LiveTool tool = Tools::LiveToolNow(*state.tools);
         const bool toolBeside = secondary && secondary->kind == IslandKind::ToolLive;
@@ -276,7 +276,7 @@ class Renderer : public RenderCore {
         const float size = SizeScale(settings);
         const PairLayout pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, livePill_.width, livePill_.rest, out, at.gap, livePill_.centered,
                                            AtBottom(settings.position), kMaxRadius * size, livePill_.height - livePill_.rest);
-        // As DrawPill does: the content at its own size, about the middle of the pill.
+        // As DrawPill does: at its own size, about the middle of the pill.
         const auto content = [&](D2D1_RECT_F pill) {
             const Box b(pill);
             return Box(Around(b.Center(), b.W() * 0.5f * scale / size, b.H() * 0.5f * scale / size));
@@ -288,9 +288,9 @@ class Renderer : public RenderCore {
         tools_.live_.DrawTimeOnItsWay(*state.tools, settings, tools_.kit_.timeWay_, size, small, small.Center(), card, main.Center(), pair.main.bottom);
     }
 
-    // Shows the picture at the screen's next refresh. Waiting for that paces the whole loop.
+    // At the screen's next refresh. Waiting for that paces the whole loop.
     bool Present(const Placed& at, bool full, double now) {
-        // The window changes its place rarely, and then right before the picture that goes with it.
+        // The window only moves right before the picture that goes with it.
         if (!stageValid_ || at.moved || at.resized) {
             SetWindowPos(hwnd_, nullptr, at.stage.origin.x, at.stage.origin.y, at.stage.width, at.stage.height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
         }
@@ -320,8 +320,8 @@ class Renderer : public RenderCore {
     }
 
    public:
-    // Where the tabs are laid out: always at the open island's size, centered on it and hung from its top. The pill growing
-    // (and springing a little past its size) only uncovers them; nothing in them moves or stretches with it.
+    // The tabs are always laid out at the open island's size, centered on it and hung from its top. The growing pill
+    // only uncovers them.
     static D2D1_RECT_F CardRect(D2D1_RECT_F pill) {
         const float left = (pill.left + pill.right - MediaLayout::kExpandedWidth) * 0.5f;
         return D2D1::RectF(left, pill.top, left + MediaLayout::kExpandedWidth, pill.top + MediaLayout::kExpandedHeight);
@@ -333,7 +333,6 @@ class Renderer : public RenderCore {
 
     void DrawPill(const AppState& state, const Settings& settings, const Activity& activity, D2D1_RECT_F rect, float scale, double now,
                   bool primaryPill = true);
-    // With nothing else to show, and with music.
     void DrawIdleDashboard(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now);
     void DrawMusicIsland(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now, bool beside);
     struct MusicFrame;
@@ -346,12 +345,12 @@ class Renderer : public RenderCore {
 
     TextCache::Resting resting_;
 
-    // Fixed-stage bookkeeping (see Render)
+    // See Render
     POINT lastOrigin_ = {0, 0};
     RECT lastBounds_ = {0, 0, 0, 0};
     double lastFullPaint_ = -1e9;
     std::pair<int, int> lastKinds_{-1, -1};   // what the pills showed
-    float lastDrawW_ = -1.0f;       // spring size of the previous frame
+    float lastDrawW_ = -1.0f;
     float lastDrawH_ = -1.0f;
     bool sizeWasMoving_ = false;
     // What a pill showed last frame, and what it is fading out from.
@@ -364,12 +363,12 @@ class Renderer : public RenderCore {
         bool prevHeld = false;             // it was leaving with the island (Vanish)
         bool swapHidden = false;           // the island was going away by then, so the new one doesn't come up
         D2D1_SIZE_F size{}, prevSize{};    // at rest; of one that was still open, as large as it was
-        float height = 0.0f, zoom = 1.0f;  // how tall it is drawn, and how much larger while the pointer is on it
+        float height = 0.0f, zoom = 1.0f;  // as drawn, and how much larger while the pointer is on it
         float width = 0.0f;                // that it was laid out for, without the zoom
         Part<Alerts::State> alerts;        // as of the last frame that showed one
         Part<Tools::State> tools;
         bool handover = false;             // a battery alert comes or goes, and the battery stays
-        Animated arrived;                  // how far it has come
+        Animated arrived;
         std::optional<Alerts::ClosedBattery> battery;   // what it carries on from
         std::optional<AppState> leaving;   // what the alert that is fading out is drawn from
         Vanish vanish;                     // the main pill's
@@ -383,12 +382,12 @@ class Renderer : public RenderCore {
     void DrawVanishing(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius);
     void DrawSwap(const PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius, float since);
     void DrawBatteryHandover(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius);
-    Animated idleMix_{0.0f, kForever};           // media surface: 1 = showing the clock strip (music idle)
-    Animated hoverSpring_{1.0f, kForever};  // animated hover scale actually drawn
-    Animated     artOuterAlpha_ = 1.0f; // shared art pass: eased opacity
-    float        sidePresent_ = 1.0f;   // how far the small pill beside the main one has come out
-    bool         islandHiding_ = false; // target size is 0: over a full-screen app, hidden, or on its way to another place
-    Journey      artTrip_;              // the cover's way from the small pill to the player
+    Animated idleMix_{0.0f, kForever};           // 1 = the clock strip (music idle)
+    Animated hoverSpring_{1.0f, kForever};  // as drawn
+    Animated     artOuterAlpha_ = 1.0f; // eased opacity
+    float        sidePresent_ = 1.0f;   // how far the small pill has come out
+    bool         islandHiding_ = false; // target size is 0: hidden, or on its way to another place
+    Journey      artTrip_;              // from the small pill to the player
     Animated     titleTrips_;           // 1 = the title comes along with it
-    Journey      timeTrip_;             // the running timer's or stopwatch's way from its small pill to its page
+    Journey      timeTrip_;             // from the timer's or stopwatch's small pill to its page
 };

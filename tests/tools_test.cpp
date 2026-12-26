@@ -109,6 +109,27 @@ void AReminderIsSavedChangedAndDeleted() {
     Tools::DeleteFormReminder();
     CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders && ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].removed);   // for a moment
 }
+// With no room for one more, no new one can be started. One that is there can still be changed.
+void AFullListTakesNoMore() {
+    Settings s;
+    Tools::g_ui.loaded = true;
+    const int64_t later = UnixNowSeconds() + 9000;
+    ToolsNow().reminders.clear();
+    for (size_t i = 0; i < Tools::kMaxReminders; ++i) Tools::Do(Tools::ReminderSaved{0, later, L"a"});
+    Tools::g_ui.page = Tools::ToolPage::kReminders;
+    Tools::RunToolHit(Tools::ToolHit::kReminderNew, s);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
+    Tools::RunToolHit(Tools::ToolHit::kReminderFirst, s);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.Ready());
+    Type(L"b");
+    Tools::SubmitForm();
+    CHECK(ToolsNow().Full() && std::ranges::count(ToolsNow().reminders, L"ab", &Tools::Reminder::message) == 1);
+    ToolsNow().reminders.pop_back();
+    Tools::RunToolHit(Tools::ToolHit::kReminderNew, s);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm);
+    Tools::CloseForm();
+    ToolsNow().reminders.clear();
+}
 
 void TheIslandOpensWhereItWasLeft() {
     Settings s;
@@ -1102,6 +1123,7 @@ int main() {
     TheDialFollowsThePointer();
     TheTwelveHourClock();
     AReminderIsSavedChangedAndDeleted();
+    AFullListTakesNoMore();
     TheIslandOpensWhereItWasLeft();
     TheClockStandsInForAPausedPlayer();
     APausedPlayerGoneToIsRemembered();

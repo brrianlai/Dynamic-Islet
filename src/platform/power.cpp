@@ -1,5 +1,3 @@
-// What Windows says of the battery.
-
 // @testing
 // A battery that isn't there, to try out on a PC without one what a laptop shows. It gains or loses 1% every few seconds.
 class PretendBattery {

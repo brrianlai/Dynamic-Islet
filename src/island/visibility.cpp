@@ -7,15 +7,15 @@ UserIdle IdleAfter(double seconds, int dimSec, int hideSec) {
     return dimSec > 0 && seconds >= dimSec ? UserIdle::Dimmed : UserIdle::No;
 }
 
-// Whether the island shows: over a full-screen app, or one from the list of apps it hides for, and while nobody is there.
+// Whether the island shows: over a full-screen app or a hidden one, and while nobody is there.
 struct ScreenFacts {
-    bool fullscreen = false;   // one of those is in front
-    bool appHidden = false;    // it is on the list, so alerts stay away as well
+    bool fullscreen = false;   // one is in front
+    bool appHidden = false;    // on the list, so alerts stay away as well
     bool revealed = false;     // brought up with the hotkey
     bool pinned = false;
     bool alert = false;
     bool newTrack = false;     // only a song that changed: not worth interrupting for
-    bool byHand = false;       // hidden with the shortcut or the menu: alerts wait as well
+    bool byHand = false;       // with the shortcut or the menu: alerts wait as well
     bool idle = false;         // nobody has been there for so long that it hides
     bool covered = false;      // any alert is up, also one that doesn't show over a full-screen app
 };

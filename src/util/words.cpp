@@ -1,4 +1,4 @@
-// The words of a list typed into a setting, in lower case. Commas, semicolons and spaces all separate them.
+// From a list typed into a setting, in lower case. Commas, semicolons, and spaces all separate them.
 std::vector<std::wstring> WordsIn(std::wstring_view text) {
     std::vector<std::wstring> words(1);
     for (wchar_t c : text) {

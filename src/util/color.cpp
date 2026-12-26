@@ -1,11 +1,11 @@
-// How bright a color is to the eye, from 0 to 1 (WCAG's relative luminance).
+// From 0 to 1 (WCAG's relative luminance).
 float Luminance(D2D1_COLOR_F c) {
     const auto linear = [](float v) { return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f); };
     return 0.2126f * linear(c.r) + 0.7152f * linear(c.g) + 0.0722f * linear(c.b);
 }
 
-// A cover's color, light enough to be seen on the dark island: at least 3 to 1, as WCAG asks for graphics. It keeps its
-// hue; a dull one gets some more color, and one that is nearly white loses a little of its light.
+// Light enough to be seen on the dark island: at least 3 to 1, as WCAG asks for graphics. It keeps its hue; a dull one
+// gets some more color, and one that is nearly white loses a little of its light.
 D2D1_COLOR_F ReadableOn(D2D1_COLOR_F color, D2D1_COLOR_F background) {
     const float most = std::max({color.r, color.g, color.b}), least = std::min({color.r, color.g, color.b}), range = most - least;
     float light = (most + least) / 2.0f;

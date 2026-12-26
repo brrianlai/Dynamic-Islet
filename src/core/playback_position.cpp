@@ -1,11 +1,8 @@
 // Playback position
 //
-// One clock for the scrubber, the time labels and every lyric view (window thread only).
-// Play/pause answers the click: the clock freezes at the click, or counts on from it,
-// while the player catches up. The player's own reports are then folded in gently:
-// gaps under 0.5 s are absorbed over a few seconds while playing (never visible),
-// larger ones ease in over about 0.3 s without running backwards while playing,
-// and seeks, track changes and gaps over 3 s snap.
+// One clock for the scrubber, the time labels, and the lyrics (window thread only). Play and pause act on the click,
+// while the player catches up. Its reports are then folded in: gaps under 0.5 s over a few seconds, larger ones over
+// about 0.3 s without running backwards. Seeks, track changes, and gaps over 3 s snap.
 struct PlaybackClock {
     double shownSec = 0.0;
     double lastNow = -1.0;
@@ -43,7 +40,7 @@ double ShownPositionSec(const Media::State& media) {
     if (dt <= 0.0) return c.shownSec;
 
     double next = c.shownSec + (std::exchange(c.wasPlaying, playing) && playing ? dt * media.rate : 0.0);
-    // While the click's request is still pending, the player's reports are stale: ignore them.
+    // Until the player answers the click, its reports are stale.
     if (playing == media.playing.reported) {
         const double err = reported - next;
         if (std::fabs(err) > 3.0) {
@@ -60,8 +57,7 @@ double ShownPositionSec(const Media::State& media) {
     return c.shownSec;
 }
 
-// The two times beside the scrubber, in whole seconds. What is left is counted from the elapsed time as shown, so both
-// change at the same moment; a song is rarely a whole number of seconds long.
+// In whole seconds. What is left is counted from the elapsed time as shown, so both change at the same moment.
 struct TrackTimes { int64_t elapsed = 0, left = 0, total = 0; };
 TrackTimes ShownTrackTimes(double positionSec, double durationSec) {
     TrackTimes t;
@@ -71,9 +67,8 @@ TrackTimes ShownTrackTimes(double positionSec, double durationSec) {
     return t;
 }
 
-// Browser videos get skip back / forward 10 seconds in place of previous and next.
-// A browser offers no shuffle or repeat, which is how a video is told apart from a
-// music player; the session must also accept a new position.
+// Browser videos skip 10 seconds in place of previous and next. A browser offers no shuffle or repeat, which tells it
+// apart from a music player. The session must also accept a new position.
 bool UsesSeekButtons(const Media::State& media) {
     return media.CanSeek() && !media.shuffleSupported && !media.repeatSupported;
 }

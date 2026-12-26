@@ -3,8 +3,8 @@ class TabStrip {
    public:
     explicit TabStrip(Canvas& canvas) : canvas_(canvas) {}
 
-    // tabPos_ is which page is in view, whole or in between, and springs to the one that is picked. Each page is drawn by how
-    // far it is from there, so turning back half way or going on fast never starts anything over.
+    // tabPos_ is which page is in view, whole or in between, and springs to the one that is picked. Pages are drawn by
+    // their distance from it, so turning back halfway never starts anything over.
     void Reset() {
         tabInit_ = false;
         canvas_.tabAnimating_ = false;
@@ -33,14 +33,10 @@ class TabStrip {
         draw(nearer);
     }
 
-    // Whether that page is on its way out.
     bool Leaving(Tab tab) const { return canvas_.tabAnimating_ && standIn_ != kNone && leaving_ == tab; }
 
-    // Vertical page dots on the right edge, like a widget stack: equal
-    // round dots, the current page white and the rest dim. Brightness follows
-    // the carousel spring, so mid-swipe it cross-fades between the two pages.
-    // They fade away when nothing has happened for a few seconds, and inside a page of the control center, which has
-    // its own way back.
+    // Vertical page dots on the right edge, the current one white. They fade away after a few seconds, and inside a
+    // page with its own way back.
     static bool HidesDots(const Settings& settings) {
         const TabProvider* tab = ProviderFor(CurrentTab(settings));
         return tab && tab->HidesDots();
@@ -88,8 +84,8 @@ class TabStrip {
             goal_ = tabIdx;
             standIn_ = kNone;
         } else if (tabs != tabs_) {
-            // A tab has come or gone. The page in view stays, wherever it is now; if it is the one that has gone, it gives way
-            // to the new one from the side it was on.
+            // A tab has come or gone. The page in view stays where it is; if it is the one that has gone, it gives way
+            // from the side it was on.
             const int nearest = static_cast<int>(std::lround(tabPos_)), at = FindTab(tabs, TabAt(nearest));
             const bool below = FindTab(tabs_, tabs[tabIdx]) < nearest;
             leaving_ = TabAt(nearest);
@@ -112,7 +108,7 @@ class TabStrip {
             goal_ = tabIdx;
         }
         tabPos_.To(static_cast<float>(tabIdx), Springs::kSlide.response, ReduceMotion() ? 1.0f : Springs::kSlide.damping, 0.0008f);
-        // The first and the last are where it ends, with no bump.
+        // It stops at the first and the last, with no bump.
         const float within = std::clamp(tabPos_.value, standIn_ == -1 ? -1.0f : 0.0f, static_cast<float>(std::max(count - 1, standIn_)));
         if (within != tabPos_.value) {
             tabPos_.value = within;
@@ -123,7 +119,7 @@ class TabStrip {
     template <typename DrawFn>
     void DrawPage(const D2D1_RECT_F& rect, Tab tab, float away, const DrawFn& drawTab) {
         const float gone = SmoothStep01(std::fabs(away));
-        const float alpha = std::pow(1.0f - gone, 1.4f);   // a little fainter half way, so two texts never mix
+        const float alpha = std::pow(1.0f - gone, 1.4f);   // a little fainter halfway, so two texts never mix
         if (alpha <= 0.004f) return;
         // Full size a little before it stops, so its letters take their last height while they still move (TextCache::CleanScale).
         const float scale = 1.0f - (ReduceMotion() ? 0.0f : 0.035f) * std::max(0.0f, (gone - 0.02f) / 0.98f);
@@ -143,11 +139,11 @@ class TabStrip {
     static constexpr int kNone = -100;
     std::vector<Tab> tabs_;             // as of the last frame
     bool         tabInit_ = false;      // false = next draw snaps to the selected tab
-    Animated     tabPos_{0.0f, kForever};   // continuous position the spring moves
-    int          goal_ = 0;             // the tab it is on its way to
+    Animated     tabPos_{0.0f, kForever};
+    int          goal_ = 0;
     int          standIn_ = kNone;      // during a jump: the place where the tab it leaves is drawn,
     Tab          leaving_ = Tab::Clock; // and that tab
     Tab TabAt(int place) const { return place == standIn_ ? leaving_ : tabs_[std::clamp(place, 0, static_cast<int>(tabs_.size()) - 1)]; }
-    ComPtr<ID2D1Layer> tabLayer_;       // reused layer for the tab fade
+    ComPtr<ID2D1Layer> tabLayer_;
     Canvas& canvas_;
 };

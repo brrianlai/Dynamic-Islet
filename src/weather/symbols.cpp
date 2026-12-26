@@ -1,7 +1,7 @@
-// Weather glyphs from Microsoft's Fluent UI System Icons (MIT, copyright Microsoft Corporation),
-// split into color layers: clouds and moons white, the sun and lightning yellow, rain blue. Path data
-// is in the icons' 24-unit grid scaled by 3, with y pointing up. A layer can be cut to a band of y
-// (lo, hi), which is how the rain streaks of one outline are colored apart from its cloud.
+// From Microsoft's Fluent UI System Icons (MIT, copyright Microsoft Corporation), split into color layers: clouds and
+// moons white, the sun and lightning yellow, rain blue. Path data is in the icons' 24-unit grid scaled by 3, with y
+// pointing up. A layer can be cut to a band of y (lo, hi), which is how rain streaks are colored apart from their
+// cloud.
 namespace WeatherSymbols {
 enum Role : uint8_t { kWhite, kYellow, kBlue };
 struct Layer { Role role; const char* d; float lo = -1e9f, hi = 1e9f; };
@@ -125,4 +125,4 @@ inline constexpr Symbol kSymbols[] = {
     {6.0f, -66.0f, 66.0f, -6.0f, kGauge, 1},  // Gauge
     {14.25f, -66.0f, 57.75f, -5.78f, kHumidity, 1},  // Humidity
 };
-}  // namespace WeatherSymbols
+}

@@ -1,18 +1,16 @@
-// Wi-Fi, Bluetooth and the screen's brightness.
 namespace Devices {
 
 struct State {
-    bool read = false;                                              // looked at once. Until then nothing is known of what follows
+    bool read = false;                                              // until then, nothing below is known
     Pending<int> wifi{.reported = -1}, bluetooth{.reported = -1};   // -1 no such radio, 0 off, 1 on
     int wifiSignal = -1;                                            // 0..100, -1 not connected
     std::wstring wifiName, bluetoothName;                           // what they are connected to, or empty
     Pending<int> brightness{.reported = 50};                        // 0..100
     bool brightnessRead = false;
-    bool brightnessDrag = false;                                    // its slider is held
+    bool brightnessDrag = false;
     bool operator==(const State&) const = default;
 };
 
-// One look at the radios, the microphone and the names of things.
 struct DevicesRead {
     int wifi = -1, bluetooth = -1, micMuted = -1, wifiSignal = -1;
     std::wstring wifiName;
@@ -31,4 +29,4 @@ struct SetRadio { bool bluetooth = false, on = false; };
 struct SetBrightness { int level = 0; };
 struct SetSoundDevice { bool input = false; std::wstring id; };
 
-}  // namespace Devices
+}

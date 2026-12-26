@@ -1,4 +1,4 @@
-// What the pointer does on the island: what it is on, what it holds, and what a click means.
+// What the pointer is on, what it holds, and what a click means.
 
 // Whether a click anywhere on the main pill does something of its own, like opening a notification.
 bool PillTakesClicks(int x, const Settings& settings) {
@@ -8,7 +8,7 @@ bool PillTakesClicks(int x, const Settings& settings) {
     return !g_onIsland.IsBeside(at) && pill.Active(*state, settings, NowSeconds()) && pill.Clickable(*state);
 }
 
-// The cursor for what is under it, or nullptr for the usual one.
+// nullptr: the usual one.
 const wchar_t* CursorOver(int x, int y, const Settings& settings) {
     const HitRegion hit = HitAt(x, y);
     if (hit.kind == HitKind::Tool && Tools::ToolHit::IsTextField(hit.index)) return IDC_IBEAM;
@@ -16,7 +16,7 @@ const wchar_t* CursorOver(int x, int y, const Settings& settings) {
     return control || PillTakesClicks(x, settings) ? IDC_HAND : nullptr;
 }
 
-// Window thread only. The window has the mouse from a press to its release, so a drag or a swipe may leave the island.
+// Window thread only. The window has the mouse from a press to its release, so a drag may leave the island.
 class PointerInput {
    public:
     // A slider, the timeline or the ruler is in hand.
@@ -29,7 +29,7 @@ class PointerInput {
         if (menu) return;
         if (g_store.keys.browsing) IslandKeys::Release();   // it is the pointer's turn
 
-        SetCapture(hwnd);   // before the new press: one whose release never came, as when the screen is locked, is lost with this
+        SetCapture(hwnd);   // a press whose release never came, as when the screen is locked, is lost here
         press_ = Press{.on = HitAt(x, y), .pill = g_onIsland.PillAt(static_cast<float>(x)), .x = x, .y = y, .at = GetTickCount64(), .seconds = NowSeconds()};
         press_->drag = DragOf(press_->on);
         if (press_->drag == Drag::Dial) {
@@ -46,7 +46,7 @@ class PointerInput {
     void Move(HWND hwnd, int x, int y) {
         TRACKMOUSEEVENT leave = {.cbSize = sizeof(leave), .dwFlags = TME_LEAVE, .hwndTrack = hwnd};
         TrackMouseEvent(&leave);
-        // The speaker lies on its slider: a click on it mutes, but whoever drags from there means the slider.
+        // The speaker lies on its slider: a click mutes, and a drag moves the slider.
         if (press_ && press_->on.kind == HitKind::Toggle && press_->on.index == Devices::ToggleHit::kMute && std::abs(x - press_->x) > GetSystemMetrics(SM_CXDRAG)) {
             if (const HitRegion* slider = RegionOf(g_store.hits.regions, {HitKind::Toggle, Devices::ToggleHit::kVolume})) press_->on = *slider, press_->drag = Drag::Volume, Show(x, y);
         }
@@ -59,7 +59,7 @@ class PointerInput {
         g_store.pointer.pressed = Spot{};
     }
 
-    // Another window took the mouse: whatever was held is let go of where it is, and it was no click.
+    // Another window took the mouse: whatever was held is let go of, and it was no click.
     void Lost() {
         const auto press = std::exchange(press_, std::nullopt);
         if (!press) return;   // our own ReleaseCapture
@@ -121,7 +121,7 @@ class PointerInput {
     }
     static bool Same(const HitRegion& a, const HitRegion& b) { return a.kind == b.kind && a.index == b.index; }
 
-    // What lights up under the pointer. A control that is held stays pressed only while the pointer is on it.
+    // What lights up under the pointer. A held control stays pressed only while the pointer is on it.
     void Show(int x, int y) const {
         const HitRegion hit = HitAt(x, y);
         const Spot on{hit.kind, hit.index};
@@ -129,7 +129,7 @@ class PointerInput {
         g_store.pointer.pressed = press_ && press_->drag == Drag::No && Same(press_->on, hit) ? on : Spot{};
     }
 
-    // The slider's level under the pointer. On the toggles, its round end is under the pointer, so it stops short of the edges.
+    // On the toggles, the slider's round end is under the pointer, so it stops short of the edges.
     float Level(int x) const {
         const HitRegion& on = press_->on;
         const float end = on.kind == HitKind::Toggle ? (on.b - on.t) * 0.5f : 0.0f;
@@ -143,7 +143,7 @@ class PointerInput {
                 Tools::g_ui.dial.Move(static_cast<float>(x), NowSeconds());
                 RequestFrame();
                 break;
-            // The bar and the times follow. The player only jumps when it is let go.
+            // The player only jumps when it is let go.
             case Drag::Scrubber:
                 if (const float to = ScrubFractionAt(x); to >= 0.0f) g_store.pointer.scrubDragFraction = to;
                 break;
@@ -167,7 +167,7 @@ class PointerInput {
         }
     }
 
-    // To the next tab with a swipe up or to the left, or to the one before; 0 if it wasn't one.
+    // 1 for a swipe up or to the left, -1 the other way, 0 if it wasn't one.
     static int Swipe(const Press& press, int x, int y) {
         const int across = x - press.x, down = y - press.y;
         const int way = std::abs(down) > std::abs(across) ? down : across;
@@ -175,12 +175,12 @@ class PointerInput {
         return way > 0 ? -1 : 1;
     }
 
-    // An alert is no larger than a finger is long, and mostly at the very edge of the screen, so this is less than a swipe.
+    // Less than a swipe: an alert is small, and mostly at the edge of the screen.
     static float MovedEnough(const Settings& settings) { return 14.0f * SizeScale(settings); }
     static bool Moved(const Press& press, int x, int y, const Settings& settings) {
         return std::hypot(static_cast<float>(x - press.x), static_cast<float>(y - press.y)) >= MovedEnough(settings);
     }
-    // Toward the edge of the screen that the island is at, from an alert that is still there.
+    // Toward the island's edge of the screen, from an alert that is still there.
     static bool FlickedAway(const Press& press, int x, int y, const Settings& settings) {
         const int away = AtBottom(settings.position) ? y - press.y : press.y - y;
         return static_cast<float>(away) >= MovedEnough(settings) && away > std::abs(x - press.x) && StillThere(press, press.x, *CurrentState(), settings);
@@ -195,9 +195,9 @@ class PointerInput {
         Tools::RunToolHit(hit.index, settings);
     }
 
-    // Whether the pill under a click is still the one that was pressed, and there to be clicked. An alert can end while the
-    // button is down, and the next one take its place; that one can't be meant either right after it has come up, as by the
-    // second half of a double click. The clock and the music are one: both open onto the tabs.
+    // Whether the pill that was pressed is still there to be clicked. An alert can end while the button is down, and
+    // the next one take its place. A click right after an alert has come up wasn't meant for it either. The clock and
+    // the music count as one: both open onto the tabs.
     static bool StillThere(const Press& press, int x, const AppState& state, const Settings& settings) {
         constexpr double kTooSoon = 0.3;
         const ShownPill now = g_onIsland.PillAt(static_cast<float>(x));
@@ -205,12 +205,12 @@ class PointerInput {
         if (now != press.pill && !(was.HasTabs() && pill.HasTabs())) return false;
         return pill.Active(state, settings, NowSeconds()) && pill.Item(state) == now.item && (now.item <= 0.0 || press.seconds - now.item >= kTooSoon);
     }
-    // What the pill does with a click wherever it lands. True when that is all.
+    // True when that is all the click does.
     static bool ClickPill(const Press& press, int x, const Settings& settings) {
         const auto state = CurrentState();
         if (!StillThere(press, x, *state, settings)) return true;
         IslandStore::View& view = g_store.view;
-        // A click does ask for the island to open, unless it is meant for an alert.
+        // A click asks for the island to open, unless it is meant for an alert.
         if (ProviderFor(g_onIsland.kinds.front()).HasTabs() && std::exchange(Tools::g_ui.holdClosed, false)) {
             view.clickExpanded = true;
             return true;
@@ -223,7 +223,7 @@ class PointerInput {
         return true;
     }
 
-    // The controls act when they are let go of, over what was pressed.
+    // Controls act on the release, over what was pressed.
     static void ClickControl(const HitRegion& on, const HitRegion& hit, int x, int y) {
         if (on.kind == HitKind::LyricLine && hit.kind == HitKind::LyricLine) return SeekToLine(on.index);   // they may scroll meanwhile
         if (!Same(on, hit)) return;
@@ -238,7 +238,7 @@ class PointerInput {
                 else Media::Press(static_cast<Media::Button>(on.index));
                 break;
             case HitKind::MediaArt: Media::OpenRelevantApp(); break;
-            default: break;   // the app's icon only opens the switcher, and that when the pointer is on it
+            default: break;   // the app's icon only opens the switcher, by pointing at it
         }
     }
     static void SeekToLine(int index) {
@@ -262,8 +262,8 @@ class PointerInput {
     std::optional<Press> press_;
 } g_pointerInput;
 
-// Right-clicking the speaker or the volume slider picks the output instead. The slider stays open through the menu and a
-// moment after, so the new device's volume glides in.
+// Right-clicking the speaker or the volume slider picks the output. The slider stays open a moment longer, to show the
+// new device's volume.
 void OpenMenuAt(HWND hwnd, int x, int y, const Settings& settings) {
     const HitRegion hit = HitAt(x, y);
     POINT at = {x, y};

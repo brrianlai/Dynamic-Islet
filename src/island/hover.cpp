@@ -1,8 +1,7 @@
-// Whether the pointer means it: the island opens once it has rested there for a moment, and closes once it has been away
-// as long, so sweeping along the edge of the screen neither opens nor shuts it.
+// The island opens once the pointer has rested there for a moment, and closes once it has been away as long.
 class HoverIntent {
    public:
-    // `frozen`: a menu is open, so the island stays as it was wherever the pointer goes.
+    // `frozen`: a menu is open, so the island stays as it was.
     bool Step(bool pointerOnPill, bool frozen, double now) {
         const bool on = frozen ? meant_ : pointerOnPill;
         if (std::exchange(last_, on) != on) changedAt_ = now;
@@ -18,9 +17,8 @@ class HoverIntent {
     double changedAt_ = 0.0;
 };
 
-// Open, the island can be narrower than the closed pill was: with a lot beside the clock, or a timer beside the pill. A pointer
-// that came to the end of that would be off the island by opening it, which would close and open it again and again. So where
-// the pill was still counts, until the pointer has left.
+// The open island can be narrower than the closed pill was, so the pointer could be off the island by opening it, again
+// and again. Where the pill was counts until the pointer has left.
 class OpenedFrom {
    public:
     // `opens`: the pointer has just come to mean the island. `meant`: it does.
@@ -45,22 +43,21 @@ class IdleMusic {
     double DueAt(int minutes) const { return minutes > 0 && pausedAt_ >= 0.0 ? pausedAt_ + minutes * 60.0 : kForever; }
 
    private:
-    double pausedAt_ = -1.0;   // < 0: it isn't
+    double pausedAt_ = -1.0;   // < 0: not paused
 };
 
-// When the clock's own pill takes over from the music's: once that is closed, as small as the clock and looks like it.
-// `faded`: how far the music has gone from it. Any sooner and the cover would be gone from one picture to the next.
-// It then keeps the pill until the island opens or the music is on again: an alert is taller too, and would bring the player
-// back beside it, as another clock. `covered`: an alert is up, so there is nothing to see of the change.
+// When the clock's pill takes over from the music's: only once it is closed and has faded (`faded`), or the cover would
+// vanish at once. It then keeps the pill until the island opens or the music is on again. `covered`: an alert is up, so
+// the change can't be seen.
 bool ClockTakesOver(bool idle, bool open, float height, float faded, bool has, bool covered) {
     return idle && !open && (has || covered || (height <= IdleStripLayout::kHeight + 3.0f && faded >= 1.0f));
 }
 
-// An alert goes while the pointer is on it, by itself or because it was answered. The pointer was there for the alert and not
-// for the island, so that stays closed until the pointer has left, unless it was open before the alert came.
+// An alert goes while the pointer is on it. The pointer was there for the alert, so the island stays closed until it
+// has left, unless it was open before.
 class StayClosed {
    public:
-    // `held`: it is to stay closed already. `alert`: one is up. `meant`: the pointer means the island. `open`: it is open.
+    // `held`: it is to stay closed already. `alert`: one is up. `meant`: the pointer means the island.
     bool Step(bool held, bool alert, bool meant, bool open) {
         const bool gone = std::exchange(alert_, alert) && !alert;
         const bool stays = meant && (held || (gone && !wasOpen_));
@@ -68,7 +65,7 @@ class StayClosed {
         return stays;
     }
 
-    // The alert didn't go by itself: it made way for the island, which opens.
+    // It didn't go by itself: it made way for the opening island.
     void MadeWay() { alert_ = false; }
     // What comes now has waited for the island to close: pointing at it leads back there.
     void ComesAfterOpen() { wasOpen_ = true; }

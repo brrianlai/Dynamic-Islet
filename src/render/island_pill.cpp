@@ -1,10 +1,10 @@
-// The pill: its surface, what it shows, and one thing giving way to another.
+// The pill: its surface, its content, and one content giving way to another.
 namespace PillSwap {
-// Alerts come, go and take over from one another by fading, with the music and the clock too.
+// Alerts fade to and from one another, the music, and the clock.
 bool IsAlert(IslandKind kind) { return !ProviderFor(kind).CrossFades(); }
 bool IsBatteryAlert(IslandKind kind, const Alerts::State& alerts) { return kind == IslandKind::Status && Alerts::IsBattery(alerts.status.kind); }
-// How far the new thing has come up. With an alert, it would be words over words, so there it waits for the old one to be
-// nearly gone.
+// How far the new thing has come up. With an alert, it waits for the old one to be nearly gone, or it would be words
+// over words.
 float Arrived(double swapAt, bool withAlert, double now) {
     return FadeIn(MotionSince(swapAt, now), withAlert ? Fades::kAfter : Fades::kSlowIn);
 }
@@ -12,10 +12,10 @@ float Arrived(double swapAt, bool withAlert, double now) {
 std::optional<Alerts::ClosedBattery> BatteryOf(const IdleStrip& idle, const D2D1_SIZE_F& size) {
     return size.height <= IdleStripLayout::kHeight ? idle.battery_ : std::nullopt;
 }
-}  // namespace PillSwap
+}
 
-// After an alert, the closed pill may still be on its way to its size, as when the weather's words change just then. What is
-// on it is laid out for that size until it gets there, or it would hop to where the smaller pill has room for it.
+// After an alert, the closed pill may still be on its way to its size. Its content is laid out for that size until it
+// gets there, or it would hop.
 bool Renderer::Late(const PillLook& look, IslandKind kind, const Box& content) {
     return (PillSwap::IsAlert(kind) || (PillSwap::IsAlert(look.prevKind) && look.size.height <= IdleStripLayout::kHeight + 2.0f)) &&
            std::fabs(content.W() - look.size.width * look.zoom) > 0.5f;
@@ -29,7 +29,7 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
     const float size = SizeScale(settings), radius = PillRadius(pill, size);
     DrawPillSurface(pill, radius, settings);
 
-    // The content is laid out at its own size, about the middle of the pill.
+    // At its own size, about the middle of the pill.
     const Transformed sized(target_.Get(), D2D1::Matrix3x2F::Scale(size, size, pill.Center()));
     const Box content = Around(pill.Center(), pill.W() * 0.5f / size, pill.H() * 0.5f / size);
     const PillContext context{*this, state, settings, now, nullptr, !primaryPill};
@@ -43,7 +43,7 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
     else DrawVanishing(look, context, activity.kind, content, radius / size);
 }
 
-// What the pill shows, laid out for `content`.
+// Laid out for `content`.
 void Renderer::DrawContent(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
     look.height = content.H();
     look.width = look.size.width;
@@ -59,7 +59,7 @@ void Renderer::DrawContent(PillLook& look, const PillContext& context, IslandKin
     }
 }
 
-// The same while the whole island goes away or comes back, cut to the shape it has by now. What leaves can't be clicked.
+// The same while the whole island goes away or comes back, cut to its shape. What leaves can't be clicked.
 void Renderer::DrawVanishing(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
     if (look.vanish.Alpha() <= 0.01f) return;
     const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(content, radius);
@@ -86,7 +86,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
     using namespace PillSwap;
     const IslandKind kind = activity.kind;
     const double item = ProviderFor(kind).Item(state);
-    // Clock to music and back as well. A paused player draws no frames, so "was on screen" is what counts, not how recently.
+    // A paused player draws no frames, so "was on screen" is what counts, not how recently.
     const bool sameLook = Media::g_ui.idle || idleMix_ > 0.001f;
     // Open, only its pages may differ, and they turn by themselves.
     const bool pages = ProviderFor(kind).HasTabs() && ProviderFor(look.kind).HasTabs() && look.height > Journey::kEndHeight;
@@ -109,7 +109,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
             look.prevHeld = look.vanish.Held();
             look.swapHidden = hiding;
             look.prevKind = look.kind;
-            look.prevSize = {look.width, look.size.height};   // the pill may still have been closing over something
+            look.prevSize = {look.width, look.size.height};   // the pill may still have been closing
             // Still opening or closing, it isn't laid out as it is at rest.
             if (ProviderFor(look.kind).HasTabs() && look.height > IdleStripLayout::kHeight + 12.0f) look.prevSize.height = look.height;
             look.swapAt = now;
@@ -120,7 +120,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
                 look.leaving->tools = look.tools;
             }
         }
-        if (!hiding) {   // it goes on fading from where it was, and what comes is all there
+        if (!hiding) {   // it goes on fading from where it was, and the new one is all there
             look.prevAlpha *= look.vanish.Alpha();
             look.vanish.Reset();
         }
@@ -131,12 +131,12 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
     look.kind = kind;
     look.item = item;
     look.valid = true;
-    if (!primaryPill || !islandHiding_) look.size = {activity.Rest().width / size, activity.Rest().height / size};   // what leaves stays as large as it was
+    if (!primaryPill || !islandHiding_) look.size = {activity.Rest().width / size, activity.Rest().height / size};   // what leaves keeps its size
     if (IsAlert(kind)) look.alerts = state.alerts, look.tools = state.tools;
 }
 
-// One thing of a swap, faded and a little smaller. With an alert, each is laid out at its own size, however far the pill has
-// got, and cut to the pill's shape. The open island grows and shrinks with the pill instead.
+// One thing of a swap, faded and a little smaller. With an alert, each is laid out at its own size and cut to the
+// pill's shape. The open island grows and shrinks with the pill instead.
 void Renderer::DrawFading(const PillContext& context, const AppState& from, IslandKind kind, const Box& content, ID2D1Geometry* shape, D2D1_SIZE_F size,
                           float alpha, float zoom, bool held) {
     ID2D1Layer* layer = AcquireLayer();
@@ -150,7 +150,7 @@ void Renderer::DrawFading(const PillContext& context, const AppState& from, Isla
     if (layer) target_->PopLayer();
 }
 
-// The old thing fades out and shrinks a touch, while the new one fades in and settles from 96 %.
+// The old thing fades out and shrinks a little, and the new one fades in from 96%.
 void Renderer::DrawSwap(const PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius, float since) {
     KeepAnimating();
     const bool withAlert = PillSwap::IsAlert(kind) || PillSwap::IsAlert(look.prevKind);
@@ -167,7 +167,7 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
     DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), Springs::kArrive)));
 }
 
-// Between the closed island and a battery alert, the battery itself moves from the one to the other.
+// The battery itself moves between the closed island and a battery alert.
 void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
     const bool alert = PillSwap::IsAlert(kind);
     const float way = look.arrived.To(alert ? 1.0f : 0.0f, Springs::kSlide), closedAlpha = 1.0f - SmoothStep01(way / 0.45f);
@@ -193,8 +193,7 @@ void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, I
     look.leaving.reset();
 }
 
-// With nothing playing: the clock while it is closed, the tabs while it is open. In between, by its height, the one
-// fades into the other. All of it is cut to the island's shape.
+// With nothing playing: the clock while closed, the tabs while open, and a fade between the two by its height.
 void Renderer::DrawIdleDashboard(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
     const float height = rect.bottom - rect.top;
     const bool hitsWere = std::exchange(hitsEnabled_, height > MediaLayout::kExpandedMinHeight);

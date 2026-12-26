@@ -1,6 +1,5 @@
 namespace Weather {
 
-// The weather tab (current conditions and forecast).
 class View {
    public:
     explicit View(RenderCore& core) : core_(core) {}
@@ -16,9 +15,8 @@ class View {
         return FormatIslandTime(st, settings.clockFollowSystem, settings.use24HourClock, false);
     }
 
-    // Rain alert for the collapsed island: "Rain 3 PM" (or "Snow 3 PM") when a forecast
-    // slot in the next four hours is likely wet and it is dry now. wttr.in forecasts in
-    // 3-hour steps, so this names the hour rather than counting minutes. Empty: no alert.
+    // "Rain 3 PM" (or "Snow 3 PM") when it is dry now and a forecast slot in the next four hours is likely wet. wttr.in
+    // forecasts in 3-hour steps, so this names the hour. Empty: no alert.
     std::wstring RainAlertLabel(const Snapshot& w, const Settings& settings, double now) {
         if (!settings.weather || !settings.weatherInPill || !settings.weatherRainNote || !w.hasData || now - w.lastUpdated > kOldSec) return {};
         if (w.precipMm >= 0.2) return {};   // already wet: the icon says so
@@ -43,13 +41,12 @@ class View {
         return s;
     }
 
-    // The weather symbol, sized to `box` (the collapsed island's icon).
+    // Sized to `box` (the collapsed island's icon).
     void DrawSymbol(D2D1_RECT_F box, const IslandWeather::Look& in, const Settings& settings) {
         IslandUI::Symbol(core_.IslandUiFor(settings, 1.0f), box, in);
     }
 
-    // UV index, humidity, visibility and pressure, as they come from wttr.in (< 0: unknown): what to write, and how high it
-    // sits on its graph.
+    // As they come from wttr.in (< 0: unknown): what to write, and how high it sits on its graph.
     static std::array<Reading, 4> Readings(const std::array<double, 4>& in, bool imperial) {
         std::array<Reading, 4> out;
         for (size_t i = 0; i < in.size(); ++i) {
@@ -66,7 +63,7 @@ class View {
         return out;
     }
 
-    // How much rain or snow is expected in the hours of the strip, and when most of it falls if one of them stands out.
+    // What is expected in the hours of the strip, and when most of it falls if one of them stands out.
     Card::Detail RainOrSnow(const Snapshot& w, const Settings& settings) {
         const double total = w.ExpectedMm();
         Card::Detail d{.name = L"Precipitation", .value = RainAmount(total, settings.weatherFahrenheit)};
@@ -94,7 +91,7 @@ class View {
 
     static constexpr const wchar_t* kUnknown = L"Not available";   // beside a detail's name, in place of its number
 
-    // An old reading stays, with its age, when no newer one can be had. In that time, some of its forecast is still to come.
+    // An old reading stays, with its age, when no newer one can be had. Some of its forecast is still to come.
     static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
 
     // `age`: of the reading, in seconds.
@@ -154,7 +151,6 @@ class View {
 
         for (Card::Detail& d : v.details) if (d.value.empty() && d.note.empty()) d.note = kUnknown;
 
-        // The coming hours, each with its own condition.
         for (int i = 0; i < w.hourCount; ++i) {
             const Snapshot::Hour& h = w.hours[size_t(i)];
             IslandWeather::Conditions c;
@@ -217,16 +213,16 @@ class View {
     int wxMode_ = 0, wxPrev_ = 0;
     Handover wxTurn_;
     double wxSwapAt_ = -10.0;
-    GraphShape wxGraphLast_, wxGraphBefore_;   // the same one frame earlier: how fast it was going
+    GraphShape wxGraphLast_, wxGraphBefore_;   // one frame earlier: how fast it was going
     float wxDrawnFor_ = 0.0f, wxFrame_ = 0.0f;   // how long the last frame was, and what it was when the mode changed on the way
-    GraphShape wxGraph_, wxGraphFrom_;   // as it was drawn last, and when the mode changed
+    GraphShape wxGraph_, wxGraphFrom_;   // as drawn last, and when the mode changed
     std::wstring wxFigure_, wxFigureFrom_;
     HourFigures wxHours_, wxHoursFrom_;
     UnitPlace wxUnit_;
     Decimals wxDecimals_;
     std::array<Animated, 6> wxHourEnds_, wxHourBars_;
     EventSpot wxEventAt_;
-    Card wxCard_, wxCardFrom_;   // as it was drawn last, and before the newest reading came
+    Card wxCard_, wxCardFrom_;   // as drawn last, and before the newest reading came
     std::tuple<bool, bool, double, bool, bool, std::wstring> wxReading_;
     double wxReadAt_ = -10.0;
 
@@ -238,9 +234,9 @@ class View {
         rect.bottom = std::max(rect.bottom, rect.top + MediaLayout::kExpandedHeight * scale);
         Card view = BuildCard(state, settings, hasWeather, age);
 
-        // The mode switch: the capsule springs to the chosen segment, the numbers count, the other texts crossfade and the graph bends.
+        // The capsule springs to the chosen segment, the numbers count, the other texts crossfade, and the graph bends.
         const bool here = wxSeen_.Here();
-        // A new reading while it is on screen comes in over the old one.
+        // A new reading while it is on screen fades in over the old one.
         const std::tuple reading{hasWeather, state.weather->requestFailed && !hasWeather, state.weather->lastUpdated, settings.weatherFahrenheit, settings.weatherFeelsLike, view.age};
         if (std::exchange(wxReading_, reading) != reading) {
             wxCardFrom_ = std::move(wxCard_);
@@ -323,4 +319,4 @@ class View {
 
 };
 
-}  // namespace Weather
+}

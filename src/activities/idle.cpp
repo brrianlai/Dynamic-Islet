@@ -1,8 +1,8 @@
-// The clock and the weather: what the island is when nothing else wants it.
+// What the island is when nothing else wants it.
 const struct IdleActivity : ActivityProvider {
     IdleActivity() : ActivityProvider(IslandKind::Idle, 0, Place::Fallback) {}
     bool Active(const AppState&, const Settings&, double) const override { return true; }
-    D2D1_SIZE_F Size(const PillContext& c, bool) const override {   // fits the text it will draw
+    D2D1_SIZE_F Size(const PillContext& c, bool) const override {
         return {c.renderer.idle_.Measure(c.state, c.settings, c.now).totalWidth, IdleStripLayout::kHeight};
     }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {

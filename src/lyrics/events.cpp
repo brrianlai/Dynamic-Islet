@@ -1,4 +1,4 @@
-// What changes the lyrics. Those of a song that is over by now are dropped.
+// Lyrics of a song that is over by now are dropped.
 namespace Reducer {
 
 Outcome Apply(AppState& app, Lyrics::LyricsChanged&& e, double) {
@@ -13,4 +13,4 @@ Outcome Apply(AppState& app, Lyrics::LyricsCleared&&, double) {
     return {.changed = true};
 }
 
-}  // namespace Reducer
+}

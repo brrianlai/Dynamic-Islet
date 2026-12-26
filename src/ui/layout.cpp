@@ -1,8 +1,7 @@
 // Layout
 //
 // A view starts with the box it was given and takes pieces off it, or shares it out in rows and columns. What is drawn
-// and what can be clicked come from the same box, so they can't drift apart. Plain sums, no drawing
-// (tests/tools_test.cpp).
+// and what can be clicked come from the same box. Plain sums, no drawing (tests/tools_test.cpp).
 struct Box : D2D1_RECT_F {
     constexpr Box() : D2D1_RECT_F{} {}
     constexpr Box(float l, float t, float r, float b) : D2D1_RECT_F{l, t, r, b} {}
@@ -31,13 +30,12 @@ struct Box : D2D1_RECT_F {
     constexpr Box MiddleRow(float h) const { return Middle(W(), h); }
 };
 constexpr Box Around(D2D1_POINT_2F c, float halfW, float halfH) { return {c.x - halfW, c.y - halfH, c.x + halfW, c.y + halfH}; }
-// Part of the way from one to the other.
 constexpr Box Between(const Box& a, const Box& b, float t) {
     return {std::lerp(a.left, b.left, t), std::lerp(a.top, b.top, t), std::lerp(a.right, b.right, t), std::lerp(a.bottom, b.bottom, t)};
 }
 constexpr Box Around(D2D1_POINT_2F c, float half) { return Around(c, half, half); }
 
-// How wide a column is (or how tall a row): so many pixels, or a share of what the fixed ones leave.
+// So many pixels, or a share of what the fixed ones leave.
 struct Size { float px = 0.0f, share = 0.0f; };
 constexpr Size Fixed(float px) { return {px, 0.0f}; }
 constexpr Size Share(float parts = 1.0f) { return {0.0f, parts}; }

@@ -1,7 +1,7 @@
 // Compositor
 //
-// Windows.UI.Composition: visuals that Windows itself (DWM) moves, scales and fades, at the screen's own rate and without
-// this process. Whatever moves without its content changing belongs here. Window thread only.
+// Windows.UI.Composition: visuals that Windows itself (DWM) moves, scales, and fades, at the screen's own rate. For
+// whatever moves without its content changing. Window thread only.
 namespace Compose {
 using namespace winrt::Windows::UI::Composition;
 using winrt::Windows::Foundation::Numerics::float3;
@@ -35,11 +35,12 @@ void Stop() {
     if (auto q = std::exchange(queue, nullptr)) q.ShutdownQueueAsync();
 }
 
-// Measured: what the compositor calls the period is one radian of the swing, where `response` is the whole of it.
+// Measured: the compositor's period is one radian of the swing, where `response` is the whole of it.
 winrt::Windows::Foundation::TimeSpan PeriodOf(float response) {
     return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<float>(response / (kTau * SpeedSet())));
 }
-// The same springs as in motion.cpp, run by DWM, for the menu. The test menu's speed is for the island, so it isn't slowed down by that. One that is already moving carries on from where it is, at its speed.
+// The springs of motion.cpp, run by DWM, for the menu. One that is already moving carries on from where it is, at its
+// speed. The test menu's speed doesn't count here.
 void Spring(const CompositionObject& object, const wchar_t* property, float to, float response, float damping) {
     auto spring = compositor.CreateSpringScalarAnimation();
     spring.Period(PeriodOf(response));
@@ -76,7 +77,7 @@ struct Window {
     }
 };
 
-// A brush that shows a surface pixel for pixel.
+// Shows a surface pixel for pixel.
 CompositionSurfaceBrush BrushOf(const ICompositionSurface& surface) {
     auto brush = compositor.CreateSurfaceBrush(surface);
     brush.Stretch(CompositionStretch::None);
@@ -85,7 +86,7 @@ CompositionSurfaceBrush BrushOf(const ICompositionSurface& surface) {
     return brush;
 }
 
-// Draws into a surface with Direct2D, `draw(context)` with (0, 0) at the surface's corner.
+// `draw(context)` draws with (0, 0) at the surface's corner.
 template <class F>
 bool Paint(const CompositionDrawingSurface& surface, F&& draw) {
     const auto interop = Interop<ICompositionDrawingSurfaceInterop_>(surface, kDrawingSurfaceInterop);
@@ -120,7 +121,7 @@ struct Stage : Window {
         picture.Brush(BrushOf(surface));
         return true;
     }
-    // All of it, from as faint as it is just now, along the same curve as SmoothStep01. In no time, it is there at once.
+    // All of it, from its current opacity, along the same curve as SmoothStep01.
     void FadeTo(float to, FadeTime time) {
         if (std::exchange(opacity, to) == to || !picture) return;
         picture.StopAnimation(L"Opacity");
@@ -136,4 +137,4 @@ struct Stage : Window {
         Window::Detach();
     }
 } stage;
-}  // namespace Compose
+}

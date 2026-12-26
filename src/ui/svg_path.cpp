@@ -1,4 +1,4 @@
-// Outlines as path data (M, L, Q, C and Z), read and turned into shapes. The icons and the weather symbols are kept as such.
+// Outlines as path data (M, L, Q, C, and Z), read and turned into shapes.
 struct SvgCmd { char op; float v[6]; };
 struct SvgPath {
     std::vector<SvgCmd> cmds;
@@ -26,7 +26,7 @@ SvgPath ParseSvgPath(const char* d) {
     return path;
 }
 
-// Builds the figures in `cmds` about (cx, cy), SVG y-up flipped to D2D's y-down.
+// About (cx, cy), SVG y-up flipped to D2D's y-down.
 ComPtr<ID2D1PathGeometry> BuildSvg(ID2D1Factory* factory, std::span<const SvgCmd> cmds, float cx, float cy, float scale, float dx) {
     auto P = [&](float x, float y) { return D2D1::Point2F((x - cx) * scale + dx, (cy - y) * scale); };
 

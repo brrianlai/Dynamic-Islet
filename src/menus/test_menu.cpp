@@ -73,7 +73,7 @@ MenuItems PretendBatteryItems() {
     return items;
 }
 
-// How fast everything moves, on top of the setting, to look at an animation closely. It lasts until the mod is loaded again.
+// On top of the setting, to look at an animation closely. It lasts until the mod is loaded again.
 MenuItems AnimationSpeedItems() {
     const float now = g_testSpeed.load();
     MenuItems items;

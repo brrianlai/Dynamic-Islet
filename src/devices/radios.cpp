@@ -1,9 +1,8 @@
 // Quick toggles
 //
-// Wi-Fi and Bluetooth through Windows' radio controls (the ones Quick Settings uses),
-// the default microphone's mute, and the sound devices. Read and
-// changed on a queue of their own, since the radios can take a while; the tab shows
-// what was read last and refreshes every couple of seconds while it's open.
+// Wi-Fi and Bluetooth through Windows' radio controls, the default microphone's mute, and the sound devices. The radios
+// can take a while, so they have a queue of their own. The tab shows what was read last, and refreshes every couple of
+// seconds while it's open.
 namespace Devices {
 
 struct QuickToggles {
@@ -13,8 +12,7 @@ struct QuickToggles {
 } g_toggles;
 WorkQueue g_toggleWork;
 
-// The connected Wi-Fi network and its signal quality (0-100, what the taskbar's bars
-// show). Returns false when Wi-Fi isn't connected.
+// Signal: 0-100. False when Wi-Fi isn't connected.
 bool ReadWifiConnection(std::wstring* name, int* quality) {
     HANDLE h = nullptr;
     DWORD ver = 0;
@@ -80,7 +78,7 @@ Task<> ReadAll() {
         if (SUCCEEDED(v->GetMute(&m))) read.micMuted = m ? 1 : 0;
     }
     if (wifi > 0 && !ReadWifiConnection(&read.wifiName, &read.wifiSignal)) read.wifiSignal = -1;
-    // Connected Bluetooth devices (classic and LE). Slower than the rest, so every 6 s.
+    // Slower than the rest, so every 6 s.
     if (bluetooth > 0 && NowSeconds() - g_toggles.btReadAt > 6.0) {
         g_toggles.btReadAt = NowSeconds();
         std::wstring& btName = read.bluetoothName.emplace();
@@ -126,7 +124,7 @@ Task<> SetRadio(RadioKind kind, bool on) {
         PostEvent(ToggleRefused{kind == RadioKind::Bluetooth ? Toggle::Bluetooth : Toggle::Wifi});
     }
 }
-}  // namespace QuickTogglesImpl
+}
 
 void RefreshQuickToggles() {
     if (g_toggles.refreshing.exchange(true)) return;
@@ -163,7 +161,7 @@ namespace ToggleHit {
     constexpr int kWifi = 0, kBluetooth = 1, kMic = 2, kSound = 3, kMute = 4, kBrightness = 5, kVolume = 6, kMicMute = 7;
 }
 
-// The outputs or the microphones, the one in use with a check mark.
+// The one in use has a check mark.
 MenuItems DeviceItems(bool input) {
     const auto audio = CurrentState()->audio;
     const AudioDevices& devices = input ? audio->inputs : audio->outputs;
@@ -177,7 +175,6 @@ MenuItems DeviceItems(bool input) {
     if (items.empty()) items.push_back({.label = input ? L"No microphone" : L"No output", .enabled = false});
     return items;
 }
-// The same with mute under them.
 MenuItems SoundItems(bool input) {
     const auto audio = CurrentState()->audio;
     MenuItems items = DeviceItems(input);
@@ -187,13 +184,13 @@ MenuItems SoundItems(bool input) {
     return items;
 }
 
-// That menu in another one, for any page: which one it is, and at its right the device in use.
+// The device menu as a submenu, with the device in use at its right.
 MenuItem SoundItem(bool input) {
     const auto audio = CurrentState()->audio;
     return {.label = input ? L"Microphone" : L"Output", .detail = (input ? audio->inputs : audio->outputs).Name(), .sub = SoundItems(input)};
 }
 
-// A click on the tab. The sliders are held instead: the window follows the pointer for those.
+// The sliders aren't clicked but held: the window follows the pointer for those.
 void RunToggleHit(int id) {
     using namespace ToggleHit;
     if (id == kMic || id == kSound) {
@@ -205,4 +202,4 @@ void RunToggleHit(int id) {
     else if (id == kBluetooth) Send(ToggleClicked{Toggle::Bluetooth});
 }
 
-}  // namespace Devices
+}

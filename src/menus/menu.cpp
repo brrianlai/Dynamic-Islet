@@ -6,19 +6,19 @@ struct MenuItem {
     std::wstring label;
     std::wstring detail;            // at the right, quieter: the time left, a size
     std::function<void()> run;
-    std::vector<MenuItem> sub;      // opens beside the row
+    std::vector<MenuItem> sub;
     bool checked = false;
     bool enabled = true;
-    bool line = false;              // a thin rule between groups
-    bool stays = false;             // the menu stays open after it, for things pressed several times over
+    bool line = false;
+    bool stays = false;             // stays open after it, for things pressed several times over
     bool Usable() const { return enabled && !line; }
 };
 using MenuItems = std::vector<MenuItem>;
 MenuItem MenuLine() { return {.line = true}; }
 
-// One of the open panels: the menu itself, or a submenu that came out beside a row of the one before it.
+// The menu itself, or a submenu beside a row of the one before it.
 struct MenuPanel {
-    int id = 0;                     // its own, for as long as it is there
+    int id = 0;
     std::vector<int> path;          // the rows that lead to it from the first panel
     Box box;
     float dir = 1.0f;               // which way it came out: 1 to the right, -1 to the left
@@ -49,7 +49,7 @@ class Menu {
         const float y = at.y + size.height <= work.bottom ? at.y : at.y - size.height;
         AddPanel({}, Within(Box{x, y, x + size.width, y + size.height}), 1.0f);
     }
-    // The same menu with new labels and ticks. Nothing moves; a menu of another shape is left as it was.
+    // New labels and ticks in the same menu. A menu of another shape is left as it was.
     void Refresh(MenuItems items) {
         if (SameShape(items_, items)) items_ = std::move(items);
     }
@@ -75,7 +75,7 @@ class Menu {
         return all;
     }
 
-    // Room at the right for a tick, in every row of a menu that has one, since the tick can move.
+    // In every row of a menu that has a tick, since the tick can move.
     static float TickRoom(const MenuItems& items) {
         return std::any_of(items.begin(), items.end(), [](const MenuItem& i) { return i.checked; }) ? kTickW : 0.0f;
     }
@@ -99,7 +99,7 @@ class Menu {
         const Spot spot = At(p);
         const int deepest = Deepest();
         if (spot.level < 0) {
-            // Off the menu: what is open stays open, and only its last panel loses its highlight.
+            // Off the menu: open panels stay, and only the last one loses its highlight.
             panels_[static_cast<size_t>(deepest)].hot = -1;
             pending_ = {};
             return;
@@ -115,14 +115,14 @@ class Menu {
             return;
         }
         if (pending_.level == spot.level && pending_.row == spot.row) return;
-        // Heading for the open submenu, the pointer cuts across other rows: give it time to get there.
+        // On its way to the open submenu, the pointer cuts across other rows: give it time.
         const float dx = p.x - from.x, dy = p.y - from.y;
         const bool aiming = openRow >= 0 && dx * panels_[static_cast<size_t>(spot.level) + 1].dir > 0.0f && std::fabs(dx) * 2.0f >= std::fabs(dy);
         pending_ = {spot.level, spot.row, now + (aiming ? kAimDelay : kOpenDelay)};
     }
     void PointerLeft() { PointerMoved({-1e6f, -1e6f}, 0.0); }
 
-    // What a click or a key comes to: an item to run, or the end of the menu.
+    // An item to run, or the end of the menu.
     struct Result { const MenuItem* chosen = nullptr; bool close = false; };
     Result Click(D2D1_POINT_2F p) {
         const Spot spot = At(p);
@@ -144,7 +144,7 @@ class Menu {
         const MenuItems& items = ItemsOf(panel.path);
         const int count = static_cast<int>(items.size());
         pending_ = {};
-        auto go = [&](int row, int by) {   // the next usable row from there on, going round
+        auto go = [&](int row, int by) {   // the next usable row, going round
             for (int n = 0; n < count; ++n, row += by) {
                 row = (row + count) % count;
                 if (items[static_cast<size_t>(row)].Usable()) {
@@ -197,7 +197,6 @@ class Menu {
         }
         std::erase_if(panels_, [&](const MenuPanel& panel) { return panel.leaving && now >= panel.goneAt; });
     }
-    // A row is lit while the pointer or the keys are on it, or its submenu is out.
     bool Lit(const MenuPanel& panel, int row) const {
         return row == panel.hot || (!panel.leaving && row == OpenRow(static_cast<int>(&panel - panels_.data())));
     }
@@ -228,7 +227,7 @@ class Menu {
         const float y = std::max(work_.top - b.top, std::min(0.0f, work_.bottom - b.bottom));
         return b.Moved(x, y);
     }
-    // A submenu: beside its row, first line level with it, on the side its parent went if there is room.
+    // A submenu: beside its row, on the side its parent went if there is room.
     MenuPanel Beside(const MenuPanel& parent, int row, const MenuItems& items) const {
         const D2D1_SIZE_F size = SizeOf(items);
         const float gap = kGap * scale_;
@@ -322,5 +321,5 @@ class Menu {
 };
 
 // Shows a menu at a point on the screen (menu_window.cpp). `build` is called again after an item that stays, so the
-// labels keep up; `closed` once the menu is on its way out.
+// labels keep up; `closed` once the menu begins to close.
 void OpenMenu(POINT at, std::function<MenuItems()> build, std::function<void()> closed = {});

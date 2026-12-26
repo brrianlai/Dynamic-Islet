@@ -1,10 +1,9 @@
 // Keyboard
 //
-// The custom timer and the reminder editor. Everything here runs on the window thread, which owns the window. It all
-// starts from a key, a click or the wheel, and the window procedure asks for a new frame after each of those.
+// The custom timer and the reminder editor. Window thread only. It all starts from a key, a click, or the wheel, and
+// the window procedure asks for a new frame after each of those.
 namespace Tools {
 
-// Days
 SYSTEMTIME Today() { return LocalFromUnix(UnixNowSeconds()); }
 std::wstring DescribeDay(const SYSTEMTIME& day) {
     const SYSTEMTIME today = Today();
@@ -12,14 +11,14 @@ std::wstring DescribeDay(const SYSTEMTIME& day) {
     if (SameDay(day, AddDays(today, 1))) return L"Tomorrow";
     return FormatIslandDate(day, L"", day.wYear == today.wYear ? L"ddd, MMM d" : L"MMM d, yyyy");
 }
-// How long until a reminder is due, once that is within the hour: "In 12 min". Before that nothing.
+// "In 12 min", once that is within the hour. Before that, nothing.
 std::wstring DescribeWait(int64_t unix) {
     const int64_t wait = unix - UnixNowSeconds();
     if (wait <= 0) return L"Now";
     if (wait >= 3600) return {};
     return wait > 59 * 60 ? std::wstring(L"In 1 hour") : std::format(L"In {} min", (wait + 59) / 60);
 }
-// When it is due: "Today, 5:44 PM", "Tomorrow, 1:11 PM".
+// "Today, 5:44 PM", "Tomorrow, 1:11 PM".
 std::wstring DescribeDue(int64_t unix, const Settings& settings) {
     const SYSTEMTIME due = LocalFromUnix(unix);
     return DescribeDay(due) + L", " + FormatIslandTime(due, settings.clockFollowSystem, settings.use24HourClock, false);
@@ -32,8 +31,8 @@ std::wstring DescribeDueShort(int64_t unix, const Settings& settings) {
     return EarlierDay(AddDays(Today(), 1), LocalFromUnix(unix)) ? DescribeDay(LocalFromUnix(unix)) : DescribeDue(unix, settings);
 }
 
-// A number of one or two digits, with a place for each. While it is typed into, the next key either fills a place or shows
-// that the number is complete.
+// A number of one or two digits. While it is typed into, the next key either fills a place or shows that the number is
+// complete.
 struct NumberField {
     std::wstring text;     // empty: taken out. The one before still shows, dimmed, and comes back if nothing is typed
     std::wstring before;
@@ -73,11 +72,11 @@ struct NumberField {
 // Hours and minutes serve both: how long the timer runs, or the time of day of the reminder.
 struct ToolForm {
     NumberField hours, minutes, seconds;
-    TextField message;
+    TextField message{.maxLength = kMaxMessage};
     int focus = 0;               // the field being typed in, or the button Tab has reached, as a ToolHit id; 0 = none
-    double caretAt = 0.0;        // the last key or click: the caret blinks from there
+    double caretAt = 0.0;        // the caret blinks from there
     float clickFraction = -1.0f; // a click in a line of text, 0..1 across it, for the drawing code to place the caret
-    int64_t reminderId = 0;      // the reminder being changed; 0 = a new one
+    int64_t reminderId = 0;      // 0 = a new one
     SYSTEMTIME day{};
     bool carried = false;        // the keys came here by themselves, when the number before was complete
     bool unsent = false;         // a new reminder that is neither saved nor given up
@@ -87,7 +86,7 @@ struct ToolForm {
     double refusedAt = -10.0;    // Enter was pressed with nothing to start or save: the fields shake
     SYSTEMTIME picking{};        // the day the date picker is on; its month is the one shown
     bool pickingByKeys = false;  // the keys are on the days, so the light shows which one Enter picks
-    int pickerFocus = ToolHit::kDayFirst;   // which of its buttons Tab has reached there. kDayFirst: the days, which the arrows go through
+    int pickerFocus = ToolHit::kDayFirst;   // kDayFirst: the days, which the arrows go through
 
     bool ForReminder() const { return g_ui.page == ToolPage::kReminderForm || g_ui.page == ToolPage::kDatePicker; }
     int KeysOn() const { return g_ui.page == ToolPage::kDatePicker ? pickerFocus : focus; }
@@ -157,13 +156,13 @@ struct ToolForm {
     bool Passed() const { return ForReminder() && !Waiting() && !Ready(); }
     bool CanFinish() const { return Waiting() || Ready(); }   // as the check mark shows it: half a number is no mistake
 
-    // Tidies the numbers after typing: 07 -> 7 (in a time of day 7 -> 07), and what was taken out is back.
+    // After typing: 07 -> 7 (in a time of day 7 -> 07), and what was taken out is back.
     void Tidy() {
         if (ForReminder()) SetTimeOfDay(HourOfDay(), std::min(minutes.Value(), 59));
         else for (NumberField* f : {&hours, &minutes, &seconds}) f->Set(std::to_wstring(std::min(f->Value(), f->most)));
         Settle();
     }
-    // Up, Down and the wheel. Going past the end comes round again.
+    // Up, Down, and the wheel. Goes round at the end.
     void Nudge(int by, int id) {
         NumberField* f = Number(id);
         if (!f) return;
@@ -263,7 +262,7 @@ void CloseForm() {
     g_form.unsent = false;
     if (!g_store.keys.browsing) IslandKeys::Release();   // else the keys go on through the page
 }
-// One page back: Esc, and the arrow at the top.
+// Esc, and the arrow at the top.
 void GoBack() {
     if (g_ui.page == ToolPage::kDatePicker) g_ui.page = ToolPage::kReminderForm;
     else if (OnToolForm()) CloseForm();
@@ -283,7 +282,7 @@ void SubmitForm() {
     }
     CloseForm();
 }
-// Enter. A timer waits for Start after that, so the keys go on to it: once more starts it.
+// A timer waits for Start after that, so the keys go on to it: once more starts it.
 void SubmitWithKeys() {
     const bool stay = !g_form.ForReminder() && IslandKeys::active, browsing = g_store.keys.browsing;
     if (stay) g_store.keys.browsing = true;   // or closing the form gives the keyboard back
@@ -297,14 +296,14 @@ void DeleteFormReminder() {
 }
 // Day
 //
-// Moves the reminder to `day` at the time it has. If that has gone by today, the form says so.
+// At the time the reminder has. If that has gone by today, the form says so.
 void PickDay(const SYSTEMTIME& day) {
     if (EarlierDay(day, Today())) return;
     g_form.Tidy();
     g_form.day = day;
     g_form.dayPicked = true;
 }
-// The reminder form's shortcuts: in 15 minutes, in an hour.
+// In 15 minutes, in an hour.
 void PickSoon(int which) {
     g_form.SetDue(UnixNowSeconds() + (which == 0 ? 15 : 60) * 60);   // the minute that the clock will show then
 }
@@ -331,7 +330,7 @@ void OpenDatePicker() {
     g_form.pickingByKeys = false;
     IslandKeys::Take();
 }
-// Moves the picker by days, never into the past.
+// Never into the past.
 void MovePicker(int days) {
     const SYSTEMTIME to = AddDays(g_form.picking, days);
     g_form.picking = EarlierDay(to, Today()) ? Today() : to;
@@ -372,7 +371,6 @@ void StepPickerButton(int by) {   // not past the ends of the row
     if (at != row.end() && (by < 0 ? at != row.begin() : at + 1 != row.end())) g_form.pickerFocus = *(at + by);
 }
 
-// Keys
 std::wstring ReadClipboardText() {
     std::wstring text;
     if (!OpenClipboard(g_hwnd)) return text;
@@ -457,7 +455,7 @@ bool StepNumber(int by) {
     FocusField(*(at + by));
     return true;
 }
-// It is all there: on to the next one. The last one stays, and is typed anew from here.
+// On to the next one. The last one stays, and is typed anew from here.
 void NumberDone() {
     if (StepNumber(1)) g_form.carried = true;
     else g_form.Tidy();
@@ -480,7 +478,7 @@ void TakeBack() {
     if (before) StepNumber(-1);
     if (take) g_form.Number(g_form.focus)->TakeOut();
 }
-// The keys that a number has. True when it was one of them.
+// True when it was one of a number's keys.
 bool NumberKey(WPARAM key, bool ctrl) {
     NumberField& number = *g_form.Number(g_form.focus);
     switch (key) {
@@ -511,7 +509,7 @@ void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
         if (key == VK_TAB) return KeysMoveNow() ? FocusNextInPicker(shift ? -1 : 1) : void();
         if (g_form.pickerFocus != ToolHit::kDayFirst && (key == VK_RETURN || key == VK_SPACE)) {
             RunToolHit(g_form.pickerFocus, *CurrentSettings());
-            if (g_form.pickerFocus == ToolHit::kMonthBack && PickerAtFirstMonth()) g_form.pickerFocus = ToolHit::kMonthNext;   // it goes no further back
+            if (g_form.pickerFocus == ToolHit::kMonthBack && PickerAtFirstMonth()) g_form.pickerFocus = ToolHit::kMonthNext;
             return;
         }
         // On a button, left and right go to the one beside it, and down to the days, where they were left.
@@ -578,7 +576,6 @@ void FormChar(wchar_t c) {
     if (!number && g_form.focus != ToolHit::kAmPm) return;
     if (c >= L'0' && c <= L'9') return TypeDigit(c);
     if (number && number->Waiting() && wcschr(L":.,", c)) return NumberDone();
-    // A or P picks the half of the day.
     if (g_form.ForReminder() && g_form.use12 && c && wcschr(L"aApP", c)) {
         FocusField(ToolHit::kAmPm);
         g_form.pm = c == L'p' || c == L'P';
@@ -586,19 +583,17 @@ void FormChar(wchar_t c) {
     }
 }
 
-// Reminder list
 std::vector<Reminder> UpcomingReminders(const State& tools) {   // soonest first
     std::vector<Reminder> list = tools.reminders;
     std::stable_sort(list.begin(), list.end(), [](const Reminder& a, const Reminder& b) { return a.dueUnix < b.dueUnix; });
     return list;
 }
-// Pointing at the timer or stopwatch beside the island: open on its page, this once. The timer goes first, as it
-// does in the pill.
+// Pointing at the timer or stopwatch beside the island: open on its page, this once. The timer goes first.
 void ShowLiveTool(const Settings& settings) {
     if (!TabEnabled(settings, Tab::Control)) return;
     const LiveTool tool = LiveToolNow(Latest());
     if (tool == LiveTool::None) return;
-    if (g_ui.pageBehind < 0 || g_ui.page != g_ui.visitPage) g_ui.pageBehind = g_ui.page;   // pointed at again it is still the first one
+    if (g_ui.pageBehind < 0 || g_ui.page != g_ui.visitPage) g_ui.pageBehind = g_ui.page;   // pointed at again, it is still the first one
     g_ui.page = g_ui.visitPage = tool == LiveTool::Timer ? ToolPage::kTimer : ToolPage::kStopwatch;
     VisitTab(Tab::Control);
 }
@@ -636,14 +631,14 @@ MenuItems LiveToolItems(LiveTool tool) {
     items.push_back({.label = L"Clear stopwatch", .run = ClearStopwatch});
     return items;
 }
-// From the clock, to the pages of the two.
 MenuItems ToolPageItems(const Settings& settings) {
     if (!TabEnabled(settings, Tab::Control)) return {};
     const auto open = [](int page) { return [page] { OpenOnTab(Tab::Control); g_ui.page = page; }; };
     return {{.label = L"Timer", .run = open(ToolPage::kTimer)}, {.label = L"Stopwatch", .run = open(ToolPage::kStopwatch)}};
 }
 
-// On a reminder: changes or clears that one, or brings it back. On the card that leads to them, or elsewhere on their page: all of them.
+// On a reminder: changes or clears that one, or brings it back. Elsewhere on their page, or on the card that leads
+// there: all of them.
 MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
     if (!IslandLooksOpen(settings)) return {};
     const std::vector<Reminder> list = UpcomingReminders(Latest());
@@ -674,7 +669,7 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 
 // Clicks
 //
-// A tap on a control center button or an alert's button. Runs on the window thread (it owns the window).
+// A tap on a control center button or an alert's button. Window thread.
 void RunToolHit(int id, const Settings& settings) {
     using namespace ToolHit;
     auto in = [id](int first, int count) { return id >= first && id < first + count; };
@@ -700,7 +695,7 @@ void RunToolHit(int id, const Settings& settings) {
     }
     else if (id == kAmPm) SwapHalf();
     else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
-    else if (id == kReminderNew) OpenReminderForm(0, settings);
+    else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
     else if (in(kUpcoming, kUpcomingCount)) {
         g_ui.page = ToolPage::kReminders;
         GoToTab(Tab::Control);
@@ -719,8 +714,8 @@ void RunToolHit(int id, const Settings& settings) {
     else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(id == kAlertSnooze, settings);
 }
 
-// Esc and Tab without the keyboard: hot keys that exist only while the pointer is on one of the tools' pages, or on an open
-// island that was clicked. The app being used keeps its own the rest of the time.
+// Esc and Tab without the keyboard: hot keys that exist only while the pointer is on one of the tools' pages, or on an
+// open island that was clicked.
 namespace EscapeKey {
 bool held = false;
 void Want(bool want) {
@@ -728,7 +723,7 @@ void Want(bool want) {
     if (want) held = RegisterHotKey(g_hwnd, ID_ESCAPE_HOTKEY, MOD_NOREPEAT, VK_ESCAPE) != FALSE;
     else UnregisterHotKey(g_hwnd, ID_ESCAPE_HOTKEY), held = false;
 }
-}  // namespace EscapeKey
+}
 namespace TabKey {
 bool held = false;
 // @testing
@@ -747,15 +742,15 @@ void Want(bool want) {
         UnregisterHotKey(g_hwnd, ID_TAB_HOTKEY), UnregisterHotKey(g_hwnd, ID_TAB_BACK_HOTKEY), held = false;
     }
 }
-}  // namespace TabKey
-// What works as soon as the island was clicked: Page Up and Page Down turn the tabs, and Space plays or pauses. That takes no
-// more than those keys, so the app in front keeps the keyboard.
+}
+// Works as soon as the island was clicked: Page Up and Page Down turn the tabs, and Space plays or pauses. It takes
+// only those keys, so the app in front keeps the keyboard.
 struct ShortcutKeys {
     std::vector<std::pair<int, UINT>> keys;   // the id of each, and the key
     bool held = false;
     void Want(bool want) {
         if (want == held || !g_hwnd) return;
-        held = want;   // one that another program has just doesn't work here
+        held = want;   // one that another program has doesn't work here
         // @testing
         if (TabKey::pretend) return;
         // @end testing
@@ -767,4 +762,4 @@ struct ShortcutKeys {
 };
 ShortcutKeys g_pageKeys{{{ID_PAGE_UP_HOTKEY, VK_PRIOR}, {ID_PAGE_DOWN_HOTKEY, VK_NEXT}}}, g_spaceKey{{{ID_SPACE_HOTKEY, VK_SPACE}}};
 
-}  // namespace Tools
+}

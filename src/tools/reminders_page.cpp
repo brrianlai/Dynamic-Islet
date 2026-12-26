@@ -1,11 +1,11 @@
-// The reminders: their page, the card of the next one among the tools, and those beside the calendar.
+// The reminders: their page, the card of the next one, and those beside the calendar.
 namespace Tools {
 
 class RemindersPage : ToolPart {
    public:
     using ToolPart::ToolPart;
 
-    // The rows of a list of reminders, by id. They glide to where they belong when one goes, and a new one fades in.
+    // By id. Rows glide to where they belong when one goes, and a new one fades in.
     struct Row { Animated place, shown, tick; };
     struct RowSet {
         std::unordered_map<int64_t, Row> now, next;
@@ -35,8 +35,7 @@ class RemindersPage : ToolPart {
         const RenderCore::CardSpace card(core_.target_.Get(), rect);
         IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
         constexpr size_t kMost = ToolHit::kUpcomingCount;
-        // The rows share out the room between the day and the foot of the month. Each has some above and below its two lines,
-        // which is less with three of them.
+        // The rows share the room between the day and the foot of the month.
         const size_t rows = std::min(list.size(), kMost);
         constexpr float kFrom = 76.0f, kTo = 171.0f, kPad = 6.0f;
         const float high = std::min(kWords + 2.0f * kPad, (kTo - kFrom - 1.0f * (std::max<size_t>(rows, 1) - 1)) / std::max<size_t>(rows, 1));
@@ -50,7 +49,7 @@ class RemindersPage : ToolPart {
             const Box line{IslandSpacing::kEdge, row.place, 148.0f, row.place + high};
             const Box words = Box{line.left + 20.0f, line.top, line.right, line.bottom}.MiddleRow(kWords);
             const int id = ToolHit::kUpcoming + static_cast<int>(i);
-            // Clear of the month beside it and of the others, and so is the keys' light.
+            // Clear of the month beside it and of the other rows.
             const Box all{line.left - kBeyond, line.top, line.right, line.bottom};
             const D2D1_POINT_2F circle{line.left + kTick, line.Center().y};
             DrawRow(ui, r, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
@@ -61,10 +60,10 @@ class RemindersPage : ToolPart {
         return room;
     }
 
-    // The next reminder, or that there is none. A click opens the list.
+    // A click opens the list.
     void DrawNextCard(const State& tools, IslandUI::Ui& ui, const Box& card, bool live) {
         std::vector<Reminder> list = UpcomingReminders(tools);
-        std::erase_if(list, [](const Reminder& r) { return r.removed; });   // there is nothing here to bring them back with but the menu
+        std::erase_if(list, [](const Reminder& r) { return r.removed; });   // only the menu could bring them back here
         CardText text{L"Reminders", L"None", L"Add one", 14.0f};
         if (!list.empty()) {
             const Reminder& next = list.front();
@@ -75,14 +74,21 @@ class RemindersPage : ToolPart {
         kit_.DrawCard(ui, ToolHit::kReminders, FluentGlyphs::kReminder, card, text, kit_.Mix(kMixNextUp, !list.empty()), IslandUI::White(Ink::kPrimary), live);
     }
 
-    // What is coming up, soonest first. A click opens one for changing; its circle ticks it off.
+    // Soonest first. A click opens one for changing; its circle ticks it off.
     void DrawReminders(const State& tools, IslandUI::Ui& ui, double now, bool live) {
         kit_.BackButton(ui, L"Reminders", live);
         const D2D1_POINT_2F add{kHeader.right - 14.0f, kHeader.Center().y};
         const std::vector<Reminder> list = UpcomingReminders(tools);
         const float empty = kit_.Mix(kMixNoReminders, list.empty());   // the button is in the middle then, and not up here
-        const Pushed plus = kit_.RoundButton(ToolHit::kReminderNew, add, 14.0f, SystemColor::A(SystemColor::kOrange, 0.92f * (1.0f - empty)), live && !list.empty());
-        kit_.Icon(FluentGlyphs::kAdd, add, 15.0f * plus.size, IslandUI::Black(Ink::kOnTint * plus.alpha * (1.0f - empty)));
+        const float room = kit_.Mix(kMixRoom, !tools.Full());          // without any, it is as dim as a form's check mark, and says why
+        const D2D1_COLOR_F fill = IslandUI::Mix(IslandUI::White(Fill::kCard), SystemColor::A(SystemColor::kOrange, 0.92f), room);
+        const Pushed plus = kit_.RoundButton(ToolHit::kReminderNew, add, 14.0f, SystemColor::A(fill, 1.0f - empty), live && !list.empty() && !tools.Full());
+        kit_.Icon(FluentGlyphs::kAdd, add, 15.0f * plus.size, SystemColor::A(IslandUI::Mix(IslandUI::White(0.35f), IslandUI::Black(Ink::kOnTint), room), plus.alpha * (1.0f - empty)));
+        if (room < 0.997f) {
+            const float y = kit_.OnLine(ui, add.y, 15.0f, 12.0f), right = add.x - 22.0f;
+            kit_.Label(ui, std::format(L"Maximum of {}", kMaxReminders), 12.0f, DWRITE_FONT_WEIGHT_NORMAL, Box{right - 120.0f, y - 10.0f, right, y + 10.0f},
+                       SystemColor::A(SystemColor::kSecondaryLabel, (1.0f - room) * (1.0f - empty)), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        }
         if (empty > 0.01f || list.empty()) {   // it takes clicks from the start
             constexpr float kMiddle = 190.0f;
             kit_.Icon(FluentGlyphs::kReminder, {kMiddle, 78.0f}, 30.0f, SystemColor::A(SystemColor::kOrange, empty));
@@ -123,8 +129,8 @@ class RemindersPage : ToolPart {
         EndList(core_, scroll, view);
     }
 
-    // A reminder, the same on its page and beside the calendar: the circle, the name, and under that when it is due. Once that is
-    // soon, how long until then is at the right on the same line, beside the time alone. `all`: what lights up.
+    // The same on its page and beside the calendar: the circle, the name, and when it is due. Once that is soon, how
+    // long until then is at the right. `all`: what lights up.
     struct RowIds { int row, tick; };
     void DrawRow(IslandUI::Ui& ui, const Reminder& r, const RowIds& ids, const Box& all, D2D1_POINT_2F circle, const Box& words, float ticked, float alpha, const std::wstring& due, const Settings& settings) {
         const float lit = kit_.Hover(ids.row, ids.tick), press = kit_.Press(ids.row);
@@ -152,8 +158,8 @@ class RemindersPage : ToolPart {
         return {on, alpha};
     }
 
-    // The circle in front of a reminder. Done: a dot grows inside the ring while the ring takes its color. Undone: the dot is gone at once and the ring fades
-    // back. Pointing at it shows where the dot goes.
+    // The circle in front of a reminder. Done: a dot grows inside the ring, which takes its color. Undone: the dot is
+    // gone at once and the ring fades back. Pointing at it shows where the dot goes.
     void DrawTick(D2D1_POINT_2F c, float r, bool done, float on, float hover, float alpha) {
         if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::Mix(IslandUI::White((0.35f + 0.15f * hover) * alpha), SystemColor::A(SystemColor::kOrange, alpha), on))) {
             core_.target_->DrawEllipse(D2D1::Ellipse(c, r, r), b, 1.4f);
@@ -166,15 +172,15 @@ class RemindersPage : ToolPart {
         core_.FillCircle(c, r * (kFirst + (kDot - kFirst) * grown), SystemColor::A(SystemColor::kOrange, (ReduceMotion() ? on : std::min(1.0f, on * 6.0f)) * alpha));
     }
 
-    // A row's click area, as far as it shows. The keys get to the others too: those wait at the end of the list that they will
-    // come in from, and so does the light on one of them, which never leaves the list.
+    // A row's click area, as far as it shows. The keys get to the others too: those wait at the end of the list that
+    // they will come in from.
     HitRegion* ListHit(const Box& view, int id, const Box& box, RenderCore::Outline outline) {
         const auto inside = [&](const Box& b) { return b.Moved(0.0f, std::max(0.0f, view.top - b.top) - std::max(0.0f, b.bottom - view.bottom)); };
         const Box seen{box.left, std::max(box.top, view.top), box.right, std::min(box.bottom, view.bottom)};
         outline.box = inside(outline.box);
         constexpr float kLeast = 6.0f;
         const bool there = seen.H() > kLeast;
-        // Waiting, it is no taller than what may still show of the row at that end, so that it never comes before that one.
+        // No taller than what may still show of the row at that end, so that it never comes before that one.
         const Box waiting = box.top < view.top ? Box{box.left, view.top, box.right, view.top + kLeast} : Box{box.left, view.bottom - kLeast, box.right, view.bottom};
         HitRegion* hit = core_.AddHit(HitKind::Tool, id, there ? seen : waiting, 0, outline);
         if (hit) hit->outOfSight = !there;
@@ -187,4 +193,4 @@ class RemindersPage : ToolPart {
     Animated packed_;        // how far the calendar's day has made room for them
 };
 
-}  // namespace Tools
+}

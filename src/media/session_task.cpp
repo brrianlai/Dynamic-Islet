@@ -1,11 +1,11 @@
-// The media task: follows the players, and says what plays.
+// Follows the players, and says what plays.
 namespace Media {
 
-// How long until the players are looked at again when none of them says anything.
+// How long until the next look when no player says anything.
 struct MediaWait {
     bool reachable = false;         // Windows answered
     bool awaitingCover = false;     // a new song's cover may come any moment
-    bool titleFromWindow = false;   // read from the player's window, which doesn't tell when it changes
+    bool titleFromWindow = false;   // from the player's window, which doesn't tell when it changes
     double coverCheckSec = 1e9;     // a cover that may still be replaced by the right one
     bool behind = false;            // nobody sees the island: it looks again when that is over
 };
@@ -16,8 +16,8 @@ int MediaWaitMs(const MediaWait& w) {
     return std::clamp(static_cast<int>(std::min(w.coverCheckSec, 30.0) * 1000.0 + 0.5), 1, 30000);
 }
 
-// VLC often gives no title at all. Its window has one, with the program's name at the end: only there, or a browser tab
-// named after VLC would do, and only if the window is VLC's.
+// VLC often gives no title. Its window has one, with the program's name at the end. Not just any title with that name:
+// a browser tab could have it.
 std::wstring TitleFromVlcWindow() {
     constexpr std::wstring_view kName = L"VLC media player";
     std::wstring title;
@@ -66,15 +66,15 @@ class PlayerLooks {
     }
     static PixelsRef FindIcon(const std::wstring& id) {
         const HWND window = FindWindowThat([&](HWND hwnd) { return IsProgramOf(ProgramName(ProgramPath(hwnd)), id); });
-        // Windows' Media Player, as some others from the Store, has no icon in its program but only beside it.
+        // Windows' Media Player, as some others from the Store, has its icon beside its program, not in it.
         PixelsRef icon = window && HasIcon(ProgramPath(window)) ? IconOfWindow(window) : IconOfApp(id);
         return !icon && window ? IconOfWindow(window) : icon;
     }
     std::unordered_map<std::wstring, Look> looks_;
 };
 
-// The site a song plays on, from the titles of a browser's windows. The one that names the song knows, then the one that
-// was `seen` playing last. Without either, it is a guess.
+// The site a song plays on, from the browser's window titles: the one that names the song, then the one that was `seen`
+// playing last. Without either, it is a guess.
 std::wstring SiteOf(const std::vector<MediaWindow>& windows, const std::wstring& song, HWND seen) {
     std::wstring badge;
     if (const auto named = std::ranges::find_if(windows, [&](const MediaWindow& w) { return NamesSong(w, song); }); named != windows.end()) {
@@ -86,7 +86,7 @@ std::wstring SiteOf(const std::vector<MediaWindow>& windows, const std::wstring&
     return badge.empty() ? L"WEB" : badge;
 }
 
-// The title of the window that names the song, or nothing: its tab may be behind another one.
+// Nothing if none does: its tab may be behind another one.
 std::wstring TitleNaming(const std::vector<MediaWindow>& windows, const std::wstring& song) {
     const auto named = std::ranges::find_if(windows, [&](const MediaWindow& w) { return NamesSong(w, song); });
     return named == windows.end() ? std::wstring() : named->title;
@@ -98,7 +98,7 @@ class PlayerWatch {
     using PlaybackInfo = winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo;
 
    public:
-    // Posts what it finds. The answer is how long to wait for the players to say something, in ms.
+    // Returns how long to wait for the players to say something, in ms.
     Task<int> Look() {
         Polled poll;
         titleFromWindow_ = false;
@@ -126,7 +126,7 @@ class PlayerWatch {
     }
 
    public:
-    // The session to show, or none. `sessions`: nothing if Windows didn't answer.
+    // `sessions`: nothing if Windows didn't answer.
     Session PlayerOf(std::optional<std::vector<Session>> sessions, Session current, Polled& poll) {
         const auto ignored = [this](const Session& session) {
             const std::wstring id = IdOf(session);
@@ -159,7 +159,6 @@ class PlayerWatch {
    private:
     std::wstring Choose(const std::vector<Session>& sessions, const Session& current, const std::wstring& locked) {
         picker_.Observe(SourcesOf(sessions), IdOf(current), NowSeconds());
-        // A new pick from the switcher, or a reset from the menu.
         if (const unsigned picks = g_dockOverrideRev.load(); std::exchange(picksSeen_, picks) != picks) {
             std::lock_guard lock(g_mediaSourceMutex);
             picker_.Pick(g_dockOverrideAumid);
@@ -240,7 +239,7 @@ class PlayerWatch {
     void NoteStart(const State& next) const {
         const bool other = OtherSong(next, last_), started = !last_.playing.reported;
         if (!next.playing.reported || !(other || started)) return;
-        // Not from the island's own buttons: those leave whatever is in front alone.
+        // Not from the island's own buttons: those leave the window in front alone.
         const auto state = CurrentState();
         const double ours = std::max(state->media->playing.wantedAt, state->media->skips.at);
         NoteMediaWindow(next.sourceAppUserModelId, next.title, started && other && NowSeconds() - ours > 5.0);
@@ -273,4 +272,4 @@ Task<> MediaTask() {
     }
 }
 
-}  // namespace Media
+}

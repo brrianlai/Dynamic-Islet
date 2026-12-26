@@ -1,7 +1,7 @@
 // Window choice
 //
-// A browser has one media session however many windows it has open, and a window's title only names the tab in front.
-// Plain logic, no calls into Windows (tests/window_choice_test.cpp).
+// A browser has one media session for all its windows, and a window's title only names the tab in front. Plain logic
+// (tests/window_choice_test.cpp).
 namespace Media {
 
 struct MediaWindow {
@@ -36,7 +36,7 @@ bool IsPrivateWindow(const MediaWindow& window) {
 }
 
 // `windows` are the player's own, front to back. Best first: the one that names the song, the one it was last seen
-// playing in, a private one if the browser is keeping the artist to itself, then one that isn't in front already.
+// playing in, a private one if the browser hides the artist, then one that isn't in front already.
 HWND ChooseMediaWindow(const std::vector<MediaWindow>& windows, std::wstring_view song, std::wstring_view artist, HWND seen) {
     HWND best = nullptr;
     int bestScore = -1;
@@ -57,4 +57,4 @@ HWND ChooseMediaWindow(const std::vector<MediaWindow>& windows, std::wstring_vie
     return best;
 }
 
-}  // namespace Media
+}

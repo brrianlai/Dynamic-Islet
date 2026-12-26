@@ -1,7 +1,6 @@
-// What changes the weather.
 namespace Reducer {
 
-// True when an answer was asked for before the latest change of city or unit.
+// An answer that was asked for before the latest change of city or unit.
 bool Outdated(const AppState& app, unsigned revision) {
     return static_cast<int>(revision - app.weather->revision) < 0;
 }
@@ -26,4 +25,4 @@ Outcome Apply(AppState&, Weather::Awake&&, double) {   // whoever shows the read
     return {.changed = true, .wake = Wake::Pop};
 }
 
-}  // namespace Reducer
+}

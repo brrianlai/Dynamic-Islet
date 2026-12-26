@@ -1,7 +1,7 @@
 // The song's cover
 //
-// A player often names a new song before it has the cover, and may first hand out the one before. So a cover is looked at
-// again for a while, and read only when it is another one (tests/covers_test.cpp).
+// A player often names a new song before it has the cover, and may first hand out the old one. So a cover is looked at
+// again for a while, and read only when it has changed (tests/covers_test.cpp).
 namespace Media {
 
 PixelsRef DecodeCover(const std::vector<uint8_t>& bytes) {
@@ -41,7 +41,7 @@ class SongCover {
         }
     }
     bool Due(double now) const { return now >= lookAt_; }
-    // What the player has now; nothing if it has none or it couldn't be read.
+    // Nothing if the player has none or it couldn't be read.
     void Take(State& next, std::vector<uint8_t> bytes, double now) {
         lookAt_ = now + (now < settlesUntil_ ? 1.0 : next.playing.reported ? 15.0 : 60.0);
         if (!bytes.empty() && bytes != bytes_) {
@@ -58,9 +58,8 @@ class SongCover {
             kept.song = next;
         }
     }
-    // A new song's cover may come any moment.
     bool Awaited(const State& song, double now) const { return song.available && !song.art && now < dueUntil_; }
-    // Seconds until a look that shouldn't wait for the player to say something.
+    // Seconds until the next look, whatever the player says.
     double NextLook(const State& song, double now) const { return song.available && now < settlesUntil_ ? lookAt_ - now : 1e9; }
 
    private:
@@ -74,9 +73,9 @@ class SongCover {
     static constexpr size_t kMostKept = 8;
     struct Kept { State song; std::vector<uint8_t> bytes; };
     std::unordered_map<std::wstring, Kept> kept_;
-    std::vector<uint8_t> bytes_;   // of the cover on show
+    std::vector<uint8_t> bytes_;
     double lookAt_ = 0.0, settlesUntil_ = 0.0, dueUntil_ = 0.0;
     Decode decode_;
 };
 
-}  // namespace Media
+}

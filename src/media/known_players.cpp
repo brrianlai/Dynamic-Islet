@@ -1,8 +1,8 @@
-// What players are called, the letters for one without an icon, and which of them are browsers.
+// What players are called, their letters without an icon, and which of them are browsers.
 namespace Media {
 
 struct KnownPlayer {
-    std::wstring_view id;      // what its app id or program is called: this is at the start of a word there
+    std::wstring_view id;      // found at the start of a word in its app id or program name
     std::wstring_view name;
     std::wstring_view badge;   // empty: the first letter
     bool browser = false;      // one player, whatever is playing in it
@@ -29,7 +29,7 @@ constexpr KnownPlayer kKnownPlayers[] = {
     {L"media.player", L"Media Player"},
 };
 
-// nullptr for one that isn't in the list. "Microsoft.MicrosoftEdge" is Edge, "KnowledgeBase" is not.
+// nullptr if it isn't in the list. "Microsoft.MicrosoftEdge" is Edge, "KnowledgeBase" is not.
 const KnownPlayer* FindKnownPlayer(const std::wstring& id) {
     const std::wstring lower = ToLowerCopy(id);
     const auto startsWord = [&](size_t at) {
@@ -48,8 +48,7 @@ bool IsBrowser(const std::wstring& id) {
     return known && known->browser;
 }
 
-// Snipping Tool has a media session for the recording it shows, but nobody means that as a player. By the names of its app
-// and its program.
+// Snipping Tool has a media session for the recording it shows, but it isn't a player.
 constexpr std::wstring_view kNoPlayers[] = {L"screensketch", L"snippingtool"};
 bool IsPlayer(const std::wstring& id) {
     const std::wstring lower = ToLowerCopy(id);
@@ -84,7 +83,6 @@ std::wstring SiteBadge(const std::wstring& title) {
     return {};
 }
 
-// Whether a program is the one behind a player's id.
 bool IsProgramOf(const std::wstring& program, const std::wstring& id) {
     if (program.empty()) return false;
     if (program.size() >= 4 && ToLowerCopy(id).contains(program)) return true;
@@ -93,8 +91,8 @@ bool IsProgramOf(const std::wstring& program, const std::wstring& id) {
     return other && other->name == known->name;
 }
 
-// Whether the "Ignore these apps" setting names it. An ignored app is no source at all (PlayerWatch); a site shows only in the
-// titles of what plays and of its window, so the player that was chosen is asked about again, for every frame.
+// Whether the "Ignore these apps" setting names it. An ignored app is no source at all (PlayerWatch). A site only shows
+// in the titles, so the chosen player is checked again for every frame.
 bool Ignored(const std::wstring& name, const std::wstring& id, const std::wstring& title = {}) {
     const auto settings = CurrentSettings();
     if (settings->mediaExpandBlocklist.empty()) return false;
@@ -103,4 +101,4 @@ bool Ignored(const std::wstring& name, const std::wstring& id, const std::wstrin
 }
 bool MediaExpandBlocked(const State& media) { return Ignored(media.sourceName, media.sourceAppUserModelId, media.title + L"\n" + media.sourceTitle); }
 
-}  // namespace Media
+}

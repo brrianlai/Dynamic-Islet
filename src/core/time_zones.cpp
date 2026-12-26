@@ -1,4 +1,4 @@
-// The other time zones, from what somebody types: a city, a zone's name, or a word of it.
+// The other time zones, from what is typed: a city, a zone's name, or a word of it.
 
 struct CityZone {
     const wchar_t* city;
@@ -49,12 +49,12 @@ constexpr CityZone kCityZones[] = {
     {L"Auckland", L"New Zealand Standard Time"},
 };
 
-// Accents don't matter: "Bogota" is Bogotá.
+// Ignores accents: "Bogota" is Bogotá.
 bool SameName(const std::wstring& a, const wchar_t* b) {
     return CompareStringEx(LOCALE_NAME_INVARIANT, NORM_IGNORECASE | NORM_IGNORENONSPACE, a.c_str(), -1, b, -1, nullptr, nullptr, 0) == CSTR_EQUAL;
 }
 
-// The first zone Windows knows that has `words` in its name, or in what it shows: "(UTC+09:00) Osaka, Sapporo, Tokyo".
+// The first zone with `words` in its name, or in what Windows shows: "(UTC+09:00) Osaka, Sapporo, Tokyo".
 std::wstring ZoneWith(const std::wstring& words) {
     const std::wstring lower = ToLowerCopy(words);
     wil::unique_hkey zones;

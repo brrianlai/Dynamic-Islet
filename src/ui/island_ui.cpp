@@ -1,26 +1,24 @@
-// IslandUI: the drawing toolkit every card shares: fonts, text, colors, spacing and the weather glyphs. Pure black,
-// nothing boxed, everything clear of the rounded corners.
+// The drawing toolkit every card shares: fonts, text, colors, spacing, and the weather glyphs.
 
-// Shared spacing for the expanded cards (media, calendar, weather), in
-// content units. Everything sits kEdge in from the island's edges; text boxes
-// start kTextLead higher so the visible glyph tops, not the line boxes, land on
-// that line. The page dots live inside the right-hand margin.
+// Shared spacing for the expanded cards, in content units. Everything sits kEdge in from the island's edges; text boxes
+// start kTextLead higher so the visible glyph tops, not the line boxes, land on that line. The page dots are inside the
+// right-hand margin.
 namespace IslandSpacing {
     constexpr float kEdge = 22.0f;
     constexpr float kTextLead = 3.0f;
     constexpr float kInlineGap = 16.0f; // cover to title, title to bars
 }
 
-// One line-change motion for every lyric view.
+// For every lyric view.
 namespace LyricsMotion {
     constexpr float kResponse = Springs::kLyrics.response;
     constexpr float kDamping = Springs::kLyrics.damping;
 }
 
-// Apple's system colors for a dark surface, as they are since June 2025 (the island is always black). The grays that things
-// are filled with are in tokens.cpp.
+// Apple's system colors for a dark surface, as they are since June 2025. The grays that things are filled with are in
+// tokens.cpp.
 namespace SystemColor {
-    inline D2D1_COLOR_F A(D2D1_COLOR_F c, float a) { c.a *= a; return c; }   // scale alpha
+    inline D2D1_COLOR_F A(D2D1_COLOR_F c, float a) { c.a *= a; return c; }
     const D2D1_COLOR_F kLabel = D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f);
     const D2D1_COLOR_F kSecondaryLabel = D2D1::ColorF(235 / 255.0f, 235 / 255.0f, 245 / 255.0f, 0.60f);
     const D2D1_COLOR_F kFaintLabel = D2D1::ColorF(0x636366);   // Gray 2: a hint in an empty field, a day gone by
@@ -38,10 +36,9 @@ namespace SystemColor {
 
 namespace IslandUI {
 
-// The one place fonts are made. Segoe UI Variable comes in three cuts drawn for
-// different sizes, as Windows' own type ramp uses them: Display from 20 px up, Text
-// from 13 px, Small below, all by the size with the Size setting in it. A font chosen in settings is used for all three. Falls
-// back to Segoe UI if the face can't be made.
+// The one place fonts are made. Segoe UI Variable comes in three cuts, as Windows' own type ramp uses them: Display
+// from 20 px up, Text from 13 px, Small below, all by the size with the Size setting in it. A font chosen in settings
+// is used for all three. Falls back to Segoe UI if the face can't be made.
 constexpr const wchar_t* kDisplayFace = L"Segoe UI Variable Display";
 constexpr const wchar_t* kTextFace = L"Segoe UI Variable Text";
 constexpr const wchar_t* kSmallFace = L"Segoe UI Variable Small";
@@ -66,7 +63,7 @@ struct Ui {
     ID2D1RenderTarget* rt = nullptr;
     ID2D1Factory* factory = nullptr;
     IDWriteFactory* dw = nullptr;
-    std::wstring family;   // the Font setting; empty = Segoe UI Variable by size
+    std::wstring family;   // empty = Segoe UI Variable by size
     float size = 1.0f;     // the Size setting, for the cut only
     float scale = 1.0f;
     float opacity = 1.0f;
@@ -147,7 +144,7 @@ inline D2D1_COLOR_F Black(float a) { return D2D1::ColorF(0, 0, 0, a); }
 inline D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
     return D2D1::ColorF(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t);
 }
-// Precipitation blue and sun yellow of the weather glyphs.
+// Of the weather glyphs.
 const D2D1_COLOR_F kRainBlue = SystemColor::kCyan;
 const D2D1_COLOR_F kSunYellow = SystemColor::kYellow;
 
@@ -183,7 +180,7 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
     TextCache::Draw(ui.rt, ui.dw, s, f, r, fade, D2D1_DRAW_TEXT_OPTIONS_CLIP, tabular);
 }
 
-// The font for measuring one line, from its top left.
+// For measuring one line, from its top left.
 inline IDWriteTextFormat* LineFont(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
     IDWriteTextFormat* f = ui.Font(px, weight);
     if (!f) return nullptr;
@@ -193,14 +190,13 @@ inline IDWriteTextFormat* LineFont(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) 
     return f;
 }
 
-// How wide a line of text is.
 inline float WidthOf(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, bool tabular = false) {
     IDWriteTextFormat* f = LineFont(ui, px, weight);
     if (!f) return 0.0f;
     return LineWidth(TextCache::Get(ui.dw, s, f, TextCache::kNoEnd, 40.0f, tabular));
 }
 
-// How far a line's baseline lies below its middle, to put two sizes of text on one baseline.
+// To put two sizes of text on one baseline.
 inline float BaselineFromMiddle(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
     IDWriteTextFormat* f = LineFont(ui, px, weight);
     if (!f) return 0.0f;
@@ -210,7 +206,7 @@ inline float BaselineFromMiddle(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
     return layout && SUCCEEDED(layout->GetLineMetrics(&m, 1, &lines)) ? m.baseline - m.height * 0.5f : 0.0f;
 }
 
-// The height of its figures and capitals.
+// Of its figures and capitals.
 inline float CapHeight(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
     IDWriteTextFormat* f = ui.Font(px, weight);
     const auto known = std::ranges::find_if(ui.formats, [&](const Ui::Format& format) { return format.f.Get() == f; });
@@ -236,16 +232,15 @@ inline float CapHeight(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
 inline float FiguresBelowMiddle(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) {
     return BaselineFromMiddle(ui, px, weight) - CapHeight(ui, px, weight) * 0.5f;
 }
-// The time, the temperature, and the charge on the closed island, whose figures are in the middle of it. `ticks`: it changes
-// every second, and its digits are all as wide, so that it stays in place.
+// With its figures in the middle of the closed island. `ticks`: it changes every second, and its digits are all as
+// wide, so that it stays in place.
 inline void PillText(Ui& ui, const std::wstring& s, D2D1_RECT_F box, D2D1_COLOR_F color, bool ticks = false) {
     const float low = FiguresBelowMiddle(ui, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     box.top -= low, box.bottom -= low;
     Text(ui, s, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, color, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, ticks);
 }
 
-// The name of a device in a pill with an icon at its left: in the middle of the room beside the icon. The pill is as
-// wide as the name needs, within reason.
+// The name of a device in a pill with an icon at its left. The pill is as wide as the name needs, within reason.
 constexpr float kPillNameLeft = 46.0f, kPillNameRight = 20.0f, kPillNameSize = 14.0f;
 inline void NameInPill(Ui& ui, const std::wstring& name, D2D1_RECT_F pill, float down, float alpha) {
     const float cy = (pill.top + pill.bottom) * 0.5f + down;
@@ -257,9 +252,7 @@ inline float PillWidthFor(Ui& ui, const std::wstring& name) {
                       150.0f, 330.0f);
 }
 
-// Weather symbols
-//
-// Which weather glyph fits a condition. -1: none fits.
+// -1: no symbol fits.
 inline int SymbolFor(const IslandWeather::Look& in) {
     using IslandWeather::Scene;
     using Id = WeatherSymbols::Id;
@@ -311,7 +304,7 @@ inline int SymbolFor(const IslandWeather::Look& in) {
     return id(Id::Cloud);
 }
 
-// The outline of one layer. One with a band of y (lo, hi in the data's units, up) keeps only that part of it.
+// One layer. One with a band of y (lo, hi in the data's units, up) keeps only that part of it.
 inline Microsoft::WRL::ComPtr<ID2D1PathGeometry> BuildSymbolPath(ID2D1Factory* factory, const WeatherSymbols::Layer& layer) {
     const Microsoft::WRL::ComPtr<ID2D1PathGeometry> geo = BuildSvg(factory, ParseSvgPath(layer.d).cmds, 0.0f, 0.0f, 1.0f, 0.0f);
     if (!geo) return nullptr;
@@ -338,7 +331,7 @@ inline D2D1_SIZE_F SymbolSize(int which, float box) {
     const float k = box / 80.0f;
     return D2D1::SizeF((sym.x1 - sym.x0) * k, (sym.y1 - sym.y0) * k);
 }
-// Draws it in the middle of `box`. `tint`, if given, paints every layer that color. False when there is no such symbol.
+// `tint`, if given, paints every layer that color. False when there is no such symbol.
 inline bool SymbolById(Ui& ui, D2D1_RECT_F box, int which, float alpha = 1.0f, const D2D1_COLOR_F* tint = nullptr) {
     if (which < 0 || !ui.rt || !ui.factory) return false;
     constexpr int kCount = static_cast<int>(WeatherSymbols::Id::Count);
@@ -393,5 +386,5 @@ class Transformed {
     D2D1_MATRIX_3X2_F before_;
 };
 
-}  // namespace IslandUI
+}
 using IslandUI::Transformed;

@@ -1,7 +1,7 @@
 // The colors of a cover
 //
-// Pixels are counted in a grid of 16 steps of red, green and blue, the vivid ones for more. Among the three fullest cells,
-// the most vivid wins, so a large beige background doesn't beat a smaller bright figure.
+// Pixels are counted in a grid of 16 steps of red, green, and blue, the vivid ones for more. Among the three fullest
+// cells, the most vivid wins, so a large beige background doesn't beat a smaller bright figure.
 namespace CoverColorCells {
 
 struct Cell {
@@ -28,7 +28,7 @@ Grid Count(const BitmapPixels& pixels) {
     for (size_t i = 0; i + 3 < pixels.bgra.size(); i += 4) {
         const uint32_t b = pixels.bgra[i], g = pixels.bgra[i + 1], r = pixels.bgra[i + 2], a = pixels.bgra[i + 3];
         const uint32_t saturation = std::max({r, g, b}) - std::min({r, g, b}), brightness = (54 * r + 183 * g + 19 * b) / 256;
-        // Clear pixels, near black, near white and near gray ones say nothing.
+        // Clear, near black, near white, and near gray pixels don't count.
         if (a < 32 || brightness < 36 || brightness > 220 || saturation < 28) continue;
         const uint32_t weight = 1 + saturation / 32;
         grid[At(int(r / kSteps), int(g / kSteps), int(b / kSteps))].Add({weight, r * weight, g * weight, b * weight, saturation * weight});
@@ -45,7 +45,7 @@ Cell WithNeighbors(const Grid& grid, size_t index) {
     return sum;
 }
 
-}  // namespace CoverColorCells
+}
 
 // A cover without any, such as a black and white one, keeps the usual two.
 CoverColors SampleCoverColors(const BitmapPixels& pixels) {
@@ -62,7 +62,7 @@ CoverColors SampleCoverColors(const BitmapPixels& pixels) {
                                           [&](size_t a, size_t b) { return grid[a].Vividness() < grid[b].Vividness(); });
     const D2D1_COLOR_F first = WithNeighbors(grid, best).Average();
 
-    // The waveform runs to a second one: another of the three if it is clearly different, or a lighter shade.
+    // The second color is another of the three if it is clearly different, or a lighter shade.
     D2D1_COLOR_F second = {first.r + (1.0f - first.r) * 0.45f, first.g + (1.0f - first.g) * 0.45f, first.b + (1.0f - first.b) * 0.45f, 1.0f};
     for (size_t i : fullest) {
         const D2D1_COLOR_F c = grid[i].Average();

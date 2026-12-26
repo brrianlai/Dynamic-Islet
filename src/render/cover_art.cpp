@@ -4,11 +4,10 @@ class CoverArt {
     explicit CoverArt(Canvas& canvas) : canvas_(canvas) {}
 
     void StepAccent(const AppState& state) {
-        // The accent follows the album art (already contrast-corrected when the
-        // art was decoded), and falls back to a neutral cyan with nothing playing.
+        // From the cover (contrast-corrected when it was decoded), or a neutral cyan with nothing playing.
         const auto [targetAccent, targetAccent2] = state.media->art ? state.media->art->colors : CoverColors{};
 
-        // They ease over to the new cover's. The first ones are simply there, so nothing fades in from the default at the start.
+        // They ease over to the new cover's. The first ones don't fade in from the default.
         if (!accentKnown_) {
             currentAccent_ = targetAccent;
             currentAccent2_ = targetAccent2;
@@ -58,8 +57,8 @@ class CoverArt {
 
     // Album art
     //
-    // A new cover fades in on top of the old one and settles from 90% size on a soft spring (CoverStack says
-    // which are up). The app's icon stands in for a missing cover and arrives the same way.
+    // A new cover fades in on top of the old one and grows from 90% size (CoverStack says which are up). The app's icon
+    // stands in for a missing cover.
     struct CoverImage {
         struct Copy {
             ComPtr<ID2D1Bitmap> bitmap;
@@ -146,13 +145,11 @@ class CoverArt {
         if (ID2D1SolidColorBrush* accent = canvas_.AcquireBrush(Canvas::WithAlpha(currentAccent_, 0.24f * alpha))) fill(accent);
     }
 
-    // A song without a cover gets the app's icon.
     template <typename Fill>
     void DrawCoverPlaceholder(const Media::State& media, D2D1_RECT_F rect, float alpha, Fill&& fill) {
         FillCoverBacking(alpha, fill);
         if (media.sourceIcon) {
-            // The icon's visible part (store icons carry wide transparent margins)
-            // fills about 56% of the cover, at any size, so it reads in the compact pill too.
+            // The icon's visible part fills about 56% of the cover, at any size, so it reads in the compact pill too.
             const float half = std::min(rect.right - rect.left, rect.bottom - rect.top) * 0.28f;
             const float x = (rect.left + rect.right) * 0.5f, y = (rect.top + rect.bottom) * 0.5f;
             DrawBitmapPixels(*media.sourceIcon, D2D1::RectF(x - half, y - half, x + half, y + half), mediaSourceIconBitmap_,
@@ -170,8 +167,8 @@ class CoverArt {
         }
     }
 
-    // The playing app's icon, round, drawn over the cover. An app without one gets its letter on a disc. When the
-    // source changes, the old icon shrinks away as the new one springs up in its place.
+    // The playing app's icon, round, drawn over the cover, or its letter on a disc. When the source changes, the old
+    // icon shrinks away as the new one springs up.
     struct BadgeImage {
         PixelsRef pixels;
         std::wstring letter;
@@ -238,8 +235,7 @@ class CoverArt {
             canvas_.target_->DrawBitmap(cache.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
             return;
         }
-        // The square around the icon's visible pixels (cached per icon), so the
-        // icon, not its transparent margin, fills `rect`.
+        // The square around the icon's visible pixels, so the icon, not its transparent margin, fills `rect`.
         if (trimGeneration_ != pixels.generation) {
             trimGeneration_ = pixels.generation;
             UINT x0 = pixels.width, y0 = pixels.height, x1 = 0, y1 = 0;
@@ -260,14 +256,13 @@ class CoverArt {
     uint64_t trimGeneration_ = ~0ull;
     D2D1_RECT_F trimSrc_{};
 
-    // Draws a bitmap filling a rounded-rect badge, with a small inset.
+    // Fills a rounded-rect badge, with a small inset.
     void DrawRoundedBitmapPixels(const BitmapPixels& pixels, D2D1_RECT_F badge,
                                  float cornerRadius,
                                  ComPtr<ID2D1Bitmap>& cache, uint64_t& cachedGeneration,
                                  float opacity = 1.0f) {
         if (pixels.bgra.empty()) return;
 
-        // 2px inset so the icon has clean edges inside the badge.
         const float pad = 2.0f;
         D2D1_RECT_F iconRect = D2D1::RectF(badge.left + pad, badge.top + pad,
                                            badge.right - pad, badge.bottom - pad);
@@ -313,22 +308,21 @@ class CoverArt {
     std::unordered_map<uint64_t, BadgeImage> badgeImages_;
     Presence badgeSeen_;
     CoverStack covers_;
-    std::unordered_map<uint64_t, CoverImage> coverImages_;   // the covers in covers_, by generation
+    std::unordered_map<uint64_t, CoverImage> coverImages_;   // by generation
     ComPtr<ID2D1Bitmap> mediaSourceIconBitmap_;
     uint64_t mediaSourceIconGeneration_ = 0;
-    // The accent colors, on their way from the last cover's to this one's (StepAccent).
+    // On their way from the last cover's to this one's (StepAccent).
     D2D1_COLOR_F currentAccent_ = CoverColors{}.accent;
     D2D1_COLOR_F currentAccent2_ = CoverColors{}.accent2;
     bool         accentKnown_ = false;
     static constexpr float kArtPausedScale = 0.86f;
-    // Cover scale, 1 playing and kArtPausedScale paused. Stepped once a frame by the shared art pass, and read by
-    // the collapsed pill, the expand morph and the expanded card, so all three agree.
+    // 1 playing and kArtPausedScale paused. Stepped once a frame, and shared by the pill, the morph, and the player.
     Animated artPause_{1.0f};
-    // How dark the paused cover is drawn: stronger on the small collapsed cover (morph 0) than in the card (morph 1).
+    // How dark the paused cover is drawn: stronger on the small cover (morph 0) than in the player (morph 1).
     static float PausedArtDim(float scale, float morph) {
         const float paused = std::clamp((1.0f - scale) / (1.0f - kArtPausedScale), 0.0f, 1.0f);
         return paused * (0.45f + (0.32f - 0.45f) * morph);
     }
-    Animated     artBadgeAlpha_ = 1.0f; // source badge opacity on the expanded art
+    Animated     artBadgeAlpha_ = 1.0f; // on the expanded cover
     Canvas& canvas_;
 };

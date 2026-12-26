@@ -1,5 +1,5 @@
-// The island never takes the keyboard, except while one of its text fields is being typed in, or Tab goes through its
-// buttons: then its window becomes the active one, and hands the keyboard back to the app that had it afterward.
+// The island only takes the keyboard while one of its text fields is typed in, or Tab goes through its buttons. Its
+// window then becomes the active one, and hands the keyboard back afterward.
 namespace IslandKeys {
 Drawn<bool> active{false};
 HWND previous = nullptr;
@@ -21,7 +21,7 @@ void Take() {
     if (active) previous = front;
     else Wh_Log(L"Windows kept the keyboard with another window");
 }
-// The user went to another window by themself: nothing to hand back.
+// The user went to another window: nothing to hand back.
 void Lost() {
     active = false;
     previous = nullptr;
@@ -41,4 +41,4 @@ void Release() {
     HWND back = std::exchange(previous, nullptr);
     if (back && IsWindow(back) && GetForegroundWindow() == g_hwnd) SetForegroundWindow(back);
 }
-}  // namespace IslandKeys
+}

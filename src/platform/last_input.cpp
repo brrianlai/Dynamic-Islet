@@ -1,5 +1,3 @@
-// When a key or the mouse was last used.
-
 // @testing
 std::optional<DWORD> g_pretendInput;   // whoever runs the tests may be typing. Window thread
 // As if nobody had been there for some time, which goes on from there (the test menu). It ends with the next key or move of the

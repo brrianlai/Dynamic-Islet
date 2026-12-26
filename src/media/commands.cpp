@@ -5,8 +5,8 @@ namespace Media {
 
 SessionManager g_mediaCmdManager{nullptr};   // the queue's own
 
-// Resolves the SMTC session matching the island's current media source, falling
-// back to what Windows reports as the current session, if that is a player. On g_playerWork only.
+// The session of the island's media source, or else the one Windows calls current, if that is a player. On g_playerWork
+// only.
 Task<Session> ResolveMediaSession() {
     for (const bool again : {false, true}) {
         if (!g_mediaCmdManager) g_mediaCmdManager = co_await Answered(SessionManager::RequestAsync());
@@ -25,9 +25,8 @@ Task<Session> ResolveMediaSession() {
     co_return nullptr;
 }
 
-// Asks the player for something: `command` gets its session and returns a Task<>. Through the player's own media session
-// only: with none there is nothing to control, so nothing is sent, no simulated media keys either. `lookAfter`: the media
-// task looks at once what came of it, also when it failed.
+// `command` gets the player's session and returns a Task<>. Without a session, nothing is sent, and no media keys are
+// simulated. `lookAfter`: the media task looks at once what came of it, also when it failed.
 template <class Command>
 void AskPlayer(Command command, bool lookAfter = false) {
     g_playerWork.Post([command, lookAfter]() -> Task<> {
@@ -36,7 +35,6 @@ void AskPlayer(Command command, bool lookAfter = false) {
     });
 }
 
-// The effects of a click or a seek (events.cpp).
 void MovePlayer(int64_t position) {
     AskPlayer([position](Session session) -> Task<> { co_await Answered(session.TryChangePlaybackPositionAsync(position)); });
 }
@@ -62,7 +60,7 @@ void PausePlayer() {
 
 // Window thread. Shows the new position at once.
 void SeekTicks(int64_t position) { Send(Seeked{position, static_cast<int64_t>(GetTickCount64())}); }
-// A click on one of the player's buttons. For a browser video, the outer two jump back or forward 10 seconds instead.
+// For a browser video, the outer two jump back or forward 10 seconds instead.
 void Press(Button button) {
     const auto state = CurrentState();
     const State& media = *state->media;
@@ -73,7 +71,7 @@ void Press(Button button) {
     Send(Pressed{button});
 }
 
-// Opens the window the media plays in, minimized or not. It only ever brings up a player that is already running.
+// Brings up the window the media plays in. It never starts a player.
 void OpenRelevantApp() {
     const auto state = CurrentState();
     const State& media = *state->media;
@@ -84,4 +82,4 @@ void OpenRelevantApp() {
     SetForegroundWindow(target);
 }
 
-}  // namespace Media
+}

@@ -1,9 +1,8 @@
-// The soft light over the button that the keys are on, and how far it reaches past that. White: orange already says that
-// something is picked.
+// The light over the button that the keys are on. White: orange already means that something is picked.
 namespace KeyLight { constexpr float kReach = 4.0f, kStrength = 0.26f; }
 
-// What everything on the island is drawn with: brushes, layers and shapes that are kept between frames, the island's own
-// surface, and the click areas.
+// What everything on the island is drawn with: brushes, layers, and shapes that are kept between frames, the island's
+// own surface, and the click areas.
 class Canvas : public GpuSurface, public Fonts {
    public:
     // The tabs are laid out on a card of 380 by 184. While one of these is alive, that card fills `rect`.
@@ -67,14 +66,14 @@ class Canvas : public GpuSurface, public Fonts {
         return h;
     }
 
-    // Call once per frame, right after BeginDraw().
+    // Once per frame, right after BeginDraw().
     void BeginFrameResources() {
         brushPoolUsed_ = 0;
         layerPoolUsed_ = 0;
     }
 
-    // Returns a brush that is unique for the rest of this frame. Color and opacity are
-    // reset, so a previous user's SetOpacity() can never leak into the next one.
+    // A brush that is unique for the rest of this frame. Color and opacity are reset, so a previous SetOpacity() can't
+    // leak.
     ID2D1SolidColorBrush* AcquireBrush(const D2D1_COLOR_F& color) {
         if (brushPoolUsed_ >= brushPool_.size()) {
             ComPtr<ID2D1SolidColorBrush> b;
@@ -89,8 +88,7 @@ class Canvas : public GpuSurface, public Fonts {
         return brush;
     }
 
-    // Same idea for layers. Each Acquire is distinct within a frame, so nested
-    // PushLayer calls are safe, and the layer's backing store is kept between frames.
+    // The same for layers. Each Acquire is distinct within a frame, so nested PushLayer calls are safe.
     ID2D1Layer* AcquireLayer() {
         if (layerPoolUsed_ >= layerPool_.size()) {
             ComPtr<ID2D1Layer> l;
@@ -102,7 +100,7 @@ class Canvas : public GpuSurface, public Fonts {
         return layerPool_[layerPoolUsed_++].Get();
     }
 
-    // The collection + brush are rebuilt only when the stops change; start/end move per call.
+    // Rebuilt only when the stops change; start/end move per call.
     ID2D1LinearGradientBrush* UseLinearGradient(LinearGradientSlot& slot,
                                                 const D2D1_GRADIENT_STOP* stops, UINT32 count,
                                                 D2D1_POINT_2F start, D2D1_POINT_2F end) {
@@ -127,8 +125,7 @@ class Canvas : public GpuSurface, public Fonts {
         return slot.brush.Get();
     }
 
-    // Island geometry, cached by rect + radius. Returns a ref-counted
-    // pointer, so a caller holding it is safe even if the entry is evicted meanwhile.
+    // Cached by rect + radius. Ref-counted, so a caller holding it is safe even if the entry is evicted meanwhile.
     ComPtr<ID2D1Geometry> GetShapeGeometry(D2D1_RECT_F rect, float radius) {
         const ShapeKey key{rect.left, rect.top, rect.right, rect.bottom, radius};
         ShapeEntry* victim = &shapeCache_[0];
@@ -182,7 +179,6 @@ class Canvas : public GpuSurface, public Fonts {
         sink->AddBezier(D2D1::BezierSegment(p[7], p[8], p[9]));
     }
 
-    // The island silhouette with continuous corners.
     ComPtr<ID2D1PathGeometry> CreateContinuousShape(D2D1_RECT_F rect, float radius) {
         ComPtr<ID2D1PathGeometry> geom;
         if (!d2dFactory_ || FAILED(d2dFactory_->CreatePathGeometry(&geom))) return nullptr;
@@ -211,10 +207,8 @@ class Canvas : public GpuSurface, public Fonts {
         }
     }
 
-    // The island is a plain black surface.
     void DrawPillSurface(D2D1_RECT_F rect, float radius, const Settings& settings) {
-        // Ambient shadow: one soft gaussian falloff a little below the
-        // island, following its corners and animating with it.
+        // One soft shadow a little below the island.
         if (rect.right - rect.left > 4.0f && rect.bottom - rect.top > 4.0f) {
             shadow_.Draw(target_.Get(), rect, radius, std::min(SizeScale(settings), 1.5f));
         }
@@ -224,9 +218,8 @@ class Canvas : public GpuSurface, public Fonts {
         }
     }
 
-    // What IslandUI draws with.
     IslandUI::Ui islandUi_;
-    // The same at the island's own scale, for a view that isn't handed the settings.
+    // At the island's own scale, for a view that isn't handed the settings.
     IslandUI::Ui& Kit() {
         islandUi_.rt = target_.Get();
         islandUi_.factory = d2dFactory_.Get();
@@ -249,7 +242,7 @@ class Canvas : public GpuSurface, public Fonts {
         islandUi_.factory = d2dFactory_.Get();
         return islandUi_.Round();
     }
-    // Part of a circle, clockwise from `from`. Both in turns: 0 is at the top, and a `length` of 1 is all of it.
+    // Clockwise from `from`. Both in turns: 0 is at the top, and a `length` of 1 is all of it.
     void DrawArc(D2D1_POINT_2F c, float r, float stroke, float from, float length, D2D1_COLOR_F color) {
         if (length <= 0.004f) return;
         ID2D1SolidColorBrush* brush = AcquireBrush(color);
@@ -276,7 +269,7 @@ class Canvas : public GpuSurface, public Fonts {
         if (ID2D1SolidColorBrush* b = AcquireBrush(color)) target_->FillEllipse(D2D1::Ellipse(c, radius, radius), b);
     }
 
-    // Hit regions recorded while this frame draws, published once it is presented.
+    // Recorded while this frame draws, published once it is presented.
     std::vector<HitRegion> frameHits_;
     float frameScrubL_ = 0.0f, frameScrubR_ = 0.0f;
     bool frameScrubValid_ = false;
@@ -287,11 +280,11 @@ class Canvas : public GpuSurface, public Fonts {
         target_->GetTransform(&m);
         return D2D1::Point2F(x * m._11 + y * m._21 + m._31, x * m._12 + y * m._22 + m._32);
     }
-    // A page that may give way to another, as it is in this frame. What is drawn on it moves and fades with it by itself; the light of the
-    // keys is drawn after all of them, and goes by this. 0 is what is on none.
+    // A page that may give way to another, as it is in this frame. The keyboard light is drawn after all pages, and
+    // moves and fades by this. 0: on no page.
     struct Page { int id = 0; D2D1::Matrix3x2F place = D2D1::Matrix3x2F::Identity(); float alpha = 1.0f; };
     std::vector<Page> framePages_{1};
-    int page_ = 0;   // the one that is being drawn
+    int page_ = 0;
     const Page* PageOf(int id) const {
         const auto page = std::ranges::find(framePages_, id, &Page::id);
         return page == framePages_.end() ? nullptr : &*page;
@@ -315,12 +308,12 @@ class Canvas : public GpuSurface, public Fonts {
         Canvas& canvas_;
         int outer_;
     };
-    // The shape of a button, for the light that the keys put on it. Without one: a circle in a square area, which has some room around the button,
-    // and else the area with round corners.
+    // The shape of a button, for the keyboard light. Without one: a circle in a square area, else the area with round
+    // corners.
     struct Outline { D2D1_RECT_F box; float radius; int page = 0; };   // `page`: as in HitRegion
     static Outline Round(D2D1_POINT_2F c, float r) { return {D2D1::RectF(c.x - r, c.y - r, c.x + r, c.y + r), r}; }
     static Outline Pill(const Box& box) { return {box, std::min(box.W(), box.H()) * 0.5f}; }
-    // For what fills all the room it has, like a card: the light covers that and no more.
+    // For what fills all of its area, like a card.
     static Outline Whole(const Box& box, float r) { return {box.Inset(KeyLight::kReach, KeyLight::kReach), std::max(0.0f, r - KeyLight::kReach)}; }
     Outline InClient(const Outline& o) const {
         const D2D1_POINT_2F from = ToClient(o.box.left, o.box.top), to = ToClient(o.box.right, o.box.bottom);
@@ -368,18 +361,14 @@ class Canvas : public GpuSurface, public Fonts {
         g_store.hits.scrubValid = frameScrubValid_;
     }
 
-    // Corner radius for the island mask in *content* space: the coordinate
-    // system DrawMusicIsland and DrawIdleDashboard are handed, which DrawPill scales
-    // by the scale afterward, so these radii must not be.
+    // In *content* space: DrawPill scales it afterward, so this must not be scaled.
     static constexpr float kMaxRadius = 44.0f;
     float ContentIslandRadius(float contentHeight) const {
         return std::min(contentHeight * 0.5f, kMaxRadius);
     }
 
-    // Clips content to the island. The shape mask (an offscreen layer) is only
-    // needed while the island resizes, a tab slides, or the content fades; at rest
-    // the content sits inside the shape and a plain rectangle clip is enough.
-    // Returns true if a layer was pushed.
+    // Clips content to the island. The shape mask (an offscreen layer) is only needed while the island resizes, a tab
+    // slides, or the content fades; at rest a plain rectangle is enough. Returns true if a layer was pushed.
     bool PushContentClip(D2D1_RECT_F rect, ID2D1Geometry* mask, float alpha, ID2D1Layer* layer) {
         if (alpha < 0.999f || islandResizing_ || tabAnimating_) {
             target_->PushLayer(D2D1::LayerParameters(rect, mask, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
@@ -396,7 +385,7 @@ class Canvas : public GpuSurface, public Fonts {
         else target_->PopAxisAlignedClip();
     }
 
-    bool islandResizing_ = true;    // this frame: size or hover-grow still moving
+    bool islandResizing_ = true;    // in this frame: size or hover-grow still moving
     bool         tabAnimating_ = false;
     // Cached resources
     std::vector<ComPtr<ID2D1SolidColorBrush>> brushPool_;

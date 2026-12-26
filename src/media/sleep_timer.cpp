@@ -1,15 +1,14 @@
 // Sleep timer
 //
-// Pauses the music after a set time, or when the current song ends. Set from the
-// right-click menu; checked by the loop (same thread as the menu), also while the island is hidden.
+// Pauses the music after a set time, or when the current song ends. Checked by the loop (same thread as the menu), also
+// while the island is hidden.
 namespace Media {
 
 double g_sleepAt = 0.0;             // NowSeconds() to pause at; 0 = off
 
-// Pauses a moment before the song that is playing ends, so nothing of the next one is heard. If it was skipped, it is about the
-// one that plays then. Should the next song begin all the same (the player fades one into the other, or doesn't say how far it
-// is) it pauses that. Without music for a while, it is off, so that it never meets a song that is started later. Plain logic
-// (tests/tools_test.cpp).
+// Pauses a moment before the current song ends, so nothing of the next one is heard. A skip moves it to the song that
+// plays then. If the next song begins all the same, it pauses that. Without music for a while, it is off, so that it
+// never stops a song that is started later. Plain logic (tests/tools_test.cpp).
 class SongEnd {
    public:
     void Set(const State& media, int64_t tick) {
@@ -57,10 +56,10 @@ class SongEnd {
 
    private:
     static constexpr int64_t kMomentMs = 5000;   // how long nothing may play between two songs, and a skip counts
-    static constexpr double kEarly = 0.8;   // seconds, like the others
+    static constexpr double kEarly = 0.8;   // seconds
     static constexpr double kAtEnd = 3.0, kFading = 15.0;
     static double LeftOf(const State& media, int64_t tick) {
-        if (media.endTicks <= 0) return 0.0;   // it doesn't say: any end will do
+        if (media.endTicks <= 0) return 0.0;   // no length given: any end will do
         return SecondsOf(media.endTicks - media.positionTicks) / media.rate - (media.playing.reported ? static_cast<double>(tick - media.lastUpdatedTicks) / 1000.0 : 0.0);
     }
     // Of the song as it was last seen.
@@ -124,7 +123,6 @@ double SecondsToSleep(const State& media, double now) {
                      g_sleepPause.NextLook(now)});
 }
 
-// Fires the timer when it's due.
 void CheckSleepTimer(const State& media, double now) {
     if (g_sleepPause.Step(media, now)) PausePlayer();
     if (g_sleepAt > 0.0 && now >= g_sleepAt) {
@@ -134,4 +132,4 @@ void CheckSleepTimer(const State& media, double now) {
     if (g_songEnd.Step(media, static_cast<int64_t>(GetTickCount64()))) PauseForSleepTimer();
 }
 
-}  // namespace Media
+}

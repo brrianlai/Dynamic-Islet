@@ -1,11 +1,11 @@
-// The timer: its page, and its card among the others.
+// The timer: its page, and its card.
 namespace Tools {
 
 class TimerPage : ToolPart {
    public:
     using ToolPart::ToolPart;
 
-    // The timer: what is left, or the length it starts with. A click beside the button opens it.
+    // What is left, or the length it starts with. A click beside the button opens it.
     void DrawTimerCard(const State& tools, IslandUI::Ui& ui, const Box& card, bool live) {
         const TimerState& t = tools.timer;
         const bool on = kit_.LiveTimer(tools), paused = t.phase == TimerState::Phase::Paused;
@@ -21,7 +21,6 @@ class TimerPage : ToolPart {
         const TimerDial& dial = g_ui.dial;
         const auto tnow = ToolClock::now();
         const bool idle = t.phase == TimerState::Phase::Idle, paused = t.phase == TimerState::Phase::Paused;
-        // A long name gets what the note at the right leaves.
         const float note = idle ? 0.0f : IslandUI::WidthOf(ui, timerNote_, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM);
         kit_.BackButton(ui, t.message.empty() ? L"Timer" : t.message.c_str(), live, 0, note + 12.0f);
         const float going = kit_.Mix(kMixTimer, !idle), dim = kit_.Mix(kMixPaused, paused);
@@ -30,7 +29,7 @@ class TimerPage : ToolPart {
             ? ToolMs(std::llround(std::clamp(std::round(dial.minutes), 1.0f, dial.Most())) * 60000)
             : t.Remaining(tnow);
 
-        // The time. It goes along with the ruler, minute by minute, until that comes to rest. Before it starts, a click on it is
+        // The time follows the ruler, minute by minute, until that comes to rest. Before it starts, a click on it is
         // for typing a length.
         const bool dragged = dial.held && dial.dragged;
         const float length = static_cast<float>(remaining.count()) / 60000.0f, at = StepDial(length);
@@ -41,7 +40,6 @@ class TimerPage : ToolPart {
         kit_.BigTime(ui, text, SystemColor::A(IslandUI::Mix(IslandUI::White(0.92f + 0.08f * over), SystemColor::kOrange, going), 1.0f - 0.35f * dim));
         if (live && idle) core_.AddHit(HitKind::Tool, ToolHit::kCustom, Box{kPage.left - 4.0f, kTimeY - 22.0f, kPage.left + 128.0f, kTimeY + 22.0f});
 
-        // At the right, when it ends.
         if (going > 0.01f) {
             if (!idle) {
                 timerNote_ = L"Paused";
@@ -52,7 +50,7 @@ class TimerPage : ToolPart {
                 }
             }
             const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, going);
-            // Another time is put in place at once; only "Paused" and the time fade into each other.
+            // Another time replaces the old one at once; only "Paused" and the time fade into each other.
             if (std::wstring& there = kit_.swaps_[kSwapNote].text; there.starts_with(L"Ends") && timerNote_.starts_with(L"Ends")) there = timerNote_;
             kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink);
         }
@@ -78,8 +76,8 @@ class TimerPage : ToolPart {
 
         DrawDial(ui, at, 1.0f - 0.45f * dim, live);
 
-        // Lengths to pick from and one to type, which is lit for any that isn't among the others. While it runs, ways to give
-        // it more time. The one row drops out of the way, and the other rises into its place.
+        // Lengths to pick from and one to type, which is lit for any that isn't among the others. While it runs, ways
+        // to give it more time instead.
         if (idle) length_ = remaining;   // on its way out the row stays as it was
         const float way = std::clamp(row_.To(idle ? 0.0f : 1.0f, Springs::kSlide.response), 0.0f, 1.0f), drop = Shift(16.0f);
         DrawFaded(core_, 1.0f - SmoothStep01(way / 0.42f), 0.0f, [&] { DrawLengths(ui, length_, live && idle); }, drop * way);
@@ -112,8 +110,8 @@ class TimerPage : ToolPart {
         }
     }
 
-    // What the time says with minute `at` under the line, until the ruler has come to `remaining`. The ruler gives a little at its
-    // ends and comes back, but there are no such minutes.
+    // What the time says with minute `at` under the line, until the ruler has come to `remaining`. The ruler gives a
+    // little at its ends, but there are no such minutes.
     static ToolMs OnItsWay(ToolMs remaining, float at, float end) {
         const float length = static_cast<float>(remaining.count()) / 60000.0f;
         return std::clamp(remaining + ToolMs(std::llround(at - length) * 60000), std::min(remaining, ToolMs(60000)), std::max(remaining, ToolMs(std::llround(end) * 60000)));
@@ -132,7 +130,7 @@ class TimerPage : ToolPart {
         end_ = dragged || std::fabs(at - minutes) < 0.1f ? end : std::max(end_, end);
         return at;
     }
-    // The ticks up to the line in the middle are orange. The ruler fades out at both ends.
+    // The ticks up to the line are orange. The ruler fades out at both ends.
     void DrawDial(IslandUI::Ui& ui, float at, float strong, bool live) {
         const TimerDial& dial = g_ui.dial;
         const float start = TimerDial::Start(at);
@@ -144,7 +142,7 @@ class TimerPage : ToolPart {
             const float x = ruler.left + (static_cast<float>(m) - start) * px;
             const float a = strong * SmoothStep01(std::min(x - ruler.left, ruler.right - x) / 40.0f);
             const bool five = m % 5 == 0;
-            // Square ends: on a line this thin round ones fall on one side of a pixel, and it seems to lean.
+            // Square ends: on a line this thin, round ones fall on one side of a pixel, and it seems to lean.
             core_.FillRound(Box{x - 0.75f, ruler.bottom - (five ? 12.0f : 8.0f), x + 0.75f, ruler.bottom}, 0.0f,
                      static_cast<float>(m) <= at + 0.01f ? SystemColor::A(SystemColor::kOrange, a) : IslandUI::White((five ? 0.45f : 0.22f) * (1.0f + 0.35f * over) * a));
             if (five) {
@@ -152,7 +150,7 @@ class TimerPage : ToolPart {
                            SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
             }
         }
-        // The line, with a little black around it to keep it clear of the ticks.
+        // A little black around the line keeps it clear of the ticks.
         core_.target_->FillRectangle(Box{needle - 4.5f, ruler.top - 1.0f, needle + 4.5f, ruler.bottom + 1.0f}, core_.AcquireBrush(IslandUI::Black(1.0f)));
         kit_.FillPill(Box{needle - 1.5f, ruler.top - 2.0f, needle + 1.5f, ruler.bottom + 2.0f}, IslandUI::White(0.45f + 0.55f * strong));
         if (live) core_.AddHit(HitKind::Tool, ToolHit::kDial, Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 5.0f},
@@ -160,13 +158,13 @@ class TimerPage : ToolPart {
     }
 
    private:
-    Animated ring_ = 1.0f;   // how full the timer's ring is drawn
+    Animated ring_ = 1.0f;   // as drawn
     std::wstring timerNote_;   // kept while it fades out
-    Animated picked_;   // where the orange behind the lengths is, in lengths
-    SliderGlide dial_;   // the ruler glides to where it was sent
+    Animated picked_;   // where the orange is, in lengths
+    SliderGlide dial_;
     float end_ = TimerDial::kMost;   // its last minute
     ToolMs length_{0};   // as the row of lengths shows it
     Animated row_;       // 0 the lengths .. 1 the ways to give it more time
 };
 
-}  // namespace Tools
+}

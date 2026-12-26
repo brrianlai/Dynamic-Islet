@@ -1,11 +1,6 @@
-// Settings reader
-//
 // What ReadSettingValues (made from mod/settings.yaml by build/settings.py) is written with.
 std::wstring GetStringSettingCopy(PCWSTR name) {
-    PCWSTR value = Wh_GetStringSetting(name);
-    std::wstring result = value ? value : L"";
-    Wh_FreeStringSetting(value);
-    return result;
+    return WindhawkUtils::StringSetting::make(name).get();
 }
 struct WindhawkSettings {
     std::wstring Text(PCWSTR name) const { return GetStringSettingCopy(name); }
@@ -23,7 +18,6 @@ T Word(const std::wstring& value, SettingWords<T> words, T fallback) {
     }
     return fallback;
 }
-// Whether the chosen option is one of these.
 bool OneOf(const std::wstring& value, std::initializer_list<const wchar_t*> words, const wchar_t* fallback) {
     const std::wstring chosen = value.empty() ? fallback : value;
     return std::ranges::any_of(words, [&](const wchar_t* word) { return EqualsNoCase(chosen, word); });

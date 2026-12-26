@@ -1,8 +1,7 @@
 // System view
 //
-// All of it at once: a name, how busy it is, a line about it and a bar for each. Or one of them, with a large figure and a
-// graph of the last minute. A bar unfolds into its graph as it opens, and from one to the next the graph bends and the figure counts.
-// A battery changes too slowly for a graph: its bar only gets larger.
+// All of it at once, with a bar for each, or one of them, with a large figure and a graph of the last minute. A bar
+// unfolds into its graph as it opens. A battery changes too slowly for a graph: its bar only gets larger.
 namespace System {
 
 
@@ -18,7 +17,7 @@ class View {
 
         const std::array<Stat, kStats> stats = Describe(st);
         const int count = StatCount(st);
-        // The first numbers fade in over the dashes that were there, while the bars grow.
+        // The first numbers fade in over dashes, while the bars grow.
         const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, Fades::kLight.sec);
         const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}) : stats;
         const bool here = seen_.Here();
@@ -27,7 +26,7 @@ class View {
         const float mix = MixAt(now);
         if (mix < 1.0f) KeepAnimating();
 
-        // The page with all of them. The one that is open leaves it and grows, unless nothing is to move.
+        // All of them. The one that is open leaves this page and grows.
         const float all = 1.0f - SmoothStep01(open * 3.5f);
         const bool grows = open > 0.0f && !ReduceMotion();
         if (all > 0.0f) IslandUI::Text(ui, L"System", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, TitleBox(count), IslandUI::White(all));
@@ -37,7 +36,7 @@ class View {
             const Box cell = CellOf(i, count);
             const float hover = PointerMotion::Hover(hover_[kCells + i], g_store.pointer.Hovered(HitKind::Stat) == kCells + i);
             const float press = PointerMotion::Press(press_[kCells + i], g_store.pointer.Pressed(HitKind::Stat) == kCells + i);
-            // Its light grows along with the one that opens, and fades on the way.
+            // Its light grows along with it, and fades on the way.
             if (const float light = hover * (1.0f - SmoothStep01(open * 2.0f)); grows && i == stat_ - 1 && light > 0.003f) {
                 core_.FillRound(Between(cell.Inset(-8.0f, -3.0f), Box{14.0f, 56.0f, 366.0f, 170.0f}, open), 12.0f, IslandUI::White(Fill::kCard * light));
             }
@@ -49,7 +48,6 @@ class View {
             DrawOne(ui, st, stats, count, open, mix, now);
         }
 
-        // The way back, on the page of one.
         const float hoverBack = PointerMotion::Hover(hover_[kBack], g_store.pointer.Hovered(HitKind::Stat) == kBack);
         const float pressBack = PointerMotion::Press(press_[kBack], g_store.pointer.Pressed(HitKind::Stat) == kBack);
         const D2D1_POINT_2F arrow{kLeft + 4.5f, 36.0f};
@@ -59,7 +57,6 @@ class View {
         }
         if (tab_ > 0) core_.AddHit(HitKind::Stat, kBack, D2D1::RectF(arrow.x - 16.0f, 20.0f, TitleBox(count).right, 52.0f), 0, RenderCore::Round(arrow, 13.0f));
 
-        // The switch.
         selected_.To(static_cast<float>(tab_), Springs::kPick);
         const D2D1_RECT_F sw = FigureUI::DrawSwitch(ui, kRight, 36.0f, count + 1, selected_,
             [&](int i) { return PointerMotion::Hover(hover_[i], g_store.pointer.Hovered(HitKind::Stat) == i); },
@@ -171,20 +168,20 @@ class View {
         return six ? Cell(row, 3, 1, i % 3, 18.0f) : i < 2 ? Cell(row, 2, 1, i, 18.0f) : Cell(row, 3, 1, i - 2, 18.0f);
     }
     static Box TitleBox(int count) { return {kLeft, 26.0f, kRight - FigureUI::SwitchSegment(count + 1) * static_cast<float>(count + 1) - 10.0f, 46.0f}; }
-    // Its lines and bar, from the top of the cell.
+    // From the top of the cell.
     static constexpr float kNameAt = 8.0f, kValueAt = 28.0f, kBarAt = 42.0f;
 
     void Bar(const Box& bar, const D2D1_COLOR_F& color, float level, float alpha, float hover = 0.0f) {
         core_.FillRound(bar, bar.H() * 0.5f, IslandUI::White((Fill::kButton + Fill::kHover * hover) * alpha));
         if (level > 0.004f) core_.FillRound(bar.Left(FigureUI::Unfolding::BarEnd(bar.W(), level)), bar.H() * 0.5f, SystemColor::A(color, alpha));
     }
-    // The same, but its fill stays a rounded box at a low charge, cut off by the end of the bar.
+    // At a low charge, its fill stays a rounded box, cut off by the end of the bar.
     void Level(const Box& bar, const D2D1_COLOR_F& color, float level, float alpha) {
         const float round = std::min(bar.H() * 0.5f, 10.0f);
         core_.FillRound(bar, round, IslandUI::White(Fill::kButton * alpha));
         if (level > 0.004f) core_.FillRound(bar.Left(std::max(2.0f * std::min(round, 5.0f), bar.W() * level)), std::min(round, std::max(5.0f, bar.W() * level * 0.5f)), SystemColor::A(color, alpha));
     }
-    // The line beside the value ends at the right of the cell. How large it is, so that it fits, and the room it has.
+    // The line beside the value ends at the right of the cell. Its size, so that it fits, and its room.
     struct AsideSize { float px, room; };
     static AsideSize AsideOf(IslandUI::Ui& ui, const Stat& s, const Box& cell) {
         const float room = cell.W() - IslandUI::WidthOf(ui, s.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) - 4.0f;
@@ -218,7 +215,7 @@ class View {
         Bar({cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar}, s.color, level, alpha, hover);
     }
 
-    // What was picked changed. From all of them, one grows, and from one to another they change places.
+    // From all of them, one grows, and from one to another they change places.
     void Choose(int tab, bool here, double now) {
         if (tab == tab_) return;
         if (tab > 0 && stat_ != tab) {
@@ -258,7 +255,7 @@ class View {
 
     FigureUI::UnitPlace unitAt_;
     FigureUI::Decimals decimals_;
-    std::wstring figure_, figureFrom_;  // as it was drawn last, and when it changed
+    std::wstring figure_, figureFrom_;  // as drawn last, and when it changed
 
    private:
     // One of them opening from its place among the others, or taking over from another. All of it from 0 to 1.
@@ -282,7 +279,7 @@ class View {
         Box cell;                // where it comes from and goes back to
         float fill = 0.0f;       // of the bar there
     };
-    // Text of a size of its own, drawn smaller about the left end of its middle line.
+    // Drawn smaller about the left end of its middle line.
     template <class Draw>
     void At(D2D1_POINT_2F spot, float scale, const Draw& draw) {
         const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
@@ -306,8 +303,8 @@ class View {
         DrawOpenGraph(ui, st, o, count, now);
     }
 
-    // The font has a cut of its own for small text, with wider gaps, so scaling alone would jump as it lands. Both cuts are
-    // drawn to one width on the way, and the one gives way to the other.
+    // The font has a cut of its own for small text, so scaling alone would jump as it lands. Both cuts are drawn to one
+    // width on the way, and cross-fade.
     void DrawName(IslandUI::Ui& ui, const Opening& o, float room) {
         constexpr float kSmallPx = 11.5f, kLargePx = 15.0f;
         const float px = std::lerp(kSmallPx, kLargePx, o.grown);
@@ -328,7 +325,7 @@ class View {
         name(o.s, o.arriving);
     }
 
-    // The figure, and what goes with it: the sign and the unit. Returns where that ends.
+    // The figure, its sign, and its unit. Returns where that ends.
     float DrawFigure(IslandUI::Ui& ui, const Opening& o) {
         const std::wstring& goal = o.s.large;
         const auto signOf = [](const std::wstring& text) { return text.substr(FigureUI::NumberEnd(text)); };
@@ -336,7 +333,7 @@ class View {
         const std::wstring last = goal.substr(0, FigureUI::NumberEnd(goal)), sign = signOf(goal);
         const bool longer = o.old && width(last) > width(figureFrom_.substr(0, FigureUI::NumberEnd(figureFrom_))) + 1.0f;
         const auto movedAt = [&](float mix) { return FigureUI::Change::MovedAt(FigureUI::WaitsForUnit(mix, longer, FigureUI::Change::kSec)); };
-        std::wstring counted;   // the figure on its way, if it counts
+        std::wstring counted;   // on its way, if it counts
         if (o.old && !o.still) counted = FigureUI::Counted(figureFrom_, goal, movedAt(o.mix));
         else if (!o.old && o.grown < 1.0f && o.s.value != goal) counted = FigureUI::Counted(o.s.value, goal, o.grown);
         // Decimals that only one of the two has come and go on their own.
@@ -393,8 +390,8 @@ class View {
         return end;
     }
 
-    // At the right, on the line of the figure and above it. It comes from beside the small value and grows on the way. What
-    // it says there and here can differ; then the one is gone before the other comes, or they would show through each other.
+    // At the right, on the line of the figure and above it. It grows from beside the small value. If the words differ,
+    // the old ones go before the new ones come.
     void DrawNote(IslandUI::Ui& ui, const Opening& o, const Stat& of, bool plugged, float unitEnd, float alpha) {
         constexpr float kPx = 13.0f;
         if (alpha <= 0.003f) return;
@@ -435,7 +432,7 @@ class View {
         core_.glyphs_.DrawBattery({-length - 14.0f, line.Center().y - (above ? 18.0f : 0.0f)}, 19.0f, of.level, plugged, SystemColor::A(of.color, late));
     }
 
-    // The graph, between two lines. It unfolds from the bar. The battery has a large bar instead.
+    // It unfolds from the bar. The battery has a large bar instead.
     void DrawOpenGraph(IslandUI::Ui& ui, const Readings& st, const Opening& o, int count, double now) {
         const auto isLevel = [](const Stat& of) { return !of.state.empty(); };
         const float level = isLevel(o.s) ? o.arriving : o.old && isLevel(*o.old) ? o.leaving : 0.0f;
@@ -461,22 +458,22 @@ class View {
     }
 
     Presence seen_;
-    int tab_ = 0;                       // what is on: 0 all of them
+    int tab_ = 0;                       // 0 all of them
     int stat_ = 1;                      // the one that is open or was last
     FigureUI::Handover turn_;           // from the one it took over from
     double swapAt_ = -10.0;
     float drawnFor_ = 0.0f, frame_ = 0.0f;     // how long the last frame was, and what it was when another one was picked on the way
-    Box cell_{}, cellFrom_{};           // where the open one grew from, as it was drawn last and when another one was picked
+    Box cell_{}, cellFrom_{};           // where the open one grew from, as drawn last and when another one was picked
     float level_ = 0.0f, fillFrom_ = 0.0f;   // of the bar there
     Animated open_, selected_, netTop_, loaded_;
     bool unitTurns_ = false;   // another one was picked, with a figure and unit of its own
     Animated hover_[kBack + 1], press_[kBack + 1];
-    Animated fill_[kStats];             // carried on from where they were, so the bars slide to their new places as the tab opens
-    // The same one frame earlier: how fast they were going.
+    Animated fill_[kStats];             // carried on from where they were, so the bars slide to their new places
+    // One frame earlier: how fast they were going.
     Box cellLast_{}, cellBefore_{};
     float levelLast_ = 0.0f, fillBefore_ = 0.0f;
     FigureUI::GraphShape graphLast_, graphBefore_;
     FigureUI::GraphShape graph_, graphFrom_;
 };
 
-}  // namespace System
+}

@@ -1,8 +1,6 @@
-// The System tab.
 namespace System {
 
-// The first numbers take a moment. Whether there is a battery is known before that, so its place is there from the start and
-// the others needn't move over.
+// Whether there is a battery is known before the first numbers, so its place is there from the start.
 std::optional<Readings> BeforeTheFirst(const AppState& state) {
     if (state.system->valid || state.system->battery >= 0 || state.alerts->battery.percent < 0) return {};
     Readings waiting = *state.system;
@@ -27,4 +25,4 @@ const struct SystemTab : TabProvider {
     }
 } g_systemTab;
 
-}  // namespace System
+}

@@ -1,5 +1,3 @@
-// Programs and their windows.
-
 DWORD ProcessOf(HWND hwnd) {
     DWORD process = 0;
     if (hwnd) GetWindowThreadProcessId(hwnd, &process);
@@ -27,7 +25,7 @@ std::wstring WindowClass(HWND hwnd) {
     return std::wstring(name, static_cast<size_t>(std::max(0, GetClassNameW(hwnd, name, ARRAYSIZE(name)))));
 }
 
-// The first window that `wanted` says yes to, from front to back, or nullptr. The island's own isn't asked about.
+// The first window that `wanted` says yes to, from front to back, or nullptr. The island's own is left out.
 template <class Wanted>
 HWND FindWindowThat(Wanted&& wanted) {
     struct Search {

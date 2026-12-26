@@ -1,6 +1,6 @@
-// What a tab with pages of its own needs: pages that turn into each other, and lists that scroll on them.
+// For a tab with pages of its own: pages that turn into each other, and lists that scroll.
 
-// Draws something fainter, and moved a little.
+// Fainter, and moved a little.
 template <typename Draw>
 void DrawFaded(RenderCore& core, float alpha, float dx, Draw&& draw, float dy = 0.0f) {
     if (alpha <= 0.01f) return;
@@ -12,7 +12,7 @@ void DrawFaded(RenderCore& core, float alpha, float dx, Draw&& draw, float dy = 
     draw();
 }
 
-// Turns a tab's pages. A sheet comes up from below and goes back down; the other pages slide across.
+// A sheet comes up from below and goes back down; the other pages slide across.
 struct PageTurn {
     struct Place { int depth = 0; bool sheet = false; };   // how many steps in from the first page
     int shown = 0, before = 0;
@@ -53,7 +53,7 @@ void BeginList(RenderCore& core, ScrollList& scroll, const D2D1_RECT_F& view, fl
     if (scroll.Step(g_frame.dt)) KeepAnimating();
     core.target_->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 }
-// Fades the ends that have more behind them into what the list lies on.
+// Fades the ends that have more behind them.
 void EndList(RenderCore& core, const ScrollList& scroll, const D2D1_RECT_F& view, const D2D1_COLOR_F& ground = IslandUI::Black(1.0f), float length = 30.0f) {
     const D2D1_GRADIENT_STOP stops[2] = {{0.0f, ground}, {1.0f, SystemColor::A(ground, 0.0f)}};
     auto fade = [&](RenderCore::LinearGradientSlot& slot, float from, float to, float strength) {
@@ -69,7 +69,7 @@ void EndList(RenderCore& core, const ScrollList& scroll, const D2D1_RECT_F& view
     core.target_->PopAxisAlignedClip();
 }
 
-// The arrow that leads back to a tab's first page. Its name goes beside it, at kBackIndent from the arrow's edge.
+// The arrow that leads back to a tab's first page. Its name goes at kBackIndent from the arrow's edge.
 constexpr float kBackIndent = 28.0f;
 void DrawBackArrow(RenderCore& core, D2D1_POINT_2F c, float hover, float press) {
     const float size = 1.0f - 0.5f * PointerMotion::kSink * press;
@@ -77,8 +77,8 @@ void DrawBackArrow(RenderCore& core, D2D1_POINT_2F c, float hover, float press) 
     core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 20.0f * size, IslandUI::White(0.9f + 0.1f * hover));
 }
 
-// Something is on its way. Fluent's progress ring: an arc that grows to half the circle and shrinks again while it goes round. It
-// goes by the clock alone, so it turns on evenly while it comes and goes. `much`: how much of it there is, 0..1.
+// Fluent's progress ring: an arc that grows and shrinks while it goes round. By the clock alone, so it turns evenly
+// while it comes and goes. `much`: how much of it there is, 0..1.
 void DrawSpinner(RenderCore& core, D2D1_RECT_F rect, float alpha, float much, double now, float scale = 1.0f) {
     constexpr double kRound = 2.0;
     constexpr float kRadius = 11.0f, kStroke = 3.0f, kTurns = 2.5f, kLongest = 0.5f, kShortest = 0.04f;

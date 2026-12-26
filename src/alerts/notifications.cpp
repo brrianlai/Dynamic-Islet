@@ -43,7 +43,6 @@ std::atomic<bool> g_dndInitialized{false};
 void* g_wnfDndSubscription = nullptr;
 void* g_wnfToastSubscriptions[2] = {};
 
-// Do Not Disturb or airplane mode has been turned on or off.
 void ShowMode(StatusKind kind, bool on) {
     const auto settings = CurrentSettings();
     const bool dnd = kind == StatusKind::DoNotDisturb;
@@ -100,7 +99,7 @@ void SubscribeDndNotification() {
 
     pfnSubscribe(&g_wnfDndSubscription, kWnfQuietHoursActiveProfileChanged, 0,
                  WnfDndCallback, nullptr, nullptr, 0, 0);
-    // Reading the notifications is slow work for Windows, so it is done when there is a new one.
+    // Reading the notifications is slow work for Windows, so it waits for a new one.
     if (pfnSubscribe(&g_wnfToastSubscriptions[0], kWnfToastPublished, 0, WnfToastCallback, nullptr, nullptr, 0, 0) == 0) g_toastEvents = true;
     pfnSubscribe(&g_wnfToastSubscriptions[1], kWnfNotifications, 0, WnfToastCallback, nullptr, nullptr, 0, 0);
     g_notificationsWake.Set();
@@ -118,13 +117,12 @@ void UnsubscribeDndNotification() {
 }
 
 // How long until the notifications are read again when nothing says there is a new one. `followUp`: the event may come
-// before the notification can be read, so look again shortly after one.
+// before the notification can be read, so look again shortly after.
 int NotificationsWaitMs(bool followUp, bool eventsWork) { return followUp ? 200 : eventsWork ? 30000 : 1500; }
 
 // Whether one came without Windows saying so. `waited`: it was there the last time too, still without its words.
 bool CameUnannounced(bool woken, bool waited, winrt::Windows::Foundation::TimeSpan age) { return !woken && !waited && age > std::chrono::seconds(3); }
 
-// What to do with a notification that was read.
 enum class Toast {
     Show,
     NotYet,   // Windows can tell of one before its words are there: read again next time
@@ -138,7 +136,7 @@ bool FromAConsole(const std::wstring& app) {
 }
 constexpr const wchar_t* kNoName = L"Notification";   // stands in for an app that doesn't say who it is
 
-// A title that is never empty, and nothing longer than there could be room for. NotYet if there is nothing to say.
+// A title that is never empty, and text cut to what there is room for. NotYet if there is nothing to say.
 Toast FinishText(NotificationSnapshot& toast) {
     const bool silent = toast.title.empty() && toast.body.empty();
     if (toast.title.empty()) toast.title = toast.app.empty() ? L"New notification" : toast.app;
@@ -159,7 +157,7 @@ class NotificationWatch {
     // They were off: what came meanwhile isn't news.
     void StartFromNow() { baseline_ = winrt::clock::now(); }
 
-    // Reads them until they are turned off or something goes wrong. The answer is how long to wait then, in ms.
+    // Reads them until they are turned off or something goes wrong. Returns how long to wait then, in ms.
     Task<int> Follow() {
         using Access = winrt::Windows::UI::Notifications::Management::UserNotificationListenerAccessStatus;
         try {
@@ -189,7 +187,8 @@ class NotificationWatch {
 
    private:
     Task<> ReadUntilOff(const Listener& listener) {
-        // Some processes may read them but not be told of new ones. (The event of ours in SubscribeDndNotification may work then.)
+        // Some processes may read them but not be told of new ones. (Our own event in SubscribeDndNotification may work
+        // then.)
         Listener::NotificationChanged_revoker subscription;
         bool subscribed = false;
         try {
@@ -209,7 +208,7 @@ class NotificationWatch {
         }
     }
 
-    // Posts the ones that weren't there before. True if one of them came without an event.
+    // Posts the new ones. True if one of them came without an event.
     Task<bool> ReadNew(const Listener& listener, bool woken) {
         const auto all = co_await Answered(listener.GetNotificationsAsync(winrt::Windows::UI::Notifications::NotificationKinds::Toast));
         if (!all) co_return false;
@@ -330,4 +329,4 @@ Task<> NotificationsTask() {
     }
 }
 
-}  // namespace Alerts
+}

@@ -1,7 +1,7 @@
-// A song's lyrics as the cache keeps them: what they are found by, and the file they are written to. The disk is cache.cpp's.
+// A song's lyrics as the cache keeps them: what they are found by, and the file they are written to.
 namespace Lyrics {
 
-// Parts of a name in lower case with single spaces. The bar goes between the parts, so there can't be one inside.
+// Parts of a name in lower case with single spaces and a bar between, so there can't be a bar inside.
 std::wstring KeyPart(std::wstring_view text) {
     std::wstring key;
     bool space = false;
@@ -16,7 +16,6 @@ std::wstring KeyPart(std::wstring_view text) {
     return key;
 }
 
-// What a song's lyrics are found by.
 struct SongKey {
     std::wstring song;        // "artist|title"
     std::wstring recording;   // "artist|title|album|seconds"
@@ -31,7 +30,7 @@ struct SongKey {
     std::wstring FilesOfTheSong() const { return std::format(L"{:016x}-*.lrc", Hash(song)); }
     std::wstring FileName() const { return std::format(L"{:016x}-{:016x}.lrc", Hash(song), Hash(recording)); }
 
-    // How many seconds two recordings are apart, or nothing if that is too much for the same one: players disagree a little.
+    // How many seconds two recordings are apart, or nothing if that is too much. Players disagree a little.
     std::optional<int> SecondsFrom(const SongKey& other) const {
         if (seconds <= 0 || other.seconds <= 0) return 0;
         const int apart = std::abs(seconds - other.seconds);
@@ -52,12 +51,12 @@ struct CacheEntry {
     bool synced = false;
     LyricsLines lines;
 
-    // Lyrics get corrected, so they are looked up again after a while. A date from the future says nothing.
+    // Lyrics get corrected, so they are looked up again after a while. A date from the future doesn't count.
     static bool TooOld(int64_t savedAt, int64_t now) {
         constexpr int64_t kDay = 24 * 3600, kKept = 90 * kDay;
         return savedAt <= 0 || savedAt > now + kDay || now - savedAt > kKept;
     }
-    // Without times, they are good enough to show, but somebody may have added the times since.
+    // Lyrics without times are shown, but somebody may have added the times since.
     bool WorthAskingAgain(int64_t now) const { return !synced && now - savedAt > 3 * 24 * 3600; }
 };
 
@@ -104,8 +103,7 @@ std::basic_string_view<Char> TakeUntil(std::basic_string_view<Char>& text, Char 
     return part;
 }
 
-// Another program can write to these files. Times are kept where the sums can't overflow, and words that aren't in order
-// are left out. Nothing if the line is broken.
+// Another program can write to these files, so nothing in them is trusted. Nothing if the line is broken.
 std::optional<LyricsLine> ReadTimedLine(std::wstring_view row) {
     constexpr int64_t kMostMs = 1'000'000'000'000'000;
     if (std::ranges::count(row, L'\t') < 3 || row.starts_with(L'\t')) return {};
@@ -164,7 +162,7 @@ std::optional<CacheEntry> Read(std::string_view text) {
     return entry;
 }
 
-// When a file was saved, from its first lines. Nothing if it isn't one of ours, or stops there.
+// When a file was saved, from its first lines. Nothing if it isn't one of ours.
 constexpr size_t kEnoughToTell = 255;
 std::optional<int64_t> SavedAt(std::string_view start) {
     if (TakeUntil(start, '\n') != kFirstLine || !start.starts_with("saved=")) return {};
@@ -172,6 +170,6 @@ std::optional<int64_t> SavedAt(std::string_view start) {
     return savedAt > 0 && !start.empty() ? std::optional(savedAt) : std::nullopt;
 }
 
-}  // namespace CacheFile
+}
 
-}  // namespace Lyrics
+}

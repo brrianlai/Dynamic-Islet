@@ -8,6 +8,6 @@ class RenderCore : public Canvas {
 
     ComPtr<ID2D1Bitmap> notificationIconBitmap_;
     Animated pillText_;                    // 1 while a title or the lyrics are in the pill
-    bool pillSaysTitle_ = true;            // the title, and not the lyrics; kept while it fades out
+    bool pillSaysTitle_ = true;            // and not the lyrics; kept while it fades out
     LinearGradientSlot listFadeTop_, listFadeBottom_;      // the ends of a list that scrolls
 };

@@ -1,4 +1,3 @@
-// Media source selection
 namespace Media {
 
 Signal g_mediaWake;           // a session changed, or another source was picked
@@ -22,13 +21,12 @@ std::wstring GetPreferredMediaSource() {
     return g_preferredMediaSource;
 }
 
-// Instant switch. Empty AUMID = Auto. The timestamp tells MediaTask this title
-// change is not a "new track": no auto-expand, no 5s recentTrackChange window.
+// Empty AUMID = Auto. The timestamp tells MediaTask that this title change is not a new track.
 void RequestMediaSource(const std::wstring& aumid) {
     {
         std::lock_guard lock(g_mediaSourceMutex);
-        // Dock pick: a temporary override, not a lock. MediaTask drops it as soon as
-        // something new starts playing or that app goes away, so Auto keeps working.
+        // A temporary override, not a lock. MediaTask drops it as soon as something new starts playing or that app goes
+        // away.
         g_dockOverrideAumid = aumid;
         g_dockOverrideRev.fetch_add(1);
     }
@@ -36,9 +34,8 @@ void RequestMediaSource(const std::wstring& aumid) {
     g_mediaWake.Set();
 }
 
-// Right-click menu pick. Empty AUMID = Auto. A real AUMID locks the island to that app
-// until Auto or another app is picked; what starts playing elsewhere is ignored.
-// Any temporary dock pick is cleared, so "Auto" really means "newest playing app".
+// Empty AUMID = Auto. A real one locks the island to that app until Auto or another app is picked. Any temporary pick
+// is cleared.
 void LockMediaSource(const std::wstring& aumid) {
     {
         std::lock_guard lock(g_mediaSourceMutex);
@@ -50,4 +47,4 @@ void LockMediaSource(const std::wstring& aumid) {
     g_mediaWake.Set();
 }
 
-}  // namespace Media
+}

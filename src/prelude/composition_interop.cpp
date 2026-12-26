@@ -1,5 +1,4 @@
-// How Windows.UI.Composition meets windows, swap chains and Direct2D. These come from windows.ui.composition.interop.h,
-// which this compiler ships without most of them.
+// From windows.ui.composition.interop.h, which this compiler ships without most of these.
 struct ICompositorInterop_ : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE CreateCompositionSurfaceForHandle(HANDLE swapChain, void** surface) = 0;
     virtual HRESULT STDMETHODCALLTYPE CreateCompositionSurfaceForSwapChain(IUnknown* swapChain, void** surface) = 0;

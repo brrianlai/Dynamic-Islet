@@ -1,8 +1,8 @@
-// Song names as LRCLIB knows them. Players add a lot to them: who else sings, the year it was remastered, the channel.
+// Song names as LRCLIB knows them, without what players add: who else sings, the year it was remastered, the channel.
 namespace Lyrics {
 
 
-// Whether what is in brackets or after a dash says something about the recording, and isn't part of the title.
+// Whether what is in brackets or after a dash is about the recording, and not part of the title.
 bool AboutTheRecording(std::wstring_view text) {
     static constexpr std::wstring_view kWords[] = {
         L"feat", L"ft", L"featuring", L"remaster", L"remastered", L"version", L"edit", L"mix", L"remix", L"remixed", L"live", L"official",
@@ -49,7 +49,7 @@ std::wstring MainArtist(std::wstring artist) {
 
 enum class Alike { No, Partly, Same };   // Partly: one name has the other in it
 
-// Without regard to capitals, accents and punctuation: "Beyoncé" is Beyonce, "Simon & Garfunkel" is Simon and Garfunkel.
+// Ignores capitals, accents, and punctuation: "Beyoncé" is Beyonce, "Simon & Garfunkel" is Simon and Garfunkel.
 Alike CompareNames(std::wstring_view a, std::wstring_view b) {
     const auto plain = [](std::wstring_view text) {
         std::wstring out;
@@ -80,4 +80,4 @@ Alike CompareNames(std::wstring_view a, std::wstring_view b) {
     return x == y ? Alike::Same : x.contains(y) || y.contains(x) ? Alike::Partly : Alike::No;
 }
 
-}  // namespace Lyrics
+}

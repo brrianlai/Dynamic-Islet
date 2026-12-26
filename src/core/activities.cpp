@@ -1,4 +1,4 @@
-// What the island shows now: the main pill, then what sits beside it. Never empty.
+// The main pill, then what sits beside it. Never empty.
 std::vector<IslandKind> ChooseActivities(const AppState& state, const Settings& settings, double now) {
     std::vector<IslandKind> chosen;
     bool passing = false;
@@ -10,14 +10,14 @@ std::vector<IslandKind> ChooseActivities(const AppState& state, const Settings& 
             chosen.push_back(a->kind);
         }
     }
-    // An alert takes the place of the music only. What was beside the music stays there.
+    // An alert only replaces the music. What was beside the music stays.
     if (!chosen.empty() && !ProviderFor(chosen.front()).HasTabs()) {
         std::ranges::stable_partition(chosen, [](IslandKind kind) { return !ProviderFor(kind).HasTabs(); });
     }
     return chosen;
 }
 
-// The size of its pill: closed, or open onto the tabs.
+// Closed, or open onto the tabs.
 Activity ActivityForKind(IslandKind kind, const PillContext& c, bool beside = false, bool open = false) {
     const ActivityProvider& provider = ProviderFor(kind);
     const D2D1_SIZE_F size = open && provider.HasTabs()
@@ -26,8 +26,8 @@ Activity ActivityForKind(IslandKind kind, const PillContext& c, bool beside = fa
     return {.kind = kind, .width = size.width * SizeScale(c.settings), .height = size.height * SizeScale(c.settings)};
 }
 
-// What the island shows, as of the loop's last pass. Clicks, the cursor and the menus are about that, not about what the
-// state may say since. Window thread only.
+// What the island shows, as of the loop's last pass. Clicks, the cursor and the menus go by this, not by newer state.
+// Window thread only.
 struct ShownPill {
     IslandKind kind = IslandKind::Idle;
     double item = 0.0;   // which of its alerts it is (ActivityProvider::Item)
@@ -40,5 +40,5 @@ struct OnIsland {
     bool IsBeside(float x) const { return kinds.size() > 1 && split > 0.0f && x > split; }
     ShownPill PillAt(float x) const { return IsBeside(x) ? ShownPill{kinds[1]} : ShownPill{kinds[0], item}; }
     const ActivityProvider& At(float x) const { return ProviderFor(PillAt(x).kind); }
-    bool Covered() const { return !ProviderFor(kinds.front()).HasTabs(); }   // by an alert: nothing on the pages is to be seen
+    bool Covered() const { return !ProviderFor(kinds.front()).HasTabs(); }   // by an alert that hides the pages
 } g_onIsland;

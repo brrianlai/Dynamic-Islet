@@ -9,7 +9,7 @@ HitRegion HitAt(int x, int y) {
     return best ? *best : HitRegion{};
 }
 
-// Where one control is among `regions`. If it has two click areas, the button itself and not the room that leads there too.
+// If the control has two click areas, the button itself and not the room that leads there.
 const HitRegion* RegionOf(const std::vector<HitRegion>& regions, const Spot& spot) {
     const auto area = [](const HitRegion& r) { return (r.r - r.l) * (r.b - r.t); };
     const HitRegion* best = nullptr;
@@ -17,7 +17,7 @@ const HitRegion* RegionOf(const std::vector<HitRegion>& regions, const Spot& spo
     return best;
 }
 
-// Whether Tab or an arrow goes to the next button now. One that is held does so at a pace that the eye can follow.
+// Whether Tab or an arrow moves on now. A held key does so at a pace the eye can follow.
 bool KeysMoveNow() {
     IslandStore::Keys& keys = g_store.keys;
     const double now = NowSeconds();
@@ -26,7 +26,7 @@ bool KeysMoveNow() {
     return true;
 }
 
-// While one of these is alive, a menu that opens goes under this control: a key was pressed, and the pointer is elsewhere.
+// While one of these is alive, a menu opens under this control: a key was pressed, and the pointer is elsewhere.
 struct MenuGoesUnder {
     explicit MenuGoesUnder(const HitRegion& r) {
         POINT under{static_cast<LONG>((r.l + r.r) * 0.5f), static_cast<LONG>(r.b)};
@@ -38,7 +38,7 @@ struct MenuGoesUnder {
     MenuGoesUnder& operator=(const MenuGoesUnder&) = delete;
 };
 
-// 0..1 along the scrubber bar for a client x (clamped to its ends), or -1 if no bar is drawn.
+// 0..1 along the scrubber for a client x, or -1 if no bar is drawn.
 float ScrubFractionAt(int x) {
     const float l = g_store.hits.scrubL, r = g_store.hits.scrubR;
     if (!g_store.hits.scrubValid || r - l <= 1.0f) return -1.0f;

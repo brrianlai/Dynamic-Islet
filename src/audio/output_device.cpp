@@ -1,7 +1,7 @@
 // The default output
 //
-// Its volume, whether it is a Bluetooth one (its lyrics have an offset of their own), and which others there are. Windows
-// says when any of that changes; nothing here is polled. Asking takes some milliseconds, so it happens on g_audioWork.
+// Its volume, whether it is a Bluetooth one (its lyrics have an offset of their own), and the other outputs. Windows
+// says when any of that changes. Asking takes some milliseconds, so it happens on g_audioWork.
 void FollowOutput(bool announce);
 
 // Windows calls these on threads of its own, and doesn't allow asking for anything meanwhile.
@@ -19,14 +19,14 @@ struct DeviceNotifyClient : winrt::implements<DeviceNotifyClient, IMMNotificatio
     HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY key) override { return IsNameOfDevice(key) ? Others() : S_OK; }
 
    private:
-    // The list is another one. If there was no output to follow, this may be one.
+    // If there was no output to follow, this may be one.
     static HRESULT Others() {
         FollowOutput(false);
         return S_OK;
     }
 };
 
-// Keeps the default output's mute state and volume current, so the speaker button and the volume slider never poll.
+// Follows the default output's mute state and volume, so nothing polls them.
 struct OutputVolumeCallback : winrt::implements<OutputVolumeCallback, IAudioEndpointVolumeCallback> {
     HRESULT STDMETHODCALLTYPE OnNotify(PAUDIO_VOLUME_NOTIFICATION_DATA data) override {
         if (!data) return S_OK;
@@ -81,7 +81,7 @@ void SetOutputVolume(float level) {
     });
 }
 
-// "BTH*" enumerator names (BTHENUM, BTHHFENUM, BTHLEENUM) mean a Bluetooth endpoint.
+// Names that start with "BTH" (BTHENUM, BTHHFENUM, BTHLEENUM) are Bluetooth.
 void UpdateDefaultOutputBluetoothFlag(IMMDevice* device) {
     static constexpr PROPERTYKEY kPkeyEnumeratorName = {kFriendlyName.fmtid, 24};   // PKEY_Device_EnumeratorName
 
@@ -131,8 +131,8 @@ void BindOutputDevice() {
     g_outputFound = device != nullptr;
 }
 
-// Looks at the output and the others again. `announce`: another program picked it, so the island says which one it is.
-// Any thread. Plugging something in is several changes at once, which are looked at together.
+// Any thread. Plugging something in is several changes at once, which are looked at together. `announce`: another
+// program picked it, so the island says which one it is.
 void FollowOutput(bool announce) {
     static std::atomic<bool> posted{false}, news{false};
     if (announce) news = true;

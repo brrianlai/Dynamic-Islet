@@ -1,8 +1,5 @@
-// Audio output picker
-//
-// The player's output button lists the active playback devices; picking one makes
-// it Windows' default output. Windows has no public call for that, so this uses
-// IPolicyConfig, the interface of its own Sound control panel.
+// Picking the default output. Windows has no public call for that, so this uses IPolicyConfig, the interface of its own
+// Sound control panel.
 struct IPolicyConfig : public IUnknown {
    public:
     virtual HRESULT STDMETHODCALLTYPE GetMixFormat(PCWSTR, WAVEFORMATEX**) = 0;
@@ -59,8 +56,8 @@ std::vector<AudioOutput> ListAudioDevices(EDataFlow flow) {
     return out;
 }
 
-// When the island itself switched the device (its Output and Input buttons): no pill
-// for a change you just made. Windows can report an input switch as an output change too.
+// When the island itself switched the device: no alert for that. Windows can report an input switch as an output change
+// too.
 std::atomic<double> g_selfAudioSwitchAt{-10.0};
 
 bool SetDefaultSoundDevice(const std::wstring& id) {

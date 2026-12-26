@@ -1,10 +1,8 @@
-// Source picker
+// Source picker (plain logic, so tests/ covers it)
 //
-// Fed with what every source is doing at each poll; calls nothing in Windows, so tests/ covers it.
-//   1. A pick from the switcher: until something new starts playing anywhere, or that app closes.
-//   2. The app locked in the right-click menu.
-//   3. Auto: whatever started playing last. It stays put when that stops, even if another source is
-//      still playing; only a new start, or the app closing, moves it.
+// 1. A pick from the switcher: until something new starts playing anywhere, or that app closes.
+// 2. The app locked in the right-click menu.
+// 3. Auto: whatever started playing last. It stays when that stops, even if another source is still playing.
 namespace Media {
 
 class SourcePicker {
@@ -39,14 +37,14 @@ class SourcePicker {
         if (startedCurrent) startedCurrent->started = ++starts_;
     }
 
-    // The switcher's pick; empty goes back to Auto, which then chooses afresh.
+    // Empty goes back to Auto, which then chooses afresh.
     void Pick(const std::wstring& aumid) {
         picked_ = aumid;
         shown_ = aumid;
         shownAt_ = starts_;
     }
 
-    // The source to show, or "" to leave it to Windows (nothing has played yet).
+    // "" leaves it to Windows (nothing has played yet).
     std::wstring Choose(const std::wstring& locked) {
         const bool nothingNew = starts_ == shownAt_;
         if (!picked_.empty() && !(nothingNew && Find(picked_))) picked_.clear();
@@ -77,8 +75,8 @@ class SourcePicker {
 
     std::vector<Source> sources_;
     std::wstring picked_, shown_;
-    uint64_t starts_ = 0;    // how many starts there have been
+    uint64_t starts_ = 0;
     uint64_t shownAt_ = 0;   // ... when shown_ was chosen
 };
 
-}  // namespace Media
+}

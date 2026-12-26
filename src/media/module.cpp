@@ -1,6 +1,3 @@
-// Music
-//
-// Blocklisted sources stay off the island entirely.
 namespace Media {
 
 bool HasPlayer(const AppState& state, const Settings& settings) {
@@ -14,11 +11,11 @@ const struct MediaActivity : ActivityProvider {
     MediaActivity() : ActivityProvider(IslandKind::Media, 20) {}
     bool Active(const AppState& state, const Settings& settings, double) const override { return PlayerOnIsland(state, settings); }
     D2D1_SIZE_F Size(const PillContext& c, bool beside) const override {
-        // Paused for a while it is the clock strip, at that size, so it hands over to the clock in place.
+        // Paused for a while, it has the clock strip's size, so it hands over to the clock in place.
         if (g_ui.idle) {
             return {c.renderer.idle_.Measure(c.state, c.settings, c.now).totalWidth, IdleStripLayout::kHeight};
         }
-        if (beside) return {MediaPillLayout::kBaseWidth, kPillHeight};   // the cover and the waveform
+        if (beside) return {MediaPillLayout::kBaseWidth, kPillHeight};
         return {c.renderer.media_.PillWidth(c.state, c.settings, c.now), kPillHeight};
     }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
@@ -45,4 +42,4 @@ const struct MediaTab : TabProvider {
 
 void Start() { Tasks::Run(MediaTask()); }
 
-}  // namespace Media
+}

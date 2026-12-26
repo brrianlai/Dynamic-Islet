@@ -1,14 +1,12 @@
-// What changes the player: each look at the media session, and a seek from the island.
 namespace Reducer {
 
 bool SameTrack(const Media::State& a, const Media::State& b) {
     return a.title == b.title && a.artist == b.artist && a.sourceAppUserModelId == b.sourceAppUserModelId;
 }
 
-// Some players (notably the Spotify desktop app) refresh their timestamp without moving the
-// position, which makes the estimate jump backwards. Hold off until a second poll confirms it is
-// a real seek. When the report agrees with the clock already running, the clock's own anchor
-// stays, so an uneventful poll changes nothing.
+// Some players (notably the Spotify desktop app) refresh their timestamp without moving the position, which looks like
+// a jump backwards. Hold off until a second poll confirms a real seek. When the report agrees with the running clock,
+// its anchor stays, so an uneventful poll changes nothing.
 void FoldTimeline(AppState& app, Media::Polled& poll) {
     constexpr int64_t kJitterTicks = 15000000LL;    // 1.5 s
     constexpr int64_t kConfirmTicks = 5000000LL;    // 0.5 s
@@ -27,8 +25,8 @@ void FoldTimeline(AppState& app, Media::Polled& poll) {
     if (sameSong && !sameClock && sameReport && next.playing.reported) next.positionTicks = next.endTicks > 0 ? std::min(predicted, next.endTicks) : predicted;
 
     if (sameClock && next.endTicks > 0 && core.pendingSeek < 0 && sameReport) {
-        // A player may publish the same position for minutes. Keep our running clock (including
-        // local seeks) until the session actually changes.
+        // A player may publish the same position for minutes. Keep our running clock until the session actually
+        // changes.
         keep = true;
     } else if (sameClock && next.playing.reported && next.endTicks > 0 && reported < next.endTicks &&
                reported < predicted - kJitterTicks) {
@@ -114,7 +112,7 @@ Outcome Apply(AppState& app, Media::Pressed&& e, double now) {
         case Button::Shuffle:
             media.shuffle.Want(!media.shuffle.Shown(), now);
             return {.changed = true, .effects = {Media::SetShuffle{media.shuffle.Shown()}}};
-        case Button::Repeat: {   // off, the list, this song
+        case Button::Repeat: {
             const int shown = media.repeat.Shown();
             media.repeat.Want(shown == 0 ? 2 : shown == 2 ? 1 : 0, now);
             return {.changed = true, .effects = {Media::SetRepeat{media.repeat.Shown()}}};
@@ -142,4 +140,4 @@ constexpr auto kMediaWaits = [](auto& media, const auto& each) {
 bool ExpireMedia(AppState& app, double now) { return ExpireWaits(app.media, kMediaWaits, now); }
 double NextMediaExpiry(const AppState& app) { return NextWait(app.media, kMediaWaits); }
 
-}  // namespace Reducer
+}

@@ -1,6 +1,5 @@
-// Listens to what the computer plays, for the bars. Only while they are on screen and move.
+// Listens to what the computer plays, only while the bars are on screen and move.
 
-// The sound on its way to the default output.
 class Loopback {
    public:
     static std::optional<Loopback> Open() {
@@ -22,7 +21,7 @@ class Loopback {
     }
 
     enum class Heard { Nothing, Something, Broken };
-    // What has come since the last time. Broken when the output is gone.
+    // Broken when the output is gone.
     Heard Read(Spectrum& spectrum) {
         Heard heard = Heard::Nothing;
         for (;;) {
@@ -48,7 +47,6 @@ class Loopback {
     wil::unique_cotaskmem_ptr<WAVEFORMATEX> format_;
 };
 
-// Until the bars are gone, the output changes or it breaks.
 void ListenTo(Loopback& loopback, Spectrum& spectrum) {
     constexpr double kStalled = 5.0;   // Windows sometimes stops sending while something plays
     const unsigned output = g_audioEndpointVersion.load();

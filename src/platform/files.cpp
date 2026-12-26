@@ -1,9 +1,8 @@
-// Files
 struct FileError {
     DWORD code = 0;       // what Windows said, 0 if the file is only the wrong size
     uint64_t size = 0;
 };
-// A whole file of up to `most` bytes. An empty one counts as an error.
+// Up to `most` bytes. An empty file counts as an error.
 std::expected<std::string, FileError> ReadWholeFile(const std::wstring& path, uint64_t most) {
     const wil::unique_hfile file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -18,7 +17,6 @@ std::expected<std::string, FileError> ReadWholeFile(const std::wstring& path, ui
     if (got != size) return std::unexpected(FileError{0, size});
     return bytes;
 }
-// Calls `each` with every file in a folder that fits the pattern.
 template <class Each>
 void ForEachFile(const std::wstring& pattern, Each each) {
     WIN32_FIND_DATAW found = {};

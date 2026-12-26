@@ -41,7 +41,7 @@ MenuItem CollapsedLyricsItem() {
             .checked = settings->collapsedLyrics, .enabled = !settings->blockNetwork};
 }
 
-// The player's part of the menu. `open`: the player is there to see, not just the pill.
+// `open`: the player is there to see, not just the pill.
 MenuItems MediaMenuItems(bool open) {
     const auto state = CurrentState();
     CheckSleepTimer(*state->media, NowSeconds());   // it may be over by now
@@ -62,4 +62,4 @@ MenuItems MediaMenuItems(bool open) {
     return items;
 }
 
-}  // namespace Media
+}

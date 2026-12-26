@@ -26,12 +26,12 @@ struct Card {
     std::array<Detail, 6> details;   // precipitation, wind, then in the order of HourView::readings
 };
 
-// An hour's number and its sign, as they were drawn last, and how much there was to see of each.
+// As drawn last, and how much there was to see of each.
 struct HourFigure { std::wstring digits, sign; float seen = 0.0f, signSeen = 0.0f; };
 using HourFigures = std::array<HourFigure, 6>;
-// Where sunrise and sunset are in the strip, below its top. They stay from mode to mode and move to their new place.
+// Sunrise and sunset in the strip, below its top. They stay from mode to mode and move to their new place.
 struct EventSpot {
-    Animated y, half, wordY, wordPx;   // the middle of the symbol, half its size, the middle of the word under it and that word's size
+    Animated y, half, wordY, wordPx;   // the middle of the symbol, half its size, the middle of the word under it, and that word's size
 };
 
 // The switch above the hourly strip: conditions, precipitation, wind, then a graph for each of HourView::readings.
@@ -39,26 +39,25 @@ struct Chrome {
     std::vector<int> tabs;        // the modes on the switch. One alone needs no switch
     int mode = 0, prevMode = 0;   // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs
     float mix = 1.0f;             // 0..1: how far the strip has crossed from prevMode to mode
-    Handover turn;                // how its texts cross over
-    float selPos = 0.0f;          // the selected capsule, in segments (springs between them)
+    Handover turn;
+    float selPos = 0.0f;          // in segments (springs between them)
     float hover[kModes] = {};     // by mode, like press
     float press[kModes] = {};
-    GraphShape graphFrom;         // what the graph looked like when the mode changed
+    GraphShape graphFrom;         // when the mode changed
     GraphShape graph;             // out: what it looks like now
     std::wstring figureFrom, figure;   // the same for the large number
     HourFigures hoursFrom, hoursNow;   // and for the hours'
     UnitPlace* unit = nullptr;      // of the sign or unit after the large number
     Decimals* decimals = nullptr;   // of the large number
     std::array<Animated, 6>* hourEnds = nullptr;   // how far right of its column's middle each hour's number ends
-    std::array<Animated, 6>* hourBars = nullptr;   // how full each hour's precipitation bar is, 0..1
+    std::array<Animated, 6>* hourBars = nullptr;   // 0..1
     EventSpot* eventAt = nullptr;
     D2D1_RECT_F switchRect{};     // out: where the switch was drawn
 };
 
 const D2D1_COLOR_F kWindTeal = Rgb(0x00D2E0);
 
-// Rain intensity to the precipitation bar's height, on three bands:
-// light (< 2.5 mm/h), moderate (< 7.6), heavy.
+// On three bands: light (< 2.5 mm/h), moderate (< 7.6), heavy.
 inline float PrecipLevel(double mm) {
     if (!(mm > 0.05)) return 0.0f;
     const float v = float(mm);
@@ -68,7 +67,7 @@ inline float PrecipLevel(double mm) {
 
 constexpr float kGraphBand = 29.0f;
 
-// The graph of a mode: wind has the speed over the gusts, the others an area under a line, both colored by height.
+// Wind has the speed over the gusts, the others an area under a line, both colored by height.
 GraphShape GraphOf(const Card& v, int which) {
     GraphShape out;
     if (which < 2) return out;
@@ -109,9 +108,8 @@ GraphShape GraphOf(const Card& v, int which) {
     return out;
 }
 
-// Draws the card in the island's open content, 380 x 184 at a scale of 1. At the left, the place and a large temperature,
-// at the right the switch, the weather in words and the high and low, below them the coming hours. In a mode after the
-// first, the left has its name and reading, and the right what to make of it.
+// Draws the card in the island's open content, 380 x 184 at a scale of 1. In a mode after the first, the left has its
+// name and reading, and the right what to make of it.
 //
 // An hour's cloud is about twice as wide as the temperature's digits are tall. The other symbols share its scale.
 class CardPainter {
@@ -138,7 +136,6 @@ class CardPainter {
         for (size_t i = 0; i < hours_.size(); ++i) DrawHourFigure(i);
         DrawEvents();
 
-        // The graph bends from one mode's shape into the next.
         c_.graph = GraphOf(v_, c_.mode);
         if (changing_) c_.graph = Between(c_.graphFrom, c_.graph, moved_, SmoothStep01(c_.mix * 1.6f), ReduceMotion());
         DrawGraph(ui_, c_.graph, D2D1::RectF(left_, rowTop_ + S(70) - S(kGraphBand), right_, rowTop_ + S(70)));
@@ -154,13 +151,13 @@ class CardPainter {
         const int segments = c_.tabs.size() > 1 ? static_cast<int>(c_.tabs.size()) : 0;
         if (!segments) return;
         switchWidth_ = SwitchSegment(segments) * static_cast<float>(segments) + 10.0f;
-        // Box sizes give the glyph sizes on a 24 px capsule (its 70 px one scaled).
+        // For a 24 px capsule (the 70 px one scaled).
         static constexpr std::pair<Id, float> kGlyphs[kModes] = {{Id::CloudSunPlain, 15.6f}, {Id::Drop, 12.3f}, {Id::Wind, 12.0f}, {Id::SunMax, 15.2f},
                                                                  {Id::Humidity, 14.0f}, {Id::Eye, 15.6f}, {Id::Gauge, 13.6f}};
         const auto modeAt = [&](int i) { return c_.tabs[static_cast<size_t>(i)]; };
         c_.switchRect = DrawSwitch(ui_, right_, top_ + S(10.5f), segments, c_.selPos, [&](int i) { return c_.hover[modeAt(i)]; }, [&](int i, D2D1_POINT_2F at, float ink) {
             const auto& [glyph, box] = kGlyphs[modeAt(i)];
-            const D2D1_COLOR_F white = White(ink);   // the switch's glyphs are plain white
+            const D2D1_COLOR_F white = White(ink);
             const float half = S(box * kSwitchHeight / 24.0f) * 0.5f * (1.0f - PointerMotion::kSink * c_.press[modeAt(i)]);
             SymbolById(ui_, Around(at, half, half), Symbol(glyph), 1.0f, &white);
         });
@@ -197,7 +194,7 @@ class CardPainter {
         glides_ = valueCounts_ || (!changing_ && c_.unit->Comes() < 1.0f);
     }
 
-    // What it is now: the name and the large value at the left, and what goes with them under the switch.
+    // The name and the large value at the left, and what goes with them under the switch.
     void DrawNow(int which, float alpha) {
         if (alpha <= 0.003f && !(valueCounts_ && which == c_.mode)) return;
         const Card::Detail* detail = which > 0 ? &v_.details[which - 1] : nullptr;
@@ -234,7 +231,7 @@ class CardPainter {
         const float valueEnd = glides_ ? unit + (sign.empty() ? 0.0f : WidthOf(ui_, sign, kFigurePx, kBold, true)) : WidthOf(ui_, value, kFigurePx, kBold, true);
         DrawAfterValue(*detail, start + valueEnd, unitAlpha, alpha);
     }
-    // The unit, what comes after it and the note are smaller, on the value's baseline.
+    // On the value's baseline.
     void DrawAfterValue(const Card::Detail& detail, float at, float unitAlpha, float alpha) {
         const float base = top_ + S(43) + BaselineFromMiddle(ui_, kFigurePx, kBold), y = base - BaselineFromMiddle(ui_, kFigureUnitPx, kBold);
         for (const auto& [text, color] : {std::pair{&detail.unit, White(unitAlpha)}, {&detail.aside, SystemColor::A(SystemColor::kSecondaryLabel, unitAlpha)}}) {
@@ -247,7 +244,7 @@ class CardPainter {
         Text(ui_, detail.note, 13, kBold, D2D1::RectF(at + S(10), noteY - S(9), right_, noteY + S(9)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
         DrawAge(at + S(10), alpha);
     }
-    // The middle of the note at the right, which is on the large value's baseline.
+    // On the large value's baseline.
     float NoteY() const { return top_ + S(43) + BaselineFromMiddle(ui_, kFigurePx, kBold) - BaselineFromMiddle(ui_, 13, kBold); }
     // "Updated 2h ago", over the note.
     void DrawAge(float from, float alpha) {
@@ -257,7 +254,7 @@ class CardPainter {
     // "Light rain" with its symbol, over the high and low. An old reading has its age instead: that day may be over.
     void DrawInWords(float alpha) {
         const float from = middle_ - S(20);
-        // The age is above, where the other readings have it too. Without a high and low, the words go down to their place.
+        // Without a high and low, the words move down into their place.
         const bool old = !v_.age.empty();
         const float y = old || v_.highLow.empty() ? NoteY() : top_ + S(42.5f);
         const auto line = [&](const std::wstring& text, float x, float middle) {
@@ -288,7 +285,8 @@ class CardPainter {
         for (size_t i = 0; i < hours_.size(); ++i) {
             const HourView& h = hours_[i];
             const Column at = ColumnOf(i);
-            // The times are the same in every mode, so they stay put while the rest crossfades. Twice they would seem to glow.
+            // The times are the same in every mode, so they stay put while the rest crossfades. Drawn twice, they would
+            // seem to glow.
             if (which == c_.mode) InColumn(at, h.time, 11.5f, 0, 15, SystemColor::kSecondaryLabel);
             if (h.event) continue;   // DrawEvents
             if (which == 0) DrawHourWeather(h, at, alpha);
@@ -303,8 +301,9 @@ class CardPainter {
     void InColumn(const Column& at, const std::wstring& text, float px, float from, float to, D2D1_COLOR_F color) {
         Text(ui_, text, px, kBold, D2D1::RectF(at.left, rowTop_ + S(from), at.right, rowTop_ + S(to)), color, DWRITE_TEXT_ALIGNMENT_CENTER);
     }
-    // The digits grow to the left of the last one. That glides to where it ends up, and the sign goes with it. In a mode without
-    // a number here, the one before fades as it was. All of it goes on from what was on screen, also in the middle of a change.
+    // The digits grow to the left of the last one. That glides to where it ends up, and the sign goes with it. In a
+    // mode without a number here, the old one fades. All of it goes on from what was on screen, also in the middle of a
+    // change.
     void DrawHourFigure(size_t i) {
         const Column column = ColumnOf(i);
         const std::wstring figure = FigureOf(hours_[i], c_.mode);
@@ -345,7 +344,7 @@ class CardPainter {
         draw(from.sign, split, signGoes, false);
         if (signGoes > now.signSeen) now.sign = from.sign, now.signSeen = signGoes;
     }
-    // The symbol centered between time and temperature, together with the chance of rain if there is one.
+    // The symbol is centered between time and temperature, together with the chance of rain if there is one.
     void DrawHourWeather(const HourView& h, const Column& at, float alpha) {
         const float box = S(25);
         const int symbol = SymbolFor(h.look);
@@ -360,16 +359,15 @@ class CardPainter {
         SymbolById(ui_, Around({at.middle, y}, box * 0.5f, box * 0.5f), symbol, alpha);
         InColumn(at, h.temp, 14, 52, 70, SystemColor::A(White(1), alpha));
     }
-    // A bar on a track marked in thirds (light, moderate, heavy), white for snow and blue for rain, over how much it is.
-    // The unit is beside the total. The chance is among the conditions.
-    // The bar rises as the page fades in and glides to a new reading, on the spring of the system's bars. Leaving, it only fades.
+    // A bar on a track marked in thirds (light, moderate, heavy), white for snow and blue for rain, over how much it
+    // is. It rises as the page fades in and glides to a new reading. Leaving, it only fades.
     void DrawHourRain(size_t i, const Column& at, float alpha) {
         const HourView& h = hours_[i];
         Animated& full = (*c_.hourBars)[i];
         const float level = PrecipLevel(h.precipMm);
         if (c_.mode == 1) {
             if (ReduceMotion()) full = level;
-            else if (changing_ && alpha <= 0.003f) full = 0.0f;   // out of sight still
+            else if (changing_ && alpha <= 0.003f) full = 0.0f;   // still out of sight
             else full.To(level, Springs::kLevel);
         }
         const bool snow = h.chanceSnow > std::max(h.chanceRain, 0);
@@ -390,7 +388,7 @@ class CardPainter {
         }
 
         if (h.amount == L"0" || h.precipMm < 0) return InColumn(at, h.amount, 10.5f, 55, 69, SystemColor::A(SystemColor::kSecondaryLabel, alpha));
-        // A snowflake (white) or drop (blue) leads the number, the pair centered.
+        // The symbol leads the number, the pair centered.
         const int glyph = Symbol(snow ? Id::Snowflake : Id::Drop);
         const float box = S(snow ? 11.0f : 10.0f), width = SymbolSize(glyph, box).width, gap = S(2.5f), y = rowTop_ + S(62);
         const float x = at.middle - (width + gap + WidthOf(ui_, h.amount, 10.5f, kBold)) * 0.5f;
@@ -399,7 +397,7 @@ class CardPainter {
     }
 
     // Sunrise and sunset have a symbol where the others have their reading, and a word under it. Both only move and
-    // change size. Over a graph, there is no room for the word, so there it fades.
+    // change size. Over a graph, there is no room for the word, so it fades.
     void DrawEvents() {
         const auto hasWord = [](int mode) { return mode < 2; };
         EventSpot& at = *c_.eventAt;
@@ -449,4 +447,4 @@ void DrawCard(Ui& ui, D2D1_RECT_F rect, const Card& card, Chrome& chrome) {
     else Text(ui, card.waiting, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, rect, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
 }
 
-}  // namespace Weather
+}

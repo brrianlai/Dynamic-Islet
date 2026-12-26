@@ -1,6 +1,5 @@
-// What changes the sound's state.
 constexpr double kVolumePatience = 1.0;
-constexpr double kDevicePatience = 3.0;   // going over to another output or microphone
+constexpr double kDevicePatience = 3.0;   // a device switch can take a while
 
 namespace Reducer {
 
@@ -20,7 +19,7 @@ Outcome Apply(AppState& app, OutputsListed&& e, double now) {
     return {.changed = true};
 }
 
-// While the slider is held, it leads: echoes of its own earlier steps would pull it back.
+// While the slider is held, echoes of its own earlier steps would pull it back.
 Outcome Apply(AppState& app, VolumeReported&& e, double now) {
     AudioState& audio = app.audio.Edit();
     bool changed = audio.muted.Report(e.muted, now, kVolumePatience);
@@ -29,7 +28,7 @@ Outcome Apply(AppState& app, VolumeReported&& e, double now) {
     return {.changed = changed};
 }
 
-// Raising the level also unmutes, as the Windows volume flyout does.
+// Raising the level also unmutes, as in Windows.
 Outcome Apply(AppState& app, VolumeDragged&& e, double now) {
     AudioState& audio = app.audio.Edit();
     const float level = std::clamp(e.level, 0.0f, 1.0f);
@@ -59,4 +58,4 @@ constexpr auto kAudioWaits = [](auto& audio, const auto& each) {
 bool ExpireAudio(AppState& app, double now) { return ExpireWaits(app.audio, kAudioWaits, now); }
 double NextAudioExpiry(const AppState& app) { return NextWait(app.audio, kAudioWaits); }
 
-}  // namespace Reducer
+}

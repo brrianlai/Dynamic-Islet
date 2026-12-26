@@ -1,19 +1,18 @@
-// Weather math with no Windows or mod dependencies: where the sun is (NOAA solar position equations), and what
-// the weather code and measurements add up to (scene, intensity, gales and freezing).
+// Weather math with no Windows or mod dependencies: where the sun is (NOAA solar position equations), and what the
+// weather code and measurements add up to.
 namespace IslandWeather {
 
 constexpr double kPi = 3.14159265358979323846;
 inline double Rad(double d) { return d * kPi / 180.0; }
 inline double Deg(double r) { return r * 180.0 / kPi; }
 
-// Sun
 struct Sun {
     double elevation = 0.0;   // degrees above the horizon (no refraction correction)
     bool morning = true;      // before solar noon
     double sunriseUtcMin = -1, sunsetUtcMin = -1, noonUtcMin = -1;  // minutes after 00:00 UTC that day; -1: none
 };
 
-// NOAA's simplified solar position for a place and a moment (seconds since 1970, UTC).
+// NOAA's simplified equations. `unixUtc`: seconds since 1970, UTC.
 inline Sun SolarPosition(double lat, double lon, double unixUtc) {
     Sun s;
     const double jd = unixUtc / 86400.0 + 2440587.5;
@@ -55,8 +54,8 @@ inline Sun SolarPosition(double lat, double lon, double unixUtc) {
 
 enum class DayPhase { Night, Dawn, Sunrise, Golden, Day, Sunset, Dusk };
 
-// From the sun's height: civil twilight (-6 to -0.83 deg) is dawn or dusk, the sun on the horizon is sunrise or
-// sunset, up to 6 deg is golden hour.
+// By the sun's height: civil twilight (-6 to -0.83 deg) is dawn or dusk, the sun on the horizon is sunrise or sunset,
+// up to 6 deg is golden hour.
 inline DayPhase PhaseOf(const Sun& s) {
     const double el = s.elevation;
     if (el < -6.0) return DayPhase::Night;
@@ -80,7 +79,6 @@ inline int ClockMinutes(const std::string& text) {
     return h * 60 + m;
 }
 
-// Conditions
 enum class Scene { Clear, PartlyCloudy, Cloudy, Overcast, Fog, Mist, Haze, Drizzle, Rain, Showers, Thunderstorm,
                    ThunderNearby, Snow, Sleet };
 
@@ -98,17 +96,17 @@ struct Condition {
     Scene scene = Scene::Clear;
     int intensity = 1;   // 1 light, 2 moderate, 3 heavy (rain, snow, storms, wind)
     unsigned flags = 0;
-    Scene nearby = Scene::Clear;   // falling somewhere close but not here (wttr's "patchy ... nearby"): drawn as cloud
+    Scene nearby = Scene::Clear;   // close but not here (wttr's "patchy ... nearby"): drawn as cloud
     bool Has(Flag f) const { return (flags & f) != 0; }
 };
 
-// What a weather code of wttr.in stands for (they are World Weather Online's).
+// wttr.in uses World Weather Online's codes.
 struct CodeMeans {
     int code;
     Scene scene;
     int intensity = 1;
     unsigned flags = 0;
-    Scene nearby = Scene::Clear;   // "Patchy rain nearby": somewhere close, not here
+    Scene nearby = Scene::Clear;   // "Patchy rain nearby"
 };
 constexpr CodeMeans kCodes[] = {
     {113, Scene::Clear}, {116, Scene::PartlyCloudy}, {119, Scene::Cloudy}, {122, Scene::Overcast},
@@ -139,7 +137,7 @@ Condition Classify(const Conditions& c) {
     if (isOneOf({Scene::Drizzle, Scene::Rain, Scene::Showers, Scene::Snow, Scene::Sleet}) && s.intensity == 1 && c.precipMm >= 0 && c.precipMm < 0.05) {
         s.nearby = std::exchange(s.scene, Scene::Cloudy);
     }
-    // How far one sees: damp air is mist, dry air is haze.
+    // Damp air is mist, dry air is haze.
     if (isOneOf({Scene::Clear, Scene::PartlyCloudy, Scene::Cloudy, Scene::Overcast}) && c.visibilityKm >= 0 && c.visibilityKm <= 5.0) {
         if (c.visibilityKm < 1.0) {
             s.scene = Scene::Fog;
@@ -154,19 +152,18 @@ Condition Classify(const Conditions& c) {
     return s;
 }
 
-// Where the wind blows from, on eight points of the compass, from its direction in degrees.
 inline const char* WindFrom(double degrees) {
     static constexpr const char* kPoints[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
     return degrees >= 0 && degrees <= 360 ? kPoints[int(degrees / 45.0 + 0.5) % 8] : "";
 }
 
-// The temperature at which this air would be damp enough for dew (the Magnus formula).
+// The Magnus formula.
 inline double DewPointC(double tempC, double humidityPct) {
     const double g = std::log(std::max(humidityPct, 1.0) / 100.0) + 17.62 * tempC / (243.12 + tempC);
     return 243.12 * g / (17.62 - g);
 }
 
-// The line under the temperature: what is happening outside, in plain words.
+// The line under the temperature, in plain words.
 inline const char* Headline(const Condition& s, DayPhase p) {
     const int i = s.intensity;
     switch (s.nearby) {
@@ -205,9 +202,8 @@ inline const char* Headline(const Condition& s, DayPhase p) {
     return "Clear";
 }
 
-// What a weather symbol is picked from: the conditions and the time of day.
 struct Look {
     Condition condition;
     DayPhase phase = DayPhase::Day;
 };
-}  // namespace IslandWeather
+}

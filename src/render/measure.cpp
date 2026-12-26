@@ -5,17 +5,14 @@ struct MarqueeLayoutCache {
     float wrapWidth = 0.0f;
     ComPtr<IDWriteTextLayout> layout;
     DWRITE_TEXT_METRICS metrics{};
-    double startedAt = -1.0;   // when this text began its rest-glide cycle
+    double startedAt = -1.0;   // when its rest and glide began
     float offset = 0.0f;       // where it was when last drawn: this far to the left,
-    float scrolls = 0.0f;      // 1 with an end that runs out of its room and a start that comes round, 0 all there
+    float scrolls = 0.0f;      // 1 if it is too long and goes round, 0 if all of it fits
     float moved = 0.0f;        // 1 once it has left its start
-    bool forward = false;      // between the two it goes on to the start that comes round, not back to the first
+    bool forward = false;      // it is on its way to the start that comes round, not back to the first
 };
 
-// Measured geometry of the collapsed idle strip, produced by
-// IdleStrip::Measure. The loop uses totalWidth to size the
-// island; IdleStrip::Draw uses the per-slot widths to place the clock and
-// the weather reading inside it.
+// From IdleStrip::Measure. The loop uses totalWidth to size the island; IdleStrip::Draw uses the widths of the parts.
 struct IdleStripMetrics {
     float clockWidth = 0.0f;
     float dateWidth = 0.0f;
@@ -32,7 +29,7 @@ struct IdleStripMetrics {
     float totalWidth = IdleStripLayout::kMinWidth;
 };
 
-// Every digit as a 0, the widest one, for measuring: the pill keeps its width as the time changes.
+// Every digit as a 0, the widest one: the pill keeps its width as the time changes.
 std::wstring WidestDigitForm(std::wstring text) {
     for (wchar_t& c : text) {
         if (c >= L'0' && c <= L'9') {
@@ -42,6 +39,6 @@ std::wstring WidestDigitForm(std::wstring text) {
     return text;
 }
 
-// A scrolling text rests this long before it sets off, and the title goes at this pace (px a second).
+// A scrolling text's rest before it sets off, and the title's pace (px a second).
 constexpr double kMarqueeHold = 3.0;
 constexpr float kTitleSpeed = 28.0f;

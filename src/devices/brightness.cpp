@@ -1,13 +1,13 @@
 // Brightness
 //
-// A laptop panel goes through WMI (WmiMonitorBrightnessMethods); an external monitor through DDC/CI. With neither,
-// the slider still moves but changes nothing. All of it runs in the background: DDC/CI calls take tens of ms.
+// A laptop panel goes through WMI (WmiMonitorBrightnessMethods); an external monitor through DDC/CI. With neither, the
+// slider still moves but changes nothing. It runs in the background: DDC/CI calls take tens of ms.
 namespace Devices {
 
 namespace Brightness {
 std::atomic<int> want{-1};         // a level waiting to be applied, -1 none
 std::atomic<int> backend{0};       // 0 none, 1 laptop panel, 2 monitor over DDC/CI
-std::atomic<bool> refresh{true};   // read the current level again
+std::atomic<bool> refresh{true};
 Signal wake;
 
 wil::unique_bstr Bstr(const wchar_t* s) { return wil::unique_bstr(SysAllocString(s)); }
@@ -81,7 +81,7 @@ struct Ddc {
         if (!monitors.empty()) DestroyPhysicalMonitors(static_cast<DWORD>(monitors.size()), monitors.data());
         monitors.clear();
     }
-    // Finds the monitor and reads its level, 0..100. Nothing if it doesn't answer.
+    // Returns the level, 0..100. Nothing if no monitor answers.
     std::optional<int> Open() {
         Close();
         const HMONITOR monitor = MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY);
@@ -103,8 +103,7 @@ struct Ddc {
     }
 };
 
-// The laptop's own panel. The connection can go stale (the service starts anew, the panel comes and goes), so what worked
-// before is tried once more on a new one.
+// The laptop's own panel. The connection can go stale, so what worked before is tried once more on a new one.
 class Panel {
    public:
     std::optional<int> Read() {
@@ -140,7 +139,7 @@ Task<> Follow() {
             if (!current && (current = ddc.Open())) backend = 2;
             if (current && want.load() < 0) PostEvent(BrightnessReported{*current});
         }
-        // Apply the newest level only; a drag sends many, and DDC/CI can't keep up with all of them.
+        // Only the newest level: a drag sends many, and DDC/CI can't keep up.
         for (int v; (v = want.exchange(-1)) >= 0;) {
             if (backend == 1) panel.Set(v);
             else if (backend == 2) ddc.Set(v);
@@ -158,6 +157,6 @@ void Refresh() {
     refresh = true;
     wake.Set();
 }
-}  // namespace Brightness
+}
 
-}  // namespace Devices
+}

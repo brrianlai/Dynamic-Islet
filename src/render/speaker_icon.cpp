@@ -1,20 +1,18 @@
-// The speaker glyph, from Fluent speaker_2 and speaker_mute drawn in pieces: the body, an inner and an outer
-// wave, and the cross. The waves follow the volume (none at 0%, the inner one below 50%, both from 50%) and give
-// way to the cross when muted, each on its own spring. The player's speaker button and the Sound tile use it.
+// The speaker, from Fluent speaker_2 and speaker_mute drawn in pieces: the body, two waves, and the cross. The waves
+// follow the volume (none at 0%, the inner one below 50%, both from 50%) and give way to the cross when muted.
 struct SpeakerIcon {
     static constexpr const char* kBody = "M 15 -4.25 L 15 -19.746 C 15 -20.825 13.726 -21.397 12.919 -20.68 L 8.428 -16.686 C 8.291 -16.564 8.113 -16.497 7.93 -16.497 L 4.25 -16.497 C 3.007 -16.497 2 -15.49 2 -14.247 L 2 -9.749 C 2 -8.506 3.007 -7.499 4.25 -7.499 L 7.93 -7.499 C 8.113 -7.499 8.291 -7.432 8.428 -7.31 L 12.919 -3.316 C 13.726 -2.6 15 -3.172 15 -4.25 Z";
     static constexpr const char* kWaveOuter = "M 18.992 -5.898 C 19.324 -5.651 19.794 -5.721 20.041 -6.054 C 21.272 -7.716 22 -9.774 22 -12.001 C 22 -14.227 21.272 -16.285 20.041 -17.947 C 19.794 -18.28 19.324 -18.35 18.992 -18.103 C 18.659 -17.857 18.589 -17.387 18.835 -17.054 C 19.881 -15.642 20.5 -13.894 20.5 -12.001 C 20.5 -10.107 19.881 -8.359 18.835 -6.947 C 18.589 -6.614 18.659 -6.144 18.992 -5.898 Z";
     static constexpr const char* kWaveInner = "M 17.143 -8.37 C 17.507 -8.173 17.962 -8.308 18.16 -8.672 C 18.696 -9.663 19 -10.797 19 -12.001 C 19 -13.204 18.696 -14.338 18.16 -15.329 C 17.962 -15.693 17.507 -15.828 17.143 -15.631 C 16.779 -15.434 16.643 -14.979 16.84 -14.615 C 17.261 -13.838 17.5 -12.948 17.5 -12.001 C 17.5 -11.053 17.261 -10.163 16.84 -9.386 C 16.643 -9.022 16.779 -8.567 17.143 -8.37 Z";
     static constexpr const char* kCross = "M 16.22 -9.22 C 16.513 -8.927 16.987 -8.927 17.28 -9.22 L 19 -10.94 L 20.72 -9.22 C 21.013 -8.927 21.487 -8.927 21.78 -9.22 C 22.073 -9.513 22.073 -9.988 21.78 -10.281 L 20.061 -12.001 L 21.78 -13.72 C 22.073 -14.013 22.073 -14.488 21.78 -14.781 C 21.487 -15.074 21.013 -15.074 20.72 -14.781 L 19 -13.061 L 17.28 -14.781 C 16.987 -15.074 16.513 -15.074 16.22 -14.781 C 15.927 -14.488 15.927 -14.013 16.22 -13.72 L 17.939 -12.001 L 16.22 -10.281 C 15.927 -9.988 15.927 -9.513 16.22 -9.22 Z";
     ComPtr<ID2D1PathGeometry> body, waveIn, waveOut, cross;
-    // They snap only after a long absence. A short one (the output menu holds frames while it is open) still animates,
-    // so a device switch changes the waves smoothly.
+    // They snap only after a long absence, so a device switch (the output menu holds frames) still animates.
     Animated inner{0.0f, 2.0}, outer{0.0f, 2.0}, mute{0.0f, 2.0};
 
     void Update(float level, bool muted) {
         inner.To(level > 0.005f ? 1.0f : 0.0f, Springs::kLift);
         outer.To(level >= 0.5f ? 1.0f : 0.0f, Springs::kLift);
-        mute.To(muted ? 1.0f : 0.0f, Springs::kCross);   // overshoots a little: the cross pops
+        mute.To(muted ? 1.0f : 0.0f, Springs::kCross);
     }
     // Centered on c (the 24-unit grid's center), `scale` px per grid unit.
     void Draw(RenderCore& core, D2D1_POINT_2F c, float scale, float alpha, const D2D1_COLOR_F& ink = IslandUI::White(1.0f)) {

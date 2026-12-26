@@ -1,5 +1,3 @@
-// Dates
-//
 // Local time and Unix seconds, and counting days in between.
 constexpr int64_t kTicksPerMs = 10'000, kTicksPerSecond = 1000 * kTicksPerMs, kTicksPerMinute = 60 * kTicksPerSecond;
 constexpr int64_t kUnixEpochTicks = 116'444'736'000'000'000;
@@ -33,7 +31,7 @@ SYSTEMTIME LocalFromUnix(int64_t unix) {
     SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local);
     return local;
 }
-// `date` moved by whole days. Counted from noon, so a daylight saving change can't land it on the wrong day.
+// Counted from noon, so a daylight saving change can't land it on the wrong day.
 SYSTEMTIME AddDays(SYSTEMTIME date, int days) {
     date.wHour = 12;
     date.wMinute = date.wSecond = date.wMilliseconds = 0;
@@ -45,7 +43,7 @@ bool SameDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
 bool EarlierDay(const SYSTEMTIME& a, const SYSTEMTIME& b) {
     return std::tie(a.wYear, a.wMonth, a.wDay) < std::tie(b.wYear, b.wMonth, b.wDay);
 }
-// Weekends are gray in the calendars. 0 = Sunday.
+// 0 = Sunday.
 bool IsWeekend(int weekday) { return weekday == 0 || weekday == 6; }
 
 int GetDaysInMonth(int year, int month) {

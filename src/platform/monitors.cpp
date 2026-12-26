@@ -40,7 +40,7 @@ BOOL CALLBACK AddScreen(HMONITOR monitor, HDC, LPRECT, LPARAM to) {
     reinterpret_cast<std::vector<HMONITOR>*>(to)->push_back(monitor);
     return TRUE;
 }
-// All of them, in the order the setting counts them: Display 1 is the first.
+// In the order the setting counts them: Display 1 is the first.
 std::vector<HMONITOR> Screens() {
     // @testing
     if (!g_pretendScreens.empty()) {
@@ -53,7 +53,7 @@ std::vector<HMONITOR> Screens() {
     EnumDisplayMonitors(nullptr, nullptr, AddScreen, reinterpret_cast<LPARAM>(&all));
     return all;
 }
-// What a screen goes by from one start to the next, whatever its number is by then. Empty if Windows doesn't say.
+// Identifies a screen across restarts, whatever its number is by then. Empty if Windows doesn't say.
 std::wstring ScreenId(HMONITOR monitor) {
     // @testing
     if (PretendedAt(monitor)) return std::format(L"pretend {}", reinterpret_cast<uintptr_t>(monitor));
@@ -84,7 +84,7 @@ std::map<std::wstring, std::wstring> ScreenNames() {
     return names;
 }
 
-// Which screen the island belongs on. The Monitor setting says so, until another is picked in the right-click menu.
+// Which screen the island belongs on: the Monitor setting, or the one picked in the right-click menu.
 namespace ShowOn {
 const std::wstring kPrimary = L"primary", kPointer = L"follow";   // or a ScreenId
 
@@ -95,13 +95,13 @@ int Place(const Settings& s, const std::vector<HMONITOR>& screens) {
     const auto at = std::ranges::find_if(screens, [&](HMONITOR screen) { return EqualsNoCase(ScreenId(screen), s.showOn); });
     return at == screens.end() ? -1 : static_cast<int>(at - screens.begin());
 }
-}  // namespace ShowOn
+}
 
-std::atomic<HMONITOR> g_followed{nullptr};   // the one the pointer was on, when the island follows it
+std::atomic<HMONITOR> g_followed{nullptr};   // when the island follows the pointer
 
 HMONITOR GetAnchorMonitorFor(const Settings& settings) {
     if (ShowOn::FollowsPointer(settings)) {
-        // Something on the island is held: it stays where it is until that is let go of, wherever the pointer slips to.
+        // Something on the island is held: it stays where it is until that is let go of.
         if (const HMONITOR last = g_followed; last && g_hwnd && GetCapture() == g_hwnd) return last;
         POINT pointer = {};
         const bool known = GetCursorPos(&pointer) != FALSE;   // not on the lock screen
@@ -121,7 +121,7 @@ HMONITOR GetAnchorMonitorFor(const Settings& settings) {
     return place < 0 ? PrimaryMonitor() : screens[static_cast<size_t>(place)];
 }
 
-// The one the island is on. When it is to be on another, it shrinks away here first, and then the loop says so.
+// The one the island is on. To move to another, it shrinks away here first, and then the loop changes this.
 std::atomic<HMONITOR> g_islandOn{nullptr};
 HMONITOR GetAnchorMonitor() {
     MONITORINFO info;
@@ -136,7 +136,7 @@ RECT GetAnchorWorkRect() {
     return info.rcWork;
 }
 
-// Windows' scaling: 1.5 for 150 %.
+// 1.5 for 150%.
 float GetMonitorDpiScale(HMONITOR monitor) {
     // @testing
     if (const Pretended* screen = PretendedAt(monitor)) return screen->scale;

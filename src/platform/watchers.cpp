@@ -1,7 +1,7 @@
 // Watching the window in front
 //
-// Windows tells when another window comes to the front, and when that one moves or changes size, as it does when it goes
-// full screen (F11 in a browser). Both arrive on the window thread, with its messages.
+// Windows tells when another window comes to the front, and when that one moves or changes size, as when it goes full
+// screen (F11 in a browser). Both arrive on the window thread, with its messages.
 HWINEVENTHOOK g_foregroundHook = nullptr, g_frontWindowHook = nullptr;
 HWND g_frontWindow = nullptr;
 

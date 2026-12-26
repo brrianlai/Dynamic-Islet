@@ -1,30 +1,28 @@
-// What the pages of the control center are made of: labels, times, buttons, rings and words that change. The places they
-// share are here too. A page keeps nothing of this itself, so a button or a time looks the same on each.
+// What the pages of the control center share: labels, times, buttons, rings, and words that change.
 namespace Tools {
 
 constexpr float kRight = kIslandWidth - IslandSpacing::kEdge;
 // A page: its name and the chips beside it along the top, the rest underneath.
 constexpr Box kPage{IslandSpacing::kEdge, 23.0f, kRight, 162.0f};
-constexpr float kRound = 22.0f;   // the radius of the round Start and Reset buttons
+constexpr float kRound = 22.0f;
 constexpr Box kHeader = kPage.Top(26.0f);
 // Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below, all of them less than 0.
-enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixBubblePaused, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps };
+enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixBubblePaused, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps, kMixRoom };
 // Places for text that changes; buttons use their own id.
 enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapCardName = -20, kSwapCardValue = -21, kSwapWeekday = -30, kSwapDay = -31 };
-// The timer and the stopwatch have their time and their buttons in the same place.
+// The same on the timer and the stopwatch.
 constexpr float kTimeY = 78.0f, kLapsLeft = 212.0f;
 constexpr D2D1_POINT_2F kMain{kRight - kRound, kTimeY}, kOther{kRight - 3.0f * kRound - 8.0f, kTimeY};
 
-// Below the title there is room from kPageTop on, down to the end of the page. Things on a page are kApart from each other, and
-// a row of buttons at its end is kRowH high.
+// kPageTop: below the title. kApart: between things on a page. kRowH: a row of buttons at its end.
 constexpr float kPageTop = 58.0f, kApart = 8.0f, kRowH = 26.0f;
 constexpr Box kLastRow = kPage.Bottom(kRowH);
 
 // How far down a line has to move for its capitals to be centered, and how tall they are.
 struct Caps { float shift = 0.0f, height = 0.0f; };
-// How big and how solid to draw what is on a round button.
+// For what is on a round button.
 struct Pushed { float size, alpha; };
-// One of the three at the top: an icon and a name, what is the matter now, and a line of small print.
+// One of the three cards at the top.
 struct CardText { const wchar_t* name; std::wstring value, note; float size = 22.0f; };
 
 class ToolKit {
@@ -35,8 +33,8 @@ class ToolKit {
     static constexpr float kRaisedSize = 0.54f, kRaisedGap = 0.05f;
     // Changing text
     //
-    // A word that turns into another cross-fades instead of switching. `key` says which place on the page it is. Words with
-    // an `order`, like days, also slide: the later one comes in from the right, the earlier one from the left.
+    // A word that turns into another cross-fades. `key` says which place on the page it is. Words with an `order`, like
+    // days, also slide: the later one comes in from the right, the earlier one from the left.
     struct Swap {
         std::wstring text, before;
         double at = -10.0;
@@ -75,8 +73,7 @@ class ToolKit {
         return it->second;
     }
 
-    // The hundredths of a second: small, right after the time, their top level with its top. `middle` is the middle of the
-    // time's digits.
+    // The hundredths of a second: small, their top level with the time's. `middle` is the middle of the time's digits.
     void Raised(IslandUI::Ui& ui, const std::wstring& text, float px, float left, float middle, D2D1_COLOR_F color) {
         if (text.empty()) return;
         const float size = kRaisedSize * px;
@@ -107,8 +104,8 @@ class ToolKit {
         return 2.0f * std::clamp(PointerMotion::Press(press_[id], id == g_store.pointer.Pressed(HitKind::Tool)), 0.0f, 1.0f);
     }
 
-    // One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centers the line, which leaves
-    // room under it for the tail of a g, so the words end up a little off from the icon or arrow beside them.
+    // One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centers the line with room for
+    // the tail of a g, so the words end up a little off.
     void Label(IslandUI::Ui& ui, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
                DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false) {
         const float shift = CapsOf(ui, px, weight).shift;
@@ -116,7 +113,7 @@ class ToolKit {
         r.bottom += shift;
         IslandUI::Text(ui, text, px, weight, r, color, align, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, tabular);
     }
-    // The middle of a smaller line whose words stand on the same line as those of a larger one around `y`.
+    // The middle of a smaller line on the same baseline as a larger one around `y`.
     float OnLine(IslandUI::Ui& ui, float y, float px, float smaller) {
         return y + 0.5f * (CapsOf(ui, px, DWRITE_FONT_WEIGHT_SEMI_BOLD).height - CapsOf(ui, smaller, DWRITE_FONT_WEIGHT_SEMI_BOLD).height);
     }
@@ -134,7 +131,7 @@ class ToolKit {
     void DrawRing(D2D1_POINT_2F c, float r, float stroke, float t, D2D1_COLOR_F color) {
         core_.DrawArc(c, r, stroke, 0.0f, t, color);
     }
-    // The hand of a dial, turned `turn` of the way round from the top. It goes from `from` to `to`, counted from the axis.
+    // `turn`: 0..1 round from the top. `from` and `to` are counted from the axis.
     void DrawHand(D2D1_POINT_2F axis, float turn, float from, float to, float width, D2D1_COLOR_F color) {
         ID2D1SolidColorBrush* brush = core_.AcquireBrush(color);
         if (!brush || color.a < 0.01f) return;
@@ -170,7 +167,7 @@ class ToolKit {
         put(text, s.In(now));
     }
 
-    // Pointing at a round button brightens it; pressing makes it sink and dim. `fill` is its color at rest.
+    // The pointer brightens it; pressing makes it sink and dim. `fill` is its color at rest.
     Pushed RoundButton(int id, D2D1_POINT_2F c, float r, D2D1_COLOR_F fill, bool live, float enabled = 1.0f) {
         const Pushed p{1.0f - 0.5f * PointerMotion::kSink * Press(id), (0.4f + 0.6f * enabled) * (1.0f - Ink::kPressed * Press(id))};
         fill.a = std::min(1.0f, fill.a * (1.0f + 0.35f * Hover(id) * enabled)) * p.alpha;
@@ -179,7 +176,7 @@ class ToolKit {
         return p;
     }
 
-    // The player's play and pause shapes, `pause` of the way from one to the other.
+    // `pause`: 0 play .. 1 pause.
     void PlayPause(D2D1_POINT_2F c, float size, float pause, D2D1_COLOR_F ink) {
         if (!play_) play_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kPlay, SharedGlyphs::kPlayPauseScale, 1.3f);
         if (!pause_) pause_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kPause, SharedGlyphs::kPlayPauseScale, 0.0f);
@@ -194,7 +191,7 @@ class ToolKit {
         draw(pause_.Get(), pause);
     }
 
-    // The arrow back and the page's name. The arrow's own edge is in line with what is below it.
+    // The arrow's own edge is in line with what is below it.
     void BackButton(IslandUI::Ui& ui, const wchar_t* title, bool live, int64_t order = 0, float beside = 160.0f) {   // `beside`: the room taken at the right
         const D2D1_POINT_2F c = D2D1::Point2F(kHeader.left + 4.5f, kHeader.Center().y);
         DrawBackArrow(core_, c, Hover(ToolHit::kBack), Press(ToolHit::kBack));
@@ -204,7 +201,7 @@ class ToolKit {
         if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, D2D1::RectF(c.x - 16.0f, c.y - 16.0f, c.x + 106.0f, c.y + 16.0f), 0, RenderCore::Round(c, 13.0f));
     }
 
-    // A card that takes a click. Returns how solid to draw what is on it: a little less while it is pressed.
+    // Returns how solid to draw what is on it: a little less while it is pressed.
     float FillCard(int id, const Box& card, bool live) {
         const float press = Press(id);
         core_.FillRound(card.Inset(1.2f * press, 0.8f * press), kCardRound, IslandUI::White(Fill::kCard + Fill::kHover * Hover(id)));
@@ -219,7 +216,7 @@ class ToolKit {
         const D2D1_COLOR_F head = SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), solid);
         Icon(icon, {left + 8.0f, card.top + 19.0f}, 16.0f, head);
         const Box name{left + 22.0f, card.top + 11.0f, right, card.top + 27.0f};
-        const bool time = text.size > 16.0f;   // the others hold words, which fade into each other. There is one of those
+        const bool time = text.size > 16.0f;   // the others hold words, which fade into each other
         if (time) Label(ui, text.name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, name, head);
         else SwapLabel(ui, kSwapCardName, text.name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, name, head);
         if (!time) SwapLabel(ui, kSwapCardValue, text.value, text.size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left, card.top + 33.0f, right, card.top + 61.0f}, SystemColor::A(ink, solid));
@@ -228,16 +225,15 @@ class ToolKit {
         SwapLabel(ui, kSwapNote - 1 - id, text.note, 11, DWRITE_FONT_WEIGHT_NORMAL, Box{left, card.top + 60.0f, right, card.top + 76.0f}, SystemColor::A(SystemColor::kSecondaryLabel, solid));
     }
 
-    // The button on a card that starts and pauses it.
     void CardButton(int id, const Box& card, float lit, float runs, bool live) {
         const D2D1_POINT_2F c{card.left + 88.0f, card.top + 52.0f};
         const Pushed p = RoundButton(id, c, 11.0f, SystemColor::A(SystemColor::kOrange, 1.0f - 0.72f * lit), live);
         PlayPause(c, 0.42f * p.size, runs, SystemColor::A(IslandUI::Mix(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, lit), p.alpha));
     }
 
-    // A time on a card, smaller from an hour on so that it stays clear of the button.
+    // Smaller from an hour on, so that it stays clear of the button.
     static float CardTimeSize(const std::wstring& time) { return time.size() > 6 ? 16.5f : time.size() > 5 ? 19.0f : 22.0f; }
-    // The time on a page, as large as its room allows.
+    // As large as its room allows.
     float BigSize(IslandUI::Ui& ui, const std::wstring& text, const std::wstring& hundredths) {
         const float room = (hundredths.empty() ? kOther.x - kRound : kLapsLeft) - 12.0f - kPage.left;
         return std::min(kFigurePx, std::floor(kFigurePx * room / (WidthOfTime(ui, text, kFigurePx, true) + RaisedWidth(ui, hundredths, kFigurePx))));
@@ -251,7 +247,6 @@ class ToolKit {
         Raised(ui, hundredths, px, kPage.left - 2.0f + WidthOfTime(ui, text, px, true), kTimeY, color);
     }
 
-    // A button with a word on it.
     void PillButton(IslandUI::Ui& ui, int id, const Box& box, const std::wstring& text, const D2D1_COLOR_F& ink, bool live, float alpha = 1.0f) {
         const float press = Press(id);
         FillPill(box.Inset(1.2f * press, 0.8f * press), IslandUI::White(Fill::kButton * (1.0f + 0.35f * Hover(id)) * alpha));
@@ -277,7 +272,7 @@ class ToolKit {
     std::wstring capFamily_;
     float capSize_ = 0.0f;
     std::unordered_map<int, Caps> caps_;
-    int drawing_ = 0;   // the page being drawn: two are while they change over
+    int drawing_ = 0;   // two are while they change over
     std::unordered_map<int, Swap> swaps_;
     ComPtr<ID2D1PathGeometry> play_, pause_;
 };
@@ -289,4 +284,4 @@ struct ToolPart {
     RenderCore& core_;
 };
 
-}  // namespace Tools
+}

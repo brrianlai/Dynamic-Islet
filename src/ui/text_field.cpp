@@ -1,11 +1,9 @@
-// Text field
-//
-// Text, caret and selection, without any drawing or Windows calls (tests/text_field_test.cpp).
+// Plain logic, no drawing or Windows calls (tests/text_field_test.cpp).
 struct TextField {
     std::wstring text;
     size_t caret = 0, anchor = 0;   // the selection runs between them
     size_t maxLength = 200;
-    float scroll = 0.0f;            // how far a long line is scrolled; kept by the drawing code
+    float scroll = 0.0f;            // kept by the drawing code
 
     size_t SelStart() const { return std::min(caret, anchor); }
     size_t SelEnd() const { return std::max(caret, anchor); }

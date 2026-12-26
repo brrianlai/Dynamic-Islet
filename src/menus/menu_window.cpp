@@ -1,11 +1,10 @@
 // Menu window
 //
-// Shows a Menu in the island's look. One window, big enough for every submenu, lives for as long as the menu does. It
-// belongs to the window thread, whose loop calls Frame. Each panel is drawn once and then only moved, scaled and faded,
-// which the compositor does by itself.
+// One window, big enough for every submenu, on the window thread, whose loop calls Frame. Each panel is drawn once and
+// then only moved, scaled, and faded by the compositor.
 class MenuWindow {
    public:
-    bool Open() const { return hwnd_ && !closing_; }   // false as soon as it starts to go
+    bool Open() const { return hwnd_ && !closing_; }   // false as soon as it starts to close
     bool Here() const { return hwnd_ != nullptr; }      // until it has gone
 
     void Show(Renderer& renderer, POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
@@ -15,7 +14,7 @@ class MenuWindow {
             if (auto done = std::exchange(closed_, {})) done();   // whoever waits for it to close needn't
             return;
         }
-        // The keys and a click elsewhere come to the window in front, so that is what the menu has to be.
+        // The keys and a click elsewhere go to the window in front, so the menu has to be that.
         const HWND front = GetForegroundWindow();
         typing_ = IslandKeys::active;
         browsing_ = g_store.keys.browsing;
@@ -72,7 +71,7 @@ class MenuWindow {
         return true;
     }
 
-    // Fades out. The keyboard goes back straight away.
+    // Gives the keyboard back straight away.
     void Close() {
         if (!Open()) return;
         closing_ = true;
@@ -88,7 +87,7 @@ class MenuWindow {
         }
         if (auto closed = std::exchange(closed_, {})) closed();
     }
-    // Gone at once: the island is being hidden, or the graphics device is.
+    // The island is being hidden, or the graphics device is gone.
     void CloseNow() {
         Close();
         views_.clear();
@@ -101,15 +100,14 @@ class MenuWindow {
         build_ = {};
     }
 
-    // Once per turn of the loop.
     void Frame(double now) {
         if (!hwnd_) return;
         if (closing_) {
             if (now >= goneAt_) CloseNow();
             return;
         }
-        // Normally the menu closes when another window comes to the front. If it never was in front itself, a click
-        // elsewhere has to be noticed here.
+        // The menu closes when another window comes to the front. If it never was in front itself, a click elsewhere
+        // has to be noticed here.
         const bool down = AnyButton();
         if (down && !buttonsDown_ && Open() && GetForegroundWindow() != hwnd_) {
             POINT p;
@@ -199,7 +197,6 @@ class MenuWindow {
     };
     static constexpr float kSlide = 56.0f, kPressedGlow = 0.08f / 0.13f;
 
-    // Makes the visuals match the menu.
     void Sync() {
         try {
             const auto& panels = menu_.Panels();
@@ -252,7 +249,7 @@ class MenuWindow {
         Compose::Spring(view.group, L"Opacity", 0.0f, Springs::kQuick.response, 1.0f);
         Compose::Spring(view.group, L"Offset.X", OffsetOf(view).x - view.dir * kSlide * menu_.Scale(), Springs::kQuick.response, 1.0f);
     }
-    // Whole pixels, so the text is sharp. The surfaces have room for the shadow around the panel.
+    // Whole pixels, so the text is sharp.
     float Pad() const { return std::ceil(kShadow * menu_.Scale()); }
     Compose::float3 OffsetOf(const PanelView& view) const { return {std::round(view.box.left) - Pad(), std::round(view.box.top) - Pad(), 0.0f}; }
 
@@ -282,7 +279,7 @@ class MenuWindow {
             const float radius = kRadius * s;
             ComPtr<ID2D1SolidColorBrush> brush;
             context->CreateSolidColorBrush(D2D1::ColorF(0, 0.030f), &brush);
-            for (int i = 12; i > 0; --i) {   // a soft shadow, a little below the panel
+            for (int i = 12; i > 0; --i) {
                 const float spread = static_cast<float>(i) * 1.8f * s;
                 context->FillRoundedRectangle(D2D1::RoundedRect(here.Inset(-spread, -spread).Moved(0.0f, 4.0f * s), radius + spread, radius + spread), brush.Get());
             }
@@ -314,7 +311,6 @@ class MenuWindow {
         view.words = sheet();
         Write(view);
 
-        // Where it starts from.
         const Compose::float3 rest = OffsetOf(view);
         view.group.Opacity(0.0f);
         if (view.path.empty()) {
@@ -329,10 +325,9 @@ class MenuWindow {
         }
         return view;
     }
-    // A row on its panel's surface.
     Box RowIn(const MenuPanel& panel, int row) const { return menu_.RowBox(panel, row).Moved(Pad() - panel.box.left, Pad() - panel.box.top); }
 
-    // The labels. Again when they change.
+    // Again when the labels change.
     void Write(const PanelView& view) {
         const auto panel = std::find_if(menu_.Panels().begin(), menu_.Panels().end(), [&](const MenuPanel& p) { return p.id == view.id; });
         if (panel == menu_.Panels().end()) return;
@@ -364,7 +359,7 @@ class MenuWindow {
             Stroke(context, {{c.x - 1.6f * s, c.y - 4.2f * s}, {c.x + 2.6f * s, c.y}, {c.x - 1.6f * s, c.y + 4.2f * s}}, 1.6f * s, 0.55f);
         }
         if (!item.detail.empty()) {
-            // A long one, like a device's name, fades before it reaches the label.
+            // A long detail, like a device's name, fades before it reaches the label.
             const float room = rest.W() - Menu::kDetailGap * s - IslandUI::WidthOf(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL);
             const float w = std::max(0.0f, std::min(IslandUI::WidthOf(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL), room));
             IslandUI::Text(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL, rest.CutRight(std::ceil(w) + 1.0f, 8.0f * s), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -388,7 +383,7 @@ class MenuWindow {
     HWND previous_ = nullptr;      // where the keyboard was
     bool typing_ = false;          // it was with one of the island's forms
     bool browsing_ = false;        // ... or its buttons
-    POINT origin_ = {};            // the window's top left, on the screen
+    POINT origin_ = {};            // on the screen
     D2D1_POINT_2F lastPointer_ = {-1e6f, -1e6f};
     bool closing_ = false, pressed_ = false, wasPressed_ = false, buttonsDown_ = false;
     double goneAt_ = 0.0;          // closing: when it is out of sight

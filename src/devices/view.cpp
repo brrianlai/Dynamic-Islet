@@ -1,6 +1,5 @@
-// The quick toggles tab, as in macOS: Wi-Fi, Bluetooth and the microphone in one card, and beside it one for the display and one
-// for the sound, each with its slider. The microphone and the sound have a menu with the devices to choose from; the round
-// microphone and the speaker on the slider mute.
+// The quick toggles tab: a card for Wi-Fi, Bluetooth, and the microphone, one for the display, and one for the sound.
+// The microphone and the sound have a menu with their devices. Their icons mute.
 namespace Devices {
 
 class View {
@@ -12,7 +11,7 @@ class View {
         const double again = LookAgainAt(state);
         if (now - g_toggles.refreshedAt.load() > 2.0 || (again > 0.0 && now >= again)) RefreshQuickToggles();
         else if (again > 0.0) DrawAgainAt(again);
-        if (!seen_.Here(1.0)) Brightness::Refresh();   // read the level again
+        if (!seen_.Here(1.0)) Brightness::Refresh();
 
         const RenderCore::CardSpace card(core_.target_.Get(), rect);
         IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
@@ -41,7 +40,7 @@ class View {
         const bool muted = audio.muted.Shown();
         const float level = std::clamp(audio.level.Shown(), 0.0f, 1.0f);
         const int states[3] = {devices.wifi.Shown(), devices.bluetooth.Shown(), audio.micMuted.Shown()};
-        // The first look at them finds out how they are. Nothing was turned on or off, so that is simply there.
+        // The first reading shows at once: nothing was turned on or off.
         const bool first = std::exchange(read_, devices.read) != devices.read, firstBright = std::exchange(brightnessRead_, devices.brightnessRead) != devices.brightnessRead;
         for (int i = 0; i < 3; ++i) {
             const float on = states[i] > 0 ? 1.0f : 0.0f;
@@ -61,14 +60,14 @@ class View {
 
         const Box rows = left.Inset(kInset, kInset);
         for (int i = 0; i < 3; ++i) {
-            const bool present = states[i] >= 0, known = present || !devices.read;   // not known yet it isn't dimmed as if there were none
+            const bool present = states[i] >= 0, known = present || !devices.read;   // not known yet, it isn't dimmed as if there were none
             const float on = std::clamp<float>(on_[i], 0.0f, 1.0f);
             const Box row = Cell(rows, 1, 3, i, 0.0f);
             const D2D1_POINT_2F round{row.left + 21.0f, row.Center().y};
             const float lit = present ? Hover(i) + 0.4f * Press(i) : 0.0f;
             if (lit > 0.003f) core_.FillRound(row, kRadius - kInset, IslandUI::White(Fill::kHover * lit));
 
-            // The round part: blue is on, red is muted. The microphone's is a button of its own.
+            // Blue is on, red is muted. The microphone's icon is a button of its own.
             const float own = i == kMic ? Hover(kMicMute) : 0.0f, size = i == kMic ? 1.0f - PointerMotion::kSink * Press(kMicMute) : 1.0f - 0.5f * PointerMotion::kSink * Press(i);
             core_.FillCircle(round, 14.0f * size, present ? IslandUI::Mix(IslandUI::White(Fill::kButton + Fill::kHover * own), i == kMic ? SystemColor::kRed : SystemColor::kBlue, on) : IslandUI::White(0.06f));
             const float slash = !present ? 0.0f : i == kMic ? on : 1.0f - on, solid = present ? 1.0f : 0.35f;
@@ -77,7 +76,7 @@ class View {
             else DrawToggleGlyph(i, round, solid, slash, size);
 
             static constexpr const wchar_t* kNames[3] = {L"Wi-Fi", L"Bluetooth", L"Microphone"};
-            // The microphone has a menu, and the arrow that says so, as far from its card's edge as the sound's.
+            // The arrow says that the microphone has a menu.
             const bool menu = i == kMic && present;
             const D2D1_POINT_2F arrow{left.right - kArrowIn, row.Center().y};
             const Box words{row.left + 44.0f, row.top, menu ? arrow.x - 7.0f : row.right - 6.0f, row.bottom};
@@ -90,7 +89,7 @@ class View {
             if (i == kMic && present) core_.AddHit(HitKind::Toggle, kMicMute, Around(round, 17.0f), 0, RenderCore::Round(round, 14.0f));
         }
 
-        // The display and the sound: the name, what there is to say about it, and the slider under them.
+        // The display and the sound: name, status, and slider.
         const auto parts = [&](const Box& card, const wchar_t* name) {
             const Box in{card.left + 12.0f, card.top + 9.0f, card.right - 12.0f, card.bottom - 10.0f}, head = in.Top(18.0f);
             IslandUI::Text(ui, name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, head, IslandUI::White(Ink::kPrimary));
@@ -100,7 +99,7 @@ class View {
         brightnessShown_.Glide(devices.brightness.Shown() / 100.0f, devices.brightnessDrag);
         volumeShown_.Glide(level, audio.dragging);
         const float bright = std::clamp<float>(brightnessShown_.shown, 0.0f, 1.0f), loud = std::clamp<float>(volumeShown_.shown, 0.0f, 1.0f);
-        const float dim = std::clamp(volumeMuted_.To(muted || audio.outputs.Name().empty() ? 1.0f : 0.0f, Springs::kCross.response), 0.0f, 1.0f);   // nor is there a volume without an output
+        const float dim = std::clamp(volumeMuted_.To(muted || audio.outputs.Name().empty() ? 1.0f : 0.0f, Springs::kCross.response), 0.0f, 1.0f);   // without an output, there is no volume either
 
         // What stands beside a name is smaller, and on the same baseline.
         const float drop = IslandUI::BaselineFromMiddle(ui, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, 11, DWRITE_FONT_WEIGHT_NORMAL);
@@ -120,7 +119,7 @@ class View {
         DrawSlider(ui, kVolume, volume, loud, 0.93f - 0.54f * dim, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
             speaker_.Draw(core_, c, 15.0f / 24.0f * size, 1.0f, ink);
         });
-        // The speaker mutes, at any level. Dragged, it is the slider all the same.
+        // A click on the speaker mutes; a drag moves the slider.
         const D2D1_POINT_2F speaker = IconOn(volume);
         core_.AddHit(HitKind::Toggle, kMute, Around(speaker, 11.0f), 0, RenderCore::Round(speaker, 11.0f));
     }
@@ -129,14 +128,14 @@ class View {
     SliderGlide brightnessShown_, volumeShown_;
     static constexpr float kIcon = 16.0f;
     static constexpr float kFiguresPx = 10.0f;
-    static constexpr float kArrowIn = 15.0f;   // the middle of a menu's arrow, from the right edge of its card
+    static constexpr float kArrowIn = 15.0f;   // from the right edge of its card
 
-    // The icon on a slider, clear of its round end, and how far the fill reaches: at 0 it still goes all the way round the icon.
+    // The icon on a slider, and how far the fill reaches: at 0 it still surrounds the icon.
     static constexpr float kIconIn = 14.0f;
     static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Center().y}; }
     static float FillTo(const Box& track, float level) { return track.left + 2.0f * kIconIn + (track.W() - 2.0f * kIconIn) * level; }
-    // A capsule that fills from the left, with its icon at that end and the level in figures at the other, as far in. The figures
-    // are light on the empty part and dark on the fill, also when it ends in the middle of one.
+    // A capsule that fills from the left, with its icon at that end and the level at the other. The figures are light
+    // on the empty part and dark on the fill, also when it ends in the middle of one.
     template <typename Icon>
     void DrawSlider(IslandUI::Ui& ui, int id, const Box& track, float level, float strength, const Icon& icon) {
         const float radius = track.H() * 0.5f, to = FillTo(track, level);
@@ -155,12 +154,12 @@ class View {
         put(to, track.right, SystemColor::kSecondaryLabel);
         core_.AddHit(HitKind::Toggle, id, track, 0, RenderCore::Outline{track, radius});
     }
-    // The arrow of the pages, turned around: one shape, so that it is as see-through all over.
+    // The back arrow, turned around. One shape, so its transparency is even.
     void DrawChevron(D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
         const Transformed turned(core_.target_.Get(), D2D1::Matrix3x2F::Scale(-1.0f, 1.0f, c));
         core_.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 13.0f, ink);
     }
-    // Its rays are dots at 0 and grow with the level, and the disc a little with them.
+    // The rays are dots at 0, and grow with the level.
     void DrawSun(D2D1_POINT_2F c, float level, const D2D1_COLOR_F& ink) {
         const float disc = 3.3f + 0.7f * level, from = disc + 2.1f, to = from + 0.05f + 1.4f * level;
         core_.FillCircle(c, disc, ink);
@@ -171,7 +170,7 @@ class View {
         }
     }
 
-    // What a card says under its name. Turned on, the new words come up from below and the old ones leave at the top; turned off, back down.
+    // The line under a card's name. New words come up from below when turned on, and from above when turned off.
     struct Status {
         std::wstring text, before;
         double at = -10.0;
@@ -198,7 +197,8 @@ class View {
     }
     SpeakerIcon speaker_;
 
-    // The line through an icon that is off: its ends, half its width, and half the gap it cuts, in the icon's own units.
+    // The slash through an icon that is off: its ends, half its width, and half the gap it cuts, in the icon's own
+    // units.
     struct Slash { float x0, y0, x1, y1, half, gap; };
     static constexpr Slash kSlash = {2.75f, -2.75f, 21.25f, -21.25f, 0.75f, 1.6f};
     static constexpr Slash kBluetoothSlash = {3.17f, 65.86f, 52.56f, 16.47f, 2.2f, 4.66f};
@@ -212,9 +212,8 @@ class View {
         ComPtr<ID2D1PathGeometry> cut;     // base minus the slash's gap at cutT
     };
     ToggleGlyph glyphs_[3];
-    ComPtr<ID2D1Geometry> wifiBars_[4];   // the middle arc, the inner one, the outer one and the dot, about the whole icon's center
+    ComPtr<ID2D1Geometry> wifiBars_[4];   // the middle arc, the inner one, the outer one, and the dot, about the icon's center
 
-    // The arcs the signal doesn't reach are dimmed.
     void DrawWifiBars(D2D1_POINT_2F c, int lit) {
         if (!wifiBars_[0]) {
             const std::string_view all = FluentGlyphs::kWifi;
@@ -230,14 +229,14 @@ class View {
             }
         }
         const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(kPxPerUnit, kPxPerUnit) * D2D1::Matrix3x2F::Translation(c.x, c.y));
-        static constexpr int kReach[4] = {2, 1, 3, 0};   // how much signal each needs
+        static constexpr int kReach[4] = {2, 1, 3, 0};   // the signal each needs
         for (int k = 0; k < 4; ++k) {
             ID2D1SolidColorBrush* ink = core_.AcquireBrush(IslandUI::White(kReach[k] < lit ? 1.0f : 0.35f));
             if (ink && wifiBars_[k]) core_.target_->FillGeometry(wifiBars_[k].Get(), ink);
         }
     }
 
-    // An open polyline stroked `width` wide with round ends, as a fillable outline.
+    // A polyline stroked `width` wide with round ends, as a fillable outline.
     ComPtr<ID2D1PathGeometry> StrokedOutline(const D2D1_POINT_2F* pts, UINT32 count, float width) {
         ComPtr<ID2D1PathGeometry> line, outline;
         ComPtr<ID2D1GeometrySink> sink;
@@ -266,9 +265,8 @@ class View {
         return g.base ? &g : nullptr;
     }
 
-    // Icon i (0 Wi-Fi, 1 Bluetooth, 2 microphone) at c. As
-    // `slash` goes 0 -> 1, the slash draws across from the top left, cutting its gap
-    // through the glyph as it goes.
+    // Icon i (0 Wi-Fi, 1 Bluetooth, 2 microphone) at c. `slash`: 0 -> 1 draws the slash from the top left, cutting its
+    // gap as it goes.
     void DrawToggleGlyph(int i, D2D1_POINT_2F c, float alpha, float slash, float size) {
         const float scale = (i == 1 ? kBluetoothPxPerUnit : kPxPerUnit) * size;
         ToggleGlyph* g = Glyph(i);
@@ -298,4 +296,4 @@ class View {
     }
 };
 
-}  // namespace Devices
+}

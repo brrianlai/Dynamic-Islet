@@ -1,8 +1,7 @@
 // The icons of apps and running programs. Only on threads that use COM.
 
-// Whether a program has an icon at all. Without one, Windows gives a blank window for it.
+// Without one, Windows gives a blank window for it.
 bool HasIcon(const std::wstring& path) { return !path.empty() && ExtractIconExW(path.c_str(), -1, nullptr, nullptr, 0) > 0; }
-// The program's own icon, large enough to stay sharp.
 PixelsRef ProgramIcon(const std::wstring& path) {
     wil::unique_hicon icon;
     if (SUCCEEDED(SHDefExtractIconW(path.c_str(), 0, 0, &icon, nullptr, MAKELONG(kIconSide, 0))) && icon) return IconPixels(icon.get());
@@ -25,7 +24,7 @@ PixelsRef OwnIconOf(HWND hwnd) {
     return {};
 }
 
-// The icons that were looked up, by the program's path. The ones that weren't used for the longest time go first.
+// By the program's path. The least recently used ones go first.
 class ProgramIcons {
    public:
     PixelsRef Of(const std::wstring& path) {
@@ -58,7 +57,7 @@ PixelsRef IconOfWindow(HWND hwnd) {
     return IconPixels(LoadIconW(nullptr, IDI_APPLICATION));
 }
 
-// An app that Windows knows by its id. This is the way for apps from the Store: their windows belong to another program.
+// For apps from the Store: their windows belong to another program.
 ComPtr<IShellItem> AppItem(const std::wstring& id) {
     ComPtr<IShellItem> app;
     if (!id.empty()) SHCreateItemFromParsingName((L"shell:AppsFolder\\" + id).c_str(), nullptr, IID_PPV_ARGS(&app));
@@ -78,7 +77,7 @@ std::wstring NameOfApp(const std::wstring& id) {
     return app && SUCCEEDED(app->GetDisplayName(SIGDN_NORMALDISPLAY, &name)) && name ? std::wstring(name.get()) : std::wstring();
 }
 
-// The icon of a running app that is only known by its name: the program that is called that, else a window that says so.
+// By name: the program that is called that, else a window that says so.
 PixelsRef FindAppIconByName(const std::wstring& name) {
     const std::wstring lower = ToLowerCopy(name), key = AppKey(name);
     if (key.empty()) return {};

@@ -1,15 +1,15 @@
 // Where the singer is inside a line.
 //
-// Most lyrics only say when a line starts. Filling it evenly until the next one starts lags behind long words and crawls
-// through every pause. So each syllable gets the same time, the last one a bit more, and how long that is comes from the
-// song itself: from the lines that are followed closely by the next one.
+// Most lyrics only say when a line starts. Filling it evenly until the next one lags behind long words and crawls
+// through pauses. So each syllable gets the same time, the last one a bit more. How long that is comes from the song's
+// lines that are followed closely by the next one.
 namespace Lyrics {
 
 namespace Syllables {
 
 struct Syllable { uint32_t begin = 0, end = 0; };   // what lights up while it is sung; spaces light up with the next one
 
-// One for each character in Chinese, Japanese and Korean.
+// One for each character in Chinese, Japanese, and Korean.
 bool IsWhole(wchar_t c) {
     return (c >= 0x3040 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xF900 && c <= 0xFAFF);
 }
@@ -21,7 +21,7 @@ bool IsVowel(wchar_t c) {
     return kVowels.contains(static_cast<wchar_t>(towlower(c)));
 }
 
-// A word has as many as it has groups of vowels. The consonants between two are shared: "lo|ner", "bet|ter".
+// As many as there are groups of vowels. The consonants between two are shared: "lo|ner", "bet|ter".
 void AddWord(std::wstring_view text, uint32_t begin, uint32_t end, std::vector<Syllable>& out) {
     std::vector<Syllable> vowels;
     for (uint32_t i = begin; i < end; ++i) {
@@ -60,12 +60,11 @@ std::vector<Syllable> In(std::wstring_view text) {
 
 constexpr double kLastOne = 1.6;   // is held for this many
 
-// How long a line takes, counted in syllables.
 double Beats(const std::vector<Syllable>& syllables) { return syllables.empty() ? 0.0 : static_cast<double>(syllables.size()) - 1.0 + kLastOne; }
 
-}  // namespace Syllables
+}
 
-// Seconds for a syllable of this song.
+// In seconds.
 double SongPace(const std::vector<LyricsLine>& lines) {
     std::vector<double> paces;
     for (size_t i = 0; i + 1 < lines.size(); ++i) {
@@ -80,7 +79,7 @@ double SongPace(const std::vector<LyricsLine>& lines) {
     return std::clamp(*typical, 0.12, 0.65);
 }
 
-// A line with the moments its parts light up. Worked out once, then asked in every frame.
+// A line with the moments its parts light up.
 class SungLine {
    public:
     // `nextMs`: when the next line starts. `pace`: SongPace. The times of the words count most, then where the line ends.
@@ -100,10 +99,9 @@ class SungLine {
         return way < 1.0 ? std::lerp(part.begin, part.end, way) : part.after;   // also without any time
     }
 
-    // The same with some weight to it. Each word is sung at its own speed, and the edge would jump from one speed to the
-    // next. The average over a moment around now, its middle counting most, speeds up and slows down on the way instead,
-    // and still arrives with the voice. It is taken at fixed times, so that it moves evenly from frame to frame. Toward the
-    // end of the line the moment gets shorter: the last word has to be full when it is over, as the next line may follow at once.
+    // The same, but smooth. Each word has its own speed, and the edge would jump from one to the next, so this averages
+    // over a moment around now. It is taken at fixed times, so that it moves evenly. Toward the end of the line the
+    // moment gets shorter: the last word has to be full when the line is over.
     double Gliding(int64_t ms) const {
         constexpr int64_t kLongest = 240, kStep = 20;
         const int64_t left = parts_.empty() ? 0 : static_cast<int64_t>(std::ceil(parts_.back().from + parts_.back().takes)) - ms;
@@ -163,15 +161,15 @@ class SungLine {
     std::vector<Part> parts_;   // in order
 };
 
-// Where the soft edge of the light is while it goes along a row, from `from` to `to`. It is `edge` wide, and that much more is
-// ahead of it. It sets off before the first letter and goes on until the last one is all lit, so nothing is left to switch.
+// Where the soft edge of the light is along a row, from `from` to `to`. It sets off before the first letter and goes on
+// past the last one, so nothing is left to switch.
 constexpr float kEdgeAhead = 0.4f;
 float EdgeAt(float from, float to, float x, float edge) {
     const float way = to > from ? std::clamp((x - from) / (to - from), 0.0f, 1.0f) : 1.0f;
     return from - edge * kEdgeAhead + (to - from + edge * (1.0f + kEdgeAhead)) * way;
 }
 
-// How far along a line on one row, laid out from the left, that many characters reach.
+// How far along a one-row line that many characters reach.
 float ReachOf(IDWriteTextLayout* layout, double characters, UINT32 length, float width) {
     if (!layout || length == 0 || characters >= length) return width;
     if (!(characters > 0.0)) return 0.0f;
@@ -182,4 +180,4 @@ float ReachOf(IDWriteTextLayout* layout, double characters, UINT32 length, float
     return box.left + box.width * static_cast<float>(std::clamp((characters - box.textPosition) / box.length, 0.0, 1.0));
 }
 
-}  // namespace Lyrics
+}
