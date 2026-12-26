@@ -37,7 +37,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - Follow the architecture: only the reducer changes `AppState`, effects do the outside work, and modules don't call each other.
 - Keep each function and file to one job, with names that need no explanation.
 - Remove what the change leaves unused: old code, settings, and comments.
-- Keep the change to what was asked. Mention other problems instead of fixing them along the way.
+- Keep the change to what was asked. If you find a bug along the way that is clearly wrong and has a small, contained fix, fix it too, and say so separately in your summary. Mention anything bigger, or anything where how it should behave is a choice, and leave it.
 - If the clean solution needs a bigger restructure, say so before starting.
 
 ## Before saying it's done
@@ -45,7 +45,9 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - Review the whole diff for bugs, and fix what you find.
 - Go through the interactions the change touches: hovering, clicking, scrolling, and dragging, interrupting an animation halfway, an alert arriving in the middle, switching tabs quickly, full-screen apps, more than one monitor, and animations turned off.
 - Add a test for a fixed bug or new behavior where one is practical.
-- Run `python build/build.py --check` and `--test` (`--test clicks loop` runs only those).
+- Run `python build/build.py --check` and the tests for what changed (`--test clicks loop`). Changes to docs or readmes alone need no tests.
+- Committing needs no more tests if those passed on the same files. When work is split into several commits, only check that each one builds.
+- Run the full `--test` once before a push, on what is being pushed, or when I ask.
 - Run `--shots` only after a change that is meant to show.
 - When a build or test fails, find the cause. Don't silence errors, skip checks, or change build settings to get a pass without saying so and why.
 - Don't change a test or re-run `--shots` just to get a pass. Work out whether the code or the test is wrong, and if it's the test, say why.
