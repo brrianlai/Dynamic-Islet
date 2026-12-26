@@ -2370,6 +2370,11 @@ void TheToolsKeepUp() {
         MovesEvenly({"long_name_tab", {{3, [] { FocusNextField(1); }}}}, form);
         MovesEvenly({"long_name_home", {{3, key(VK_HOME)}}}, form);
         MovesEvenly({"long_name_home_and_end", {{3, key(VK_HOME)}, {10, key(VK_END)}}}, form);
+        const auto starts = [=](int on) { return [=] { g_shown.firstDayOfWeek = on, PublishShown(); }; };
+        const auto picker = [&] { form(), starts(0)(), g_ui.page = ToolPage::kDatePicker, g_form.picking = g_form.day; };
+        MovesEvenly({"picker_starts_on_monday", {{3, starts(1)}}}, picker);
+        MovesEvenly({"picker_starts_on_monday_and_back", {{3, starts(1)}, {10, starts(0)}}}, picker);
+        MovesEvenly({"picker_starts_on_monday_in_another_month", {{3, starts(1)}, {8, [] { MovePickerMonth(1); }}}}, picker);
         // What is typed shows at once, also while the text is on its way.
         form();
         for (int i = 0; i < 60; ++i) Shot(nullptr, Open(), std::nullopt, 1);
