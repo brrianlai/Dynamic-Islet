@@ -1412,15 +1412,15 @@ void BetterLyricsTakeOver() {
     found(L"Better", true);
     frames(2);
     CHECK(shows(list, 6) && list.highlight == 4 && list.scrollPos == 4.0f);
-    CHECK(swap.prevKind == 0 && swap.prevLook.plain && shows(swap.prevList, 3));
+    CHECK(swap.prev.what == Lyrics::LyricsShows::List && swap.prev.list.plain && shows(swap.prevList, 3));
     frames(90);
     found(L"Other words", true);
     frames(2);
-    CHECK(shows(list, 11) && swap.prevKind == 0 && shows(swap.prevList, 6));
+    CHECK(shows(list, 11) && swap.prev.what == Lyrics::LyricsShows::List && shows(swap.prevList, 6));
     frames(90);
     found(L"Other words", true);
     frames(2);
-    CHECK(shows(list, 11) && swap.prevKind == -1);
+    CHECK(shows(list, 11) && swap.prev.what == Lyrics::LyricsShows::Nothing);
     Media::g_ui.lyricsOpen = false;
     g_store.tabs.mediaViewActive = false;
 }

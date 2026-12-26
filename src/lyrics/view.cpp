@@ -69,20 +69,19 @@ struct LyricsListLook {
 };
 
 // One content giving way to another: the old one fades out and drifts up, and the new one rises into place.
+enum class LyricsShows { Nothing, List, Message, Spinner };
+struct LyricsLook {
+    LyricsShows what = LyricsShows::Nothing;
+    LyricsListLook list;
+    std::wstring message;
+    D2D1_COLOR_F messageColor{};
+    D2D1_RECT_F messageRect{};
+};
 struct LyricsSwap {
     std::wstring key;
-    int curKind = -1;  // last frame: 0 list, 1 message, 2 spinner
-    std::wstring curMsg;
-    D2D1_COLOR_F curMsgColor{};
-    D2D1_RECT_F curMsgRect{};
-    LyricsListLook curLook;
-    int prevKind = -1;
-    std::wstring prevMsg;
-    D2D1_COLOR_F prevMsgColor{};
-    D2D1_RECT_F prevMsgRect{};
+    LyricsLook cur, prev;   // as in the last frame, and on its way out
     LyricList prevList;
-    LyricsListLook prevLook;
-    float spinner = 0.0f, prevSpinner = 0.0f;   // how much of it there was, 0..1
+    float spinner = 0.0f, prevSpinner = 0.0f;   // of the spinner, 0..1
     D2D1_RECT_F spinnerRect{};
     // When each of them began to come or go. Lyrics may be found before what the spinner replaced has gone.
     double at = -10.0, prevAt = -10.0, spinnerAt = -10.0;
@@ -388,18 +387,17 @@ class View {
         const Transformed swapMoved(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, loading ? 0.0f : swapDy));   // the spinner grows in place
         if (loading && !ReduceMotion()) {
             DrawSpinner(core_, msg, 1.0f, swapIn, now);
-            lyricsPaneSwap_.curKind = 2;
+            lyricsPaneSwap_.cur.what = LyricsShows::Spinner;
             lyricsPaneSwap_.spinnerRect = msg;
             lyricsPaneSwap_.spinner = swapIn;
         } else if (loading || none) {   // a spinner that stands still would look stuck, so then it is said in words
             const std::wstring text = loading ? L"Loading lyrics" : state.lyrics->instrumental && matched ? L"Instrumental" : L"Lyrics not available";
             IslandUI::Text(ui, text, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, msg, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
-            NoteLyricsMessage(lyricsPaneSwap_, text, SystemColor::kSecondaryLabel, msg);
+            lyricsPaneSwap_.cur = {.what = LyricsShows::Message, .message = text, .messageColor = SystemColor::kSecondaryLabel, .messageRect = msg};
         } else {
             const ListType type{1.0f, LyricsPaneLayout::kLinePx, LyricsPaneLayout::kArtLeft, LyricsPaneLayout::kLineTop, 12.0f};
             DrawLyricList(lyricsPane_, state, zone, settings, now, type, !fresh);
-            lyricsPaneSwap_.curKind = 0;
-            lyricsPaneSwap_.curLook = LyricsListLook{zone, type, !state.lyrics->synced};
+            lyricsPaneSwap_.cur = {.what = LyricsShows::List, .list = {zone, type, !state.lyrics->synced}};
         }
     }
 
@@ -569,21 +567,14 @@ class View {
                           double now, bool snap, float& dy) {
         dy = 0.0f;
         if (key != sw.key) {
-            if (!snap && !sw.key.empty() && sw.curKind >= 0) {
-                if (sw.curKind == 2) {
+            if (!snap && !sw.key.empty() && sw.cur.what != LyricsShows::Nothing) {
+                if (sw.cur.what == LyricsShows::Spinner) {
                     sw.prevSpinner = sw.spinner;
                     sw.spinnerAt = now;
                 } else {
-                    sw.prevKind = sw.curKind;
+                    sw.prev = sw.cur;
+                    sw.prevList = sw.cur.what == LyricsShows::List ? list : LyricList{};
                     sw.prevAt = now;
-                    if (sw.curKind == 0) {
-                        sw.prevList = list;
-                        sw.prevLook = sw.curLook;
-                    } else {
-                        sw.prevMsg = sw.curMsg;
-                        sw.prevMsgColor = sw.curMsgColor;
-                        sw.prevMsgRect = sw.curMsgRect;
-                    }
                 }
                 sw.at = now;
             } else {
@@ -591,11 +582,11 @@ class View {
             }
             sw.key = key;
         }
-        sw.curKind = -1;
+        sw.cur.what = LyricsShows::Nothing;
         const float el = MotionSince(sw.at, now);
         if (el < 0.0f || el >= 0.9f) {
-            if (sw.prevKind == 0) sw.prevList = LyricList{};
-            sw.prevKind = -1;
+            sw.prev = {};
+            sw.prevList = {};
             sw.prevSpinner = 0.0f;
             return 1.0f;
         }
@@ -604,27 +595,20 @@ class View {
         const float outA = left(sw.prevAt);
         const float outDy = Shift(-8.0f) * SpringCurve(MotionSince(sw.prevAt, now), 0.40f, 1.0f);
         if (outA > 0.0f) {
-            if (sw.prevKind == 0) {
-                DrawFrozenLyricsList(sw.prevList, sw.prevLook, outA, outDy);
-            } else if (sw.prevKind == 1) {
-                D2D1_COLOR_F c = sw.prevMsgColor;
+            if (sw.prev.what == LyricsShows::List) {
+                DrawFrozenLyricsList(sw.prevList, sw.prev.list, outA, outDy);
+            } else if (sw.prev.what == LyricsShows::Message) {
+                D2D1_COLOR_F c = sw.prev.messageColor;
                 c.a *= outA;
-                D2D1_RECT_F r = sw.prevMsgRect;
+                D2D1_RECT_F r = sw.prev.messageRect;
                 r.top += outDy;
                 r.bottom += outDy;
-                IslandUI::Text(ui, sw.prevMsg, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, r, c, DWRITE_TEXT_ALIGNMENT_CENTER);
+                IslandUI::Text(ui, sw.prev.message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, r, c, DWRITE_TEXT_ALIGNMENT_CENTER);
             }
         }
         if (const float much = sw.prevSpinner * left(sw.spinnerAt); much > 0.0f) DrawSpinner(core_, sw.spinnerRect, much, much, now);
         dy = 12.0f * (1.0f - SpringCurve(std::max(0.0f, el - 0.08f), 0.55f, 1.0f));
         return FadeIn(el, Fades::kSlowIn);
-    }
-
-    void NoteLyricsMessage(LyricsSwap& sw, const std::wstring& msg, D2D1_COLOR_F color, D2D1_RECT_F rect) {
-        sw.curKind = 1;
-        sw.curMsg = msg;
-        sw.curMsgColor = color;
-        sw.curMsgRect = rect;
     }
 
     // The outgoing list as in its last frame, without the sing-along.
