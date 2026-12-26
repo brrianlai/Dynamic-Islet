@@ -2833,7 +2833,8 @@ void TheHandsStayWhileTheirPillLeaves() {
     AppState state;
     const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
     const auto draw = [&] { Draw(state, ActivityForKind(IslandKind::Idle, c), ActivityForKind(IslandKind::ToolLive, c, true)); };
-    const auto points = [](float at) { return std::fabs(g_testRenderer->tools_.live_.bubbleTurn_ - at) < 0.02f; };
+    Tools::LiveView& live = g_testRenderer->tools_.live_;
+    const auto points = [&](float at) { return std::fabs(live.BubbleOf(live.bubbleTool_).turn - at) < 0.02f; };
     GoToTab(Tab::Clock);
     Tools::StartTimer(Tools::ToolMs(60000), L"");
     ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(20000);

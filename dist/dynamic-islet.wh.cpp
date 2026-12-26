@@ -18391,15 +18391,17 @@ void LaunchToolApp(int id) {
 	g_slowWork.Post([target] { ShellExecuteW(nullptr, L"open", target, nullptr, nullptr, SW_SHOWNORMAL); });
 }
 
-// The timer before the stopwatch. One that is paused leaves the pill after a few minutes, but keeps its time, and comes
-// back when it is resumed.
+// One that runs before one that is paused, and then the timer before the stopwatch. One that is paused leaves the pill
+// after a few minutes, but keeps its time, and comes back when it is resumed.
 enum class LiveTool { None, Timer, Stopwatch };
 LiveTool LiveToolNow(const State& tools) {
 	const auto stays = [now = ToolClock::now()](ToolClock::time_point since) { return now - since < std::chrono::minutes(5); };
 	const TimerState& t = tools.timer;
-	if (t.phase == TimerState::Phase::Running || (t.phase == TimerState::Phase::Paused && stays(t.pausedAt))) return LiveTool::Timer;
 	const StopwatchState& s = tools.stopwatch;
-	if (s.running || (s.Active() && stays(s.stoppedAt))) return LiveTool::Stopwatch;
+	if (t.phase == TimerState::Phase::Running) return LiveTool::Timer;
+	if (s.running) return LiveTool::Stopwatch;
+	if (t.phase == TimerState::Phase::Paused && stays(t.pausedAt)) return LiveTool::Timer;
+	if (s.Active() && stays(s.stoppedAt)) return LiveTool::Stopwatch;
 	return LiveTool::None;
 }
 
@@ -19984,7 +19986,7 @@ constexpr Box kPage{IslandSpacing::kEdge, 23.0f, kRight, 162.0f};
 constexpr float kRound = 22.0f;
 constexpr Box kHeader = kPage.Top(26.0f);
 // Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below, all of them less than 0.
-enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixBubblePaused, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps, kMixRoom };
+enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps, kMixRoom };
 // Places for text that changes; buttons use their own id.
 enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapCardName = -20, kSwapCardValue = -21, kSwapWeekday = -30, kSwapDay = -31 };
 // The same on the timer and the stopwatch.
@@ -20274,51 +20276,16 @@ class LiveView : ToolPart {
 	static constexpr float kAlertBtnW = 76.0f;
 	static constexpr float kBubbleRight = 14.0f;   // the time on the small pill, smaller from ten hours on
 
-	// A ring (timer) or a dial (stopwatch), each with a hand, then the time. `alpha` fades it in as the pill comes out
-	// from behind the main one.
+	// `alpha` fades it in as the pill comes out from behind the main one. When the other tool takes the pill over, the one
+	// before fades out first.
 	void DrawLiveBubble(const State& tools, D2D1_RECT_F rect, float alpha) {
 		if (alpha < 0.01f || rect.right - rect.left < 30.0f || rect.bottom - rect.top < 20.0f) return;
-		const auto tnow = ToolClock::now();
-		const float cy = (rect.top + rect.bottom) * 0.5f;
-		const float left = rect.left + 20.0f;
-		IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
-		// Once the timer is over, the pill keeps its last look while it leaves.
 		const LiveTool tool = LiveToolNow(tools);
-		const bool live = tool != LiveTool::None;
-		if (live) {
-			bubbleTimer_ = tool == LiveTool::Timer;
-			bubbleTail_.clear();
-			bubbleTurn_ = bubbleTimer_ ? TimeLeft(tools.timer, tnow) : SecondHand(tools.stopwatch.Elapsed(tnow));
-		}
-		// Paused: the ring dims, and a pause sign replaces the hand.
-		if (live) bubblePaused_ = bubbleTimer_ ? tools.timer.phase == TimerState::Phase::Paused : !tools.stopwatch.running;
-		const float paused = kit_.Mix(kMixBubblePaused, bubblePaused_);
-		const D2D1_COLOR_F orange = SystemColor::A(SystemColor::kOrange, alpha * (1.0f - 0.35f * paused));   // as on its page
-		if (bubbleTimer_) {
-			const TimerState& t = tools.timer;
-			kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, 1.0f, SystemColor::A(orange, Tint::kTrack));
-			kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, bubbleTurn_, SystemColor::A(orange, 1.0f - 0.52f * paused));
-			kit_.DrawHand(D2D1::Point2F(left, cy), bubbleTurn_, 1.9f, 3.7f, 2.0f, SystemColor::A(orange, 1.0f - paused));   // to where the ring ends
-			if (paused > 0.01f) {
-				kit_.Icon(FluentGlyphs::kPause, D2D1::Point2F(left, cy), 10.0f * (0.6f + 0.4f * paused), SystemColor::A(orange, paused));
-			}
-			if (live) bubbleText_ = FormatDuration(t.Remaining(tnow) + ToolMs(999));   // counts down like a clock: 0:01 until it ends
-		} else {
-			if (paused < 0.99f) kit_.Icon(FluentGlyphs::kStopwatchSmall, D2D1::Point2F(left, cy), 18.0f, SystemColor::A(orange, 1.0f - paused));
-			if (paused > 0.01f) kit_.Icon(FluentGlyphs::kStopwatchPaused, D2D1::Point2F(left, cy), 18.0f, SystemColor::A(orange, paused));
-			// The middle of the dial is a little under that of the icon.
-			kit_.DrawHand(D2D1::Point2F(left - 0.075f, cy + 0.675f), bubbleTurn_, 0.2f, 3.55f, 1.125f, IslandUI::Black(alpha * (1.0f - paused)));
-			if (live) {
-				const ToolMs elapsed = tools.stopwatch.Elapsed(tnow);
-				bubbleText_ = FormatDuration(elapsed);
-				bubbleTail_ = BubbleTail(elapsed);
-			}
-		}
-		if (kit_.timeTravels_) return;
-		const float px = BubbleSize(bubbleText_), right = rect.right - kBubbleRight - kit_.RaisedWidth(ui, bubbleTail_, px);
-		kit_.Label(ui, bubbleText_, px, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 14.0f, cy - 11.0f, right, cy + 11.0f), orange,
-				   DWRITE_TEXT_ALIGNMENT_TRAILING, true);
-		kit_.Raised(ui, bubbleTail_, px, right, cy, orange);
+		if (tool != LiveTool::None) Read(tools, tool), bubbleTool_ = tool;   // else the pill keeps its last look while it leaves
+		constexpr float kSec = 0.27f, kShare = 0.6f;   // of that, each of them takes this much
+		const float turned = bubbleTurned_.Ramp(bubbleTool_ == LiveTool::Stopwatch ? 1.0f : 0.0f, kSec);
+		DrawBubble(LiveTool::Timer, rect, alpha * SmoothStep01(1.0f - turned / kShare));
+		DrawBubble(LiveTool::Stopwatch, rect, alpha * SmoothStep01(1.0f - (1.0f - turned) / kShare));
 	}
 
 	// 0..1.
@@ -20418,12 +20385,60 @@ class LiveView : ToolPart {
 	}
 	static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }
 
-	float bubbleTurn_ = 0.0f;    // of the small pill's hand, in turns. The timer's ring ends there
+	// What the small pill shows.
+	struct Bubble {
+		float turn = 0.0f;   // of the hand, in turns. The timer's ring ends there
+		Animated paused;     // 0..1
+		std::wstring text, tail;
+	};
+	Bubble& BubbleOf(LiveTool tool) { return tool == LiveTool::Timer ? timerBubble_ : stopwatchBubble_; }
+	LiveTool bubbleTool_ = LiveTool::None;   // the one the pill shows, also while it leaves
 
    private:
-	bool bubbleTimer_ = false;   // the timer rather than the stopwatch
-	bool bubblePaused_ = false;
-	std::wstring bubbleText_, bubbleTail_;
+	void Read(const State& tools, LiveTool tool) {
+		Bubble& b = BubbleOf(tool);
+		const auto now = ToolClock::now();
+		const bool timer = tool == LiveTool::Timer;
+		const ToolMs elapsed = tools.stopwatch.Elapsed(now);
+		b.turn = timer ? TimeLeft(tools.timer, now) : SecondHand(elapsed);
+		b.text = FormatDuration(timer ? tools.timer.Remaining(now) + ToolMs(999) : elapsed);   // a timer counts down like a clock: 0:01 until it ends
+		b.tail = timer ? std::wstring() : BubbleTail(elapsed);
+		b.paused.To((timer ? tools.timer.phase == TimerState::Phase::Paused : !tools.stopwatch.running) ? 1.0f : 0.0f, Springs::kChange);
+	}
+	// A ring (timer) or a dial (stopwatch), each with a hand, then the time. Paused, the ring dims, and a pause sign
+	// replaces the hand.
+	void DrawBubble(LiveTool tool, const D2D1_RECT_F& rect, float alpha) {
+		if (alpha <= 0.003f) return;
+		const Bubble& b = BubbleOf(tool);
+		const float cy = (rect.top + rect.bottom) * 0.5f, left = rect.left + 20.0f, paused = std::clamp(b.paused.value, 0.0f, 1.0f);
+		const D2D1_COLOR_F orange = SystemColor::A(SystemColor::kOrange, alpha * (1.0f - 0.35f * paused));   // as on its page
+		if (tool == LiveTool::Timer) {
+			kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, 1.0f, SystemColor::A(orange, Tint::kTrack));
+			kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, b.turn, SystemColor::A(orange, 1.0f - 0.52f * paused));
+			kit_.DrawHand(D2D1::Point2F(left, cy), b.turn, 1.9f, 3.7f, 2.0f, SystemColor::A(orange, 1.0f - paused));   // to where the ring ends
+			if (paused > 0.01f) {
+				kit_.Icon(FluentGlyphs::kPause, D2D1::Point2F(left, cy), 10.0f * (0.6f + 0.4f * paused), SystemColor::A(orange, paused));
+			}
+		} else {
+			if (paused < 0.99f) {
+				// The hand is cut out of the dial. The middle of the dial is a little under that of the icon.
+				constexpr float kFrom = 0.2f, kTo = 3.55f, kHalf = 1.125f * 0.5f;
+				const RenderCore::CutOut hand(core_, D2D1::RectF(-kHalf, -kTo - kHalf, kHalf, kHalf - kFrom), kHalf,
+											  D2D1::Matrix3x2F::Rotation(b.turn * 360.0f) * D2D1::Matrix3x2F::Translation(left - 0.075f, cy + 0.675f));
+				kit_.Icon(FluentGlyphs::kStopwatchSmall, D2D1::Point2F(left, cy), 18.0f, SystemColor::A(orange, 1.0f - paused));
+			}
+			if (paused > 0.01f) kit_.Icon(FluentGlyphs::kStopwatchPaused, D2D1::Point2F(left, cy), 18.0f, SystemColor::A(orange, paused));
+		}
+		if (kit_.timeTravels_) return;
+		IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
+		const float px = BubbleSize(b.text), right = rect.right - kBubbleRight - kit_.RaisedWidth(ui, b.tail, px);
+		kit_.Label(ui, b.text, px, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 14.0f, cy - 11.0f, right, cy + 11.0f), orange,
+				   DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+		kit_.Raised(ui, b.tail, px, right, cy, orange);
+	}
+
+	Bubble timerBubble_, stopwatchBubble_;
+	Animated bubbleTurned_;                  // from the timer, 0, to the stopwatch, 1
 };
 
 }
@@ -22888,7 +22903,7 @@ double ToNextToolSecond(const State& tools) {
 	return ((timer ? ms : 1000 - ms) + 1) / 1000.0;
 }
 
-// Music keeps the main pill; the timer wins over the stopwatch.
+// Music keeps the main pill.
 const struct ToolLiveActivity : ActivityProvider {
 	ToolLiveActivity() : ActivityProvider(IslandKind::ToolLive, 10, Place::Beside) {}
 	bool Active(const AppState& state, const Settings&, double) const override {

@@ -1869,6 +1869,7 @@ struct Transition {
     IslandKind kind = IslandKind::Idle;
     bool closed = false;
     int frames = 70;
+    bool tool = false;    // with the timer or stopwatch beside it
 };
 std::vector<float> Play(const Transition& t, Picture& last) {
     IslandSprings springs;
@@ -1878,7 +1879,7 @@ std::vector<float> Play(const Transition& t, Picture& last) {
         const Activity at = t.closed ? SizeOf(t.kind) : Open(t.kind);
         springs.Aim({at.width, at.height}, std::nullopt, g_size);
         springs.Step(1.0f / 60.0f);
-        g_renderer->Render(g_state, g_shown, at, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_now);
+        g_renderer->Render(g_state, g_shown, at, t.tool ? std::optional(SizeOf(IslandKind::ToolLive, true)) : std::nullopt, t.tool ? 1.0f : 0.0f, springs.Size().width, springs.Size().height, false, false, g_now);
         if (g_eachFrame) g_eachFrame();
     };
     for (int i = 0; i < 90; ++i) step();
@@ -2172,6 +2173,8 @@ void NothingIsPaintedBlack() {
     look("the count of notifications", [&] { g_renderer->alerts_.DrawNotification(state, pill); });
     state.mediaSources.Edit() = {{.aumid = L"a", .badge = L"A", .playing = true}, {.aumid = L"b", .badge = L"B", .playing = true}};
     look("the dot of an app that plays", [&] { g_renderer->media_.DrawSourceDock(state, 20.0f, 60.0f, false); });
+    state.tools.Edit().stopwatch.running = true;
+    look("the hand of the stopwatch", [&] { g_renderer->tools_.live_.DrawLiveBubble(*state.tools, pill, 1.0f); });
     look("the line of the timer", [] { g_renderer->tools_.timer_.DrawDial(g_renderer->IslandUiFor(g_shown, 1.0f), 10.0f, 1.0f, false); });
     ScrollList list{.target = 50.0f, .at = 50.0f};
     look("a list that scrolls", [&] { const ListView view(*g_renderer, list, pill, 200.0f); });
@@ -2204,6 +2207,28 @@ void TheSystemKeepsUp() {
         Shot(nullptr, Open(), std::nullopt, 1);   // so there is something to draw with
         NothingIsPaintedBlack();
         TheCountPopsIn();
+    });
+}
+void TheToolsKeepUp() {
+    WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
+        using namespace Tools;
+        GoToTab(Tab::Control);
+        const auto tools = [&](int at, int reminders) { return [&, at, reminders] { base(), SomeReminders(reminders), g_ui.page = at; }; };
+        const auto timer = [&] { tools(ToolPage::kTimer, 0)(), StartTimer(ToolMs(25 * 60 * 1000), L""); };
+        const auto both = [&] {   // the timer is paused, and the stopwatch runs
+            timer();
+            g_ui.page = ToolPage::kGrid;   // the time stays on the pill
+            ToggleTimer();
+            ToolsNow().stopwatch = {.running = true};
+        };
+        g_eachFrame = [] { ToolsNow().timer.endsAt = ToolClock::now() + ToolMs(299900), ToolsNow().stopwatch.startedAt = ToolClock::now() - ToolMs(83100); };
+        MovesEvenly({.name = "pill_timer_resumes", .acts = {{3, ToggleTimer}}, .closed = true, .tool = true}, both);
+        MovesEvenly({.name = "pill_timer_resumes_and_pauses", .acts = {{3, ToggleTimer}, {9, ToggleTimer}}, .closed = true, .tool = true}, both);
+        ToolsNow().stopwatch = {};
+        ResetTimer();
+        g_eachFrame = nullptr;
+        g_ui.page = 0;
+        SomeReminders(3);
     });
 }
 int main() {
@@ -2243,7 +2268,7 @@ int main() {
     SomethingToShow();
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
     struct Part { void (*draw)(); const wchar_t* film = nullptr; };
-    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheSystemKeepsUp}, {TheReadmes},
+    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheSystemKeepsUp}, {TheToolsKeepUp}, {TheReadmes},
                                {FilmTheTabs, L"tabs"}, {FilmMedia, L"media"}, {FilmTheClosedMusic, L"closed-music"}, {FilmTheIdleIsland, L"idle"}, {FilmAlerts, L"alerts"},
                                {FilmTheWeather, L"weather-pages"}, {FilmTheSystem, L"system-pages"}, {FilmTheIsland, L"island"}, {FilmTheToggles, L"quick-toggles"},
                                {FilmTheKeys, L"keyboard"}, {FilmControlCenter, L"control-center"}, {FilmTimer, L"timer"},

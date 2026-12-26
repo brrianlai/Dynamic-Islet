@@ -336,6 +336,10 @@ void APausedTimerLeavesThePill() {
     CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::Stopwatch);   // the paused timer makes way for it
     Tools::ToggleTimer();
     CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::Timer);
+    Tools::ToggleTimer();
+    CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::Stopwatch);   // at once, as it runs
+    Tools::ToggleStopwatch();
+    CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::Timer);       // both are paused
     Tools::ResetTimer();
     ToolsNow().stopwatch = Tools::StopwatchState{};
 }
