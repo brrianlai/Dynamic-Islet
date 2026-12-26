@@ -8,6 +8,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 
 - Prefer an interactive demo in the chat itself. Use one HTML file in `prototypes/` when it needs more than fits there, such as a full page, files, or a lot of room.
 - Draw it at the island's real size and colors.
+- Make it work, not just look right. Every control does what it says, and animations keep the real timing and interruptions.
 - Give it the controls that help judge this change. For animations: replay, slow motion, spring sliders, and interrupting halfway. For behavior: buttons that set off each event or state.
 - Show the current version next to the new one, and 2 or 3 options when the choice is open.
 - Use the same spring numbers as `src/core/motion.cpp`, and show them so they can be copied over.
@@ -15,11 +16,19 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 
 ## Working on the code
 
+- Don't guess how something works now, what an API promises, or what the architecture intends: read the code or the docs. If it's still unclear and the answer would change the design, ask first.
 - Edit `src/` and `mod/`, never `dist/`. Run `python build/build.py` to rebuild it.
 - There are no headers: a new file goes in `build/manifest.txt`, after everything it uses.
 - Colors, sizes, and springs come from `src/ui/tokens.cpp` and `src/ui/island_ui.cpp`.
 - SVG icons will be provided as needed where possible. When drawing one from Windows' Fluent icons instead, say which icon it is and where it's used, so it can be swapped for a custom one.
 - Animations must respect `ReduceMotion()`, and the island must draw nothing at rest.
+
+## Saving context
+
+- For a bug review, or any question that means reading across several modules, send Sonnet subagents to map it out first.
+- Give each one a specific question and area. Ask for a short answer with `file:line` references, not pasted code.
+- Treat what they report as leads: read the cited code before calling something a bug or changing it.
+- Don't read or search `dist/`, and leave it out of diffs: `git diff -- . ':!dist'`.
 
 ## Clean code
 
@@ -37,9 +46,11 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - Go through the interactions the change touches: hovering, clicking, scrolling, and dragging, interrupting an animation halfway, an alert arriving in the middle, switching tabs quickly, full-screen apps, more than one monitor, and animations turned off.
 - Add a test for a fixed bug or new behavior where one is practical.
 - Run `python build/build.py --check` and `--test` (`--test clicks loop` runs only those).
-- Run `--shots` only after a change that is meant to show, never to make a failing test pass.
+- Run `--shots` only after a change that is meant to show.
+- When a build or test fails, find the cause. Don't silence errors, skip checks, or change build settings to get a pass without saying so and why.
+- Don't change a test or re-run `--shots` just to get a pass. Work out whether the code or the test is wrong, and if it's the test, say why.
 - Update `docs/architecture.md` if the structure changed.
-- Say what was not tested, and what I should try in Windhawk itself.
+- Say what was not tested. Anything that needs the real Windhawk is for me to try: list it, and don't claim it works.
 
 ## Readmes
 
