@@ -1870,6 +1870,7 @@ struct Transition {
     bool closed = false;
     int frames = 70;
     bool counts = false;  // its numbers go step by step, and only where it ends is looked at
+    bool lands = false;   // its letters may hop by a quarter of a pixel once the closed pill has its size: that can lie right between two places for them
     bool tool = false;    // with the timer or stopwatch beside it
 };
 std::vector<float> Play(const Transition& t, Picture& last) {
@@ -1919,6 +1920,8 @@ void MovesEvenly(const Transition& t, const std::function<void()>& reset) {
     for (size_t i = 1; i + 1 < c.size(); ++i) {
         const float beside = std::max(c[i - 1], c[i + 1]);
         if (t.counts || c[i] <= 0.08f * all || c[i] < 3.0f * beside) continue;
+        const bool rests = i >= 8 && std::all_of(c.begin() + static_cast<int>(i) - 8, c.begin() + static_cast<int>(i), [&](float change) { return change < 0.002f * all; });
+        if (t.lands && rests) continue;
         ++g_failures;
         std::printf("  FAILED %s: picture %zu changes by %.0f, those beside it by %.0f, all by %.0f\n", t.name, i, c[i], beside, all);
     }
@@ -2155,6 +2158,30 @@ void WhileSettingsChange(const std::function<void(const Settings& kept, const st
     g_shown = kept;
     PublishShown();
 }
+void TheClosedIslandKeepsUp() {
+    WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
+        AddForecast();
+        const auto closed = [&] {
+            base();
+            g_shown.weather = g_shown.weatherInPill = g_shown.weatherRainNote = true;
+            g_state.weather.Edit().lastUpdated = g_now;
+            g_state.alerts.Edit().battery = {.percent = 60};
+        };
+        const auto pill = [&](const char* name, std::vector<std::pair<int, std::function<void()>>> acts, const std::function<void()>& from) {
+            MovesEvenly({.name = name, .acts = std::move(acts), .closed = true, .lands = true}, from);
+        };
+        const auto seconds = [](bool on) { return [on] { g_shown.secondsCollapsed = on; }; };
+        const auto battery = [&] { closed(), g_shown.batteryInPill = PillBattery::On; };
+        const auto plug = [](bool in) { return [in] { g_state.alerts.Edit().battery.plugged = in; }; };
+        pill("closed_24_hours", {{3, HoursOnTheClock(true)}}, closed);
+        pill("closed_24_hours_and_back", {{3, HoursOnTheClock(true)}, {10, HoursOnTheClock(false)}}, closed);
+        pill("closed_seconds", {{3, seconds(true)}}, closed);
+        pill("closed_seconds_and_back", {{3, seconds(false)}, {10, seconds(true)}}, [&] { closed(), seconds(true)(); });
+        pill("closed_feels_like", {{3, [] { g_shown.weatherFeelsLike = true; }}}, closed);
+        MovesEvenly({.name = "closed_charges", .acts = {{3, plug(true)}}, .closed = true}, battery);
+        MovesEvenly({.name = "closed_charges_and_stops", .acts = {{3, plug(true)}, {9, plug(false)}}, .closed = true}, battery);
+    });
+}
 // Gaps and soft ends are cut out and not painted black. On white, that would show.
 void NothingIsPaintedBlack() {
     const auto look = [](const char* name, const std::function<void()>& draw) {
@@ -2231,6 +2258,7 @@ void TheSystemKeepsUp() {
 }
 void TheMusicKeepsUp() {
     WhileSettingsChange([](const Settings& kept, const std::function<void()>& base) {
+        const auto seconds = [](bool on) { return [on] { g_shown.secondsCollapsed = on; }; };
         PlayTheMadeUpSong();
         GoToTab(Tab::Media);
         g_state.media.Edit().playing.reported = false;
@@ -2243,6 +2271,9 @@ void TheMusicKeepsUp() {
             };
         };
         const auto total = [](bool on) { return [on] { g_shown.showTotalTime = on; }; };
+        MovesEvenly({"music_24_hours", {{3, HoursOnTheClock(true)}}, IslandKind::Media, true}, music(false));
+        MovesEvenly({"music_24_hours_and_back", {{3, HoursOnTheClock(true)}, {10, HoursOnTheClock(false)}}, IslandKind::Media, true}, music(false));
+        MovesEvenly({"music_seconds", {{3, seconds(true)}}, IslandKind::Media, true}, music(false));
         MovesEvenly({"player_total_time", {{3, total(!kept.showTotalTime)}}, IslandKind::Media}, music(false));
         MovesEvenly({"player_total_time_and_back", {{3, total(!kept.showTotalTime)}, {10, total(kept.showTotalTime)}}, IslandKind::Media}, music(false));
         Media::g_ui.lyricsOpen = false;
@@ -2368,7 +2399,7 @@ int main() {
     SomethingToShow();
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
     struct Part { void (*draw)(); const wchar_t* film = nullptr; };
-    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheSystemKeepsUp}, {TheMusicKeepsUp}, {TheWeatherKeepsUp}, {TheToolsKeepUp}, {TheReadmes},
+    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheClosedIslandKeepsUp}, {TheSystemKeepsUp}, {TheMusicKeepsUp}, {TheWeatherKeepsUp}, {TheToolsKeepUp}, {TheReadmes},
                                {FilmTheTabs, L"tabs"}, {FilmMedia, L"media"}, {FilmTheClosedMusic, L"closed-music"}, {FilmTheIdleIsland, L"idle"}, {FilmAlerts, L"alerts"},
                                {FilmTheWeather, L"weather-pages"}, {FilmTheSystem, L"system-pages"}, {FilmTheIsland, L"island"}, {FilmTheToggles, L"quick-toggles"},
                                {FilmTheKeys, L"keyboard"}, {FilmControlCenter, L"control-center"}, {FilmTimer, L"timer"},

@@ -1,9 +1,10 @@
 namespace Media {
 
 struct MediaPillMetrics {
-    float clockWidth = 0.0f;
+    float clockWidth = 0.0f;     // as wide as it is now, on its way to another format
     float shown = 0.0f;          // 0..1: it comes and goes with the setting
-    float fullWidth = 0.0f;      // clock and divider, all of it
+    float fullWidth = 0.0f;      // clock and divider, all of it, once the format has settled
+    float wideNow = 0.0f;        // the same on its way there
     float sectionWidth = 0.0f;   // as wide as it is now
 };
 

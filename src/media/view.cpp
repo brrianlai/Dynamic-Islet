@@ -13,38 +13,50 @@ class View : public Lyrics::View {
         MediaPillMetrics metrics{.shown = ClockShown(settings)};
         if (metrics.shown <= 0.0f && !settings.mediaPillClock) return metrics;
 
-        core_.EnsureTextFormats(settings);
-        IDWriteTextFormat* fmt = core_.idleTextFormat_.Get();
-
-        const std::wstring clock = CollapsedTime(LocalTimeNow(), settings);
-        metrics.clockWidth =
-            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.widths_.clock, settings.secondsCollapsed);
-
-        float section = MediaPillLayout::kClockPadLeft + metrics.clockWidth +
-                        MediaPillLayout::kSlotGap + MediaPillLayout::kDividerWidth;
-        section = std::ceil(section / MediaPillLayout::kWidthQuantum) * MediaPillLayout::kWidthQuantum;
-        metrics.fullWidth = section;
-        metrics.sectionWidth = section * metrics.shown;
+        const ClockRoom goal = RoomForClock(settings);
+        metrics.clockWidth = Stepped(pillTime_.room) ? pillTime_.room.value : goal.time;
+        metrics.fullWidth = goal.all;
+        metrics.wideNow = Stepped(pillWide_) ? pillWide_.value : goal.all;
+        metrics.sectionWidth = metrics.wideNow * metrics.shown;
         return metrics;
+    }
+    struct ClockRoom { float time, all; };   // the time alone, and with what goes around it and the divider
+    ClockRoom RoomForClock(const Settings& settings) {
+        core_.EnsureTextFormats(settings);
+        const std::wstring widest = WidestDigitForm(CollapsedTime(LocalTimeNow(), settings));
+        const float time = core_.MeasureTextWidthCached(widest, core_.idleTextFormat_.Get(), core_.widths_.clock, settings.secondsCollapsed);
+        const float all = MediaPillLayout::kClockPadLeft + time + MediaPillLayout::kSlotGap + MediaPillLayout::kDividerWidth;
+        return {time, std::ceil(all / MediaPillLayout::kWidthQuantum) * MediaPillLayout::kWidthQuantum};
     }
     // Once a frame. All that is measured and drawn in it goes by the same value.
     void StepClock(const Settings& settings) {
-        pillClock_.Room(settings.mediaPillClock);
+        const bool comes = pillClock_.room.value <= 0.0f;
+        if (pillClock_.Room(settings.mediaPillClock) <= 0.0f) return;
+        // Another format: the time fades, and all that is after it glides to its new place.
+        const ClockRoom goal = RoomForClock(settings);
+        const std::wstring time = CollapsedTime(LocalTimeNow(), settings);
+        if (comes) {
+            pillTime_.Rest(goal.time);
+            pillTime_.text = time;
+            pillWide_ = goal.all;
+        }
+        pillTime_.Tell(time, settings.secondsCollapsed, g_frame.now);
+        pillTime_.room.To(goal.time, Springs::kSlide, 0.05f);
+        pillWide_.To(goal.all, Springs::kSlide, 0.05f);
     }
+    static bool Stepped(const Animated& value) { return value.seen.frame != 0 && value.seen.frame + 1 >= g_frame.number; }
     float ClockShown(const Settings& settings) const {
-        const Presence& seen = pillClock_.room.seen;
-        const bool stepped = seen.frame != 0 && seen.frame + 1 >= g_frame.number;
-        return stepped ? std::max(0.0f, pillClock_.room.value) : settings.mediaPillClock ? 1.0f : 0.0f;
+        return Stepped(pillClock_.room) ? std::max(0.0f, pillClock_.room.value) : settings.mediaPillClock ? 1.0f : 0.0f;
     }
 
     // For a title or a line of the lyrics.
     float PillTextRoom(const Settings& settings) {
         const MediaPillMetrics clock = MeasureMediaPill(settings);
-        return RoomWith(clock, clock.shown);
+        return RoomWith(clock.wideNow, clock.shown);
     }
-    // `much`: how much of the clock there is, 0..1.
-    static float RoomWith(const MediaPillMetrics& clock, float much) {
-        return std::lerp(kCollapsedLyricsWidth, MediaLayout::kExpandedWidth - clock.fullWidth, much) - MediaPillLayout::kTextLeft - MediaPillLayout::kTextRight;
+    // `clock`: its width, and `much`: how much of it there is, 0..1.
+    static float RoomWith(float clock, float much) {
+        return std::lerp(kCollapsedLyricsWidth, MediaLayout::kExpandedWidth - clock, much) - MediaPillLayout::kTextLeft - MediaPillLayout::kTextRight;
     }
     float PillTitleLength(const AppState& state, const Settings& settings) {
         core_.EnsureTextFormats(settings);
@@ -62,7 +74,7 @@ class View : public Lyrics::View {
         const PillText text = PillTextAt(state, settings, now);
         const MediaPillMetrics clock = MeasureMediaPill(settings);
         // The pill goes ahead when the clock comes, and waits when it goes, so the cover never pushes the title out.
-        const float much = settings.mediaPillClock && clock.fullWidth > 0.0f ? 1.0f : clock.shown > 0.0f ? pillClock_.Takes() : 0.0f, room = RoomWith(clock, much);
+        const float much = settings.mediaPillClock && clock.fullWidth > 0.0f ? 1.0f : clock.shown > 0.0f ? pillClock_.Takes() : 0.0f, room = RoomWith(clock.fullWidth, much);
         const bool lyrics = text == PillText::Lyrics ||
                             (text == PillText::Title && settings.collapsedLyrics &&
                              (Lyrics::HasSyncedLyrics(state) || (state.media->FromMusicPlayer() && !settings.keepPillTitle)));
@@ -628,6 +640,8 @@ class View : public Lyrics::View {
 
    public:
     PillSlot pillClock_;
+    ChangingText pillTime_;                 // the time in it
+    Animated pillWide_{0.0f, kForever};     // its width with the divider
     SliderGlide scrubShown_;
     float scrubLast_ = 0.0f;        // to notice a jump
     bool scrubHeld_ = false;

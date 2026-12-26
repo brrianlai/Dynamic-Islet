@@ -40,3 +40,40 @@ struct PillSlot {
     Animated hold_ = 1.0f;
     bool open_ = false;
 };
+
+// A text on the closed island that gives way to another one, and the room it takes.
+struct ChangingText {
+    std::wstring text, before;
+    bool ticks = false, ticked = false;   // the digits of each are all as wide
+    float from = 1.0f;                    // how much there was to see of the old one
+    double at = -10.0;   // when it changed
+    Animated room{0.0f, kForever};
+    // `seen`: the old one is on screen, so it has to go.
+    void Change(const std::wstring& to, bool seen, double now) {
+        from = Comes(now);
+        ticked = ticks;
+        before = seen ? text : std::wstring();
+        text = to;
+        at = before.empty() ? -10.0 : now;
+    }
+    // As if it had been there for long.
+    void Rest(float width) {
+        room = width;
+        at = -10.0;
+    }
+    // The time. It fades when it gets longer, shorter, or another format, and otherwise is there at once.
+    void Tell(const std::wstring& time, bool withSeconds, double now) {
+        if (WidestDigitForm(time) != WidestDigitForm(text)) Change(time, true, now);
+        text = time;
+        ticks = withSeconds;
+    }
+    float Comes(double now) const { return FadeIn(MotionSince(at, now), Fades::kFollow); }
+    float Goes(double now) const { return before.empty() ? 0.0f : from * FadeOut(MotionSince(at, now), Fades::kOut); }
+    // The old text fades out as the new one fades in, both in the middle of `box`.
+    void Draw(IslandUI::Ui& ui, const D2D1_RECT_F& box, const D2D1_COLOR_F& ink, double now) const {
+        const float in = Comes(now), out = Goes(now);
+        if (in < 1.0f) KeepAnimating();
+        if (ink.a * out > 0.003f) IslandUI::PillText(ui, before, box, SystemColor::A(ink, out), ticked);
+        if (ink.a * in > 0.003f) IslandUI::PillText(ui, text, box, SystemColor::A(ink, in), ticks);
+    }
+};
