@@ -54,6 +54,7 @@ void TheClockTakesOverOnceTheMusicHasFaded() {
     CHECK(!ClockTakesOver(true, false, 44.0f, 1.0f, false, false));   // not at its size yet
     CHECK(!ClockTakesOver(true, true, 36.0f, 1.0f, false, false) && !ClockTakesOver(false, false, 36.0f, 1.0f, false, false));
     CHECK(ClockTakesOver(true, false, 80.0f, 1.0f, true, true));      // an alert is up: the player doesn't come back for that
+    CHECK(ClockTakesOver(true, true, 64.0f, 1.0f, true, true));       // nor when the pointer is on the alert
     CHECK(!ClockTakesOver(true, true, 80.0f, 1.0f, true, false) && !ClockTakesOver(false, false, 36.0f, 1.0f, true, false));
 }
 // The pointer was on an alert that has gone. It isn't there to open the island, unless that was open before.

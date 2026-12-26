@@ -6233,9 +6233,9 @@ class IdleMusic {
 
 // When the clock's pill takes over from the music's: only once it is closed and has faded (`faded`), or the cover would
 // vanish at once. It then keeps the pill until the island opens or the music is on again. `covered`: an alert is up, so
-// the change can't be seen.
+// the change can't be seen, and there is nothing to open.
 bool ClockTakesOver(bool idle, bool open, float height, float faded, bool has, bool covered) {
-	return idle && !open && (has || covered || (height <= IdleStripLayout::kHeight + 3.0f && faded >= 1.0f));
+	return idle && (covered || (!open && (has || (height <= IdleStripLayout::kHeight + 3.0f && faded >= 1.0f))));
 }
 
 // An alert goes while the pointer is on it. The pointer was there for the alert, so the island stays closed until it
