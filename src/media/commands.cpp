@@ -77,9 +77,7 @@ void OpenRelevantApp() {
     const State& media = *state->media;
     const std::wstring& source = media.sourceAppUserModelId;
     const HWND target = ChooseMediaWindow(MediaWindowsOf(source), media.title, media.artist, SeenMediaWindow(source));
-    if (!target) return;
-    if (IsIconic(target)) ShowWindowAsync(target, SW_RESTORE);
-    SetForegroundWindow(target);
+    if (target) BringToFront(target);
 }
 
 }

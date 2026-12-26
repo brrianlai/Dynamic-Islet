@@ -372,31 +372,25 @@ void StepPickerButton(int by) {   // not past the ends of the row
 }
 
 std::wstring ReadClipboardText() {
-    std::wstring text;
-    if (!OpenClipboard(g_hwnd)) return text;
-    if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
-        if (const auto* chars = static_cast<const wchar_t*>(GlobalLock(data))) {
-            text.assign(chars, wcsnlen(chars, GlobalSize(data) / sizeof(wchar_t)));
-            GlobalUnlock(data);
-        }
-    }
-    CloseClipboard();
-    return text;
+    const auto clipboard = wil::open_clipboard(g_hwnd);
+    const HANDLE data = clipboard ? GetClipboardData(CF_UNICODETEXT) : nullptr;
+    if (!data) return {};
+    const wil::unique_hglobal_locked locked(data);
+    if (!locked) return {};
+    const auto* chars = static_cast<const wchar_t*>(locked.get());
+    return {chars, wcsnlen(chars, GlobalSize(data) / sizeof(wchar_t))};
 }
 void WriteClipboardText(const std::wstring& text) {
-    if (text.empty() || !OpenClipboard(g_hwnd)) return;
-    EmptyClipboard();
+    if (text.empty()) return;
     const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-    if (HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
-        if (void* to = GlobalLock(data)) {
-            std::memcpy(to, text.c_str(), bytes);
-            GlobalUnlock(data);
-            if (!SetClipboardData(CF_UNICODETEXT, data)) GlobalFree(data);
-        } else {
-            GlobalFree(data);
-        }
-    }
-    CloseClipboard();
+    wil::unique_hglobal data(GlobalAlloc(GMEM_MOVEABLE, bytes));
+    if (!data) return;
+    if (const wil::unique_hglobal_locked locked(data.get()); locked) std::memcpy(locked.get(), text.c_str(), bytes);
+    else return;
+    const auto clipboard = wil::open_clipboard(g_hwnd);
+    if (!clipboard) return;
+    EmptyClipboard();
+    if (SetClipboardData(CF_UNICODETEXT, data.get())) data.release();   // Windows owns it now
 }
 
 void SwapHalf() {

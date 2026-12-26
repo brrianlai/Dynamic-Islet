@@ -12,42 +12,32 @@ struct QuickToggles {
 } g_toggles;
 WorkQueue g_toggleWork;
 
-// Signal: 0-100. False when Wi-Fi isn't connected.
-bool ReadWifiConnection(std::wstring* name, int* quality) {
-    HANDLE h = nullptr;
-    DWORD ver = 0;
-    if (WlanOpenHandle(2, nullptr, &ver, &h) != ERROR_SUCCESS) return false;
-    bool found = false;
-    const auto close = wil::scope_exit([&] { WlanCloseHandle(h, nullptr); });
+struct WifiConnection {
+    std::wstring name;
+    int signal = 0;   // 0-100
+};
+// Nothing when Wi-Fi isn't connected.
+std::optional<WifiConnection> ReadWifiConnection() {
+    HANDLE wlan = nullptr;
+    DWORD version = 0;
+    if (WlanOpenHandle(2, nullptr, &version, &wlan) != ERROR_SUCCESS) return {};
+    const auto close = wil::scope_exit([&] { WlanCloseHandle(wlan, nullptr); });
     PWLAN_INTERFACE_INFO_LIST list = nullptr;
-    if (WlanEnumInterfaces(h, nullptr, &list) == ERROR_SUCCESS && list) {
-        const auto freeList = wil::scope_exit([&] { WlanFreeMemory(list); });
-        for (DWORD i = 0; i < list->dwNumberOfItems && !found; ++i) {
-            const WLAN_INTERFACE_INFO& it = list->InterfaceInfo[i];
-            if (it.isState != wlan_interface_state_connected) continue;
-            DWORD size = 0;
-            PWLAN_CONNECTION_ATTRIBUTES ca = nullptr;
-            WLAN_OPCODE_VALUE_TYPE vt;
-            if (WlanQueryInterface(h, &it.InterfaceGuid, wlan_intf_opcode_current_connection, nullptr, &size,
-                                   reinterpret_cast<PVOID*>(&ca), &vt) == ERROR_SUCCESS && ca) {
-                const auto freeAttributes = wil::scope_exit([&] { WlanFreeMemory(ca); });
-                const DOT11_SSID& ssid = ca->wlanAssociationAttributes.dot11Ssid;
-                std::wstring n;
-                if (ssid.uSSIDLength > 0) {
-                    const int len = MultiByteToWideChar(CP_UTF8, 0, reinterpret_cast<const char*>(ssid.ucSSID),
-                                                        static_cast<int>(ssid.uSSIDLength), nullptr, 0);
-                    n.resize(len);
-                    MultiByteToWideChar(CP_UTF8, 0, reinterpret_cast<const char*>(ssid.ucSSID),
-                                        static_cast<int>(ssid.uSSIDLength), n.data(), len);
-                }
-                if (n.empty()) n = ca->strProfileName;   // Windows can withhold the SSID; the profile is named after it
-                *name = n;
-                *quality = static_cast<int>(ca->wlanAssociationAttributes.wlanSignalQuality);
-                found = true;
-            }
-        }
+    if (WlanEnumInterfaces(wlan, nullptr, &list) != ERROR_SUCCESS || !list) return {};
+    const auto freeList = wil::scope_exit([&] { WlanFreeMemory(list); });
+    for (const WLAN_INTERFACE_INFO& adapter : std::span(list->InterfaceInfo, list->dwNumberOfItems)) {
+        if (adapter.isState != wlan_interface_state_connected) continue;
+        DWORD size = 0;
+        PWLAN_CONNECTION_ATTRIBUTES connection = nullptr;
+        if (WlanQueryInterface(wlan, &adapter.InterfaceGuid, wlan_intf_opcode_current_connection, nullptr, &size,
+                               reinterpret_cast<PVOID*>(&connection), nullptr) != ERROR_SUCCESS || !connection) continue;
+        const auto freeConnection = wil::scope_exit([&] { WlanFreeMemory(connection); });
+        const WLAN_ASSOCIATION_ATTRIBUTES& network = connection->wlanAssociationAttributes;
+        std::wstring name = SharedJson::FromUtf8({reinterpret_cast<const char*>(network.dot11Ssid.ucSSID), network.dot11Ssid.uSSIDLength});
+        if (name.empty()) name = connection->strProfileName;   // Windows can withhold the SSID; the profile is named after it
+        return WifiConnection{std::move(name), static_cast<int>(network.wlanSignalQuality)};
     }
-    return found;
+    return {};
 }
 
 namespace QuickTogglesImpl {
@@ -77,7 +67,10 @@ Task<> ReadAll() {
         BOOL m = FALSE;
         if (SUCCEEDED(v->GetMute(&m))) read.micMuted = m ? 1 : 0;
     }
-    if (wifi > 0 && !ReadWifiConnection(&read.wifiName, &read.wifiSignal)) read.wifiSignal = -1;
+    if (wifi > 0) {
+        WifiConnection connection = ReadWifiConnection().value_or(WifiConnection{.signal = -1});
+        read.wifiName = std::move(connection.name), read.wifiSignal = connection.signal;
+    }
     // Slower than the rest, so every 6 s.
     if (bluetooth > 0 && NowSeconds() - g_toggles.btReadAt > 6.0) {
         g_toggles.btReadAt = NowSeconds();

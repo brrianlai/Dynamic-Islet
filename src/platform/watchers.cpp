@@ -2,35 +2,30 @@
 //
 // Windows tells when another window comes to the front, and when that one moves or changes size, as when it goes full
 // screen (F11 in a browser). Both arrive on the window thread, with its messages.
-HWINEVENTHOOK g_foregroundHook = nullptr, g_frontWindowHook = nullptr;
-HWND g_frontWindow = nullptr;
+HWINEVENTHOOK g_foregroundHook = nullptr;
 
-void CALLBACK FrontWindowMoved(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD) {
-    if (hwnd == g_frontWindow && object == OBJID_WINDOW && child == CHILDID_SELF) LookAgain(kFrontWindow);
+// A window that may move, change size, or go away. Only the thread it belongs to is watched, so the rest of the PC costs
+// nothing.
+struct WindowWatch {
+    HWND window = nullptr;
+    wil::unique_hwineventhook hook;
+    // Any of the events in between counts. nullptr: none.
+    void Watch(HWND hwnd, DWORD firstEvent) {
+        hook.reset();
+        window = hwnd;
+        DWORD process = 0;
+        const DWORD thread = hwnd ? GetWindowThreadProcessId(hwnd, &process) : 0;
+        if (thread) hook.reset(SetWinEventHook(firstEvent, EVENT_OBJECT_LOCATIONCHANGE, nullptr, Changed, process, thread, WINEVENT_OUTOFCONTEXT));
+    }
+    static void CALLBACK Changed(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD);
+} g_frontWindow, g_bar;
+void CALLBACK WindowWatch::Changed(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD) {
+    if (hwnd && (hwnd == g_frontWindow.window || hwnd == g_bar.window) && object == OBJID_WINDOW && child == CHILDID_SELF) LookAgain(kFrontWindow);
 }
-// Only the thread that window belongs to is watched, so the rest of the PC costs nothing. nullptr: none.
-void WatchFrontWindow(HWND hwnd) {
-    if (g_frontWindowHook) UnhookWinEvent(std::exchange(g_frontWindowHook, nullptr));
-    g_frontWindow = hwnd;
-    DWORD process = 0;
-    const DWORD thread = hwnd ? GetWindowThreadProcessId(hwnd, &process) : 0;
-    if (!thread) return;
-    g_frontWindowHook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, FrontWindowMoved,
-                                        process, thread, WINEVENT_OUTOFCONTEXT);
-}
+void WatchFrontWindow(HWND hwnd) { g_frontWindow.Watch(hwnd, EVENT_OBJECT_LOCATIONCHANGE); }
 // The Snipping Tool's bar, while it is where the island belongs: it can be dragged away, and goes when the recording ends.
-HWINEVENTHOOK g_barHook = nullptr;
-HWND g_bar = nullptr;
-void CALLBACK BarChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD) {
-    if (hwnd == g_bar && object == OBJID_WINDOW && child == CHILDID_SELF) LookAgain(kFrontWindow);
-}
 void WatchBar(HWND bar) {
-    if (bar == g_bar) return;
-    if (g_barHook) UnhookWinEvent(std::exchange(g_barHook, nullptr));
-    g_bar = bar;
-    DWORD process = 0;
-    const DWORD thread = bar ? GetWindowThreadProcessId(bar, &process) : 0;
-    if (thread) g_barHook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, nullptr, BarChanged, process, thread, WINEVENT_OUTOFCONTEXT);
+    if (bar != g_bar.window) g_bar.Watch(bar, EVENT_OBJECT_DESTROY);
 }
 void CALLBACK ForegroundChanged(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
     ClipUi::g_clipUiActive.store(ClipUi::ScreenClipUiActive(), std::memory_order_relaxed);

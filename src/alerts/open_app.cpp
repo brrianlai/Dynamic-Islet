@@ -26,8 +26,7 @@ HWND FindNotificationApp(const std::wstring& aumid, const std::wstring& appName)
 // In the background: it looks at every window, and starting an app can take a while.
 void OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
     if (const HWND target = FindNotificationApp(aumid, appName)) {
-        if (IsIconic(target)) ShowWindowAsync(target, SW_RESTORE);
-        SetForegroundWindow(target);
+        BringToFront(target);
         return;
     }
     if (aumid.empty()) return;

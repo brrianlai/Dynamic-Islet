@@ -4,59 +4,30 @@ void ShowAudioOutputPopup(POINT at, std::function<void()> closed) {
 
 void ShowMediaSourcePopup(POINT at) { OpenMenu(at, Media::MediaSourceItems); }
 
+// Looks in the module's folder, and then in each one above it. Empty if it isn't there.
+std::wstring WindhawkAbove(HMODULE module) {
+    wchar_t path[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameW(module, path, ARRAYSIZE(path));
+    if (length == 0 || length == ARRAYSIZE(path)) return {};
+    std::wstring folder(path, length);
+    for (size_t slash; (slash = folder.rfind(L'\\')) != folder.npos;) {
+        folder.resize(slash);
+        std::wstring windhawk = folder + L"\\windhawk.exe";
+        if (GetFileAttributesW(windhawk.c_str()) != INVALID_FILE_ATTRIBUTES) return windhawk;
+    }
+    return {};
+}
 void OpenWindhawk() {
-    // windhawk.exe is beside our own host executable (Windhawk 2 runs tool mods in a separate windhawk-mod.exe next to
-    // it).
-    wchar_t windhawkPath[MAX_PATH] = {};
-    const DWORD pathLen =
-        GetModuleFileNameW(nullptr, windhawkPath, ARRAYSIZE(windhawkPath));
-    if (pathLen == 0 || pathLen >= ARRAYSIZE(windhawkPath)) {
-        Wh_Log(L"Could not resolve the Windhawk directory (GetModuleFileNameW: %lu).",
-               pathLen);
+    // Beside our own host executable (Windhawk 2 runs tool mods in a separate windhawk-mod.exe next to it), or else above
+    // the engine's DLL.
+    std::wstring windhawk = WindhawkAbove(nullptr);
+    if (const HMODULE engine = GetModuleHandleW(L"windhawk.dll"); windhawk.empty() && engine) windhawk = WindhawkAbove(engine);
+    if (windhawk.empty()) {
+        Wh_Log(L"Could not find windhawk.exe.");
         return;
     }
-
-    wchar_t* lastSlash = wcsrchr(windhawkPath, L'\\');
-    if (!lastSlash) {
-        Wh_Log(L"Unexpected module path with no directory separator.");
-        return;
-    }
-    *(lastSlash + 1) = L'\0';  // keep the trailing slash
-
-    if (wcscat_s(windhawkPath, ARRAYSIZE(windhawkPath), L"windhawk.exe") != 0) {
-        Wh_Log(L"Windhawk directory path is too long to append the executable name.");
-        return;
-    }
-    if (GetFileAttributesW(windhawkPath) == INVALID_FILE_ATTRIBUTES) {
-        // Not beside the host: walk up from the engine DLL to the folder holding windhawk.exe.
-        windhawkPath[0] = L'\0';
-        wchar_t engine[MAX_PATH] = {};
-        HMODULE engineModule = GetModuleHandleW(L"windhawk.dll");
-        const DWORD engineLen = engineModule ? GetModuleFileNameW(engineModule, engine, ARRAYSIZE(engine)) : 0;
-        if (engineLen > 0 && engineLen < ARRAYSIZE(engine)) {
-            std::wstring dir(engine, engineLen);
-            for (int up = 0; up < 5 && windhawkPath[0] == L'\0'; ++up) {
-                const size_t slash = dir.rfind(L'\\');
-                if (slash == std::wstring::npos || slash < 3) break;
-                dir.resize(slash);
-                const std::wstring candidate = dir + L"\\windhawk.exe";
-                if (candidate.size() < MAX_PATH && GetFileAttributesW(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) {
-                    wcscpy_s(windhawkPath, candidate.c_str());
-                }
-            }
-        }
-        if (windhawkPath[0] == L'\0') {
-            Wh_Log(L"Could not find windhawk.exe.");
-            return;
-        }
-    }
-
-    HINSTANCE result = ShellExecuteW(nullptr, L"open",
-                                     windhawkPath,
-                                     nullptr,
-                                     nullptr, SW_SHOWNORMAL);
-    if (reinterpret_cast<INT_PTR>(result) <= 32) {
-        Wh_Log(L"Failed to open Windhawk settings (%s).", windhawkPath);
+    if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", windhawk.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32) {
+        Wh_Log(L"Failed to open Windhawk settings (%s).", windhawk.c_str());
     }
 }
 

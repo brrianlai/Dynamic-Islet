@@ -6983,6 +6983,11 @@ std::wstring ProgramPath(HWND hwnd) { return ProgramPath(ProcessOf(hwnd)); }
 // "spotify" of "C:\...\Spotify.exe".
 std::wstring ProgramName(const std::wstring& path) { return ToLowerCopy(StripExtension(BaseNameFromPath(path))); }
 
+void BringToFront(HWND hwnd) {
+	if (IsIconic(hwnd)) ShowWindowAsync(hwnd, SW_RESTORE);
+	SetForegroundWindow(hwnd);
+}
+
 std::wstring WindowTitle(HWND hwnd) {
 	wchar_t title[512] = {};
 	return std::wstring(title, static_cast<size_t>(std::max(0, GetWindowTextW(hwnd, title, ARRAYSIZE(title)))));
@@ -7716,35 +7721,30 @@ HWND BarOver(const RECT& place, RECT& bar) {
 //
 // Windows tells when another window comes to the front, and when that one moves or changes size, as when it goes full
 // screen (F11 in a browser). Both arrive on the window thread, with its messages.
-HWINEVENTHOOK g_foregroundHook = nullptr, g_frontWindowHook = nullptr;
-HWND g_frontWindow = nullptr;
+HWINEVENTHOOK g_foregroundHook = nullptr;
 
-void CALLBACK FrontWindowMoved(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD) {
-	if (hwnd == g_frontWindow && object == OBJID_WINDOW && child == CHILDID_SELF) LookAgain(kFrontWindow);
+// A window that may move, change size, or go away. Only the thread it belongs to is watched, so the rest of the PC costs
+// nothing.
+struct WindowWatch {
+	HWND window = nullptr;
+	wil::unique_hwineventhook hook;
+	// Any of the events in between counts. nullptr: none.
+	void Watch(HWND hwnd, DWORD firstEvent) {
+		hook.reset();
+		window = hwnd;
+		DWORD process = 0;
+		const DWORD thread = hwnd ? GetWindowThreadProcessId(hwnd, &process) : 0;
+		if (thread) hook.reset(SetWinEventHook(firstEvent, EVENT_OBJECT_LOCATIONCHANGE, nullptr, Changed, process, thread, WINEVENT_OUTOFCONTEXT));
+	}
+	static void CALLBACK Changed(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD);
+} g_frontWindow, g_bar;
+void CALLBACK WindowWatch::Changed(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD) {
+	if (hwnd && (hwnd == g_frontWindow.window || hwnd == g_bar.window) && object == OBJID_WINDOW && child == CHILDID_SELF) LookAgain(kFrontWindow);
 }
-// Only the thread that window belongs to is watched, so the rest of the PC costs nothing. nullptr: none.
-void WatchFrontWindow(HWND hwnd) {
-	if (g_frontWindowHook) UnhookWinEvent(std::exchange(g_frontWindowHook, nullptr));
-	g_frontWindow = hwnd;
-	DWORD process = 0;
-	const DWORD thread = hwnd ? GetWindowThreadProcessId(hwnd, &process) : 0;
-	if (!thread) return;
-	g_frontWindowHook = SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE, nullptr, FrontWindowMoved,
-										process, thread, WINEVENT_OUTOFCONTEXT);
-}
+void WatchFrontWindow(HWND hwnd) { g_frontWindow.Watch(hwnd, EVENT_OBJECT_LOCATIONCHANGE); }
 // The Snipping Tool's bar, while it is where the island belongs: it can be dragged away, and goes when the recording ends.
-HWINEVENTHOOK g_barHook = nullptr;
-HWND g_bar = nullptr;
-void CALLBACK BarChanged(HWINEVENTHOOK, DWORD, HWND hwnd, LONG object, LONG child, DWORD, DWORD) {
-	if (hwnd == g_bar && object == OBJID_WINDOW && child == CHILDID_SELF) LookAgain(kFrontWindow);
-}
 void WatchBar(HWND bar) {
-	if (bar == g_bar) return;
-	if (g_barHook) UnhookWinEvent(std::exchange(g_barHook, nullptr));
-	g_bar = bar;
-	DWORD process = 0;
-	const DWORD thread = bar ? GetWindowThreadProcessId(bar, &process) : 0;
-	if (thread) g_barHook = SetWinEventHook(EVENT_OBJECT_DESTROY, EVENT_OBJECT_LOCATIONCHANGE, nullptr, BarChanged, process, thread, WINEVENT_OUTOFCONTEXT);
+	if (bar != g_bar.window) g_bar.Watch(bar, EVENT_OBJECT_DESTROY);
 }
 void CALLBACK ForegroundChanged(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
 	ClipUi::g_clipUiActive.store(ClipUi::ScreenClipUiActive(), std::memory_order_relaxed);
@@ -9180,8 +9180,7 @@ HWND FindNotificationApp(const std::wstring& aumid, const std::wstring& appName)
 // In the background: it looks at every window, and starting an app can take a while.
 void OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
 	if (const HWND target = FindNotificationApp(aumid, appName)) {
-		if (IsIconic(target)) ShowWindowAsync(target, SW_RESTORE);
-		SetForegroundWindow(target);
+		BringToFront(target);
 		return;
 	}
 	if (aumid.empty()) return;
@@ -11016,9 +11015,7 @@ void OpenRelevantApp() {
 	const State& media = *state->media;
 	const std::wstring& source = media.sourceAppUserModelId;
 	const HWND target = ChooseMediaWindow(MediaWindowsOf(source), media.title, media.artist, SeenMediaWindow(source));
-	if (!target) return;
-	if (IsIconic(target)) ShowWindowAsync(target, SW_RESTORE);
-	SetForegroundWindow(target);
+	if (target) BringToFront(target);
 }
 
 }
@@ -11037,42 +11034,32 @@ struct QuickToggles {
 } g_toggles;
 WorkQueue g_toggleWork;
 
-// Signal: 0-100. False when Wi-Fi isn't connected.
-bool ReadWifiConnection(std::wstring* name, int* quality) {
-	HANDLE h = nullptr;
-	DWORD ver = 0;
-	if (WlanOpenHandle(2, nullptr, &ver, &h) != ERROR_SUCCESS) return false;
-	bool found = false;
-	const auto close = wil::scope_exit([&] { WlanCloseHandle(h, nullptr); });
+struct WifiConnection {
+	std::wstring name;
+	int signal = 0;   // 0-100
+};
+// Nothing when Wi-Fi isn't connected.
+std::optional<WifiConnection> ReadWifiConnection() {
+	HANDLE wlan = nullptr;
+	DWORD version = 0;
+	if (WlanOpenHandle(2, nullptr, &version, &wlan) != ERROR_SUCCESS) return {};
+	const auto close = wil::scope_exit([&] { WlanCloseHandle(wlan, nullptr); });
 	PWLAN_INTERFACE_INFO_LIST list = nullptr;
-	if (WlanEnumInterfaces(h, nullptr, &list) == ERROR_SUCCESS && list) {
-		const auto freeList = wil::scope_exit([&] { WlanFreeMemory(list); });
-		for (DWORD i = 0; i < list->dwNumberOfItems && !found; ++i) {
-			const WLAN_INTERFACE_INFO& it = list->InterfaceInfo[i];
-			if (it.isState != wlan_interface_state_connected) continue;
-			DWORD size = 0;
-			PWLAN_CONNECTION_ATTRIBUTES ca = nullptr;
-			WLAN_OPCODE_VALUE_TYPE vt;
-			if (WlanQueryInterface(h, &it.InterfaceGuid, wlan_intf_opcode_current_connection, nullptr, &size,
-								   reinterpret_cast<PVOID*>(&ca), &vt) == ERROR_SUCCESS && ca) {
-				const auto freeAttributes = wil::scope_exit([&] { WlanFreeMemory(ca); });
-				const DOT11_SSID& ssid = ca->wlanAssociationAttributes.dot11Ssid;
-				std::wstring n;
-				if (ssid.uSSIDLength > 0) {
-					const int len = MultiByteToWideChar(CP_UTF8, 0, reinterpret_cast<const char*>(ssid.ucSSID),
-														static_cast<int>(ssid.uSSIDLength), nullptr, 0);
-					n.resize(len);
-					MultiByteToWideChar(CP_UTF8, 0, reinterpret_cast<const char*>(ssid.ucSSID),
-										static_cast<int>(ssid.uSSIDLength), n.data(), len);
-				}
-				if (n.empty()) n = ca->strProfileName;   // Windows can withhold the SSID; the profile is named after it
-				*name = n;
-				*quality = static_cast<int>(ca->wlanAssociationAttributes.wlanSignalQuality);
-				found = true;
-			}
-		}
+	if (WlanEnumInterfaces(wlan, nullptr, &list) != ERROR_SUCCESS || !list) return {};
+	const auto freeList = wil::scope_exit([&] { WlanFreeMemory(list); });
+	for (const WLAN_INTERFACE_INFO& adapter : std::span(list->InterfaceInfo, list->dwNumberOfItems)) {
+		if (adapter.isState != wlan_interface_state_connected) continue;
+		DWORD size = 0;
+		PWLAN_CONNECTION_ATTRIBUTES connection = nullptr;
+		if (WlanQueryInterface(wlan, &adapter.InterfaceGuid, wlan_intf_opcode_current_connection, nullptr, &size,
+							   reinterpret_cast<PVOID*>(&connection), nullptr) != ERROR_SUCCESS || !connection) continue;
+		const auto freeConnection = wil::scope_exit([&] { WlanFreeMemory(connection); });
+		const WLAN_ASSOCIATION_ATTRIBUTES& network = connection->wlanAssociationAttributes;
+		std::wstring name = SharedJson::FromUtf8({reinterpret_cast<const char*>(network.dot11Ssid.ucSSID), network.dot11Ssid.uSSIDLength});
+		if (name.empty()) name = connection->strProfileName;   // Windows can withhold the SSID; the profile is named after it
+		return WifiConnection{std::move(name), static_cast<int>(network.wlanSignalQuality)};
 	}
-	return found;
+	return {};
 }
 
 namespace QuickTogglesImpl {
@@ -11102,7 +11089,10 @@ Task<> ReadAll() {
 		BOOL m = FALSE;
 		if (SUCCEEDED(v->GetMute(&m))) read.micMuted = m ? 1 : 0;
 	}
-	if (wifi > 0 && !ReadWifiConnection(&read.wifiName, &read.wifiSignal)) read.wifiSignal = -1;
+	if (wifi > 0) {
+		WifiConnection connection = ReadWifiConnection().value_or(WifiConnection{.signal = -1});
+		read.wifiName = std::move(connection.name), read.wifiSignal = connection.signal;
+	}
 	// Slower than the rest, so every 6 s.
 	if (bluetooth > 0 && NowSeconds() - g_toggles.btReadAt > 6.0) {
 		g_toggles.btReadAt = NowSeconds();
@@ -11481,59 +11471,30 @@ void ShowAudioOutputPopup(POINT at, std::function<void()> closed) {
 
 void ShowMediaSourcePopup(POINT at) { OpenMenu(at, Media::MediaSourceItems); }
 
+// Looks in the module's folder, and then in each one above it. Empty if it isn't there.
+std::wstring WindhawkAbove(HMODULE module) {
+	wchar_t path[MAX_PATH] = {};
+	const DWORD length = GetModuleFileNameW(module, path, ARRAYSIZE(path));
+	if (length == 0 || length == ARRAYSIZE(path)) return {};
+	std::wstring folder(path, length);
+	for (size_t slash; (slash = folder.rfind(L'\\')) != folder.npos;) {
+		folder.resize(slash);
+		std::wstring windhawk = folder + L"\\windhawk.exe";
+		if (GetFileAttributesW(windhawk.c_str()) != INVALID_FILE_ATTRIBUTES) return windhawk;
+	}
+	return {};
+}
 void OpenWindhawk() {
-	// windhawk.exe is beside our own host executable (Windhawk 2 runs tool mods in a separate windhawk-mod.exe next to
-	// it).
-	wchar_t windhawkPath[MAX_PATH] = {};
-	const DWORD pathLen =
-		GetModuleFileNameW(nullptr, windhawkPath, ARRAYSIZE(windhawkPath));
-	if (pathLen == 0 || pathLen >= ARRAYSIZE(windhawkPath)) {
-		Wh_Log(L"Could not resolve the Windhawk directory (GetModuleFileNameW: %lu).",
-			   pathLen);
+	// Beside our own host executable (Windhawk 2 runs tool mods in a separate windhawk-mod.exe next to it), or else above
+	// the engine's DLL.
+	std::wstring windhawk = WindhawkAbove(nullptr);
+	if (const HMODULE engine = GetModuleHandleW(L"windhawk.dll"); windhawk.empty() && engine) windhawk = WindhawkAbove(engine);
+	if (windhawk.empty()) {
+		Wh_Log(L"Could not find windhawk.exe.");
 		return;
 	}
-
-	wchar_t* lastSlash = wcsrchr(windhawkPath, L'\\');
-	if (!lastSlash) {
-		Wh_Log(L"Unexpected module path with no directory separator.");
-		return;
-	}
-	*(lastSlash + 1) = L'\0';  // keep the trailing slash
-
-	if (wcscat_s(windhawkPath, ARRAYSIZE(windhawkPath), L"windhawk.exe") != 0) {
-		Wh_Log(L"Windhawk directory path is too long to append the executable name.");
-		return;
-	}
-	if (GetFileAttributesW(windhawkPath) == INVALID_FILE_ATTRIBUTES) {
-		// Not beside the host: walk up from the engine DLL to the folder holding windhawk.exe.
-		windhawkPath[0] = L'\0';
-		wchar_t engine[MAX_PATH] = {};
-		HMODULE engineModule = GetModuleHandleW(L"windhawk.dll");
-		const DWORD engineLen = engineModule ? GetModuleFileNameW(engineModule, engine, ARRAYSIZE(engine)) : 0;
-		if (engineLen > 0 && engineLen < ARRAYSIZE(engine)) {
-			std::wstring dir(engine, engineLen);
-			for (int up = 0; up < 5 && windhawkPath[0] == L'\0'; ++up) {
-				const size_t slash = dir.rfind(L'\\');
-				if (slash == std::wstring::npos || slash < 3) break;
-				dir.resize(slash);
-				const std::wstring candidate = dir + L"\\windhawk.exe";
-				if (candidate.size() < MAX_PATH && GetFileAttributesW(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) {
-					wcscpy_s(windhawkPath, candidate.c_str());
-				}
-			}
-		}
-		if (windhawkPath[0] == L'\0') {
-			Wh_Log(L"Could not find windhawk.exe.");
-			return;
-		}
-	}
-
-	HINSTANCE result = ShellExecuteW(nullptr, L"open",
-									 windhawkPath,
-									 nullptr,
-									 nullptr, SW_SHOWNORMAL);
-	if (reinterpret_cast<INT_PTR>(result) <= 32) {
-		Wh_Log(L"Failed to open Windhawk settings (%s).", windhawkPath);
+	if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", windhawk.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32) {
+		Wh_Log(L"Failed to open Windhawk settings (%s).", windhawk.c_str());
 	}
 }
 
@@ -18694,20 +18655,19 @@ std::optional<bool> Read(HKEY key) {
 }
 
 Task<> Follow(HKEY root = HKEY_LOCAL_MACHINE, std::wstring path = kRadios) {
-	HKEY key = nullptr;
+	wil::unique_hkey key;
 	if (RegOpenKeyExW(root, path.c_str(), 0, KEY_QUERY_VALUE | KEY_NOTIFY, &key) != ERROR_SUCCESS) {
 		Wh_Log(L"Airplane mode can't be read");
 		co_return;
 	}
-	const std::unique_ptr<std::remove_pointer_t<HKEY>, decltype(&RegCloseKey)> closes(key, RegCloseKey);
-	std::optional<bool> known = Read(key);
+	std::optional<bool> known = Read(key.get());
 	while (!Tasks::Stopping()) {
 		// It tells only once. Asked first and read after that, so no change falls in between.
-		if (RegNotifyChangeKeyValue(key, FALSE, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, changed.Handle(), TRUE) != ERROR_SUCCESS) {
+		if (RegNotifyChangeKeyValue(key.get(), FALSE, REG_NOTIFY_CHANGE_LAST_SET | REG_NOTIFY_THREAD_AGNOSTIC, changed.Handle(), TRUE) != ERROR_SUCCESS) {
 			Wh_Log(L"Windows doesn't tell when airplane mode changes; there are no alerts for it");
 			co_return;
 		}
-		const std::optional<bool> now = Read(key);
+		const std::optional<bool> now = Read(key.get());
 		if (now && known && *now != *known) ShowMode(StatusKind::Airplane, *now);
 		if (now) known = now;
 		co_await changed.Wait();
@@ -19128,31 +19088,25 @@ void StepPickerButton(int by) {   // not past the ends of the row
 }
 
 std::wstring ReadClipboardText() {
-	std::wstring text;
-	if (!OpenClipboard(g_hwnd)) return text;
-	if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
-		if (const auto* chars = static_cast<const wchar_t*>(GlobalLock(data))) {
-			text.assign(chars, wcsnlen(chars, GlobalSize(data) / sizeof(wchar_t)));
-			GlobalUnlock(data);
-		}
-	}
-	CloseClipboard();
-	return text;
+	const auto clipboard = wil::open_clipboard(g_hwnd);
+	const HANDLE data = clipboard ? GetClipboardData(CF_UNICODETEXT) : nullptr;
+	if (!data) return {};
+	const wil::unique_hglobal_locked locked(data);
+	if (!locked) return {};
+	const auto* chars = static_cast<const wchar_t*>(locked.get());
+	return {chars, wcsnlen(chars, GlobalSize(data) / sizeof(wchar_t))};
 }
 void WriteClipboardText(const std::wstring& text) {
-	if (text.empty() || !OpenClipboard(g_hwnd)) return;
-	EmptyClipboard();
+	if (text.empty()) return;
 	const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
-	if (HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
-		if (void* to = GlobalLock(data)) {
-			std::memcpy(to, text.c_str(), bytes);
-			GlobalUnlock(data);
-			if (!SetClipboardData(CF_UNICODETEXT, data)) GlobalFree(data);
-		} else {
-			GlobalFree(data);
-		}
-	}
-	CloseClipboard();
+	wil::unique_hglobal data(GlobalAlloc(GMEM_MOVEABLE, bytes));
+	if (!data) return;
+	if (const wil::unique_hglobal_locked locked(data.get()); locked) std::memcpy(locked.get(), text.c_str(), bytes);
+	else return;
+	const auto clipboard = wil::open_clipboard(g_hwnd);
+	if (!clipboard) return;
+	EmptyClipboard();
+	if (SetClipboardData(CF_UNICODETEXT, data.get())) data.release();   // Windows owns it now
 }
 
 void SwapHalf() {
