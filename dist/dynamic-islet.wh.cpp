@@ -19391,8 +19391,8 @@ void RunToolHit(int id, const Settings& settings) {
 	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(id == kAlertSnooze, settings);
 }
 
-// Keys the island takes without having the keyboard: only while the pointer is on one of the tools' pages, or on an open
-// island that was clicked. The app in front keeps all the others.
+// Keys the island takes without having the keyboard, only while the pointer is on an open island that was clicked. The
+// app in front keeps all the others.
 struct ShortcutKeys {
 	struct Key { int id; UINT key, modifiers = 0; };
 	std::vector<Key> keys;
@@ -24611,10 +24611,8 @@ class IslandLoop {
 		scene.moved |= std::exchange(wasPinned_, scene.pinned) != scene.pinned;
 		wasOpen_ = scene.open;
 		g_store.view.open = scene.Opened();
-		// Esc goes back while the pointer is on a page inside a tab. (A form sees its own Esc.)
 		const TabProvider* tab = ProviderFor(CurrentTab(*settings_));
 		const bool free = scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active;
-		Tools::g_escapeKey.Want(free && tab && tab->HidesDots());
 		// After a click on the open island, Tab, Page Up, Page Down, and Space are for it. Any other key means that
 		// somebody types elsewhere, and it is over (WM_APP_OTHER_KEY). A click just before it opens counts too, while
 		// the pointer stays.
@@ -24622,6 +24620,7 @@ class IslandLoop {
 		if (!scene.Opened() && !g_menu.Open() && !opens) g_store.keys.ready = false;
 		const bool ready = free && g_store.keys.ready && !g_onIsland.Covered();
 		if (!Tools::g_tabKeys.Want(ready)) g_store.keys.ready = false;   // another program has it: no use in asking each time
+		Tools::g_escapeKey.Want(ready && tab && tab->HidesDots());   // goes back (a form sees its own Esc)
 		Tools::g_pageKeys.Want(ready && tab && !tab->HidesDots());   // a page inside a tab stays where it is
 		Tools::g_spaceKey.Want(ready && CanPlayPause(*state_, *settings_));
 		if (g_store.keys.armed.exchange(ready) != ready) NotifyInputThreadSettingChanged();   // it listens for the other keys meanwhile

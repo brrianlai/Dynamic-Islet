@@ -574,6 +574,53 @@ void TabTakesTheKeyboardAfterAClick() {
     OnWindow([] { g_pretendPointer.reset(), IslandKeys::pretend = false; });
 }
 
+// On a page inside a tab, Esc goes back, but only after a click: pointing at the page leaves the key with the app in front.
+void EscGoesBackAfterAClick() {
+    static bool s_open, s_escape, s_pages;
+    static POINT s_spot;
+    const auto look = [] {
+        OnWindow([] {
+            const PillClientRect& p = g_pillClientRect;
+            s_open = p.bottom - p.top > 150.0f;
+            s_spot = {static_cast<LONG>((p.left + p.right) / 2), static_cast<LONG>(p.top + 8.0f)};   // beside the buttons
+            s_escape = Tools::g_escapeKey.held;
+            s_pages = Tools::g_pageKeys.held;
+        });
+        return s_open;
+    };
+    const auto click = [] {
+        for (const UINT what : {WM_LBUTTONDOWN, WM_LBUTTONUP}) SendMessageTimeoutW(g_hwnd, what, 0, MAKELPARAM(s_spot.x, s_spot.y), SMTO_NORMAL, 3000, nullptr);
+    };
+    OnWindow([] {
+        Tools::ShortcutKeys::pretend = true;
+        GoToTab(Tab::Control);
+        g_pretendPointer = POINT{-5000, -5000};
+    });
+    CHECK(Within(3.0, [&] { return !look(); }) && Settles());
+    look();
+    OnWindow([] { POINT at = s_spot; ClientToScreen(g_hwnd, &at); g_pretendPointer = at; });
+    CHECK(Within(3.0, look) && Settles());
+    OnWindow([] { Tools::g_ui.page = Tools::ToolPage::kStopwatch; RequestFrame(); });
+    Sleep(300);
+    CHECK(look() && !s_escape);
+    click();
+    CHECK(Within(1.0, [&] { return look(), s_escape; }) && !s_pages);
+    // Somebody types elsewhere: it is theirs again, until the next click.
+    RawKey('H', false);
+    CHECK(Within(1.0, [&] { return look(), !s_escape; }));
+    click();
+    CHECK(Within(1.0, [&] { return look(), s_escape; }));
+    SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_ESCAPE_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
+    static bool s_back;
+    CHECK(Within(1.0, [&] { OnWindow([] { s_back = Tools::g_ui.page == Tools::ToolPage::kGrid; }); return look(), s_back && !s_escape && s_pages; }));
+    // The pointer leaves: no key stays behind.
+    OnWindow([] { Tools::g_ui.page = Tools::ToolPage::kStopwatch; RequestFrame(); });
+    CHECK(Within(1.0, [&] { return look(), s_escape; }));
+    OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; });
+    CHECK(Within(3.0, [&] { return !look(); }) && !s_escape && !s_pages);
+    OnWindow([] { Tools::g_ui.page = Tools::ToolPage::kGrid; GoToTab(Tab::Clock); g_pretendPointer.reset(); });
+}
+
 // Clicked before it has opened: the click is the island's from the first moment, and Tab works once it is open.
 void AClickBeforeItOpensCounts() {
     static bool s_open, s_ready, s_early, s_wasEarly;
@@ -1711,7 +1758,7 @@ int main() {
     // Each in a run of its own (see PARTS in build.py), since they mostly wait.
     constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
                                     HiddenItSleepsAndATimerStillRings, [] { ShowLyricsKeepsItOpenForAWhile(true); }, TwoQuickChangesAreTwoFrames,
-                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick,
+                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
                                     ALongTitleScrollsGently, ALongLyricLineSlidesGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
                                     AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
                                     WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,

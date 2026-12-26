@@ -710,8 +710,8 @@ void RunToolHit(int id, const Settings& settings) {
     else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(id == kAlertSnooze, settings);
 }
 
-// Keys the island takes without having the keyboard: only while the pointer is on one of the tools' pages, or on an open
-// island that was clicked. The app in front keeps all the others.
+// Keys the island takes without having the keyboard, only while the pointer is on an open island that was clicked. The
+// app in front keeps all the others.
 struct ShortcutKeys {
     struct Key { int id; UINT key, modifiers = 0; };
     std::vector<Key> keys;
