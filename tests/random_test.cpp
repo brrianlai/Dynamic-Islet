@@ -345,7 +345,7 @@ int main() {
     RenderCore::driver = D3D_DRIVER_TYPE_WARP;
     Tools::g_ui.loaded = true;
     Devices::g_toggles.refreshing = true;
-    Tools::TabKey::pretend = true;
+    Tools::ShortcutKeys::pretend = true;
     g_pretendScreens = TwoScreens();
     g_pretendScreens[1].scale = 1.5f;
     {

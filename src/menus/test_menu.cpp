@@ -3,14 +3,19 @@
 //
 // Only in the test build (build/build.py --testing): sets off each alert, to see it without waiting for the real thing.
 // One that is turned off in the settings can't be picked.
+
+// Small, and it stays that way until the pointer has left.
+void CloseIsland() {
+    g_store.view.clickExpanded = false;
+    Tools::g_ui.holdClosed = true;
+}
 MenuItems TestAlertItems() {
     using Alerts::StatusKind;
     const auto settings = CurrentSettings();
     MenuItems items;
     const auto add = [&](const wchar_t* label, bool on, std::function<void()> raise) {
         items.push_back({.label = label, .run = [raise = std::move(raise)] {
-            g_store.view.clickExpanded = false;
-            Tools::g_ui.holdClosed = true;   // stays small after the alert, until the pointer has left
+            CloseIsland();
             raise();
         }, .enabled = on});
     };
@@ -57,8 +62,7 @@ MenuItems PretendBatteryItems() {
             Wish wish = g_pretendBattery.Now(NowSeconds());
             wish.percent = 0;
             change(wish);
-            g_store.view.clickExpanded = false;
-            Tools::g_ui.holdClosed = true;
+            CloseIsland();
             PretendTo(wish, NowSeconds());
             LookAgain(kPower);
         }, .checked = checked, .enabled = enabled});
@@ -88,8 +92,7 @@ MenuItem EnterIdleItem() {
     const auto settings = CurrentSettings();
     const int dim = settings->idleDimSec, hide = settings->idleHideSec, first = dim > 0 && hide > 0 ? std::min(dim, hide) : std::max(dim, hide);
     return {.label = L"Enter idle", .run = [first] {
-        g_store.view.clickExpanded = false;
-        Tools::g_ui.holdClosed = true;
+        CloseIsland();
         g_pretendIdle.Begin(first, NowSeconds());
     }, .enabled = first > 0};
 }

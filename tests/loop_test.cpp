@@ -532,13 +532,13 @@ void TabTakesTheKeyboardAfterAClick() {
             const PillClientRect& p = g_pillClientRect;
             s_open = p.bottom - p.top > 150.0f;
             s_middle = {static_cast<LONG>(p.left + 30.0f), static_cast<LONG>((p.top + p.bottom) / 2)};
-            s_ready = Tools::TabKey::held;
+            s_ready = Tools::g_tabKeys.held;
             s_pages = Tools::g_pageKeys.held;
             s_browsing = g_store.keys.browsing && IslandKeys::active;
         });
         return s_open;
     };
-    OnWindow([] { GoToTab(Tab::Clock); Tools::TabKey::pretend = true; });
+    OnWindow([] { GoToTab(Tab::Clock); Tools::ShortcutKeys::pretend = true; });
     look();
     OnWindow([] { POINT at = s_middle; ClientToScreen(g_hwnd, &at); g_pretendPointer = at; });
     CHECK(Within(3.0, look) && !s_ready);
@@ -583,7 +583,7 @@ void AClickBeforeItOpensCounts() {
             const PillClientRect& p = g_pillClientRect;
             s_open = g_store.view.open;
             s_middle = {static_cast<LONG>((p.left + p.right) / 2), static_cast<LONG>((p.top + p.bottom) / 2)};
-            s_ready = Tools::TabKey::held;
+            s_ready = Tools::g_tabKeys.held;
             s_early |= !s_open && (GetWindowLongPtrW(g_hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT) == 0;
         });
         return s_open;
@@ -1697,7 +1697,7 @@ int main() {
     RenderCore::driver = D3D_DRIVER_TYPE_WARP;
     Tools::g_ui.loaded = true;
     Devices::g_toggles.refreshing = true;   // not this PC's radios
-    Tools::TabKey::pretend = true;
+    Tools::ShortcutKeys::pretend = true;
     Change([](Settings& s) { s.toolSound = s.batteryAlerts = s.outputPill = s.weather = false; s.position = Position::BottomLeft; });   // away from the pointer
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
     if (!part || _wtoi(part + 7) == 0) ItWaitsForTheGraphics();

@@ -708,52 +708,37 @@ void RunToolHit(int id, const Settings& settings) {
     else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(id == kAlertSnooze, settings);
 }
 
-// Esc and Tab without the keyboard: hot keys that exist only while the pointer is on one of the tools' pages, or on an
-// open island that was clicked.
-namespace EscapeKey {
-bool held = false;
-void Want(bool want) {
-    if (want == held || !g_hwnd) return;
-    if (want) held = RegisterHotKey(g_hwnd, ID_ESCAPE_HOTKEY, MOD_NOREPEAT, VK_ESCAPE) != FALSE;
-    else UnregisterHotKey(g_hwnd, ID_ESCAPE_HOTKEY), held = false;
-}
-}
-namespace TabKey {
-bool held = false;
-// @testing
-bool pretend = false;   // the tests must not take the key from the app in front
-// @end testing
-void Want(bool want) {
-    if (want == held || !g_hwnd) return;
-    // @testing
-    if (pretend) return void(held = want);
-    // @end testing
-    if (want) {
-        held = RegisterHotKey(g_hwnd, ID_TAB_HOTKEY, 0, VK_TAB) != FALSE;
-        if (held) RegisterHotKey(g_hwnd, ID_TAB_BACK_HOTKEY, MOD_SHIFT, VK_TAB);
-        else g_store.keys.ready = false;   // another program has it: no use in asking each time
-    } else {
-        UnregisterHotKey(g_hwnd, ID_TAB_HOTKEY), UnregisterHotKey(g_hwnd, ID_TAB_BACK_HOTKEY), held = false;
-    }
-}
-}
-// Works as soon as the island was clicked: Page Up and Page Down turn the tabs, and Space plays or pauses. It takes
-// only those keys, so the app in front keeps the keyboard.
+// Keys the island takes without having the keyboard: only while the pointer is on one of the tools' pages, or on an open
+// island that was clicked. The app in front keeps all the others.
 struct ShortcutKeys {
-    std::vector<std::pair<int, UINT>> keys;   // the id of each, and the key
+    struct Key { int id; UINT key, modifiers = 0; };
+    std::vector<Key> keys;
     bool held = false;
-    void Want(bool want) {
-        if (want == held || !g_hwnd) return;
-        held = want;   // one that another program has doesn't work here
+    // @testing
+    static inline bool pretend = false;   // the tests must not take the keys from the app in front
+    // @end testing
+
+    // False when another program has the first one.
+    bool Want(bool want) {
+        if (want == held || !g_hwnd) return true;
+        held = want;
         // @testing
-        if (TabKey::pretend) return;
+        if (pretend) return true;
         // @end testing
-        for (const auto& [id, key] : keys) {
-            if (want) RegisterHotKey(g_hwnd, id, key == VK_SPACE ? MOD_NOREPEAT : 0, key);
-            else UnregisterHotKey(g_hwnd, id);
+        bool first = true;
+        for (const Key& key : keys) {
+            if (!want) UnregisterHotKey(g_hwnd, key.id);
+            else if (!RegisterHotKey(g_hwnd, key.id, key.modifiers, key.key) && &key == &keys.front()) first = false;
         }
+        return first;
     }
 };
-ShortcutKeys g_pageKeys{{{ID_PAGE_UP_HOTKEY, VK_PRIOR}, {ID_PAGE_DOWN_HOTKEY, VK_NEXT}}}, g_spaceKey{{{ID_SPACE_HOTKEY, VK_SPACE}}};
+ShortcutKeys g_escapeKey{{{ID_ESCAPE_HOTKEY, VK_ESCAPE, MOD_NOREPEAT}}};
+ShortcutKeys g_tabKeys{{{ID_TAB_HOTKEY, VK_TAB}, {ID_TAB_BACK_HOTKEY, VK_TAB, MOD_SHIFT}}};
+ShortcutKeys g_pageKeys{{{ID_PAGE_UP_HOTKEY, VK_PRIOR}, {ID_PAGE_DOWN_HOTKEY, VK_NEXT}}};   // turn the tabs
+ShortcutKeys g_spaceKey{{{ID_SPACE_HOTKEY, VK_SPACE, MOD_NOREPEAT}}};                       // plays or pauses
+void LetGoOfKeys() {
+    for (ShortcutKeys* keys : {&g_escapeKey, &g_tabKeys, &g_pageKeys, &g_spaceKey}) keys->Want(false);
+}
 
 }

@@ -67,9 +67,7 @@ class IslandLoop {
     }
 
     void Stop() {
-        Tools::EscapeKey::Want(false);
-        Tools::TabKey::Want(false);
-        Tools::g_pageKeys.Want(false), Tools::g_spaceKey.Want(false);
+        Tools::LetGoOfKeys();
         compositor_.SetBoost(false);
         g_menu.CloseNow();
         g_menuRenderer = nullptr;
@@ -230,9 +228,7 @@ class IslandLoop {
         g_menu.CloseNow();
         if (g_store.keys.browsing) IslandKeys::Release();
         RouteDashboardWheel(false);
-        Tools::EscapeKey::Want(false);
-        Tools::TabKey::Want(false);
-        Tools::g_pageKeys.Want(false), Tools::g_spaceKey.Want(false);
+        Tools::LetGoOfKeys();
         compositor_.SetBoost(false);
         ShowWindow(hwnd_, SW_HIDE);
         RequestFullRepaint();
@@ -564,14 +560,14 @@ class IslandLoop {
         // Esc goes back while the pointer is on a page inside a tab. (A form sees its own Esc.)
         const TabProvider* tab = ProviderFor(CurrentTab(*settings_));
         const bool free = scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active;
-        Tools::EscapeKey::Want(free && tab && tab->HidesDots());
+        Tools::g_escapeKey.Want(free && tab && tab->HidesDots());
         // After a click on the open island, Tab, Page Up, Page Down, and Space are for it. Any other key means that
         // somebody types elsewhere, and it is over (WM_APP_OTHER_KEY). A click just before it opens counts too, while
         // the pointer stays.
         const bool opens = pointerOver_ && scene.provider->HasTabs() && !Tools::g_ui.holdClosed;
         if (!scene.Opened() && !g_menu.Open() && !opens) g_store.keys.ready = false;
         const bool ready = free && g_store.keys.ready && !g_onIsland.Covered();
-        Tools::TabKey::Want(ready);
+        if (!Tools::g_tabKeys.Want(ready)) g_store.keys.ready = false;   // another program has it: no use in asking each time
         Tools::g_pageKeys.Want(ready && tab && !tab->HidesDots());   // a page inside a tab stays where it is
         Tools::g_spaceKey.Want(ready && CanPlayPause(*state_, *settings_));
         if (g_store.keys.armed.exchange(ready) != ready) NotifyInputThreadSettingChanged();   // it listens for the other keys meanwhile
