@@ -689,7 +689,7 @@ void TheDateComesAndGoesOnTheClosedIsland() {
     CHECK(last == 1.0f && step1 < 0.2f);
     color(false, 90);
     settings.pillDateFormat = L"M/d";   // another format, while it shows
-    CHECK(settle(PillDate::Before) < with - 10.0f && idle.dateBefore_ != idle.date_);
+    CHECK(settle(PillDate::Before) < with - 10.0f && idle.date_.before != idle.date_.text);
     settings.pillDateFormat = L"dddd, MMMM d, yyyy, dddd, MMMM d, yyyy, dddd, MMMM d, yyyy";   // more than there is room for
     settings.dateInPill = PillDate::Before;
     for (int i = 0; i < 120; ++i) step();
@@ -1853,13 +1853,13 @@ void TheRainOnThePillLeavesQuietly() {
         if (most >= 5.0f) std::printf("  %s: %.1f px in one frame\n", what, most);
     };
     for (int i = 0; i < 240; ++i) step(IslandKind::Idle);
-    CHECK(!idle.rain_.empty() && idle.weatherSlot_.shown == 1.0f && idle.rainSlot_.shown == 1.0f);
+    CHECK(!idle.rain_.text.empty() && idle.weatherSlot_.shown == 1.0f && idle.rainSlot_.shown == 1.0f);
     const float wide = idle.Measure(state, settings, g_testNow).totalWidth;
     // It goes with the words that it had, and comes back.
-    const std::wstring words = idle.rain_;
+    const std::wstring words = idle.rain_.text;
     settings.weatherRainNote = false;
     step(IslandKind::Idle);
-    CHECK(idle.rain_ == words && idle.rainSlot_.shown > 0.5f);
+    CHECK(idle.rain_.text == words && idle.rainSlot_.shown > 0.5f);
     quiet("the rain goes", 200);
     CHECK(idle.rainSlot_.shown == 0.0f && idle.weatherSlot_.shown == 1.0f && idle.Measure(state, settings, g_testNow).totalWidth < wide - 60.0f);
     settings.weatherRainNote = true;
@@ -1879,7 +1879,7 @@ void TheRainOnThePillLeavesQuietly() {
     // Another hour: the one text gives way to the other in its place.
     w.hours[0].minutes += 60;
     step(IslandKind::Idle);
-    CHECK(idle.rainBefore_ == words && idle.rain_ != words && idle.rainAt_ > g_testNow - 0.1);
+    CHECK(idle.rain_.before == words && idle.rain_.text != words && idle.rain_.at > g_testNow - 0.1);
     quiet("another hour", 200);
     CHECK(idle.rainSlot_.shown == 1.0f);
     // Both go with the weather, and an alert that ends finds them there.
