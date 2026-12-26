@@ -1,12 +1,16 @@
 // The lyrics part of the right-click menu.
 namespace Lyrics {
 
-// The song that is playing was looked up, and there are none.
-bool NoLyricsFor(const AppState& state) {
+// The song that is playing was looked up.
+bool LookedUp(const AppState& state) {
     const State& found = *state.lyrics;
-    return !found.fetching && found.lines.empty() && !found.matchedTitle.empty() && found.matchedTitle == state.media->title &&
+    return !found.fetching && !found.matchedTitle.empty() && found.matchedTitle == state.media->title &&
            found.matchedArtist == state.media->artist;
 }
+// It was, and there are none.
+bool NoLyricsFor(const AppState& state) { return LookedUp(state) && state.lyrics->lines.empty(); }
+// It was, and there are none to follow along with, which is all the collapsed pill shows.
+bool NoSyncedLyricsFor(const AppState& state) { return NoLyricsFor(state) || (LookedUp(state) && !state.lyrics->synced); }
 
 MenuItems LyricsMenuItems() {
     // Shows and adjusts whichever output profile is active right now.

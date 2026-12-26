@@ -10,7 +10,7 @@ class LiveView : ToolPart {
     static constexpr float kAlertBtnW = 76.0f;
     static constexpr float kBubbleRight = 14.0f;   // the time on the small pill, smaller from ten hours on
 
-    // The timer or stopwatch beside the collapsed island: a ring (timer) or an icon (stopwatch), then the time.
+    // The timer or stopwatch beside the collapsed island: a ring (timer) or a dial (stopwatch), each with a hand, then the time.
     // `alpha` fades it in as the pill comes out from behind the main one.
     void DrawLiveBubble(const State& tools, D2D1_RECT_F rect, float alpha) {
         if (alpha < 0.01f || rect.right - rect.left < 30.0f || rect.bottom - rect.top < 20.0f) return;
@@ -24,16 +24,17 @@ class LiveView : ToolPart {
         if (live) {
             bubbleTimer_ = tool == LiveTool::Timer;
             bubbleTail_.clear();
+            bubbleTurn_ = bubbleTimer_ ? TimeLeft(tools.timer, tnow) : SecondHand(tools.stopwatch.Elapsed(tnow));
         }
-        // Paused: the ring dims, and a pause sign comes up inside it or in the dial.
+        // Paused: the ring dims, and a pause sign comes up inside it or in the dial, in place of the hand.
         if (live) bubblePaused_ = bubbleTimer_ ? tools.timer.phase == TimerState::Phase::Paused : !tools.stopwatch.running;
         const float paused = kit_.Mix(kMixBubblePaused, bubblePaused_);
         const D2D1_COLOR_F orange = SystemColor::A(SystemColor::kOrange, alpha * (1.0f - 0.35f * paused));   // as on its page
         if (bubbleTimer_) {
             const TimerState& t = tools.timer;
-            const float left01 = t.phase == TimerState::Phase::Idle ? 0.0f : t.total.count() > 0 ? static_cast<float>(t.Remaining(tnow).count()) / t.total.count() : 0.0f;
             kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, 1.0f, SystemColor::A(orange, Tint::kTrack));
-            kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, std::clamp(left01, 0.0f, 1.0f), SystemColor::A(orange, 1.0f - 0.52f * paused));
+            kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, bubbleTurn_, SystemColor::A(orange, 1.0f - 0.52f * paused));
+            kit_.DrawHand(D2D1::Point2F(left, cy), bubbleTurn_, 1.9f, 3.7f, 2.0f, SystemColor::A(orange, 1.0f - paused));   // to where the ring ends
             if (paused > 0.01f) {
                 kit_.Icon(FluentGlyphs::kPause, D2D1::Point2F(left, cy), 10.0f * (0.6f + 0.4f * paused), SystemColor::A(orange, paused));
             }
@@ -41,6 +42,8 @@ class LiveView : ToolPart {
         } else {
             if (paused < 0.99f) kit_.Icon(FluentGlyphs::kStopwatchSmall, D2D1::Point2F(left, cy), 18.0f, SystemColor::A(orange, 1.0f - paused));
             if (paused > 0.01f) kit_.Icon(FluentGlyphs::kStopwatchPaused, D2D1::Point2F(left, cy), 18.0f, SystemColor::A(orange, paused));
+            // The middle of the dial is a little under that of the icon.
+            kit_.DrawHand(D2D1::Point2F(left - 0.075f, cy + 0.675f), bubbleTurn_, 0.2f, 3.55f, 1.125f, IslandUI::Black(alpha * (1.0f - paused)));
             if (live) {
                 const ToolMs elapsed = tools.stopwatch.Elapsed(tnow);
                 bubbleText_ = FormatDuration(elapsed);
@@ -52,6 +55,16 @@ class LiveView : ToolPart {
         kit_.Label(ui, bubbleText_, px, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 14.0f, cy - 11.0f, right, cy + 11.0f), orange,
                    DWRITE_TEXT_ALIGNMENT_TRAILING, true);
         kit_.Raised(ui, bubbleTail_, px, right, cy, orange);
+    }
+
+    // How much of the timer is left, 0..1.
+    static float TimeLeft(const TimerState& t, ToolClock::time_point now) {
+        return t.total.count() > 0 ? std::clamp(static_cast<float>(t.Remaining(now).count()) / t.total.count(), 0.0f, 1.0f) : 0.0f;
+    }
+    // Once round in a minute. With animations off it goes from second to second.
+    static float SecondHand(ToolMs elapsed) {
+        const auto ms = elapsed.count() % 60000;
+        return static_cast<float>(ReduceMotion() ? ms / 1000 * 1000 : ms) / 60000.0f;
     }
 
     // The small pill has no room for the hundredths next to the hours.
@@ -141,6 +154,8 @@ class LiveView : ToolPart {
         }
     }
     static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }
+
+    float bubbleTurn_ = 0.0f;    // where the small pill's hand points, in turns. The timer's ring ends there
 
    private:
     bool bubbleTimer_ = false;   // the small pill: the timer rather than the stopwatch, and the time on it

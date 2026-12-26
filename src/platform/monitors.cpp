@@ -83,16 +83,9 @@ std::map<std::wstring, std::wstring> ScreenNames() {
     return names;
 }
 
-// Which screen the island belongs on. The Monitor setting says so, until another is picked in the right-click menu. That is
-// kept with the setting it was picked over, and is forgotten once the setting is changed.
+// Which screen the island belongs on. The Monitor setting says so, until another is picked in the right-click menu.
 namespace ShowOn {
 const std::wstring kPrimary = L"primary", kPointer = L"follow";   // or a ScreenId
-
-std::wstring Stored(int setting, const std::wstring& picked) { return std::format(L"{} {}", setting, picked); }
-std::wstring From(const std::wstring& stored, int setting) {
-    const std::wstring over = Stored(setting, L"");
-    return stored.starts_with(over) ? stored.substr(over.size()) : L"";
-}
 
 bool FollowsPointer(const Settings& s) { return s.showOn.empty() ? s.targetMonitor == -1 : s.showOn == kPointer; }
 // The one that was chosen by its number or its id, as a place in the list. -1: the primary one, also if it is unplugged.

@@ -387,6 +387,20 @@ void ASpeedMovesThePosition() {
     m.lastUpdatedTicks = static_cast<int64_t>(GetTickCount64()) - 10000;
     CHECK(Near(ShownPositionSec(m), 20.0, 0.1));
 }
+// At rest it is exactly where it belongs. A touch beside it, whatever wakes the loop later would set it off again.
+void AtRestItIsInItsPlace() {
+    for (const float hz : {60.0f, 144.0f, 175.0f, 240.0f}) {
+        for (const float from : {120.0f, 176.0f, 380.0f}) {
+            IslandSprings s;
+            for (int i = 0; i < 2000; ++i) s.Aim({from, 44.0f}, std::nullopt, 1.0f), s.Step(1.0f / hz);
+            s.Aim({76.0f, 36.0f}, std::nullopt, 1.0f);
+            int steps = 0;
+            while (s.Step(1.0f / hz) && steps < 2000) ++steps;
+            CHECK(steps < 2000 && s.Size().width == 76.0f && s.Size().height == 36.0f);
+            CHECK(!s.Step(0.05f));
+        }
+    }
+}
 int main() {
     ItDrawsOnlyWhenSomethingIsDue();
     DeadlinesComeDueOnce();
@@ -404,6 +418,7 @@ int main() {
     PretendingToBeAwayEndsWithTheNextInput();
     ALargeAlertOpensInPlace();
     ItGrowsWithABounceAndShrinksWithout();
+    AtRestItIsInItsPlace();
     AnArrivalNudgesTheIsland();
     AMoveEndsOnItsLastPixel();
     TheSmallPillWaitsForTheIslandToClose();

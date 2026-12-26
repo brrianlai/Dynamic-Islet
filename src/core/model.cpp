@@ -75,7 +75,8 @@ struct Settings : SettingValues {
     std::vector<int> weatherTabs{0, 1, 2, 3, 4, 5, 6};          // Weather.Tabs, as in Weather::mode
     UINT hideShowVk = 'D';               // Behavior.HotkeyKey
     std::vector<ZoneChoice> zones;       // Clock.OtherZones
-    std::wstring showOn;                 // picked in the right-click menu, instead of targetMonitor: see ShowOn
+    std::wstring showOn;                 // picked in the right-click menu, instead of targetMonitor: see PickedOver
+    bool collapsedLyricsSet = true;      // Lyrics.InPill itself. collapsedLyrics is what counts: the menu can pick over it
     std::vector<std::wstring> hiddenApps;             // Behavior.HiddenApps: names and whole paths, lower case
     std::vector<std::wstring> mediaExpandBlocklist;   // Media.IgnoredApps, lower case
 };

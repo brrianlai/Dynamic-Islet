@@ -636,6 +636,12 @@ MenuItems LiveToolItems(LiveTool tool) {
     items.push_back({.label = L"Clear stopwatch", .run = ClearStopwatch});
     return items;
 }
+// From the clock, to the pages of the two.
+MenuItems ToolPageItems(const Settings& settings) {
+    if (!TabEnabled(settings, Tab::Control)) return {};
+    const auto open = [](int page) { return [page] { OpenOnTab(Tab::Control); g_ui.page = page; }; };
+    return {{.label = L"Timer", .run = open(ToolPage::kTimer)}, {.label = L"Stopwatch", .run = open(ToolPage::kStopwatch)}};
+}
 
 // On a reminder: changes or clears that one, or brings it back. On the card that leads to them, or elsewhere on their page: all of them.
 MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
@@ -652,10 +658,8 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
     if (row >= 0 && row < static_cast<int>(list.size()) && !list[row].firing) {
         if (list[row].tickedAt > 0.0) return {{.label = L"Undo", .run = [which = list[row].id] { Do(ReminderTicked{which}); }}};
         MenuItems items = {{.label = L"Edit reminder", .run = [which = list[row].id] {
-            GoToTab(Tab::Control);
+            OpenOnTab(Tab::Control);
             OpenReminderForm(which, *CurrentSettings());
-            g_store.view.clickExpanded = true;
-            g_store.view.openUntil = NowSeconds() + 5.0;   // the pointer is still where the menu was
         }}};
         items.push_back({.label = L"Clear reminder", .run = [which = list[row].id] { Do(ReminderDeleted{which}); }});
         return items;

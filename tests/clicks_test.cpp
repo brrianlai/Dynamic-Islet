@@ -2557,8 +2557,8 @@ void TheScreensAreInTheMenu() {
     CHECK(ShowOn::FollowsPointer(*CurrentSettings()));
     g_publishedSettings = before;
     // Kept until the setting it was picked over is another one.
-    CHECK(ShowOn::From(ShowOn::Stored(-1, L"a b"), -1) == L"a b" && ShowOn::From(ShowOn::Stored(-1, L"a"), 0).empty());
-    CHECK(ShowOn::From(ShowOn::Stored(1, L"a"), 0).empty() && ShowOn::From(L"", 0).empty());
+    CHECK(PickedOver::From(PickedOver::Stored(-1, L"a b"), -1) == L"a b" && PickedOver::From(PickedOver::Stored(-1, L"a"), 0).empty());
+    CHECK(PickedOver::From(PickedOver::Stored(1, L"a"), 0).empty() && PickedOver::From(L"", 0).empty());
     // A real screen has an id and a name, and they go together.
     const std::vector<HMONITOR> screens = Screens();
     const auto names = ScreenNames();
@@ -2602,7 +2602,7 @@ void EachPageHasItsOwnMenu() {
     CHECK((page() == Names{L"Output", L"Microphone"}));
     g_store.tabs.mediaViewActive = true;
     GoToTab(Tab::Media);
-    CHECK((page() == Names{L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));   // a browser has no lyrics
+    CHECK((page() == Names{L"Lyrics on collapsed pill", L"", L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));   // nothing is playing
     // A music player has them, unless the song turned out to have none.
     const AppState kept = StateStore::app;
     const auto song = [&](Lyrics::State lyrics) {
@@ -2612,9 +2612,9 @@ void EachPageHasItsOwnMenu() {
         StateStore::app.lyrics.Edit() = std::move(lyrics);
         StateStore::published = std::make_shared<AppState>(StateStore::app);
     };
-    const std::wstring kFirst = L"Output";
+    const std::wstring kFirst = L"Lyrics on collapsed pill";   // always there
     song({});
-    CHECK((page() == Names{L"Show lyrics", L"", L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));
+    CHECK((page() == Names{L"Show lyrics", L"Lyrics on collapsed pill", L"", L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));
     ContextMenuItems(MenuUnder({}, 10, settings))[0].run();
     CHECK(Media::g_ui.lyricsOpen && CurrentTab(settings) == Tab::Media && g_store.view.openUntil > NowSeconds() + 1.0);
     song({.matchedTitle = L"Song", .matchedArtist = L"Someone"});
@@ -2631,7 +2631,45 @@ void EachPageHasItsOwnMenu() {
     Media::g_ui.lyricsOpen = false;
     settings.lyricsButton = false;
     g_publishedSettings = std::make_shared<Settings>(settings);
-    CHECK(page().front() == kFirst);
+    CHECK(page().front() == L"Lyrics on collapsed pill");   // it isn't about the button
+    // Ticked while they are on, and a click turns them round, also from the closed pill.
+    const auto onPill = [] {
+        const MenuItems items = Media::MediaMenuItems(false);
+        return *std::ranges::find(items, L"Lyrics on collapsed pill", &MenuItem::label);
+    };
+    for (const bool shown : {true, false}) {
+        CHECK(CurrentSettings()->collapsedLyrics == shown && onPill().checked == shown);
+        onPill().run();
+    }
+    CHECK(CurrentSettings()->collapsedLyrics);
+    // It is always on the player's page, once. The others have it while there is media on the collapsed pill, unless the song is
+    // known to have no lyrics that can be followed along.
+    const Lyrics::LyricsLines words(std::vector<Lyrics::LyricsLine>{{.text = L"la"}});
+    const auto times = [&](const HitRegion& hit = {}) { return std::ranges::count(page(hit), kFirst); };
+    const Tab pages[] = {Tab::Clock, Tab::Calendar, Tab::Weather, Tab::System, Tab::Toggles, Tab::Control, Tab::Media};
+    const auto others = [&](bool have) {
+        for (const Tab tab : pages) {
+            GoToTab(tab);
+            CHECK(times() == (have || tab == Tab::Media ? 1 : 0));
+        }
+    };
+    song({});   // not looked up yet
+    others(true);
+    song({.matchedTitle = L"Song", .matchedArtist = L"Someone"});
+    others(false);
+    song({.matchedTitle = L"Song", .matchedArtist = L"Someone", .lines = words});   // without times
+    others(false);
+    song({.synced = true, .matchedTitle = L"Song", .matchedArtist = L"Someone", .lines = words});
+    others(true);
+    GoToTab(Tab::Calendar);
+    CHECK((page() == Names{kFirst}));
+    Media::g_ui.idle = true;   // paused for long, the pill is the clock's
+    others(false);
+    Media::g_ui.idle = false;
+    settings.blockNetwork = true;   // then there are none to show
+    g_publishedSettings = std::make_shared<Settings>(settings);
+    CHECK(!Media::CollapsedLyricsItem().enabled);
+    settings.blockNetwork = false;
     settings.lyricsButton = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
     StateStore::app = kept;
@@ -2664,13 +2702,27 @@ void EachPageHasItsOwnMenu() {
 
     // Closed, it is about what the pill shows.
     g_pillClientRect = {0.0f, 0.0f, 200.0f, 44.0f, true};
-    CHECK((page() == Names{L"Refresh weather"}));
+    CHECK((page() == Names{L"Refresh weather", L"Timer", L"Stopwatch"}));
     auto publish = [&](bool weatherInPill) {
         settings.weatherInPill = weatherInPill;
         g_publishedSettings = std::make_shared<Settings>(settings);
     };
     publish(false);
+    CHECK((page() == Names{L"Timer", L"Stopwatch"}));
+    // They open the island on their pages, and it waits for the pointer.
+    for (const auto& [at, toolPage] : {std::pair{0, Tools::ToolPage::kTimer}, {1, Tools::ToolPage::kStopwatch}}) {
+        GoToTab(Tab::Clock);
+        ContextMenuItems(MenuUnder({}, 10, settings))[static_cast<size_t>(at)].run();
+        CHECK(CurrentTab(settings) == Tab::Control && Tools::g_ui.page == toolPage);
+        CHECK(g_store.view.clickExpanded && g_store.view.openUntil > NowSeconds() + 1.0);
+    }
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    g_store.view.openUntil = 0.0;
+    g_store.view.clickExpanded = false;
+    settings.controlCenter = false;   // then there are no pages to open
+    publish(false);
     CHECK(page().empty());
+    settings.controlCenter = true;
 
     // It stays about the page it was opened on, also when the island closes behind it.
     publish(true);
@@ -2681,6 +2733,69 @@ void EachPageHasItsOwnMenu() {
     CHECK(opened().size() == 2 && opened()[0].label == L"Output");
     g_pillClientRect = was;
     g_publishedSettings = before;
+}
+
+// Paused from the menu, which says until when, and resumed from there.
+void AlertsArePausedFromTheMenu() {
+    const std::shared_ptr<const Settings> before = g_publishedSettings;
+    Settings settings = g_testSettings;
+    settings.clockFollowSystem = false, settings.use24HourClock = true;
+    g_publishedSettings = std::make_shared<Settings>(settings);
+    const auto pick = [](const wchar_t* label) {
+        const MenuItems items = Alerts::PauseItem().sub;
+        const auto it = std::ranges::find(items, label, &MenuItem::label);
+        CHECK(it != items.end());
+        if (it != items.end()) it->run();
+        ApplyEvents();
+        PublishState();
+    };
+    const auto left = [] { return StateStore::app.alerts->pausedUntil - NowSeconds(); };
+    CHECK(Alerts::PauseItem().detail.empty() && Alerts::PauseItem().sub.front().label == L"For 30 minutes");
+    pick(L"For 30 minutes");
+    CHECK(std::fabs(left() - 1800.0) < 5.0 && Alerts::PauseItem().detail.starts_with(L"until ") && Alerts::PauseItem().sub.front().label == L"Resume alerts");
+    pick(L"For 1 hour");   // counted from now, not on top
+    CHECK(std::fabs(left() - 3600.0) < 5.0);
+    pick(L"Until tomorrow");
+    CHECK(left() > 0.0 && left() <= 25.0 * 3600.0 + 1.0 && Alerts::PauseItem().detail == L"until tomorrow");
+    pick(L"Resume alerts");
+    CHECK(left() <= 0.0 && Alerts::PauseItem().detail.empty());
+    CHECK(Alerts::PausedNote(UnixFromLocal({.wYear = 2026, .wMonth = 6, .wDay = 3, .wHour = 15, .wMinute = 30}), settings) == L"until 15:30");
+    g_publishedSettings = before;
+}
+
+void TheStopwatchHandGoesRoundInAMinute() {
+    const auto hand = [](int ms) { return Tools::LiveView::SecondHand(Tools::ToolMs(ms)); };
+    const bool was = g_reduceMotion.exchange(false);
+    CHECK(hand(0) == 0.0f && std::fabs(hand(15500) - 15.5f / 60.0f) < 1e-5f && std::fabs(hand(90000) - 0.5f) < 1e-5f);
+    g_reduceMotion = true;   // from second to second
+    CHECK(std::fabs(hand(15500) - 0.25f) < 1e-5f);
+    g_reduceMotion = was;
+}
+
+// Cleared, the small pill takes a moment to leave, and keeps its last look: the hand doesn't jump back to the top.
+void TheHandsStayWhileTheirPillLeaves() {
+    AppState state;
+    const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
+    const auto draw = [&] { Draw(state, ActivityForKind(IslandKind::Idle, c), ActivityForKind(IslandKind::ToolLive, c, true)); };
+    const auto points = [](float at) { return std::fabs(g_testRenderer->tools_.live_.bubbleTurn_ - at) < 0.02f; };
+    GoToTab(Tab::Clock);
+    Tools::StartTimer(Tools::ToolMs(60000), L"");
+    ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(20000);
+    draw();
+    CHECK(points(20.0f / 60.0f));
+    Tools::ResetTimer();
+    draw();
+    CHECK(points(20.0f / 60.0f));
+    Tools::ToggleStopwatch();
+    ToolsNow().stopwatch.startedAt = Tools::ToolClock::now() - Tools::ToolMs(75000);
+    draw();
+    CHECK(points(0.25f));
+    Tools::ToggleStopwatch();   // paused, it stays where it is
+    draw();
+    CHECK(points(0.25f));
+    Tools::ClearStopwatch();
+    draw();
+    CHECK(points(0.25f));
 }
 
 // The test build's menu: each alert can be tried, and it shows although the pointer is still on the island.
@@ -3532,6 +3647,9 @@ void TheMenusAndTheWindow() {
     RemindersClearFromTheirMenu();
     TheEndMovesWithTheRuler();
     DismissAlertComesWithAnAlert();
+    AlertsArePausedFromTheMenu();
+    TheStopwatchHandGoesRoundInAMinute();
+    TheHandsStayWhileTheirPillLeaves();
     TestAlertsShowUp();
     OpeningAnAppIsLeftToTheBackground();
     AClickAfterItsAlertIsGoneDoesNothing();

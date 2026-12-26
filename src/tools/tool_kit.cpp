@@ -134,6 +134,13 @@ class ToolKit {
     void DrawRing(D2D1_POINT_2F c, float r, float stroke, float t, D2D1_COLOR_F color) {
         core_.DrawArc(c, r, stroke, 0.0f, t, color);
     }
+    // The hand of a dial, turned `turn` of the way round from the top. It goes from `from` to `to`, counted from the axis.
+    void DrawHand(D2D1_POINT_2F axis, float turn, float from, float to, float width, D2D1_COLOR_F color) {
+        ID2D1SolidColorBrush* brush = core_.AcquireBrush(color);
+        if (!brush || color.a < 0.01f) return;
+        const float x = std::sin(turn * kTau), y = -std::cos(turn * kTau);
+        core_.target_->DrawLine(D2D1::Point2F(axis.x + x * from, axis.y + y * from), D2D1::Point2F(axis.x + x * to, axis.y + y * to), brush, width, core_.RoundEnds());
+    }
     static Swap& Changed(Swap& s, const std::wstring& text, double now) {
         const bool here = s.seen.Here(1.5);
         if (s.text != text) {

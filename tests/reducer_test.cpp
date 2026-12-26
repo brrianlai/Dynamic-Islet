@@ -430,6 +430,41 @@ void EveryAlertStaysAsLongAsTheSettingsSay() {
         CHECK(app.alerts->notification.expiresAt == 400 + kQueuedNotificationSeconds);
     }
 }
+void PausedAlertsStayAway() {
+    using Alerts::StatusKind;
+    AppState s;
+    const auto quiet = [&s] {
+        const Alerts::State& a = *s.alerts;
+        return !a.notification.active && a.toasts.empty() && !a.capsLock.active && !a.output.active && !a.status.active && !a.lowBattery;
+    };
+    const auto everything = [&s](double now) {
+        bool woke = false;
+        const auto raise = [&](StateEvent e) { woke |= Send(s, std::move(e), now).wake != Wake::None; };
+        raise(Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .title = L"Hi"}}});
+        raise(Alerts::CapsLockPressed{true});
+        raise(Alerts::OutputChanged{L"Headset"});
+        raise(Alerts::StatusRaised{StatusKind::BatteryLow, L"9% Battery", L"", 9});
+        return woke;
+    };
+    CHECK(everything(10.0) && !quiet());
+    Send(s, Alerts::AlertsPaused{100.0}, 11.0);
+    CHECK(quiet());   // what is up goes too
+    CHECK(!everything(12.0) && quiet());
+    // Also with the island open, when some of them would wait: nothing comes late.
+    Send(s, Alerts::AlertsHeld{true}, 13.0);
+    everything(14.0);
+    Send(s, Alerts::AlertsHeld{false}, 15.0);
+    CHECK(quiet());
+    // Do Not Disturb came on unseen, so nobody is told that it goes off.
+    Send(s, Alerts::StatusRaised{.kind = StatusKind::DoNotDisturb, .on = true}, 16.0);
+    Send(s, Alerts::StatusRaised{.kind = StatusKind::DoNotDisturb, .on = false}, 101.0);
+    CHECK(quiet());
+    CHECK(everything(102.0) && !quiet());   // the time is up
+    Send(s, Alerts::AlertsPaused{200.0}, 103.0);
+    Send(s, Alerts::AlertsPaused{}, 104.0);
+    CHECK(quiet() && everything(105.0));   // resumed
+}
+
 void DismissingTakesEveryAlertDown() {
     AppState app;
     Alerts::NotificationsArrived mail;
@@ -567,6 +602,7 @@ int main() {
     ModesTurnAroundInPlace();
     BlockedDoNotDisturbIsNeverTold();
     LyricsForAnotherSongAreDropped();
+    PausedAlertsStayAway();
     DismissingTakesEveryAlertDown();
     TheSameOutputIsAnnouncedOnce();
     OneAlertAtATime();

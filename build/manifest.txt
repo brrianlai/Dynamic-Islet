@@ -86,6 +86,7 @@ src/media/sessions.cpp
 src/media/session_task.cpp
 src/alerts/notifications.cpp
 src/alerts/open_app.cpp
+src/alerts/pause.cpp
 src/audio/spectrum.cpp
 src/weather/wttr.cpp
 src/lyrics/parse.cpp
@@ -142,6 +143,7 @@ src/alerts/usb.cpp
 src/alerts/airplane.cpp
 src/input/island_keys.cpp
 src/tools/forms.cpp
+src/menus/clock_menu.cpp
 src/devices/view.cpp
 src/tools/tool_kit.cpp
 src/tools/live_view.cpp

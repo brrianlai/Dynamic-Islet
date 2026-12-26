@@ -4,11 +4,8 @@ Ideas for future versions.
 
 ## Planned
 
-- **Transparency**: a setting for how see-through the island is.
 - **Faint border**: off, 1 px, or 2 px, so the island stands out on dark backgrounds.
-- **Hide for a moment**: right-click the island to hide it with a preset number of seconds/minutes. Unlike **Hide island**, it doesn't need a shortcut, because the island comes back by itself.
 - **Num Lock alert**: like the one for Caps Lock, with its own setting.
-- **Keyboard language alert**: when the input language changes.
 - **Microphone and camera in use**: a small dot while an app uses either one, and which app it is.
 - **Focus session alert**: when a focus session starts or ends.
 - **Network alert**: when Wi-Fi or the internet is lost or comes back.

@@ -40,23 +40,46 @@ std::vector<std::wstring> ReadHiddenApps() {
     return apps;
 }
 
-std::wstring ReadShowOn(int setting) {
+// What the right-click menu picks in place of a setting is kept with the setting it was picked over, and is forgotten once
+// that setting is changed.
+namespace PickedOver {
+std::wstring Stored(int setting, const std::wstring& picked) { return std::format(L"{} {}", setting, picked); }
+std::wstring From(const std::wstring& stored, int setting) {
+    const std::wstring over = Stored(setting, L"");
+    return stored.starts_with(over) ? stored.substr(over.size()) : L"";
+}
+// What was picked under `name`, or nothing.
+std::wstring Read(PCWSTR name, int setting) {
     wchar_t stored[256] = {};
-    Wh_GetStringValue(L"ShowOn", stored, std::size(stored));
-    std::wstring picked = ShowOn::From(stored, setting);
-    if (*stored && picked.empty()) Wh_SetStringValue(L"ShowOn", L"");   // the setting was changed since
+    Wh_GetStringValue(name, stored, std::size(stored));
+    std::wstring picked = From(stored, setting);
+    if (*stored && picked.empty()) Wh_SetStringValue(name, L"");   // the setting was changed since
     return picked;
 }
+}  // namespace PickedOver
+
+// Publishes the settings again with one thing changed.
+template <class F>
+void ChangeSettings(F&& change) {
+    std::lock_guard lock(g_settingsMutex);
+    auto next = std::make_shared<Settings>(*g_publishedSettings);
+    change(*next);
+    g_publishedSettings = std::move(next);
+}
+
 // From the right-click menu. The island goes there on its next turn.
 void PickShowOn(const std::wstring& picked) {
-    {
-        std::lock_guard lock(g_settingsMutex);
-        auto next = std::make_shared<Settings>(*g_publishedSettings);
-        next->showOn = picked;
-        g_publishedSettings = std::move(next);
-    }
-    Wh_SetStringValue(L"ShowOn", ShowOn::Stored(CurrentSettings()->targetMonitor, picked).c_str());
+    ChangeSettings([&](Settings& s) { s.showOn = picked; });
+    Wh_SetStringValue(L"ShowOn", PickedOver::Stored(CurrentSettings()->targetMonitor, picked).c_str());
     LookAgain(kMonitors);
+    RequestFrame();
+}
+
+// From the right-click menu: lyrics on the collapsed island.
+void PickCollapsedLyrics(bool shown) {
+    ChangeSettings([&](Settings& s) { s.collapsedLyrics = shown; });
+    Wh_SetStringValue(L"CollapsedLyrics", PickedOver::Stored(CurrentSettings()->collapsedLyricsSet, shown ? L"1" : L"0").c_str());
+    Lyrics::g_lyricsWake.Set();
     RequestFrame();
 }
 
@@ -68,7 +91,9 @@ void ApplyNetworkBlock(Settings& settings) {
 Settings ReadSettings() {
     Settings read;
     ReadSettingValues(WindhawkSettings{}, read);
-    ApplyNetworkBlock(read);
+    read.collapsedLyricsSet = read.collapsedLyrics;
+    if (const std::wstring picked = PickedOver::Read(L"CollapsedLyrics", read.collapsedLyricsSet); !picked.empty()) read.collapsedLyrics = picked == L"1";
+    ApplyNetworkBlock(read);   // after what the menu picked, so that it can't turn the network back on
     read.fontFamily = TrimmedSetting(read.fontFamily);
     if (read.hideShowModifiers) read.hideShowModifiers |= MOD_NOREPEAT;
     read.hideShowVk = HotkeyKey(GetStringSettingCopy(L"Behavior.HotkeyKey"), 'D');
@@ -77,7 +102,7 @@ Settings ReadSettings() {
     read.zones = FindZones(GetStringSettingCopy(L"Clock.OtherZones"));
     read.mediaExpandBlocklist = ReadIgnoredApps();
     read.hiddenApps = ReadHiddenApps();
-    read.showOn = ReadShowOn(read.targetMonitor);
+    read.showOn = PickedOver::Read(L"ShowOn", read.targetMonitor);
     return read;
 }
 

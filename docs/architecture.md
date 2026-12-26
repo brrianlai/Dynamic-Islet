@@ -16,7 +16,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 | `python build/build.py --readmes` | draws the pictures in `docs/images` again, for the readmes. The animations need ffmpeg. With names, such as `--readmes tabs weather-pages`, only those |
 | `python build/build.py --fuzz 60` | feeds the lyrics and weather parsers made-up input, 60 seconds each |
 
-`mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`.
+`mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`. The right-click menu can pick over a few of them (the screen, and lyrics on the collapsed island). `PickedOver` there keeps such a pick until its setting is changed.
 
 ## One state
 
@@ -39,7 +39,7 @@ A feature lives in one folder and one namespace:
 
 | Module | What it is |
 |---|---|
-| `alerts` | notifications, battery, Bluetooth, USB, Caps Lock, Do Not Disturb, airplane mode, output changes |
+| `alerts` | notifications, battery, Bluetooth, USB, Caps Lock, Do Not Disturb, airplane mode, output changes, and pausing all of these |
 | `clock` | the Clock and Calendar tabs. The calendar asks the renderer for the next reminders, which `tools` draws |
 | `devices` | the quick toggles and the brightness |
 | `lyrics` | looking them up, keeping them, timing and drawing them |

@@ -1,7 +1,7 @@
 // ==WindhawkMod==
 // @id              dynamic-islet
 // @name            Dynamic Islet
-// @description     A dynamic island for Windows: music, lyrics, weather, reminders, timers, and alerts at the edge of your screen.
+// @description     A Dynamic Island experience for your desktop: music, lyrics, weather, reminders, timers, and alerts, all at the edge of your screen.
 // @version         0.9.0
 // @author          Brian
 // @homepage        https://github.com/brrianlai/dynamic-islet
@@ -3433,6 +3433,7 @@ struct State {
 	bool held = false;
 	std::optional<StatusSnapshot> lowBattery;   // waiting
 	bool dndUntold = false;   // Do Not Disturb came on without its alert being seen
+	double pausedUntil = 0.0;   // nothing comes up before that
 	bool yields = false;   // what waited is pointed at: the island is wanted back, so the rest waits again
 	Battery battery;
 };
@@ -3447,13 +3448,15 @@ struct AlertPointed { bool on = false, yields = false; };     // the pointer has
 struct NotificationsCleared {};     // and all that wait
 struct AlertsDismissed {};          // whatever is up, and the notifications that wait
 
+struct AlertsPaused { double until = 0.0; };   // in NowSeconds. 0: they are back
+
 struct CapsLockPressed { bool on = false; };
 struct OutputChanged { std::wstring name; };
 struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; bool on = false; };
 struct DoNotDisturbBlocked { bool seen = false; };   // it came on, but a full-screen app is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };   // for the alerts from now on
 struct BatteryRead { Battery battery; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }  // namespace Alerts
 // @source src/system/state.cpp
@@ -3847,7 +3850,8 @@ struct Settings : SettingValues {
 	std::vector<int> weatherTabs{0, 1, 2, 3, 4, 5, 6};          // Weather.Tabs, as in Weather::mode
 	UINT hideShowVk = 'D';               // Behavior.HotkeyKey
 	std::vector<ZoneChoice> zones;       // Clock.OtherZones
-	std::wstring showOn;                 // picked in the right-click menu, instead of targetMonitor: see ShowOn
+	std::wstring showOn;                 // picked in the right-click menu, instead of targetMonitor: see PickedOver
+	bool collapsedLyricsSet = true;      // Lyrics.InPill itself. collapsedLyrics is what counts: the menu can pick over it
 	std::vector<std::wstring> hiddenApps;             // Behavior.HiddenApps: names and whole paths, lower case
 	std::vector<std::wstring> mediaExpandBlocklist;   // Media.IgnoredApps, lower case
 };
@@ -4857,6 +4861,9 @@ constexpr double kReturnSeconds = 2.0;   // what an alert that was covered by an
 
 namespace Reducer {
 
+// Paused from the right-click menu: what comes meanwhile is not told later either. Timers and reminders are not among these.
+bool Paused(const AppState& app, double now) { return now < app.alerts->pausedUntil; }
+
 double NotificationTime(const Alerts::State& alerts) { return alerts.toasts.empty() ? alerts.times.toRead : std::min(alerts.times.toRead, kQueuedNotificationSeconds); }
 
 // Shows the next waiting notification, or none.
@@ -4934,7 +4941,7 @@ Outcome Apply(AppState& app, Alerts::NotificationsArrived&& e, double now) {
 	std::erase_if(e.items, [&](const Alerts::NotificationSnapshot& item) {
 		return !item.aumid.empty() && item.aumid == app.media->sourceAppUserModelId && app.media->FromMusicPlayer();
 	});
-	if (e.items.empty()) return {};
+	if (e.items.empty() || Paused(app, now)) return {};
 	for (Alerts::NotificationSnapshot& item : e.items) QueueToast(app.alerts.Edit(), std::move(item), now);
 	LetCoveredWait(app.alerts.Edit(), now);
 	return {.changed = true, .wake = app.alerts->held ? Wake::None : Wake::Pop};
@@ -5037,7 +5044,14 @@ Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
 	return {.changed = true, .wake = Wake::Pop};
 }
 
+Outcome Apply(AppState& app, Alerts::AlertsPaused&& e, double now) {
+	if (now < e.until) Apply(app, Alerts::AlertsDismissed{}, now);
+	app.alerts.Edit().pausedUntil = e.until;
+	return {.changed = true};
+}
+
 Outcome Apply(AppState& app, Alerts::CapsLockPressed&& e, double now) {
+	if (Paused(app, now)) return {};
 	Alerts::State& alerts = app.alerts.Edit();
 	Alerts::CapsLockSnapshot& caps = alerts.capsLock;
 	// Already showing (rapid presses): it stays, and only its state changes.
@@ -5053,6 +5067,7 @@ Outcome Apply(AppState& app, Alerts::CapsLockPressed&& e, double now) {
 }
 
 Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
+	if (Paused(app, now)) return {};
 	Alerts::State& alerts = app.alerts.Edit();
 	Alerts::OutputSnapshot& output = alerts.output;
 	if (output.active && output.name == e.name) return {};
@@ -5063,6 +5078,10 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
 }
 
 Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
+	if (Paused(app, now)) {
+		if (e.kind == Alerts::StatusKind::DoNotDisturb) app.alerts.Edit().dndUntold = e.on;
+		return {};
+	}
 	if (e.kind == Alerts::StatusKind::DoNotDisturb && app.alerts->dndUntold) {
 		app.alerts.Edit().dndUntold = false;
 		if (!e.on) return {};   // nobody was told that it was on
@@ -6446,6 +6465,8 @@ class IslandSprings {
 			out_.Reset(0.0f);
 			side_.reset();
 		}
+		for (SpringValue* s : {&width_, &height_, &moreW_, &moreH_, &drop_, &behind_, &asideX_, &asideY_}) Land(*s, 0.01f);
+		Land(centered_, 0.001f);
 		if (side_) {
 			D2D1_SIZE_F rest = side_->Rest();
 			if (ProviderFor(side_->kind).place == Place::Beside) {
@@ -6478,7 +6499,10 @@ class IslandSprings {
 		height_.Reset(0.0f);
 		out_.Reset(0.0f);
 	}
-	bool Moving() const { return Moving(width_, 0.01f) || Moving(height_, 0.01f) || Moving(moreW_, 0.01f) || Moving(moreH_, 0.01f) || Moving(drop_, 0.01f) || Moving(behind_, 0.01f) || Moving(centered_, 0.001f) || Moving(asideX_, 0.01f) || Moving(asideY_, 0.01f) || out_.value != out_.target; }
+	bool Moving() const {
+		const auto moves = [](const SpringValue* s) { return s->value != s->target || s->velocity != 0.0f; };
+		return std::ranges::any_of(std::initializer_list<const SpringValue*>{&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centered_, &asideX_, &asideY_}, moves);
+	}
 	bool Gone() const { return width_.value < 0.5f && height_.value < 0.5f && std::fabs(width_.velocity) < 0.5f && std::fabs(height_.velocity) < 0.5f; }
 	D2D1_SIZE_F Size() const { return {width_.value, height_.value}; }
 	float Drop() const { return drop_.value; }                        // how far the push has it from its place, down
@@ -6491,7 +6515,10 @@ class IslandSprings {
 	}
 
    private:
-	static bool Moving(const SpringValue& s, float by) { return std::fabs(s.velocity) > by || std::fabs(s.target - s.value) > by; }
+	// As good as there, and slow: it is there. Left a touch beside its place, it would set off again whenever the loop next wakes.
+	static void Land(SpringValue& s, float by) {
+		if (std::fabs(s.velocity) <= by && std::fabs(s.target - s.value) <= by) s.Reset(s.target);
+	}
 	SpringValue width_, height_, out_, drop_, asideX_, asideY_;
 	SpringValue moreW_, moreH_;   // how much larger the small pill still is than what it shows now
 	bool opening_ = false;
@@ -6603,6 +6630,12 @@ void GoToTab(Tab tab) {
 	g_store.tabs.playerSetAside = false;
 	g_store.tabs.playerChosen = tab == Tab::Media && Media::g_ui.idle;
 	g_store.tabs.current = static_cast<int>(tab);
+}
+// Opens the island there, from a menu. The pointer is still where the menu was, so it gets a moment to come over.
+void OpenOnTab(Tab tab) {
+	GoToTab(tab);
+	g_store.view.clickExpanded = true;
+	g_store.view.openUntil = NowSeconds() + 5.0;
 }
 // The island goes there by itself. While it is open, it stays on what is being looked at, or typed into, and opens on the
 // player the next time.
@@ -7145,16 +7178,9 @@ std::map<std::wstring, std::wstring> ScreenNames() {
 	return names;
 }
 
-// Which screen the island belongs on. The Monitor setting says so, until another is picked in the right-click menu. That is
-// kept with the setting it was picked over, and is forgotten once the setting is changed.
+// Which screen the island belongs on. The Monitor setting says so, until another is picked in the right-click menu.
 namespace ShowOn {
 const std::wstring kPrimary = L"primary", kPointer = L"follow";   // or a ScreenId
-
-std::wstring Stored(int setting, const std::wstring& picked) { return std::format(L"{} {}", setting, picked); }
-std::wstring From(const std::wstring& stored, int setting) {
-	const std::wstring over = Stored(setting, L"");
-	return stored.starts_with(over) ? stored.substr(over.size()) : L"";
-}
 
 bool FollowsPointer(const Settings& s) { return s.showOn.empty() ? s.targetMonitor == -1 : s.showOn == kPointer; }
 // The one that was chosen by its number or its id, as a place in the list. -1: the primary one, also if it is unplugged.
@@ -7669,23 +7695,46 @@ std::vector<std::wstring> ReadHiddenApps() {
 	return apps;
 }
 
-std::wstring ReadShowOn(int setting) {
+// What the right-click menu picks in place of a setting is kept with the setting it was picked over, and is forgotten once
+// that setting is changed.
+namespace PickedOver {
+std::wstring Stored(int setting, const std::wstring& picked) { return std::format(L"{} {}", setting, picked); }
+std::wstring From(const std::wstring& stored, int setting) {
+	const std::wstring over = Stored(setting, L"");
+	return stored.starts_with(over) ? stored.substr(over.size()) : L"";
+}
+// What was picked under `name`, or nothing.
+std::wstring Read(PCWSTR name, int setting) {
 	wchar_t stored[256] = {};
-	Wh_GetStringValue(L"ShowOn", stored, std::size(stored));
-	std::wstring picked = ShowOn::From(stored, setting);
-	if (*stored && picked.empty()) Wh_SetStringValue(L"ShowOn", L"");   // the setting was changed since
+	Wh_GetStringValue(name, stored, std::size(stored));
+	std::wstring picked = From(stored, setting);
+	if (*stored && picked.empty()) Wh_SetStringValue(name, L"");   // the setting was changed since
 	return picked;
 }
+}  // namespace PickedOver
+
+// Publishes the settings again with one thing changed.
+template <class F>
+void ChangeSettings(F&& change) {
+	std::lock_guard lock(g_settingsMutex);
+	auto next = std::make_shared<Settings>(*g_publishedSettings);
+	change(*next);
+	g_publishedSettings = std::move(next);
+}
+
 // From the right-click menu. The island goes there on its next turn.
 void PickShowOn(const std::wstring& picked) {
-	{
-		std::lock_guard lock(g_settingsMutex);
-		auto next = std::make_shared<Settings>(*g_publishedSettings);
-		next->showOn = picked;
-		g_publishedSettings = std::move(next);
-	}
-	Wh_SetStringValue(L"ShowOn", ShowOn::Stored(CurrentSettings()->targetMonitor, picked).c_str());
+	ChangeSettings([&](Settings& s) { s.showOn = picked; });
+	Wh_SetStringValue(L"ShowOn", PickedOver::Stored(CurrentSettings()->targetMonitor, picked).c_str());
 	LookAgain(kMonitors);
+	RequestFrame();
+}
+
+// From the right-click menu: lyrics on the collapsed island.
+void PickCollapsedLyrics(bool shown) {
+	ChangeSettings([&](Settings& s) { s.collapsedLyrics = shown; });
+	Wh_SetStringValue(L"CollapsedLyrics", PickedOver::Stored(CurrentSettings()->collapsedLyricsSet, shown ? L"1" : L"0").c_str());
+	Lyrics::g_lyricsWake.Set();
 	RequestFrame();
 }
 
@@ -7697,7 +7746,9 @@ void ApplyNetworkBlock(Settings& settings) {
 Settings ReadSettings() {
 	Settings read;
 	ReadSettingValues(WindhawkSettings{}, read);
-	ApplyNetworkBlock(read);
+	read.collapsedLyricsSet = read.collapsedLyrics;
+	if (const std::wstring picked = PickedOver::Read(L"CollapsedLyrics", read.collapsedLyricsSet); !picked.empty()) read.collapsedLyrics = picked == L"1";
+	ApplyNetworkBlock(read);   // after what the menu picked, so that it can't turn the network back on
 	read.fontFamily = TrimmedSetting(read.fontFamily);
 	if (read.hideShowModifiers) read.hideShowModifiers |= MOD_NOREPEAT;
 	read.hideShowVk = HotkeyKey(GetStringSettingCopy(L"Behavior.HotkeyKey"), 'D');
@@ -7706,7 +7757,7 @@ Settings ReadSettings() {
 	read.zones = FindZones(GetStringSettingCopy(L"Clock.OtherZones"));
 	read.mediaExpandBlocklist = ReadIgnoredApps();
 	read.hiddenApps = ReadHiddenApps();
-	read.showOn = ReadShowOn(read.targetMonitor);
+	read.showOn = PickedOver::Read(L"ShowOn", read.targetMonitor);
 	return read;
 }
 
@@ -9294,6 +9345,47 @@ void OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName)
 		const HRESULT hr = activation->ActivateApplication(aumid.c_str(), nullptr, AO_NONE, &pid);
 		if (FAILED(hr)) Wh_Log(L"Couldn't open %s from its notification: 0x%08X", aumid.c_str(), static_cast<unsigned>(hr));
 	}
+}
+
+}  // namespace Alerts
+// @source src/alerts/pause.cpp
+// Pausing the alerts for a while, from the right-click menu. It outlives a restart.
+namespace Alerts {
+
+constexpr const wchar_t* kPausedKey = L"AlertsPausedUntil";   // in Unix seconds
+
+void PauseUntil(int64_t unix) {   // 0: they are back
+	PostEvent(AlertsPaused{unix > 0 ? NowSeconds() + static_cast<double>(unix - UnixNowSeconds()) : 0.0});
+	Wh_SetStringValue(kPausedKey, unix > 0 ? std::to_wstring(unix).c_str() : L"");
+}
+// At the start.
+void LoadPause() {
+	wchar_t stored[32] = {};
+	Wh_GetStringValue(kPausedKey, stored, std::size(stored));
+	if (const int64_t until = _wtoi64(stored); until > UnixNowSeconds()) PauseUntil(until);
+}
+
+int64_t Midnight(const SYSTEMTIME& today) {   // the next one
+	SYSTEMTIME day = AddDays(today, 1);
+	day.wHour = day.wMinute = day.wSecond = day.wMilliseconds = 0;
+	return UnixFromLocal(day);
+}
+// "until 3:30 PM", or "until tomorrow".
+std::wstring PausedNote(int64_t until, const Settings& settings) {
+	if (until >= Midnight(LocalTimeNow()) && LocalFromUnix(until).wHour == 0 && LocalFromUnix(until).wMinute == 0) return L"until tomorrow";
+	return L"until " + FormatIslandTime(LocalFromUnix(until), settings.clockFollowSystem, settings.use24HourClock, false);
+}
+MenuItem PauseItem() {
+	const double left = CurrentState()->alerts->pausedUntil - NowSeconds();
+	const auto during = [](int seconds) { return [seconds] { PauseUntil(UnixNowSeconds() + seconds); }; };
+	MenuItems items;
+	if (left > 0.0) items = {{.label = L"Resume alerts", .run = [] { PauseUntil(0); }}, MenuLine()};
+	items.push_back({.label = L"For 30 minutes", .run = during(kHourSec / 2)});
+	items.push_back({.label = L"For 1 hour", .run = during(kHourSec)});
+	items.push_back({.label = L"Until tomorrow", .run = [] { PauseUntil(Midnight(LocalTimeNow())); }});
+	// Both clocks were read in whole seconds: rounded up, midnight is not the minute before it.
+	std::wstring note = left > 0.0 ? PausedNote(UnixNowSeconds() + std::llround(left) + 1, *CurrentSettings()) : L"";
+	return {.label = L"Pause alerts", .detail = std::move(note), .sub = std::move(items)};
 }
 
 }  // namespace Alerts
@@ -11447,12 +11539,16 @@ MenuItem OutputItem() { return Devices::SoundItem(false); }
 // The lyrics part of the right-click menu.
 namespace Lyrics {
 
-// The song that is playing was looked up, and there are none.
-bool NoLyricsFor(const AppState& state) {
+// The song that is playing was looked up.
+bool LookedUp(const AppState& state) {
 	const State& found = *state.lyrics;
-	return !found.fetching && found.lines.empty() && !found.matchedTitle.empty() && found.matchedTitle == state.media->title &&
+	return !found.fetching && !found.matchedTitle.empty() && found.matchedTitle == state.media->title &&
 		   found.matchedArtist == state.media->artist;
 }
+// It was, and there are none.
+bool NoLyricsFor(const AppState& state) { return LookedUp(state) && state.lyrics->lines.empty(); }
+// It was, and there are none to follow along with, which is all the collapsed pill shows.
+bool NoSyncedLyricsFor(const AppState& state) { return NoLyricsFor(state) || (LookedUp(state) && !state.lyrics->synced); }
 
 MenuItems LyricsMenuItems() {
 	// Shows and adjusts whichever output profile is active right now.
@@ -11515,12 +11611,16 @@ MenuItems SleepMenuItems() {
 			}, .checked = g_songEnd.On()}};
 }
 
-// Opens the island on the lyrics. The pointer is still where the menu was, so it gets a moment to come over.
 void ShowLyrics() {
-	GoToTab(Tab::Media);
+	OpenOnTab(Tab::Media);
 	g_ui.lyricsOpen = true;
-	g_store.view.clickExpanded = true;
-	g_store.view.openUntil = NowSeconds() + 5.0;
+}
+
+// Always on the player's page. MenuUnder says when it is on the others.
+MenuItem CollapsedLyricsItem() {
+	const auto settings = CurrentSettings();
+	return {.label = L"Lyrics on collapsed pill", .run = [] { PickCollapsedLyrics(!CurrentSettings()->collapsedLyrics); },
+			.checked = settings->collapsedLyrics, .enabled = !settings->blockNetwork};
 }
 
 // The player's part of the menu. `open`: the player is there to see, not just the pill.
@@ -11532,7 +11632,8 @@ MenuItems MediaMenuItems(bool open) {
 		if (open && g_ui.lyricsOpen) items = {{.label = L"Hide lyrics", .run = [] { g_ui.lyricsOpen = false; }}};
 		else if (!Lyrics::NoLyricsFor(*state)) items = {{.label = L"Show lyrics", .run = ShowLyrics}};
 	}
-	if (!items.empty()) items.push_back(MenuLine());
+	items.push_back(CollapsedLyricsItem());
+	items.push_back(MenuLine());
 	std::wstring left;
 	if (g_sleepAt > 0.0) left = std::format(L"{} min", std::max(1, static_cast<int>(std::ceil((g_sleepAt - NowSeconds()) / 60.0))));
 	else if (g_songEnd.On()) left = L"End of song";
@@ -11608,12 +11709,6 @@ void OpenWindhawk() {
 	}
 }
 
-// The clock's part. With no player to right-click, this is the way back from a chosen source that isn't there.
-MenuItems ClockMenuItems() {
-	if (Media::GetPreferredMediaSource().empty() && CurrentState()->mediaSources->empty()) return {};
-	return {{.label = L"Media source", .sub = Media::MediaSourceItems()}};
-}
-
 // An alert that goes by itself is on the island, or waiting for it to close.
 bool AnAlertIsUp(const Settings& settings) {
 	const auto state = CurrentState();
@@ -11671,6 +11766,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
 			if (g_hotkeyRegistered) g_store.view.manuallyHidden = !g_store.view.manuallyHidden;
 		}});
 	}
+	items.push_back(Alerts::PauseItem());
 	if (screens.size() > 1) items.push_back(ShowOnItem(screens));
 	if (alert) {
 		items.push_back({.label = L"Dismiss alert", .run = [] {
@@ -12265,12 +12361,11 @@ inline constexpr const char* kStopwatch =
 	"19.416 -7.316 L 18.267 -6.316 C 17.954 -6.044 17.922 -5.57 18.194 -5.258 C 18.443 -4.971 18.862 -4.92 19.17 "
 	"-5.123 Z M 14.25 -2.5 C 14.664 -2.5 15 -2.836 15 -3.25 C 15 -3.63 14.718 -3.943 14.352 -3.993 L 14.25 -4 L "
 	"9.75 -4 C 9.336 -4 9 -3.664 9 -3.25 C 9 -2.87 9.282 -2.557 9.648 -2.507 L 9.75 -2.5 L 14.25 -2.5 Z";
-// The same for the small pill, with thicker buttons: at that size the thin ones fall between pixels and look faded.
+// The same for the small pill, with thicker buttons: at that size the thin ones fall between pixels and look faded. It has no
+// hand, because that one turns (LiveView).
 inline constexpr const char* kStopwatchSmall =
 	"M 12 -5 C 16.694 -5 20.5 -8.806 20.5 -13.5 C 20.5 -18.194 16.694 -22 12 -22 C 7.306 -22 3.5 -18.194 3.5 "
-	"-13.5 C 3.5 -8.806 7.306 -5 12 -5 Z M 12 -8 C 11.62 -8 11.306 -8.282 11.257 -8.648 L 11.25 -8.75 L 11.25 "
-	"-13.25 L 11.257 -13.352 C 11.306 -13.718 11.62 -14 12 -14 C 12.38 -14 12.694 -13.718 12.743 -13.352 L 12.75 "
-	"-13.25 L 12.75 -8.75 L 12.743 -8.648 C 12.694 -8.282 12.38 -8 12 -8 Z M 20.202 -4.52 L 20.98 -5.298 C 21.468 "
+	"-13.5 C 3.5 -8.806 7.306 -5 12 -5 Z M 20.202 -4.52 L 20.98 -5.298 C 21.468 "
 	"-5.786 21.468 -6.577 20.98 -7.065 C 20.492 -7.553 19.701 -7.553 19.212 -7.065 L 18.435 -6.288 C 17.947 "
 	"-5.799 17.947 -5.008 18.435 -4.52 C 18.923 -4.032 19.714 -4.032 20.202 -4.52 Z M 10.2 -1.1 L 13.8 -1.1 C "
 	"14.49 -1.1 15.05 -1.66 15.05 -2.35 C 15.05 -3.04 14.49 -3.6 13.8 -3.6 L 10.2 -3.6 C 9.51 -3.6 8.95 -3.04 "
@@ -19581,6 +19676,12 @@ MenuItems LiveToolItems(LiveTool tool) {
 	items.push_back({.label = L"Clear stopwatch", .run = ClearStopwatch});
 	return items;
 }
+// From the clock, to the pages of the two.
+MenuItems ToolPageItems(const Settings& settings) {
+	if (!TabEnabled(settings, Tab::Control)) return {};
+	const auto open = [](int page) { return [page] { OpenOnTab(Tab::Control); g_ui.page = page; }; };
+	return {{.label = L"Timer", .run = open(ToolPage::kTimer)}, {.label = L"Stopwatch", .run = open(ToolPage::kStopwatch)}};
+}
 
 // On a reminder: changes or clears that one, or brings it back. On the card that leads to them, or elsewhere on their page: all of them.
 MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
@@ -19597,10 +19698,8 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 	if (row >= 0 && row < static_cast<int>(list.size()) && !list[row].firing) {
 		if (list[row].tickedAt > 0.0) return {{.label = L"Undo", .run = [which = list[row].id] { Do(ReminderTicked{which}); }}};
 		MenuItems items = {{.label = L"Edit reminder", .run = [which = list[row].id] {
-			GoToTab(Tab::Control);
+			OpenOnTab(Tab::Control);
 			OpenReminderForm(which, *CurrentSettings());
-			g_store.view.clickExpanded = true;
-			g_store.view.openUntil = NowSeconds() + 5.0;   // the pointer is still where the menu was
 		}}};
 		items.push_back({.label = L"Clear reminder", .run = [which = list[row].id] { Do(ReminderDeleted{which}); }});
 		return items;
@@ -19700,6 +19799,14 @@ struct ShortcutKeys {
 ShortcutKeys g_pageKeys{{{ID_PAGE_UP_HOTKEY, VK_PRIOR}, {ID_PAGE_DOWN_HOTKEY, VK_NEXT}}}, g_spaceKey{{{ID_SPACE_HOTKEY, VK_SPACE}}};
 
 }  // namespace Tools
+// @source src/menus/clock_menu.cpp
+// The clock's part of the right-click menu, on its tab and on the closed island.
+MenuItems ClockMenuItems(const Settings& settings) {
+	MenuItems items = Tools::ToolPageItems(settings);
+	// With no player to right-click, this is the way back from a chosen source that isn't there.
+	if (!Media::GetPreferredMediaSource().empty() || !CurrentState()->mediaSources->empty()) items.push_back({.label = L"Media source", .sub = Media::MediaSourceItems()});
+	return items;
+}
 // @source src/devices/view.cpp
 // The quick toggles tab, as in macOS: Wi-Fi, Bluetooth and the microphone in one card, and beside it one for the display and one
 // for the sound, each with its slider. The microphone and the sound have a menu with the devices to choose from; the round
@@ -20136,6 +20243,13 @@ class ToolKit {
 	void DrawRing(D2D1_POINT_2F c, float r, float stroke, float t, D2D1_COLOR_F color) {
 		core_.DrawArc(c, r, stroke, 0.0f, t, color);
 	}
+	// The hand of a dial, turned `turn` of the way round from the top. It goes from `from` to `to`, counted from the axis.
+	void DrawHand(D2D1_POINT_2F axis, float turn, float from, float to, float width, D2D1_COLOR_F color) {
+		ID2D1SolidColorBrush* brush = core_.AcquireBrush(color);
+		if (!brush || color.a < 0.01f) return;
+		const float x = std::sin(turn * kTau), y = -std::cos(turn * kTau);
+		core_.target_->DrawLine(D2D1::Point2F(axis.x + x * from, axis.y + y * from), D2D1::Point2F(axis.x + x * to, axis.y + y * to), brush, width, core_.RoundEnds());
+	}
 	static Swap& Changed(Swap& s, const std::wstring& text, double now) {
 		const bool here = s.seen.Here(1.5);
 		if (s.text != text) {
@@ -20298,7 +20412,7 @@ class LiveView : ToolPart {
 	static constexpr float kAlertBtnW = 76.0f;
 	static constexpr float kBubbleRight = 14.0f;   // the time on the small pill, smaller from ten hours on
 
-	// The timer or stopwatch beside the collapsed island: a ring (timer) or an icon (stopwatch), then the time.
+	// The timer or stopwatch beside the collapsed island: a ring (timer) or a dial (stopwatch), each with a hand, then the time.
 	// `alpha` fades it in as the pill comes out from behind the main one.
 	void DrawLiveBubble(const State& tools, D2D1_RECT_F rect, float alpha) {
 		if (alpha < 0.01f || rect.right - rect.left < 30.0f || rect.bottom - rect.top < 20.0f) return;
@@ -20312,16 +20426,17 @@ class LiveView : ToolPart {
 		if (live) {
 			bubbleTimer_ = tool == LiveTool::Timer;
 			bubbleTail_.clear();
+			bubbleTurn_ = bubbleTimer_ ? TimeLeft(tools.timer, tnow) : SecondHand(tools.stopwatch.Elapsed(tnow));
 		}
-		// Paused: the ring dims, and a pause sign comes up inside it or in the dial.
+		// Paused: the ring dims, and a pause sign comes up inside it or in the dial, in place of the hand.
 		if (live) bubblePaused_ = bubbleTimer_ ? tools.timer.phase == TimerState::Phase::Paused : !tools.stopwatch.running;
 		const float paused = kit_.Mix(kMixBubblePaused, bubblePaused_);
 		const D2D1_COLOR_F orange = SystemColor::A(SystemColor::kOrange, alpha * (1.0f - 0.35f * paused));   // as on its page
 		if (bubbleTimer_) {
 			const TimerState& t = tools.timer;
-			const float left01 = t.phase == TimerState::Phase::Idle ? 0.0f : t.total.count() > 0 ? static_cast<float>(t.Remaining(tnow).count()) / t.total.count() : 0.0f;
 			kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, 1.0f, SystemColor::A(orange, Tint::kTrack));
-			kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, std::clamp(left01, 0.0f, 1.0f), SystemColor::A(orange, 1.0f - 0.52f * paused));
+			kit_.DrawRing(D2D1::Point2F(left, cy), 8.0f, 2.6f, bubbleTurn_, SystemColor::A(orange, 1.0f - 0.52f * paused));
+			kit_.DrawHand(D2D1::Point2F(left, cy), bubbleTurn_, 1.9f, 3.7f, 2.0f, SystemColor::A(orange, 1.0f - paused));   // to where the ring ends
 			if (paused > 0.01f) {
 				kit_.Icon(FluentGlyphs::kPause, D2D1::Point2F(left, cy), 10.0f * (0.6f + 0.4f * paused), SystemColor::A(orange, paused));
 			}
@@ -20329,6 +20444,8 @@ class LiveView : ToolPart {
 		} else {
 			if (paused < 0.99f) kit_.Icon(FluentGlyphs::kStopwatchSmall, D2D1::Point2F(left, cy), 18.0f, SystemColor::A(orange, 1.0f - paused));
 			if (paused > 0.01f) kit_.Icon(FluentGlyphs::kStopwatchPaused, D2D1::Point2F(left, cy), 18.0f, SystemColor::A(orange, paused));
+			// The middle of the dial is a little under that of the icon.
+			kit_.DrawHand(D2D1::Point2F(left - 0.075f, cy + 0.675f), bubbleTurn_, 0.2f, 3.55f, 1.125f, IslandUI::Black(alpha * (1.0f - paused)));
 			if (live) {
 				const ToolMs elapsed = tools.stopwatch.Elapsed(tnow);
 				bubbleText_ = FormatDuration(elapsed);
@@ -20340,6 +20457,16 @@ class LiveView : ToolPart {
 		kit_.Label(ui, bubbleText_, px, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left + 14.0f, cy - 11.0f, right, cy + 11.0f), orange,
 				   DWRITE_TEXT_ALIGNMENT_TRAILING, true);
 		kit_.Raised(ui, bubbleTail_, px, right, cy, orange);
+	}
+
+	// How much of the timer is left, 0..1.
+	static float TimeLeft(const TimerState& t, ToolClock::time_point now) {
+		return t.total.count() > 0 ? std::clamp(static_cast<float>(t.Remaining(now).count()) / t.total.count(), 0.0f, 1.0f) : 0.0f;
+	}
+	// Once round in a minute. With animations off it goes from second to second.
+	static float SecondHand(ToolMs elapsed) {
+		const auto ms = elapsed.count() % 60000;
+		return static_cast<float>(ReduceMotion() ? ms / 1000 * 1000 : ms) / 60000.0f;
 	}
 
 	// The small pill has no room for the hundredths next to the hours.
@@ -20429,6 +20556,8 @@ class LiveView : ToolPart {
 		}
 	}
 	static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }
+
+	float bubbleTurn_ = 0.0f;    // where the small pill's hand points, in turns. The timer's ring ends there
 
    private:
 	bool bubbleTimer_ = false;   // the small pill: the timer rather than the stopwatch, and the time on it
@@ -22667,7 +22796,7 @@ const struct IdleActivity : ActivityProvider {
 	bool Pops(const AppState&) const override { return false; }
 	bool CrossFades() const override { return true; }
 	MenuItems Menu(const Settings& settings) const override {
-		MenuItems items = ClockMenuItems();
+		MenuItems items = ClockMenuItems(settings);
 		if (settings.weather && settings.weatherInPill) items.insert(items.begin(), {.label = L"Refresh weather", .run = Weather::Refresh});
 		return items;
 	}
@@ -22800,7 +22929,7 @@ const struct ClockTab : TabProvider {
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		c.renderer.clock_.Draw(rect, c.settings, LocalTimeNow());
 	}
-	MenuItems Menu(const Settings&) const override { return ClockMenuItems(); }
+	MenuItems Menu(const Settings& settings) const override { return ClockMenuItems(settings); }
 } g_clockTab;
 
 const struct CalendarTab : TabProvider {
@@ -23039,10 +23168,30 @@ const struct WeatherTab : TabProvider {
 // What a right click is about: the timer, stopwatch or reminder under the pointer, the page that is open, or what the closed
 // pill shows. It is settled when the menu opens, so the menu keeps its items if the island closes behind it.
 std::function<MenuItems()> MenuUnder(const HitRegion& hit, int x, const Settings& settings) {
-	if (const Tools::LiveTool tool = Tools::LiveToolAt(hit, x, settings); tool != Tools::LiveTool::None) return [tool] { return LiveToolItems(tool); };
-	if (MenuItems items = Tools::ReminderItemsAt(hit, settings); !items.empty()) return [items = std::move(items)] { return items; };
-	if (Tools::IslandLooksOpen(settings)) return [tab = ProviderFor(CurrentTab(settings))] { return tab->Menu(*CurrentSettings()); };
-	return [pill = &ProviderFor(g_onIsland.kinds.front())] { return pill->Menu(*CurrentSettings()); };
+	// The player's own menu always has its lyrics option. The others get it while there is media on the collapsed pill, unless
+	// the song is known to have no lyrics for it. One that wasn't looked up yet may have them. Paused for long, the pill is the
+	// clock's, also while the island is open.
+	const auto state = CurrentState();
+	const bool wanted = Media::HasPlayer(*state, settings) && !Media::g_ui.idle && !Lyrics::NoSyncedLyricsFor(*state);
+	const auto withLyrics = [wanted](std::function<MenuItems()> page) -> std::function<MenuItems()> {
+		if (!wanted) return page;
+		return [page = std::move(page)] {
+			MenuItems items = page();
+			if (!items.empty()) items.push_back(MenuLine());
+			items.push_back(Media::CollapsedLyricsItem());
+			return items;
+		};
+	};
+	if (const Tools::LiveTool tool = Tools::LiveToolAt(hit, x, settings); tool != Tools::LiveTool::None) return withLyrics([tool] { return LiveToolItems(tool); });
+	if (MenuItems items = Tools::ReminderItemsAt(hit, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
+	if (Tools::IslandLooksOpen(settings)) {
+		const Tab tab = CurrentTab(settings);
+		const auto page = [open = ProviderFor(tab)] { return open->Menu(*CurrentSettings()); };
+		return tab == Tab::Media ? page : withLyrics(page);
+	}
+	const IslandKind kind = g_onIsland.kinds.front();
+	const auto pill = [shown = &ProviderFor(kind)] { return shown->Menu(*CurrentSettings()); };
+	return kind == IslandKind::Media ? pill : withLyrics(pill);
 }
 // @source src/input/input_thread.cpp
 HANDLE g_inputThread = nullptr;
@@ -25143,6 +25292,7 @@ DWORD WINAPI RenderThreadProc(void*) {
 
 	g_store.view.pinnedExpanded.store(Wh_GetIntValue(kPinnedKey, 0) != 0);
 	LoadLastTab(*CurrentSettings());
+	Alerts::LoadPause();
 	ApplyHideShowHotkey();
 	ReadReduceMotion();
 

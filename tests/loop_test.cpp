@@ -357,6 +357,59 @@ void ShowLyricsKeepsItOpenForAWhile(bool onHover) {
     OnWindow([] { CHECK(!g_store.view.clickExpanded); });
 }
 
+// The same from the clock's menu, on the pages of the timer and the stopwatch. One that runs is beside the island then.
+void TheClocksMenuOpensThePages(bool onHover) {
+    static bool s_open;
+    static int s_page;
+    const auto open = [] {
+        OnWindow([] { s_open = g_pillClientRect.bottom - g_pillClientRect.top > 150.0f, s_page = Tools::g_ui.page; });
+        return s_open;
+    };
+    Change([&](Settings& s) { s.expandOnHover = onHover; });
+    OnWindow([] { Tools::ToggleStopwatch(); });
+    Sleep(1000);
+    CHECK(!open());
+    for (const auto& [item, page] : {std::pair{size_t{0}, Tools::ToolPage::kTimer}, {size_t{1}, Tools::ToolPage::kStopwatch}}) {
+        OnWindow([item] { ClockMenuItems(*CurrentSettings())[item].run(); });
+        CHECK(Within(2.5, open) && s_page == page);
+        Sleep(1500);
+        CHECK(open());
+        CHECK(Within(6.0, [&] { return !open(); }));
+    }
+    OnWindow([] { Tools::ClearStopwatch(); });
+    CHECK(Settles());
+}
+
+// The alert that is up goes, the next ones stay away, a timer rings all the same, and afterward they are back.
+void PausedAlertsStayAway() {
+    static IslandKind s_kind;
+    const auto shows = [](IslandKind kind) {
+        OnWindow([] { s_kind = g_onIsland.kinds.front(); });
+        return s_kind == kind;
+    };
+    Change([](Settings& s) { s.capsLock = true; });
+    PostEvent(Alerts::AlertTimesSet{{.quick = 6.0}});
+    PostEvent(Alerts::CapsLockPressed{true});
+    CHECK(Within(2.0, [&] { return shows(IslandKind::CapsLock); }));
+    PostEvent(Alerts::AlertsPaused{NowSeconds() + 5.0});
+    const double from = NowSeconds();
+    CHECK(Within(1.0, [&] { return shows(IslandKind::Idle); }) && Settles());
+    static double s_nudged;
+    OnWindow([] { s_nudged = g_store.view.lastNudgeTime; });
+    PostEvent(Alerts::CapsLockPressed{false});
+    Sleep(500);
+    CHECK(shows(IslandKind::Idle));
+    OnWindow([] { s_nudged = g_store.view.lastNudgeTime - s_nudged; });
+    CHECK(s_nudged == 0.0);   // the island doesn't even stir
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(200), L""); });
+    CHECK(Within(2.0, [&] { return shows(IslandKind::ToolAlert); }));
+    OnWindow([] { Tools::Do(Tools::AlertAnswered{}); });
+    while (NowSeconds() < from + 5.2) Sleep(50);
+    PostEvent(Alerts::CapsLockPressed{true});
+    CHECK(Within(2.0, [&] { return shows(IslandKind::CapsLock); }));
+    PostEvent(Alerts::AlertsDismissed{});
+}
+
 // A window over the island. Another app's is made by this test, started once more with `--cover=` and its place.
 bool InFrontOfTheIsland(HWND window) {
     for (HWND w = GetWindow(g_hwnd, GW_HWNDPREV); w; w = GetWindow(w, GW_HWNDPREV)) if (w == window) return true;
@@ -1665,7 +1718,8 @@ int main() {
                                     AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
                                     WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,
                                     [] { EveryPositionOnScreen(1); }, [] { EveryPositionOnScreen(2); }, [] { EveryPositionOnScreen(3); }, PositionsAcrossScreens, AnOffsetGlides, APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, PositionsChangeWhateverItShows,
-                                    WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway};
+                                    WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
+                                    [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway};
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();
     }

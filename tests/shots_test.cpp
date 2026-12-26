@@ -1441,7 +1441,7 @@ void FilmTheIsland() {
     const Activity open = Open(IslandKind::Media);
     film.Roll(open, 75);
     Media::g_ui.lyricsOpen = true;
-    film.Roll(open, 125);
+    film.Roll(open, 185);
     GoToTab(Tab::Weather);
     film.Roll(open, 85);
     film.Roll(SizeOf(IslandKind::Idle), 45);

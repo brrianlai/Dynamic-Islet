@@ -1,6 +1,6 @@
 @id              dynamic-islet
 @name            Dynamic Islet
-@description     A dynamic island for Windows: music, lyrics, weather, reminders, timers, and alerts at the edge of your screen.
+@description     A Dynamic Island experience for your desktop: music, lyrics, weather, reminders, timers, and alerts, all at the edge of your screen.
 @version         0.9.0
 @author          Brian
 @homepage        https://github.com/brrianlai/dynamic-islet

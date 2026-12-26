@@ -127,7 +127,7 @@ void SomeWeather() {
 }
 void AnAlert() {
     using enum Alerts::StatusKind;
-    const int which = Any(0, 7);
+    const int which = Any(0, 8);
     Say(std::format("alert {}", which));
     switch (which) {
         case 0: PostEvent(Alerts::CapsLockPressed{Chance(50)}); break;
@@ -143,6 +143,7 @@ void AnAlert() {
         case 5: PostEvent(Alerts::BatteryRead{{OneOfThese({-1, 0, 50, 100}), Chance(50), Chance(50)}}); break;
         case 6: PostEvent(Alerts::NotificationDismissed{}); break;
         case 7: PostEvent(Alerts::AlertTimesSet{{OneOfThese({0.3, 3.5}), OneOfThese({0.5, 6.0})}}); break;
+        case 8: PostEvent(Alerts::AlertsPaused{OneOfThese({0.0, NowSeconds() + 0.2, NowSeconds() + 1.0})}); break;
     }
 }
 void ATool() {

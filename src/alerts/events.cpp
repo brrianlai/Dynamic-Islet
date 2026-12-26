@@ -7,6 +7,9 @@ constexpr double kReturnSeconds = 2.0;   // what an alert that was covered by an
 
 namespace Reducer {
 
+// Paused from the right-click menu: what comes meanwhile is not told later either. Timers and reminders are not among these.
+bool Paused(const AppState& app, double now) { return now < app.alerts->pausedUntil; }
+
 double NotificationTime(const Alerts::State& alerts) { return alerts.toasts.empty() ? alerts.times.toRead : std::min(alerts.times.toRead, kQueuedNotificationSeconds); }
 
 // Shows the next waiting notification, or none.
@@ -84,7 +87,7 @@ Outcome Apply(AppState& app, Alerts::NotificationsArrived&& e, double now) {
     std::erase_if(e.items, [&](const Alerts::NotificationSnapshot& item) {
         return !item.aumid.empty() && item.aumid == app.media->sourceAppUserModelId && app.media->FromMusicPlayer();
     });
-    if (e.items.empty()) return {};
+    if (e.items.empty() || Paused(app, now)) return {};
     for (Alerts::NotificationSnapshot& item : e.items) QueueToast(app.alerts.Edit(), std::move(item), now);
     LetCoveredWait(app.alerts.Edit(), now);
     return {.changed = true, .wake = app.alerts->held ? Wake::None : Wake::Pop};
@@ -187,7 +190,14 @@ Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
     return {.changed = true, .wake = Wake::Pop};
 }
 
+Outcome Apply(AppState& app, Alerts::AlertsPaused&& e, double now) {
+    if (now < e.until) Apply(app, Alerts::AlertsDismissed{}, now);
+    app.alerts.Edit().pausedUntil = e.until;
+    return {.changed = true};
+}
+
 Outcome Apply(AppState& app, Alerts::CapsLockPressed&& e, double now) {
+    if (Paused(app, now)) return {};
     Alerts::State& alerts = app.alerts.Edit();
     Alerts::CapsLockSnapshot& caps = alerts.capsLock;
     // Already showing (rapid presses): it stays, and only its state changes.
@@ -203,6 +213,7 @@ Outcome Apply(AppState& app, Alerts::CapsLockPressed&& e, double now) {
 }
 
 Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
+    if (Paused(app, now)) return {};
     Alerts::State& alerts = app.alerts.Edit();
     Alerts::OutputSnapshot& output = alerts.output;
     if (output.active && output.name == e.name) return {};
@@ -213,6 +224,10 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
 }
 
 Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
+    if (Paused(app, now)) {
+        if (e.kind == Alerts::StatusKind::DoNotDisturb) app.alerts.Edit().dndUntold = e.on;
+        return {};
+    }
     if (e.kind == Alerts::StatusKind::DoNotDisturb && app.alerts->dndUntold) {
         app.alerts.Edit().dndUntold = false;
         if (!e.on) return {};   // nobody was told that it was on

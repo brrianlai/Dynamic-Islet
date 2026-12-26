@@ -6,7 +6,7 @@ const struct ClockTab : TabProvider {
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
         c.renderer.clock_.Draw(rect, c.settings, LocalTimeNow());
     }
-    MenuItems Menu(const Settings&) const override { return ClockMenuItems(); }
+    MenuItems Menu(const Settings& settings) const override { return ClockMenuItems(settings); }
 } g_clockTab;
 
 const struct CalendarTab : TabProvider {

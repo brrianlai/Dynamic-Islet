@@ -33,6 +33,7 @@ DWORD WINAPI RenderThreadProc(void*) {
 
     g_store.view.pinnedExpanded.store(Wh_GetIntValue(kPinnedKey, 0) != 0);
     LoadLastTab(*CurrentSettings());
+    Alerts::LoadPause();
     ApplyHideShowHotkey();
     ReadReduceMotion();
 

@@ -68,6 +68,8 @@ class IslandSprings {
             out_.Reset(0.0f);
             side_.reset();
         }
+        for (SpringValue* s : {&width_, &height_, &moreW_, &moreH_, &drop_, &behind_, &asideX_, &asideY_}) Land(*s, 0.01f);
+        Land(centered_, 0.001f);
         if (side_) {
             D2D1_SIZE_F rest = side_->Rest();
             if (ProviderFor(side_->kind).place == Place::Beside) {
@@ -100,7 +102,10 @@ class IslandSprings {
         height_.Reset(0.0f);
         out_.Reset(0.0f);
     }
-    bool Moving() const { return Moving(width_, 0.01f) || Moving(height_, 0.01f) || Moving(moreW_, 0.01f) || Moving(moreH_, 0.01f) || Moving(drop_, 0.01f) || Moving(behind_, 0.01f) || Moving(centered_, 0.001f) || Moving(asideX_, 0.01f) || Moving(asideY_, 0.01f) || out_.value != out_.target; }
+    bool Moving() const {
+        const auto moves = [](const SpringValue* s) { return s->value != s->target || s->velocity != 0.0f; };
+        return std::ranges::any_of(std::initializer_list<const SpringValue*>{&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centered_, &asideX_, &asideY_}, moves);
+    }
     bool Gone() const { return width_.value < 0.5f && height_.value < 0.5f && std::fabs(width_.velocity) < 0.5f && std::fabs(height_.velocity) < 0.5f; }
     D2D1_SIZE_F Size() const { return {width_.value, height_.value}; }
     float Drop() const { return drop_.value; }                        // how far the push has it from its place, down
@@ -113,7 +118,10 @@ class IslandSprings {
     }
 
    private:
-    static bool Moving(const SpringValue& s, float by) { return std::fabs(s.velocity) > by || std::fabs(s.target - s.value) > by; }
+    // As good as there, and slow: it is there. Left a touch beside its place, it would set off again whenever the loop next wakes.
+    static void Land(SpringValue& s, float by) {
+        if (std::fabs(s.velocity) <= by && std::fabs(s.target - s.value) <= by) s.Reset(s.target);
+    }
     SpringValue width_, height_, out_, drop_, asideX_, asideY_;
     SpringValue moreW_, moreH_;   // how much larger the small pill still is than what it shows now
     bool opening_ = false;

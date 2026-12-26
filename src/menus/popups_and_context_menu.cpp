@@ -61,12 +61,6 @@ void OpenWindhawk() {
     }
 }
 
-// The clock's part. With no player to right-click, this is the way back from a chosen source that isn't there.
-MenuItems ClockMenuItems() {
-    if (Media::GetPreferredMediaSource().empty() && CurrentState()->mediaSources->empty()) return {};
-    return {{.label = L"Media source", .sub = Media::MediaSourceItems()}};
-}
-
 // An alert that goes by itself is on the island, or waiting for it to close.
 bool AnAlertIsUp(const Settings& settings) {
     const auto state = CurrentState();
@@ -130,6 +124,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
             if (g_hotkeyRegistered) g_store.view.manuallyHidden = !g_store.view.manuallyHidden;
         }});
     }
+    items.push_back(Alerts::PauseItem());
     if (screens.size() > 1) items.push_back(ShowOnItem(screens));
     if (alert) {
         items.push_back({.label = L"Dismiss alert", .run = [] {

@@ -55,6 +55,12 @@ void GoToTab(Tab tab) {
     g_store.tabs.playerChosen = tab == Tab::Media && Media::g_ui.idle;
     g_store.tabs.current = static_cast<int>(tab);
 }
+// Opens the island there, from a menu. The pointer is still where the menu was, so it gets a moment to come over.
+void OpenOnTab(Tab tab) {
+    GoToTab(tab);
+    g_store.view.clickExpanded = true;
+    g_store.view.openUntil = NowSeconds() + 5.0;
+}
 // The island goes there by itself. While it is open, it stays on what is being looked at, or typed into, and opens on the
 // player the next time.
 void ShowPlayerTab() {

@@ -92,6 +92,7 @@ struct State {
     bool held = false;
     std::optional<StatusSnapshot> lowBattery;   // waiting
     bool dndUntold = false;   // Do Not Disturb came on without its alert being seen
+    double pausedUntil = 0.0;   // nothing comes up before that
     bool yields = false;   // what waited is pointed at: the island is wanted back, so the rest waits again
     Battery battery;
 };
@@ -106,12 +107,14 @@ struct AlertPointed { bool on = false, yields = false; };     // the pointer has
 struct NotificationsCleared {};     // and all that wait
 struct AlertsDismissed {};          // whatever is up, and the notifications that wait
 
+struct AlertsPaused { double until = 0.0; };   // in NowSeconds. 0: they are back
+
 struct CapsLockPressed { bool on = false; };
 struct OutputChanged { std::wstring name; };
 struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; bool on = false; };
 struct DoNotDisturbBlocked { bool seen = false; };   // it came on, but a full-screen app is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };   // for the alerts from now on
 struct BatteryRead { Battery battery; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }  // namespace Alerts
