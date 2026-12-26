@@ -2359,7 +2359,30 @@ void TheToolsKeepUp() {
         MovesEvenly({.name = "pill_timer_resumes_and_pauses", .acts = {{3, ToggleTimer}, {9, ToggleTimer}}, .closed = true, .tool = true}, both);
         ToolsNow().stopwatch = {};
         ResetTimer();
+        const auto key = [](WPARAM which) { return [which] { FormKeyDown(which, false, false); }; };
+        const auto form = [&] {
+            tools(0, 0)();
+            OpenReminderForm(0, g_shown);
+            IslandKeys::active = true;
+            g_form.message.Set(L"Take the sourdough out of the oven before it burns the kitchen");
+        };
+        g_eachFrame = [] { g_form.caretAt = g_now; };
+        MovesEvenly({"long_name_tab", {{3, [] { FocusNextField(1); }}}}, form);
+        MovesEvenly({"long_name_home", {{3, key(VK_HOME)}}}, form);
+        MovesEvenly({"long_name_home_and_end", {{3, key(VK_HOME)}, {10, key(VK_END)}}}, form);
+        // What is typed shows at once, also while the text is on its way.
+        form();
+        for (int i = 0; i < 60; ++i) Shot(nullptr, Open(), std::nullopt, 1);
+        const Animated& scroll = g_renderer->tools_.forms_.fieldScroll_;
+        key(VK_HOME)();
+        for (int i = 0; i < 4; ++i) Shot(nullptr, Open(), std::nullopt, 1);
+        const bool glided = scroll.value > 1.0f;
+        g_form.message.Insert(L"B");
+        Shot(nullptr, Open(), std::nullopt, 1);
+        if (!glided || scroll.value != 0.0f) ++g_failures, std::printf("  FAILED: Home glides (%d), and a letter ends that at once (%.1f)\n", glided, scroll.value);
         g_eachFrame = nullptr;
+        IslandKeys::active = false;
+        g_form = {};
         g_ui.page = 0;
         SomeReminders(3);
         GoToTab(Tab::Calendar);

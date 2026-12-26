@@ -530,8 +530,8 @@ void TextKeyDown(TextField& text, WPARAM key, bool ctrl, bool shift) {
         case VK_DELETE: text.Delete(ctrl); break;
         case VK_LEFT: text.MoveLeft(ctrl, shift); break;
         case VK_RIGHT: text.MoveRight(ctrl, shift); break;
-        case VK_HOME: text.MoveTo(0, shift); break;
-        case VK_END: text.MoveTo(text.text.size(), shift); break;
+        case VK_HOME: text.Leap(0, shift); break;
+        case VK_END: text.Leap(text.text.size(), shift); break;
         case 'A': if (ctrl) text.SelectAll(); break;
         case 'C': if (ctrl) WriteClipboardText(text.Selected()); break;
         case 'X':

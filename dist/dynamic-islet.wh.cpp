@@ -2164,6 +2164,7 @@ struct TextField {
 	size_t caret = 0, anchor = 0;   // the selection runs between them
 	size_t maxLength = 200;
 	float scroll = 0.0f;            // kept by the drawing code
+	bool leapt = false;             // the caret went to an end, so the text glides there. The drawing code takes this back
 
 	size_t SelStart() const { return std::min(caret, anchor); }
 	size_t SelEnd() const { return std::max(caret, anchor); }
@@ -2180,6 +2181,11 @@ struct TextField {
 		caret = std::min(pos, text.size());
 		if (caret > 0 && caret < text.size() && IsLowHalf(text[caret]) && IsHighHalf(text[caret - 1])) --caret;
 		if (!select) anchor = caret;
+	}
+
+	void Leap(size_t pos, bool select) {
+		MoveTo(pos, select);
+		leapt = true;
 	}
 
 	void Insert(std::wstring_view typed) {
@@ -19795,8 +19801,8 @@ void TextKeyDown(TextField& text, WPARAM key, bool ctrl, bool shift) {
 		case VK_DELETE: text.Delete(ctrl); break;
 		case VK_LEFT: text.MoveLeft(ctrl, shift); break;
 		case VK_RIGHT: text.MoveRight(ctrl, shift); break;
-		case VK_HOME: text.MoveTo(0, shift); break;
-		case VK_END: text.MoveTo(text.text.size(), shift); break;
+		case VK_HOME: text.Leap(0, shift); break;
+		case VK_END: text.Leap(text.text.size(), shift); break;
 		case 'A': if (ctrl) text.SelectAll(); break;
 		case 'C': if (ctrl) WriteClipboardText(text.Selected()); break;
 		case 'X':
@@ -21289,7 +21295,7 @@ class FormView : ToolPart {
 		return 6.0f * std::exp(-el * 7.0f) * std::sin(el * 38.0f);
 	}
 
-	// It scrolls to keep the caret in view.
+	// It scrolls to keep the caret in view: at once for what is typed, and gliding when the keys come, go, or leap to an end.
 	void DrawField(IslandUI::Ui& ui, int id, D2D1_RECT_F box, float px, const wchar_t* hint, double now, bool live) {
 		TextField& field = *g_form.Text(id);
 		const bool typing = live && IslandKeys::active && g_form.focus == id;
@@ -21315,7 +21321,7 @@ class FormView : ToolPart {
 		float left = box.left + kLinePad;
 		// A click lands where it was made, before the line scrolls under it.
 		if (typing && g_form.clickFraction >= 0.0f) {
-			const float x = box.left + g_form.clickFraction * (box.right - box.left) - left + field.scroll;
+			const float x = box.left + g_form.clickFraction * (box.right - box.left) - left + fieldScroll_;
 			BOOL trailing = FALSE, inside = FALSE;
 			DWRITE_HIT_TEST_METRICS m{};
 			size_t pos = 0;
@@ -21332,7 +21338,8 @@ class FormView : ToolPart {
 			field.scroll = 0.0f;   // left alone, it shows its beginning
 		}
 		field.scroll = std::clamp(field.scroll, 0.0f, std::max(0.0f, width - inner));
-		left -= field.scroll;
+		const float scroll = GlideTo(field, typing);
+		left -= scroll;
 		if (typing) g_form.clickFraction = -1.0f;
 
 		const float cy = (box.top + box.bottom) * 0.5f, half = px * 0.64f, textTop = box.top + kit_.CapsOf(ui, px, DWRITE_FONT_WEIGHT_SEMI_BOLD).shift;
@@ -21349,7 +21356,7 @@ class FormView : ToolPart {
 		if (layout) {
 			// It fades out at the end where there is more. The fade grows with what is cut off, so it never pops in.
 			const float from = box.left + kLinePad - 2.0f, to = box.right - kLinePad + 2.0f, long_ = to - from;
-			const float before = std::clamp(2.0f * field.scroll, 0.0f, kFade) / long_, after = std::clamp(2.0f * (width - inner - field.scroll), 0.0f, kFade) / long_;
+			const float before = std::clamp(2.0f * scroll, 0.0f, kFade) / long_, after = std::clamp(2.0f * (width - inner - scroll), 0.0f, kFade) / long_;
 			const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary), none = IslandUI::White(0.0f);
 			const D2D1_GRADIENT_STOP stops[] = {{0.0f, before > 0.0f ? none : ink}, {before, ink}, {1.0f - after, ink}, {1.0f, after > 0.0f ? none : ink}};
 			ID2D1Brush* b = core_.AcquireBrush(ink);
@@ -21373,6 +21380,18 @@ class FormView : ToolPart {
 		}
 		if (typing) KeepAnimatingGently();
 	}
+
+	// Where the field shows its text from.
+	float GlideTo(TextField& field, bool typing) {
+		const bool turned = std::exchange(fieldTyping_, typing) != typing, leapt = std::exchange(field.leapt, false);
+		const bool typed = std::exchange(fieldText_, field.text) != field.text;
+		fieldGlides_ = !typed && (fieldGlides_ || turned || leapt);
+		if (!fieldGlides_) fieldScroll_ = field.scroll;
+		fieldScroll_.To(field.scroll, Springs::kSlide, 0.05f);
+		fieldGlides_ = fieldScroll_.Moving();
+		return fieldScroll_;
+	}
+	Animated fieldScroll_;   // on its way to the field's own
 
 	// A cross to leave the form, its name to type where a page has its title, and a check mark that finishes it.
 	void FormHeader(IslandUI::Ui& ui, const wchar_t* hint, double now, bool live, bool changing = false) {
@@ -21671,6 +21690,8 @@ class FormView : ToolPart {
    private:
 	RenderCore::LinearGradientSlot fieldFade_;
 	Animated caretSeen_;
+	bool fieldGlides_ = false, fieldTyping_ = false;
+	std::wstring fieldText_;
 	std::array<Place, 6> places_;   // of the hours, the minutes, and the seconds
 	std::array<Animated, 4> focus_;   // the orange behind the one the keys go to: left, top, right, and bottom
 	Animated focusOn_;
