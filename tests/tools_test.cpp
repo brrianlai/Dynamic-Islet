@@ -5,6 +5,20 @@ Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
 
 void Type(const wchar_t* text) { for (; *text; ++text) Tools::FormChar(*text); }
 
+// The light is on the name only when Tab went there. What the pointer rests on doesn't light up as the keys leave it.
+void TabLightsTheName() {
+    using namespace Tools;
+    OpenReminderForm(0, *CurrentSettings());
+    CHECK(g_form.focus == ToolHit::kFieldMessage && !g_form.tabbed);
+    g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kFieldMessage};
+    FocusNextField(1);
+    CHECK(g_form.focus != ToolHit::kFieldMessage && g_store.pointer.hovered.Value() == Spot{});
+    FocusNextField(-1);
+    CHECK(g_form.focus == ToolHit::kFieldMessage && g_form.tabbed);
+    FocusField(ToolHit::kFieldMessage);   // clicked
+    CHECK(!g_form.tabbed);
+    ResetForm(ToolPage::kGrid);
+}
 // Its length can still be changed before it starts. Only a preset is another timer.
 void ATimerKeepsItsNameUnderTheDial() {
     using namespace Tools;
@@ -1108,6 +1122,7 @@ void TheCardsTickOncePerSecond() {
     CHECK(std::fabs(Tools::View::ToNextSecond(tools, now) - 0.101) < 1e-6);
 }
 int main() {
+    TabLightsTheName();
     ATimerKeepsItsNameUnderTheDial();
     ATimeIsTypedKeyByKey();
     ANumberTakenOutComesBack();

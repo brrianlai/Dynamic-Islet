@@ -2020,6 +2020,20 @@ void TheToolsMoveEvenly() {
     MovesEvenly({"month_six_to_five_weeks", {{0, month(-1)}}}, [&] { picker(), MovePickerMonth(1); });
     MovesEvenly({"month_twice", {{0, month(1)}, {8, month(1)}}}, picker);
     MovesEvenly({"month_and_back", {{0, month(1)}, {8, month(-1)}}}, picker);
+    // Tab goes on from the name, with the pointer on it and without.
+    const auto form = [] {
+        OpenReminderForm(0, g_shown);
+        IslandKeys::active = true;
+        g_store.pointer.hovered = Spot{};
+    };
+    const auto tab = [](int by) { return [by] { FocusNextField(by); }; };
+    g_eachFrame = [] { g_form.caretAt = g_now; };
+    MovesEvenly({"form_tab", {{3, tab(1)}}}, form);
+    MovesEvenly({"form_tab_hovered", {{3, tab(1)}}}, [&] { form(), g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kFieldMessage}; });
+    MovesEvenly({"form_tab_and_back", {{3, tab(1)}, {10, tab(-1)}}}, form);
+    g_eachFrame = nullptr;
+    IslandKeys::active = false;
+    g_form = {};
     // The list of reminders fills up, and has room again.
     const auto holds = [](size_t count) {
         return [count] {

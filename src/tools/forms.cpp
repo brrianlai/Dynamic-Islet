@@ -74,6 +74,7 @@ struct ToolForm {
     NumberField hours, minutes, seconds;
     TextField message{.maxLength = kMaxMessage};
     int focus = 0;               // the field being typed in, or the button Tab has reached, as a ToolHit id; 0 = none
+    bool tabbed = false;         // Tab brought the keys there, and no click
     double caretAt = 0.0;        // the caret blinks from there
     float clickFraction = -1.0f; // a click in a line of text, 0..1 across it, for the drawing code to place the caret
     int64_t reminderId = 0;      // 0 = a new one
@@ -187,7 +188,7 @@ bool OnToolForm() { return ToolPage::Depth(g_ui.page) >= 2; }
 void FocusField(int id) {
     if (g_form.focus != id) g_form.Tidy();
     g_form.focus = id;
-    g_form.carried = false;
+    g_form.tabbed = g_form.carried = false;
     g_form.caretAt = NowSeconds();
     if (NumberField* number = g_form.Number(id)) {
         number->fresh = true;        // typing replaces it
@@ -217,6 +218,8 @@ void FocusNextField(int by) {
         order.push_back(kFieldSeconds);
     }
     FocusField(NextInOrder(order, g_form.focus, by));
+    g_form.tabbed = true;
+    g_store.pointer.hovered = Spot{};   // what the pointer rests on doesn't light up as the keys leave it
 }
 
 void ResetForm(int page) {

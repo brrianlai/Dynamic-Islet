@@ -24,6 +24,7 @@ class FormView : ToolPart {
         const float round = 9.0f;
         core_.FillRound(box, round, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
         if (live) core_.AddHit(HitKind::Tool, id, box);
+        kit_.KeysHere(id, box, round, live && g_form.tabbed);
 
         const float inner = box.right - box.left - 2.0f * kLinePad;
         IDWriteTextFormat* font = ui.Font(px, DWRITE_FONT_WEIGHT_SEMI_BOLD);
@@ -65,8 +66,9 @@ class FormView : ToolPart {
         const float cy = (box.top + box.bottom) * 0.5f, half = px * 0.64f, textTop = box.top + kit_.CapsOf(ui, px, DWRITE_FONT_WEIGHT_SEMI_BOLD).shift;
         core_.target_->PushAxisAlignedClip(D2D1::RectF(box.left + kLinePad - 2.0f, box.top, box.right - kLinePad + 2.0f, box.bottom),
                                            D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-        if (typing && field.HasSelection()) {
-            if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, 0.42f))) {
+        const float caretSeen = SmoothStep01(caretSeen_.Ramp(typing ? 1.0f : 0.0f, Fades::kGone.sec));   // the selection's too
+        if (field.HasSelection() && caretSeen > 0.003f) {
+            if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, 0.42f * caretSeen))) {
                 core_.target_->FillRoundedRectangle(
                     D2D1::RoundedRect(D2D1::RectF(left + xOf(field.SelStart()) - 1.0f, cy - half, left + xOf(field.SelEnd()) + 1.0f, cy + half),
                                       3.0f, 3.0f), b);
@@ -85,8 +87,8 @@ class FormView : ToolPart {
             }
         }
         const float blink = static_cast<float>(std::fmod(std::max(0.0, now - g_form.caretAt), 1.06));
-        const float caretA = 1.0f - SmoothStep01((blink - 0.46f) / 0.12f) + SmoothStep01((blink - 0.94f) / 0.12f);
-        if (typing && !field.HasSelection() && caretA > 0.01f) {
+        const float caretA = caretSeen * (1.0f - SmoothStep01((blink - 0.46f) / 0.12f) + SmoothStep01((blink - 0.94f) / 0.12f));
+        if (!field.HasSelection() && caretA > 0.01f) {
             if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, caretA))) {
                 const float x = left + xOf(field.caret);
                 core_.target_->FillRectangle(D2D1::RectF(x - 0.8f, cy - half, x + 0.8f, cy + half), b);
@@ -396,6 +398,7 @@ class FormView : ToolPart {
 
    private:
     RenderCore::LinearGradientSlot fieldFade_;
+    Animated caretSeen_;
     std::array<Place, 6> places_;   // of the hours, the minutes, and the seconds
     std::array<Animated, 4> focus_;   // the orange behind the one the keys go to: left, top, right, and bottom
     Animated focusOn_;
