@@ -45,7 +45,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - Review the whole diff for bugs, and fix what you find.
 - Go through the interactions the change touches: hovering, clicking, scrolling, and dragging, interrupting an animation halfway, an alert arriving in the middle, switching tabs quickly, full-screen apps, more than one monitor, and animations turned off.
 - Add a test for a fixed bug or new behavior where one is practical.
-- Run `python build/build.py --check` and the tests for what changed (`--test clicks loop`). Changes to docs or readmes alone need no tests.
+- While working, run `python build/build.py --check` and `--test --quick`, and `--test clicks` for input changes. Run `loop` and `shots` only when drawing, animation, or the island's loop changed. Changes to docs or readmes alone need no tests.
 - Committing needs no more tests if those passed on the same files. When work is split into several commits, only check that each one builds.
 - Run the full `--test` once before a push, on what is being pushed, or when I ask.
 - Run `--shots` only after a change that is meant to show.
