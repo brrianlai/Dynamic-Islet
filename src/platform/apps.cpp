@@ -33,12 +33,13 @@ HWND FindWindowThat(Wanted&& wanted) {
     struct Search {
         std::remove_reference_t<Wanted>& wanted;
         HWND found = nullptr;
+        static BOOL CALLBACK Look(HWND hwnd, LPARAM to) {
+            Search& search = *reinterpret_cast<Search*>(to);
+            if (hwnd == g_hwnd || !IsWindowVisible(hwnd) || !search.wanted(hwnd)) return TRUE;
+            search.found = hwnd;
+            return FALSE;
+        }
     } search{wanted};
-    EnumWindows([](HWND hwnd, LPARAM to) CALLBACK -> BOOL {
-        Search& search = *reinterpret_cast<Search*>(to);
-        if (hwnd == g_hwnd || !IsWindowVisible(hwnd) || !search.wanted(hwnd)) return TRUE;
-        search.found = hwnd;
-        return FALSE;
-    }, reinterpret_cast<LPARAM>(&search));
+    EnumWindows(Search::Look, reinterpret_cast<LPARAM>(&search));
     return search.found;
 }

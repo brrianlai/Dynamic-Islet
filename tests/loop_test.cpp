@@ -649,6 +649,10 @@ void AnotherAppsWindowDoesNot() {
     CHECK(other.window);
     CHECK(Within(3.0, [&] { return !InFrontOfTheIsland(other.window); }));
 }
+int g_shown = 0;   // how often Windows told of the island's window being shown
+void CALLBACK CountShown(HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) {
+    g_shown += window == g_hwnd && object == OBJID_WINDOW;
+}
 void AnAlertComesUpOverAFullScreenApp() {
     const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
     CHECK(game.window);
@@ -658,19 +662,16 @@ void AnAlertComesUpOverAFullScreenApp() {
     SetWindowPos(game.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     Change([](Settings& s) { s.capsLock = s.batteryAlerts = true; });
     // Not for this one, not even for a moment: Windows would tell of its window being shown.
-    static int s_shown;
-    s_shown = 0;
-    const HWINEVENTHOOK watch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, [](HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) CALLBACK {
-        s_shown += window == g_hwnd && object == OBJID_WINDOW;
-    }, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
+    g_shown = 0;
+    const HWINEVENTHOOK watch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, CountShown, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
     PostEvent(Alerts::CapsLockPressed{true});
     const auto tell = [] { for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m); };
     CHECK(!Within(0.4, [&] { return tell(), IsWindowVisible(g_hwnd); }));
-    CHECK(s_shown == 0);
+    CHECK(g_shown == 0);
     PostEvent(Alerts::StatusRaised{Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
     CHECK(Within(0.6, [&] { return IsWindowVisible(g_hwnd) && !InFrontOfTheIsland(game.window); }));
     tell();
-    CHECK(s_shown > 0);
+    CHECK(g_shown > 0);
     UnhookWinEvent(watch);
     Change([](Settings& s) { s.batteryAlerts = false; });
     g_pretendFront = nullptr;
@@ -1503,12 +1504,9 @@ void IdleAndAFullScreenApp() {
     CHECK(Settles());
     LastUsed(31);
     CHECK(Hides());
-    static int s_shown;
-    s_shown = 0;
-    const HWINEVENTHOOK watch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, [](HWINEVENTHOOK, DWORD, HWND window, LONG object, LONG, DWORD, DWORD) CALLBACK {
-        s_shown += window == g_hwnd && object == OBJID_WINDOW;
-    }, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
-    const auto shown = [] { for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m); return s_shown; };
+    g_shown = 0;
+    const HWINEVENTHOOK watch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, CountShown, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
+    const auto shown = [] { for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m); return g_shown; };
     {
         // An app goes full screen meanwhile, as a game that is played with a controller.
         const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
@@ -1524,7 +1522,7 @@ void IdleAndAFullScreenApp() {
         CHECK(ComesUp());
         PostEvent(Alerts::AlertsDismissed{});
         CHECK(Hides());
-        shown(), s_shown = 0;
+        shown(), g_shown = 0;
         g_pretendFront = nullptr;
     }
     LookAgain(kFrontWindow);

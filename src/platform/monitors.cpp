@@ -36,6 +36,10 @@ bool ScreenOf(HMONITOR monitor, MONITORINFO& info) {
     return monitor && GetMonitorInfoW(monitor, &info);
 }
 
+BOOL CALLBACK AddScreen(HMONITOR monitor, HDC, LPRECT, LPARAM to) {
+    reinterpret_cast<std::vector<HMONITOR>*>(to)->push_back(monitor);
+    return TRUE;
+}
 // All of them, in the order the setting counts them: Display 1 is the first.
 std::vector<HMONITOR> Screens() {
     // @testing
@@ -46,10 +50,7 @@ std::vector<HMONITOR> Screens() {
     }
     // @end testing
     std::vector<HMONITOR> all;
-    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM to) CALLBACK -> BOOL {
-        reinterpret_cast<std::vector<HMONITOR>*>(to)->push_back(monitor);
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&all));
+    EnumDisplayMonitors(nullptr, nullptr, AddScreen, reinterpret_cast<LPARAM>(&all));
     return all;
 }
 // What a screen goes by from one start to the next, whatever its number is by then. Empty if Windows doesn't say.
