@@ -1936,15 +1936,20 @@ void MovesEvenly(const Transition& t, const std::function<void()>& reset) {
     g_reduceMotion = false;
     if (const size_t apart = Different(moved, still); apart > 150) ++g_failures, std::printf("  FAILED %s: it ends %zu pixels away from where it does without motion\n", t.name, apart);
 }
+// The time lines are on the clock's 15 seconds. Both runs of an animation start on one, so that they end alike.
+void FillTheGraphsOnTheQuarter() {
+    g_now = std::ceil(g_now / 15.0) * 15.0;
+    FillTheGraphs(63);
+}
 void TheSystemMovesEvenly() {
     if (g_write || g_readmes) return;
     g_now = 1997.0;
     ALaptop();
     GoToTab(Tab::System);
     const auto stat = [](int which) { return [which] { System::shown = which; }; };
-    const auto system = [&](int from) { return [from] { System::shown = from, g_store.pointer.hovered = Spot{}, FillTheGraphs(63); }; };
+    const auto system = [&](int from) { return [from] { System::shown = from, g_store.pointer.hovered = Spot{}, FillTheGraphsOnTheQuarter(); }; };
     MovesEvenly({"system_opens", {{0, stat(2)}}}, system(0));
-    MovesEvenly({"system_opens_hovered", {{0, [] { System::shown = 2, g_store.pointer.hovered = Spot{}; }}}}, [] { System::shown = 0, FillTheGraphs(63), g_store.pointer.hovered = Spot{HitKind::Stat, System::kCells + 1}; });
+    MovesEvenly({"system_opens_hovered", {{0, [] { System::shown = 2, g_store.pointer.hovered = Spot{}; }}}}, [] { System::shown = 0, FillTheGraphsOnTheQuarter(), g_store.pointer.hovered = Spot{HitKind::Stat, System::kCells + 1}; });
     MovesEvenly({"system_closes", {{0, stat(0)}}}, system(2));
     MovesEvenly({"system_closes_battery", {{0, stat(0)}}}, system(6));
     MovesEvenly({"system_opens_and_closes", {{0, stat(2)}, {9, stat(0)}}}, system(0));
@@ -2240,7 +2245,7 @@ void TheSystemKeepsUp() {
                 ALaptop();
                 battery(on)();
                 System::shown = shown;
-                FillTheGraphs(63);
+                FillTheGraphsOnTheQuarter();
             };
         };
         MovesEvenly({"system_battery_comes", {{3, battery(true)}}}, page(0, false));

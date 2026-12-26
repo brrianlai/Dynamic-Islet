@@ -992,6 +992,50 @@ void TheGraphKeepsItsShape() {
     CHECK(high - low < 0.1f && moved < 0.01f);
     if (high - low >= 0.1f || moved >= 0.01f) std::printf("  the peak goes from %.2f to %.2f, and a new reading moves it by %.2f\n", low, high, moved);
 }
+// It covers a minute from the first reading on: it lies at 0 up to there, and moves as fast as it does later.
+void TheGraphKeepsItsPace() {
+    constexpr int kSteps = FigureUI::GraphShape::kSteps;
+    for (const double seconds : {5.0, 20.0, 50.0}) {
+        System::Readings st;
+        st.valid = true;
+        for (double at = 1000.0; at <= 1000.0 + seconds; at += 1.0) st.past.push_back({at, {0, 0, 0, 50.0f, 0, 0}});
+        // Where it has come halfway up from 0, in seconds before its end.
+        const auto rises = [&](double now) {
+            const auto graph = g_testRenderer->system_.GraphOf(st, System::kDisk, now);
+            const float half = 0.5f * (graph.line.front() + graph.line.back());
+            const auto at = std::ranges::find_if(graph.line, [&](float y) { return y > half; }) - graph.line.begin();
+            CHECK(graph.line.front() == 1.0f && graph.line.back() > 20.0f);
+            CHECK(std::ranges::min(graph.line) > 0.999f && std::is_sorted(graph.line.begin(), graph.line.begin() + at, [](float a, float b) { return a < b - 0.001f; }));
+            return (1.0f - FigureUI::PlaceOf(static_cast<size_t>(at), graph.shift)) * 60.0f;
+        };
+        const float before = rises(1000.0 + seconds), after = rises(1001.0 + seconds);
+        CHECK(std::fabs(before - (static_cast<float>(seconds) - 1.8f)) < 60.0f / kSteps + 0.1f);
+        CHECK(std::fabs(after - before - 1.0f) < 60.0f / kSteps + 0.01f);
+    }
+}
+// As a bar opens, its color fills it from its level to the end, wherever the level goes on the way.
+void TheColorFillsTheOpeningBar() {
+    using FigureUI::Unfolding;
+    CHECK(std::fabs(Unfolding({0.0f, 0.3f, 0.0f}).ColorEnd(200.0f) - 60.0f) < 0.001f && Unfolding({1.0f, 0.3f, 0.0f}).ColorEnd(200.0f) == 200.0f);
+    CHECK(Unfolding({0.0f, 0.0f, 0.0f}).ColorEnd(200.0f) == 0.0f);
+    for (const float level : {0.0f, 0.3f, 1.0f}) {
+        float last = 0.0f;
+        for (float open = 0.0f; open <= 1.0f; open += 0.05f) {
+            const float end = Unfolding({open, level, 0.0f}).ColorEnd(200.0f);
+            CHECK(end >= last && end <= 200.0f);
+            last = end;
+        }
+    }
+}
+// There is a line every 15 seconds, a quarter of the width apart, and each moves left as fast as the graph.
+void TheTimeLinesMoveWithTheGraph() {
+    const auto before = System::View::TimeLinesAt(1070.0), after = System::View::TimeLinesAt(1071.0);
+    const float width = System::View::kRight - System::View::kLeft;
+    CHECK(before.size() == 4 && after.size() == 4);
+    if (before.size() != 4 || after.size() != 4) return;
+    for (size_t i = 0; i < 4; ++i) CHECK(std::fabs(before[i] - after[i] - width / 60.0f) < 0.01f);
+    CHECK(std::fabs(before[1] - before[0] - width / 4.0f) < 0.01f);
+}
 // Muting dims the volume slider bit by bit, and once dimmed it rests.
 void MutingFadesTheVolume() {
     AppState state;
@@ -3185,6 +3229,9 @@ void TheRest() {
     GoToTab(Tab::Media);
     MutingFadesTheVolume();
     TheGraphKeepsItsShape();
+    TheGraphKeepsItsPace();
+    TheColorFillsTheOpeningBar();
+    TheTimeLinesMoveWithTheGraph();
     TheWeatherCounts();
     TheCoverLandsWithTheIsland();
     TheCoverFadesIntoTheClock();

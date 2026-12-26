@@ -1624,6 +1624,7 @@ namespace Fill {
 	constexpr float kHover = 0.08f;     // on top, while pointed at
 	constexpr float kLit = 0.23f;       // a tile or a day while pointed at
 	constexpr float kLine = 0.196f;     // separators
+	constexpr float kTimeLine = 0.2f;   // across a graph, at its foot; it fades out upward
 }
 namespace Ink {
 	constexpr float kPrimary = 0.94f;   // text and icons; titles are at full strength
@@ -14347,9 +14348,9 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 }
 
 // A bar that unfolds into a graph of one color, and folds up again. It is one shape all the way: the bar gets as thin
-// as the line while its color runs on to the right, and only then bends.
+// as the line and bends, while its color fills it up as it would on the way to 100%.
 struct Unfolding {
-	static constexpr float kBar = 4.0f, kLine = 2.0f, kSoft = 110.0f;
+	static constexpr float kBar = 4.0f, kLine = 2.0f;
 	float open = 1.0f;    // 0 the bar .. 1 the graph
 	float level = 0.0f;   // how far the bar is filled, 0..1
 	float track = 0.0f;   // how strong the rest of it is
@@ -14362,22 +14363,19 @@ struct Unfolding {
 		const float t = std::clamp((open - 0.2f) / 0.8f, 0.0f, 1.0f);
 		return t * t * (2.0f - t);
 	}
-	float Run() const { return SmoothStep01(open / 0.65f); }
-	// Where the color ends, and over how much before that it fades. A short one stays full at its start.
-	struct Fill { float end, soft; };
-	Fill Colored(float width) const {
-		const float soft = kSoft * SmoothStep01(open / 0.3f), run = Run();
-		const float end = std::lerp(BarEnd(width, level), width + soft, run) + 0.35f * soft * (1.0f - run);
-		return {end, std::min(soft, std::max(0.0f, end - kBar))};
-	}
+	float ColorEnd(float width) const { return std::lerp(BarEnd(width, level), width, open); }
+	// The rest of the bar goes once there is little left of it.
+	float Track() const { return track * (1.0f - SmoothStep01((open - 0.85f) / 0.15f)); }
 };
-void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const Unfolding& u, float alpha) {
+// `overFill` draws what lies between the graph's fill and its line.
+template <class OverFill>
+void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const Unfolding& u, float alpha, const OverFill& overFill) {
 	const float width = (band.right - band.left) / ui.S(1), thick = u.Thickness(), half = thick * 0.5f, bend = u.Bend();
 	// A graph that isn't there yet is still a bar.
 	const float line = alpha * std::lerp(1.0f, g.alpha, SmoothStep01(u.open * 4.0f));
 	if (!ui.factory || width <= thick || line <= 0.003f) return;
 	const D2D1_COLOR_F color = g.colors.front();
-	const auto [end, soft] = u.Colored(width);
+	const float end = u.ColorEnd(width);
 
 	const auto heightOf = [&](size_t i) { return std::lerp(Unfolding::kBar * 0.5f, g.line[i], bend); };
 	const auto at = [&](float x, float height) { return D2D1::Point2F(band.left + ui.S(x), band.bottom - ui.S(height)); };
@@ -14412,35 +14410,24 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 		}
 	};
 
-	if (const float left = u.track * (1.0f - SmoothStep01((u.Run() - 0.5f) * 2.0f)) * line; left > 0.003f) {
+	if (const float left = u.Track() * line; left > 0.003f) {
 		if (ID2D1SolidColorBrush* b = ui.Color(White(left))) stroke(width, b);
 	}
 	// At 0%, there is no dot to start from: it comes along with the color.
 	const float ink = line * std::clamp(end / Unfolding::kBar, 0.0f, 1.0f);
 	if (ink <= 0.003f) return;
-	std::array<D2D1_GRADIENT_STOP, 9> stops;
-	for (size_t i = 0; i < stops.size(); ++i) {
-		const float t = static_cast<float>(i) / static_cast<float>(stops.size() - 1);
-		stops[i] = {t, SystemColor::A(color, 1.0f - SmoothStep01(t))};
-	}
-	Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
-	Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> fading;
-	ID2D1Brush* brush = nullptr;
-	if (soft < 0.5f || end - soft >= width) {
-		brush = ui.Color(color);
-	} else if (SUCCEEDED(ui.rt->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors)) &&
-			   SUCCEEDED(ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(at(end - soft, 0.0f), at(end, 0.0f)), colors.Get(), &fading))) {
-		brush = fading.Get();
-	}
+	ID2D1SolidColorBrush* brush = ui.Color(color);
 	if (!brush) return;
 	const float before = brush->GetOpacity(), area = g.areaAlpha * SmoothStep01(u.open * 6.0f) * alpha * g.alpha;
 	if (area > 0.003f) {
-		// Up to the lower edge of the line, or it would show through where that fades.
-		if (const auto shape = shapeOf(points(0.0f, width, half - 0.2f), true)) {
+		// Up to the lower edge of the line, and to where its round end begins, until it reaches the end of the band.
+		const float to = std::lerp(std::max(0.01f, end - half), width, SmoothStep01((u.open - 0.9f) * 10.0f));
+		if (const auto shape = shapeOf(points(0.0f, std::min(to, std::max(0.01f, end)), half - 0.2f), true)) {
 			brush->SetOpacity(before * area);
 			ui.rt->FillGeometry(shape.Get(), brush);
 		}
 	}
+	overFill();
 	brush->SetOpacity(before * ink);
 	stroke(end, brush);
 	brush->SetOpacity(before);
@@ -18217,22 +18204,32 @@ class View {
 
    public:
 	// The last minute, ending two readings ago: the curve up to a point also depends on the two that follow, and must not
-	// change once it shows. Until there is a minute of it, what there is takes the whole width.
+	// change once it shows. Before the first reading, it lies at 0.
 	FigureUI::GraphShape GraphOf(const Readings& st, int stat, double now) {
 		FigureUI::GraphShape out;
-		const double end = now - 2.3, span = st.past.empty() ? 4.0 : std::clamp(end - st.past.front().at, 4.0, kMinute);
+		const double end = GraphEnd(now);
 		if (stat == kNet) netTop_.To(static_cast<float>(std::max(Busiest(st), 125000.0)), 0.6f, 1.0f, 100.0f);
 		const auto high = [&](float level) { return 1.0f + (kHighest - 1.0f) * std::clamp(stat == kNet ? level / std::max<float>(netTop_, 1.0f) : level / 100.0f, 0.0f, 1.0f); };
-		std::vector<D2D1_POINT_2F> line;
-		for (const Past& p : st.past) line.push_back({1.0f - static_cast<float>((end - p.at) / span), high(p.level[static_cast<size_t>(stat)])});
-		if (line.empty()) return out;
+		if (st.past.empty()) return out;
+		const auto placeOf = [&](double at) { return 1.0f - static_cast<float>((end - at) / kMinute); };
+		const double first = st.past.front().at;
+		std::vector<D2D1_POINT_2F> line{{placeOf(first - 2.0), high(0.0f)}, {placeOf(first - 1.0), high(0.0f)}};   // two, so it leaves 0 without a dip
+		for (const Past& p : st.past) line.push_back({placeOf(p.at), high(p.level[static_cast<size_t>(stat)])});
 		out.alpha = 1.0f, out.areaAlpha = 0.28f;
-		const double steps = (end - span) / span * FigureUI::GraphShape::kSteps;
-		if (span >= kMinute) out.shift = static_cast<float>(steps - std::floor(steps));
+		const double steps = end / kMinute * FigureUI::GraphShape::kSteps;
+		out.shift = static_cast<float>(steps - std::floor(steps));
 		out.line = out.area = FigureUI::CurveThrough(line, 1.0f, out.shift);
-		if (!ReduceMotion()) {
-			if (span < 0.5 * kMinute) KeepAnimatingGently();
-			else DrawAgainAt(now + 1.0 / 30.0);
+		if (!ReduceMotion()) DrawAgainAt(now + 1.0 / 30.0);
+		return out;
+	}
+
+	// Where the lines that mark every 15 seconds cross the graph. They move along with it.
+	static std::vector<float> TimeLinesAt(double now) {
+		constexpr double kEvery = 15.0;
+		const double end = GraphEnd(now);
+		std::vector<float> out;
+		for (double at = std::ceil((end - kMinute) / kEvery) * kEvery; at <= end; at += kEvery) {
+			out.push_back(kRight - (kRight - kLeft) * static_cast<float>((end - at) / kMinute));
 		}
 		return out;
 	}
@@ -18242,6 +18239,9 @@ class View {
 	std::wstring figure_, figureFrom_;  // as drawn last, and when it changed
 
    private:
+	// The time at its right end.
+	static double GraphEnd(double now) { return now - 2.3; }
+
 	// One of them opening from its place among the others, or taking over from another. All of it from 0 to 1.
 	struct Opening {
 		Opening(float open, float mix, const FigureUI::Handover& turn, const Stat& stat, const Stat* before) : s(stat), old(before), still(ReduceMotion()), mix(mix) {
@@ -18280,11 +18280,11 @@ class View {
 			o.fill = std::lerp(std::lerp(fillBefore_, fillFrom_, onward), o.fill, o.moved);
 		}
 		cellLast_ = std::exchange(cell_, o.cell), levelLast_ = std::exchange(level_, o.fill), drawnFor_ = g_frame.dt;
+		DrawOpenGraph(ui, st, o, now);   // under the text: the time lines reach up behind it
 		DrawName(ui, o, titleRoom - kBackIndent);
 		const float unitEnd = DrawFigure(ui, o);
 		if (o.old) DrawNote(ui, o, *o.old, st.plugged, unitEnd, o.leaving);
 		DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
-		DrawOpenGraph(ui, st, o, now);
 	}
 
 	// The font has a cut of its own for small text, so scaling alone would jump as it lands. Both cuts are drawn to one
@@ -18420,10 +18420,8 @@ class View {
 	void DrawOpenGraph(IslandUI::Ui& ui, const Readings& st, const Opening& o, double now) {
 		const auto isLevel = [](const Stat& of) { return !of.state.empty(); };
 		const float level = isLevel(o.s) ? o.arriving : o.old && isLevel(*o.old) ? o.leaving : 0.0f;
-		for (const float y : {kGraphTop - 1.0f, kGraphBottom}) {
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::White(Fill::kLine * o.late * (1.0f - level)))) {
-				core_.target_->FillRectangle(D2D1::RectF(kLeft, y - 0.35f, kRight, y + 0.35f), b);
-			}
+		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::White(Fill::kLine * o.late * (1.0f - level)))) {
+			core_.target_->FillRectangle(D2D1::RectF(kLeft, kGraphBottom - 0.35f, kRight, kGraphBottom + 0.35f), b);
 		}
 		if (level > 0.0f) {
 			const Box cell = CellOf(kBattery, true), from{cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar};
@@ -18438,7 +18436,25 @@ class View {
 		const Box band = Between(small, Box{kLeft, kGraphTop, kRight, kGraphBottom}, o.grown);
 		// The pointer is often still on the bar that opens: its light goes along with that of the cell.
 		const float light = hover_[kCells + stat_ - 1].value * (1.0f - SmoothStep01(o.grown * 2.0f));
-		FigureUI::DrawUnfolding(ui, graph_, band, {isLevel(o.s) ? 1.0f : o.grown, o.fill, Fill::kButton + Fill::kHover * light}, o.seen);
+		FigureUI::DrawUnfolding(ui, graph_, band, {isLevel(o.s) ? 1.0f : o.grown, o.fill, Fill::kButton + Fill::kHover * light}, o.seen,
+								[&] { DrawTimeLines(st, o.late * (1.0f - level) * o.seen, now); });
+	}
+
+	// From the line at the foot of the graph to a little above it, fading on the way up, and toward both ends. They only
+	// touch that line: where the two overlapped, there would be a brighter dot.
+	void DrawTimeLines(const Readings& st, float alpha, double now) {
+		constexpr float kTop = 85.0f, kFoot = kGraphBottom - 0.35f, kEnds = 14.0f;
+		if (alpha <= 0.003f || st.past.empty()) return;
+		const std::array<D2D1_GRADIENT_STOP, 2> stops{{{0.0f, IslandUI::White(Fill::kTimeLine)}, {1.0f, IslandUI::White(0.0f)}}};
+		Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
+		Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush;
+		if (FAILED(core_.target_->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors)) ||
+			FAILED(core_.target_->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0.0f, kFoot), D2D1::Point2F(0.0f, kTop)),
+															colors.Get(), &brush))) return;
+		for (const float x : TimeLinesAt(now)) {
+			brush->SetOpacity(alpha * std::clamp(std::min(x - kLeft, kRight - x) / kEnds, 0.0f, 1.0f));
+			core_.target_->FillRectangle(D2D1::RectF(x - 0.35f, kTop, x + 0.35f, kFoot), brush.Get());
+		}
 	}
 
 	Presence seen_;

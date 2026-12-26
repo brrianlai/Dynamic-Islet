@@ -7,6 +7,7 @@ namespace Fill {
     constexpr float kHover = 0.08f;     // on top, while pointed at
     constexpr float kLit = 0.23f;       // a tile or a day while pointed at
     constexpr float kLine = 0.196f;     // separators
+    constexpr float kTimeLine = 0.2f;   // across a graph, at its foot; it fades out upward
 }
 namespace Ink {
     constexpr float kPrimary = 0.94f;   // text and icons; titles are at full strength

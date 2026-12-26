@@ -16,7 +16,6 @@ Ideas for future versions.
 - **Light mode**: a light version of the island.
 - **Choose the pages from the right-click menu**: a "Show/hide" submenu on the weather and system tabs, with a checkmark beside each page that shows, in place of typing the list in the settings. System pages can't be hidden yet.
 - **Drag pages to reorder them**: along the switch at the top of the weather and system tabs.
-- **Time lines on the system graphs**: faint vertical lines, one every 15 seconds, that move left with the graph, so the time it covers can be read and a flat graph still looks live. They rise from the baseline and fade out a little above the graph, in place of the line along its top.
 - **Weather texts that change on their own**: when the units change or a new forecast arrives, only the texts that differ fade, such as "km/h", instead of the whole page. It should look the same, but nothing is drawn twice.
 
 ## Ideas
