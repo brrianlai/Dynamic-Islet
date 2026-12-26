@@ -30,6 +30,28 @@ class Canvas : public GpuSurface, public Fonts {
         ID2D1Layer* layer_;
     };
 
+    // The same for what takes over from something that fades out as much at the same time: the two add up, so what both of
+    // them show stays as it is.
+    class FadeOver {
+       public:
+        FadeOver(Canvas& canvas, float alpha) : target_(canvas.target_.Get()) {
+            target_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);   // for the layer as a whole
+            fade_.emplace(canvas, alpha);
+            target_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        }
+        ~FadeOver() {
+            target_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
+            fade_.reset();
+            target_->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+        }
+        FadeOver(const FadeOver&) = delete;
+        FadeOver& operator=(const FadeOver&) = delete;
+
+       private:
+        ID2D1DeviceContext* target_;
+        std::optional<Fade> fade_;
+    };
+
     static D2D1_COLOR_F WithAlpha(D2D1_COLOR_F c, float alpha) {
         c.a = std::clamp(alpha, 0.0f, 1.0f);
         return c;

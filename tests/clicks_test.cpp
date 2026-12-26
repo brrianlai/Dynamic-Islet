@@ -953,10 +953,11 @@ void TheWeatherCounts() {
     CHECK(Counted(L"10", L"1,024", 0.99f) == L"1,014");
     CHECK(Counted(L"1,024", L"62%", 0.0f) == L"1,024");
     CHECK(Counted(L"12\u00B0", L"80%", 1.0f) == L"80");
-    CHECK(FigureUI::CountedWithin(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f) == L"H:30\u00B0 L:9\u00B0");
-    CHECK(FigureUI::CountedWithin(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 1.0f) == L"H:50\u00B0 L:23\u00B0");
-    CHECK(FigureUI::CountedWithin(L"Gusts 28 km/h", L"Gusts 17 mph", 0.5f).empty() && FigureUI::CountedWithin(L"Sunset", L"12\u00B0", 0.5f).empty() && FigureUI::CountedWithin(L"H:10\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f).empty());
-    CHECK(Counted(L"-4\u00B0", L"2.5", 0.0f) == L"-4" && Counted(L"-4\u00B0", L"2.5", 1.0f) == L"2.5");
+    const auto count = [](std::wstring from, std::wstring to, float t) { FigureUI::CountNumbers(from, to, t); return std::pair{from, to}; };
+    CHECK(count(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f) == std::pair(std::wstring(L"H:30\u00B0 L:9\u00B0"), std::wstring(L"H:30\u00B0 L:9\u00B0")));
+    CHECK(count(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 1.0f).second == L"H:50\u00B0 L:23\u00B0");
+    CHECK(count(L"Gusts 28 km/h", L"Gusts 18 mph", 0.5f) == std::pair(std::wstring(L"Gusts 23 km/h"), std::wstring(L"Gusts 23 mph")));   // each keeps its words
+    CHECK(count(L"Sunset", L"12\u00B0", 0.5f) == std::pair(std::wstring(L"Sunset"), std::wstring(L"12\u00B0")) && count(L"H:10\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f).first == L"H:10\u00B0");
     // From inches of rain to miles an hour, the decimals go one by one, and come back the same way.
     CHECK(Counted(L"0.57", L"9", 0.0f) == L"0.57" && Counted(L"0.57", L"9", 0.5f) == L"5.2" && Counted(L"0.57", L"9", 0.9f) == L"8");
     CHECK(Counted(L"9", L"0.57", 0.1f) == L"8" && Counted(L"9", L"0.57", 0.5f) == L"5.2" && Counted(L"9", L"0.57", 1.0f) == L"0.57");

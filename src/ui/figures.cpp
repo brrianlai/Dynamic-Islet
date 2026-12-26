@@ -90,23 +90,25 @@ std::wstring Counted(const std::wstring& from, const std::wstring& to, float t) 
     if (whole > (out[0] == L'-' ? 4u : 3u)) out.insert(whole - 3, L",");
     return out;
 }
-// The same for a text with numbers in it: "H:15 L:7". Empty if the words between them differ.
-std::wstring CountedWithin(const std::wstring& from, const std::wstring& to, float t) {
-    std::wstring out;
-    size_t a = 0, b = 0;
-    while (a < from.size() && b < to.size()) {
-        const std::wstring one = from.substr(a), other = to.substr(b);
-        const size_t length = NumberEnd(one), otherLength = NumberEnd(other);
-        if (length && otherLength) {
-            out += Counted(one.substr(0, length), other.substr(0, otherLength), t);
-            a += length, b += otherLength;
-        } else {
-            if (length || otherLength || one[0] != other[0]) return {};
-            out += one[0];
-            ++a, ++b;
+// The same for the numbers in two texts, while each keeps its own words: "Gusts 28 km/h" and "Gusts 17 mph". Those with
+// another count of numbers stay as they are.
+void CountNumbers(std::wstring& from, std::wstring& to, float t) {
+    struct Place { size_t at, length; };
+    const auto numbersIn = [](const std::wstring& text) {
+        std::vector<Place> out;
+        for (size_t i = 0; i < text.size();) {
+            const size_t length = NumberEnd(text.substr(i));
+            if (length) out.push_back({i, length});
+            i += std::max<size_t>(length, 1);
         }
+        return out;
+    };
+    const std::vector<Place> a = numbersIn(from), b = numbersIn(to);
+    if (from == to || a.size() != b.size()) return;
+    for (size_t i = a.size(); i-- > 0;) {   // from the end, so the places before it stay right
+        const std::wstring now = Counted(from.substr(a[i].at, a[i].length), to.substr(b[i].at, b[i].length), t);
+        from.replace(a[i].at, a[i].length, now), to.replace(b[i].at, b[i].length, now);
     }
-    return a == from.size() && b == to.size() ? out : std::wstring();
 }
 
 // The unit after a number that counts to another. Moving with the digits, it would look jumpy, so it doesn't move: the

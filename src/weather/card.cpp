@@ -40,6 +40,9 @@ struct Chrome {
     int mode = 0, prevMode = 0;   // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs
     float mix = 1.0f;             // 0..1: how far the strip has crossed from prevMode to mode
     Handover turn;
+    float countMix = 1.0f;        // the same for the numbers, which also count from one unit to the other
+    bool recounts = false;        // they do, on one page
+    bool leaves = false;          // this is the card with the unit before
     float hover[kModes] = {};     // by mode, like press
     float press[kModes] = {};
     GraphShape graphFrom;         // when the mode changed
@@ -120,10 +123,10 @@ class CardPainter {
           top_(rect.top + ui.S(IslandSpacing::kEdge - IslandSpacing::kTextLead)),
           rowTop_(rect.bottom - ui.S(IslandSpacing::kEdge - IslandSpacing::kTextLead) - ui.S(70)),
           hours_(std::span(card.hours).first(std::min<size_t>(card.hours.size(), 6))),
-          changing_(chrome.mix < 1.0f && chrome.prevMode != chrome.mode),
+          changing_(chrome.mix < 1.0f && chrome.prevMode != chrome.mode), counting_(changing_ || chrome.recounts),
           moved_(Change::MovedAt(chrome.mix)),
           leaving_(chrome.turn.Leaving(chrome.mix)), arriving_(changing_ ? chrome.turn.Arriving(chrome.mix) : 1.0f),
-          unitLeaving_(1.0f - SmoothStep01(chrome.mix * 5.0f)), unitArriving_(changing_ ? SmoothStep01((chrome.mix - 0.15f) * 2.5f) : 1.0f) {}
+          unitLeaving_(1.0f - SmoothStep01(chrome.countMix * 5.0f)), unitArriving_(counting_ ? SmoothStep01((chrome.countMix - 0.15f) * 2.5f) : 1.0f) {}
 
     void Draw() {
         DrawModes();
@@ -161,9 +164,9 @@ class CardPainter {
         });
     }
 
-    // On a change of mode, a number counts to the next one in its place. Without one there, or without motion, it fades.
+    // On a change of mode or unit, a number counts to the next one in its place. Without one there, or without motion, it fades.
     bool Counts(const std::wstring& to, float moved) {
-        c_.figure = changing_ && !ReduceMotion() ? Counted(c_.figureFrom, to, moved) : std::wstring();
+        c_.figure = numberChanges_ && !ReduceMotion() ? Counted(c_.figureFrom, to, moved) : std::wstring();
         if (!c_.figure.empty()) return true;
         c_.figure = to;
         return false;
@@ -176,20 +179,21 @@ class CardPainter {
         const std::wstring& goal = c_.mode > 0 ? v_.details[c_.mode - 1].value : v_.temp;
         const float length = LengthOf(goal);
         const std::wstring& from = c_.figureFrom;
+        numberChanges_ = changing_ || (c_.recounts && from != goal);
         const bool longer = length > LengthOf(from) + 1.0f;
         const auto movedAt = [&](float mix) { return Change::MovedAt(WaitsForUnit(mix, longer, Change::kSec)); };
-        valueCounts_ = Counts(goal, movedAt(c_.mix));
+        valueCounts_ = Counts(goal, movedAt(c_.countMix));
         const auto width = [&](const std::wstring& text) { return WidthOf(ui_, text, kFigurePx, kBold, true); };
         const std::wstring wholeFrom = Decimals::Whole(from), wholeTo = Decimals::Whole(goal);
         const bool wider = width(wholeTo) > width(wholeFrom) + 1.0f;
-        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, Change::MovedAt(WaitsForUnit(c_.mix + sec / Change::kSec, wider, Change::kSec))); };
+        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, Change::MovedAt(WaitsForUnit(c_.countMix + sec / Change::kSec, wider, Change::kSec))); };
         if (c_.decimals->Step(from, goal, valueCounts_, width, wholeAt)) {
             valueCounts_ = true;
             c_.figure = wholeAt(0.0f) + c_.decimals->Now();
             c_.unit->Step(length, [&](float sec) { return c_.decimals->LengthAt(sec, width(wholeAt(sec)), width); });
-        } else if (changing_ && !valueCounts_) c_.unit->Put(length);
-        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figureFrom, goal, movedAt(c_.mix + sec / Change::kSec))) : length; });
-        glides_ = valueCounts_ || (!changing_ && c_.unit->Comes() < 1.0f);
+        } else if (numberChanges_ && !valueCounts_) c_.unit->Put(length);
+        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figureFrom, goal, movedAt(c_.countMix + sec / Change::kSec))) : length; });
+        glides_ = valueCounts_ || (!numberChanges_ && c_.unit->Comes() < 1.0f);
     }
 
     // The name and the large value at the left, and what goes with them under the switch.
@@ -200,8 +204,9 @@ class CardPainter {
         const std::wstring& value = detail ? detail->value : v_.temp;
         const size_t end = NumberEnd(value);
         const std::wstring sign = end ? value.substr(end) : std::wstring();
-        const float unitAlpha = !glides_ ? alpha : which == c_.mode ? c_.unit->Comes() : c_.unit->Goes(), start = left_ - S(2);
-        const float unit = which == c_.mode ? c_.unit->At() : c_.unit->Before();
+        const bool unitStays = which == c_.mode && !c_.leaves;
+        const float unitAlpha = !glides_ ? alpha : unitStays ? c_.unit->Comes() : c_.unit->Goes(), start = left_ - S(2);
+        const float unit = unitStays ? c_.unit->At() : c_.unit->Before();
         const auto figure = [&](const std::wstring& text, float at, float a) {
             Text(ui_, text, kFigurePx, kBold, D2D1::RectF(at, top_ + S(6), right_, top_ + S(80)), White(a), DWRITE_TEXT_ALIGNMENT_LEADING,
                  DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);   // digits of one width, so it doesn't wobble as it counts
@@ -317,6 +322,7 @@ class CardPainter {
         const HourFigure& from = c_.hoursFrom[i];
         HourFigure& now = c_.hoursNow[i];
         Animated& end = (*c_.hourEnds)[i];
+        const bool changes = changing_ || (c_.recounts && from.digits != digits);
         const auto draw = [&](const std::wstring& text, float x, float seen, bool before) {
             if (text.empty() || seen <= 0.003f) return;
             Text(ui_, text, 13, kBold, D2D1::RectF(before ? column.left - S(10) : x, rowTop_ + S(16), before ? x : column.right + S(10), rowTop_ + S(33)), White(seen),
@@ -324,7 +330,7 @@ class CardPainter {
         };
         const float goes = changing_ ? Handover{}.Leaving(c_.mix) : 0.0f;   // of what there was to see of it, which `from` knows
         const float goal = WidthOf(ui_, figure, 13, kBold) * 0.5f - WidthOf(ui_, sign, 13, kBold);
-        const std::wstring counted = changing_ && !ReduceMotion() ? Counted(from.digits, digits, moved_) : std::wstring();
+        const std::wstring counted = changes && !ReduceMotion() ? Counted(from.digits, digits, Change::MovedAt(c_.countMix)) : std::wstring();
         if (counted.empty()) {
             if (!from.digits.empty() && goes > 0.0f) {   // before `end` goes to the next one's place
                 const float split = column.middle + end;
@@ -440,10 +446,11 @@ class CardPainter {
     const float left_, right_, middle_, top_, rowTop_;   // rowTop_: the hours'. Their last line ends kEdge above the bottom
     const std::span<const HourView> hours_;
     const bool changing_;                                // from one mode to another
+    const bool counting_;                                // that, or from one unit to the other
     const float moved_;                                  // sets off at once and eases into place
     const float leaving_, arriving_, unitLeaving_, unitArriving_;
     float switchWidth_ = 0.0f;                           // design px
-    bool valueCounts_ = false, glides_ = false;          // the large number
+    bool numberChanges_ = false, valueCounts_ = false, glides_ = false;   // the large number
 };
 
 void DrawCard(Ui& ui, D2D1_RECT_F rect, const Card& card, Chrome& chrome) {

@@ -1869,6 +1869,7 @@ struct Transition {
     IslandKind kind = IslandKind::Idle;
     bool closed = false;
     int frames = 70;
+    bool counts = false;  // its numbers go step by step, and only where it ends is looked at
     bool tool = false;    // with the timer or stopwatch beside it
 };
 std::vector<float> Play(const Transition& t, Picture& last) {
@@ -1917,7 +1918,7 @@ void MovesEvenly(const Transition& t, const std::function<void()>& reset) {
     const float all = std::ranges::fold_left(c, 0.0f, std::plus());
     for (size_t i = 1; i + 1 < c.size(); ++i) {
         const float beside = std::max(c[i - 1], c[i + 1]);
-        if (c[i] <= 0.08f * all || c[i] < 3.0f * beside) continue;
+        if (t.counts || c[i] <= 0.08f * all || c[i] < 3.0f * beside) continue;
         ++g_failures;
         std::printf("  FAILED %s: picture %zu changes by %.0f, those beside it by %.0f, all by %.0f\n", t.name, i, c[i], beside, all);
     }
@@ -2247,6 +2248,26 @@ void TheMusicKeepsUp() {
         Media::g_ui.lyricsOpen = false;
     });
 }
+// With music, the island at rest isn't cut to its shape, so nothing on it may stick out while it changes.
+void TheOutlineStays(const char* name, const std::function<void()>& act) {
+    const auto step = [] {
+        const Activity open = Open(IslandKind::Media);
+        g_now += 1.0 / 60.0;
+        g_renderer->Render(g_state, g_shown, open, std::nullopt, 0.0f, open.width, open.height, false, false, g_now);
+        return Capture();
+    };
+    for (int i = 0; i < 90; ++i) step();
+    const Picture rest = step();
+    act();
+    size_t most = 0;
+    for (int i = 0; i < 40; ++i) {
+        const Picture now = step();
+        size_t out = now.bgra.size() == rest.bgra.size() ? 0 : now.bgra.size();
+        for (size_t k = 3; k < std::min(now.bgra.size(), rest.bgra.size()); k += 4) out += std::abs(int(now.bgra[k]) - int(rest.bgra[k])) > 2;
+        most = std::max(most, out);
+    }
+    if (most) ++g_failures, std::printf("  FAILED %s: %zu pixels of its outline change\n", name, most);
+}
 void TheWeatherKeepsUp() {
     WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
         AddForecast();
@@ -2264,6 +2285,18 @@ void TheWeatherKeepsUp() {
         MovesEvenly({"weather_shown_page_goes", {{3, pages({0, 1})}}}, page(every, 4));
         MovesEvenly({"weather_one_page", {{3, pages({0})}}}, page(every));
         MovesEvenly({"weather_one_page_and_back", {{3, pages({0})}, {8, pages({0, 1})}}}, page(every));
+        const auto units = [](bool imperial) { return [imperial] { g_shown.weatherFahrenheit = imperial; }; };
+        for (const auto& [name, mode] : {std::pair{"rain_other_units", 1}, {"wind_other_units", 2}, {"humidity_other_units", 4}, {"visibility_other_units", 5}, {"pressure_other_units", 6}}) {
+            MovesEvenly({.name = name, .acts = {{3, units(true)}}, .counts = true}, page(every, mode));
+        }
+        MovesEvenly({.name = "wind_other_units_and_back", .acts = {{3, units(true)}, {10, units(false)}}, .counts = true}, page(every, 2));
+        MovesEvenly({.name = "pressure_other_units_and_on", .acts = {{3, units(true)}, {10, [] { Weather::mode = 2; }}}, .counts = true}, page(every, 6));
+        const auto feels = [](bool on) { return [on] { g_shown.weatherFeelsLike = on; }; };
+        MovesEvenly({.name = "weather_feels_like", .acts = {{3, feels(true)}}, .counts = true}, page(every));
+        MovesEvenly({.name = "weather_feels_like_and_back", .acts = {{3, feels(true)}, {8, feels(false)}}, .counts = true}, page(every));
+        page(every)();
+        TheOutlineStays("weather_outline_feels_like", feels(true));
+        TheOutlineStays("weather_outline_units", units(true));
         base();
         MovesEvenly({"weather_two_pages", {{3, pages({0, 1})}}}, page({0}));
         Weather::mode = 0;

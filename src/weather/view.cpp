@@ -205,14 +205,19 @@ class View {
         return v;
     }
 
-    // On the way from one unit to the other, both cards show the same temperatures.
-    static void CountTemperatures(Card& from, Card& to, float t) {
-        const auto count = [t](std::wstring& a, std::wstring& b) {
-            if (const std::wstring now = CountedWithin(a, b, t); !now.empty()) a = b = now;
-        };
-        count(from.temp, to.temp), count(from.highLow, to.highLow);
-        for (size_t i = 0; i < to.details.size(); ++i) if (to.details[i].note.contains(L'\u00B0')) count(from.details[i].note, to.details[i].note);
-        for (size_t i = 0; i < std::min(from.hours.size(), to.hours.size()); ++i) count(from.hours[i].temp, to.hours[i].temp);
+    // On the way from one unit or kind of temperature to the other, both cards show the same numbers. The large ones and
+    // those in the strip count by themselves, as from page to page.
+    static void ShareNumbers(Card& from, Card& to, float t) {
+        CountNumbers(from.temp, to.temp, t), CountNumbers(from.highLow, to.highLow, t);
+        for (size_t i = 0; i < to.details.size(); ++i) {
+            CountNumbers(from.details[i].note, to.details[i].note, t);
+            from.details[i].value = to.details[i].value;
+        }
+        from.imperial = to.imperial;
+        for (size_t i = 0; i < std::min(from.hours.size(), to.hours.size()); ++i) {
+            CountNumbers(from.hours[i].temp, to.hours[i].temp, t), CountNumbers(from.hours[i].amount, to.hours[i].amount, t);
+            from.hours[i].readings = to.hours[i].readings;
+        }
     }
 
     Presence wxSeen_;
@@ -234,7 +239,17 @@ class View {
     Card wxCard_, wxCardFrom_;   // as drawn last, and before the newest reading came
     std::tuple<bool, bool, double, bool, bool, std::wstring> wxReading_;
     double wxReadAt_ = -10.0;
-    bool wxCounts_ = false;      // it is the same reading, in the other unit
+    bool wxCounts_ = false;      // it is the same reading, in the other unit or as it feels
+    bool wxRecounts_ = false;    // the numbers last changed with the unit, and not with the page
+    double wxCountAt_ = -10.0;
+
+    // The numbers go on from what they are now. `unit`: the one after the large number changes.
+    void CountFrom(double now, bool unit) {
+        wxCountAt_ = now;
+        wxFigureFrom_ = wxFigure_;
+        wxHoursFrom_ = wxHours_;
+        if (unit) wxUnit_.Changes(), wxDecimals_.Changes();
+    }
 
     void Draw(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now, float scale) {
         const double age = now - state.weather->lastUpdated;
@@ -246,10 +261,15 @@ class View {
 
         // The capsule springs to the chosen segment, the numbers count, the other texts crossfade, and the graph bends.
         const bool here = wxSeen_.Here();
-        // A new reading while it is on screen fades in over the old one. In the other unit, its temperatures count there.
+        // A new reading while it is on screen fades in over the old one. In the other unit, or as it feels, its numbers count there.
         const std::tuple reading{hasWeather, state.weather->requestFailed && !hasWeather, state.weather->lastUpdated, settings.weatherFahrenheit, settings.weatherFeelsLike, view.age};
         if (const auto before = std::exchange(wxReading_, reading); before != reading) {
-            wxCounts_ = std::get<2>(before) == std::get<2>(reading) && std::get<3>(before) != std::get<3>(reading);
+            const bool otherUnit = settings.weatherFahrenheit != std::get<3>(before);
+            wxCounts_ = !ReduceMotion() && state.weather->lastUpdated == std::get<2>(before) && (otherUnit || settings.weatherFeelsLike != std::get<4>(before));
+            if (here && wxCounts_ && otherUnit) {
+                wxRecounts_ = true;
+                CountFrom(now, wxMode_ > 0 && wxFigure_ != view.details[static_cast<size_t>(wxMode_) - 1].value);
+            }
             wxCardFrom_ = std::move(wxCard_);
             wxReadAt_ = here ? now : -10.0;
         }
@@ -262,9 +282,8 @@ class View {
             wxPrev_ = here ? wxTurn_.before : chosen;
             wxMode_ = chosen;
             wxSwapAt_ = now;
-            wxFigureFrom_ = wxFigure_;
-            wxHoursFrom_ = wxHours_;
-            if (here) wxUnit_.Changes(), wxDecimals_.Changes();
+            wxRecounts_ = false;
+            CountFrom(now, here);
             wxGraphFrom_ = wxGraph_;   // it bends on from here, also when the last change was still under way
         }
         Chrome chrome;
@@ -283,8 +302,10 @@ class View {
         chrome.hourTimes = &wxHourTimes_;
         chrome.eventAt = &wxEventAt_;
         chrome.mix = std::clamp(MotionSince(wxSwapAt_, now) / Change::kSec, 0.0f, 1.0f);
+        chrome.countMix = std::clamp(MotionSince(wxCountAt_, now) / Change::kSec, 0.0f, 1.0f);
+        chrome.recounts = wxRecounts_ && wxMode_ > 0 && chrome.countMix < 1.0f;
         chrome.graphFrom = Further(wxGraphFrom_, wxGraphBefore_, Change::Onward(chrome.mix, wxFrame_));
-        if (chrome.mix < 1.0f) KeepAnimating();
+        if (std::min(chrome.mix, chrome.countMix) < 1.0f) KeepAnimating();
         const int hovered = g_store.pointer.Hovered(HitKind::WeatherSegment);
         const int pressed = g_store.pointer.Pressed(HitKind::WeatherSegment);
         for (int i = 0; i < kModes; ++i) {
@@ -306,12 +327,13 @@ class View {
             EventSpot eventAt = wxEventAt_;
             old.unit = &unit, old.decimals = &decimals, old.hourEnds = &hourEnds, old.hourBars = &hourBars, old.eventAt = &eventAt;
             Card from = wxCardFrom_;
-            if (wxCounts_ && !ReduceMotion()) CountTemperatures(from, view, SpringCurve(MotionSince(wxReadAt_, now), Change::kSpring));
+            old.leaves = wxRecounts_ && wxMode_ > 0;
+            if (wxCounts_) ShareNumbers(from, view, SpringCurve(MotionSince(wxReadAt_, now), Change::kSpring));
+            const RenderCore::Fade fade(core_, 1.0f - read);
             draw(from, old, 1.0f - read);
         }
         {
-            const RenderCore::Fade fade(core_, read);
-            if (read < 1.0f) core_.FillRound(rect, 0.0f, SystemColor::kBackground);   // so what stays the same doesn't flicker
+            const RenderCore::FadeOver fade(core_, read);
             draw(view, chrome, read);
         }
         wxCard_ = std::move(view);
