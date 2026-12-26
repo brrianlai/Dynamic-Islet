@@ -97,6 +97,28 @@ void ALongTitleScrollsGently() {
     CHECK(frames > 20 && frames < 2 * (s_hz < 120 ? s_hz : 90) + 10);
     Pin(false);
 }
+// A line of the lyrics that is too long for the closed island slides along it, which is gentle motion too.
+void ALongLyricLineSlidesGently() {
+    Media::Polled poll;
+    poll.media.available = poll.media.playing.reported = poll.hasTimeline = true;
+    poll.media.title = L"A Song", poll.media.artist = L"Someone", poll.media.endTicks = 2000000000;
+    poll.tick = poll.media.lastUpdatedTicks = poll.stamp = GetTickCount64();
+    PostEvent(std::move(poll));
+    Lyrics::LyricsLine line;
+    line.timeMs = 0, line.endMs = 30000;
+    line.text = L"a line of the lyrics that is far too long for the closed island to hold all at once";
+    Lyrics::State lyrics;
+    lyrics.hasData = lyrics.synced = true;
+    lyrics.matchedTitle = L"A Song", lyrics.matchedArtist = L"Someone";
+    lyrics.lines = Lyrics::LyricsLines({line});
+    PostEvent(Lyrics::LyricsChanged{lyrics});
+    Sleep(9000);   // the title has had its time, and the line is on its way
+    static int s_hz;
+    OnWindow([] { s_hz = GetMonitorRefreshRate(GetAnchorMonitor()); });
+    const int frames = Frames(2.0);
+    CHECK(frames > 20 && frames < 2 * (s_hz < 120 ? s_hz : 90) + 10);
+    PlaySong(L"A Song", false);
+}
 void TheClockComesToAPausedSong() {
     PlaySong(L"A Song", false);
     CHECK(Settles());
@@ -1639,7 +1661,7 @@ int main() {
     constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
                                     HiddenItSleepsAndATimerStillRings, [] { ShowLyricsKeepsItOpenForAWhile(true); }, TwoQuickChangesAreTwoFrames,
                                     WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick,
-                                    ALongTitleScrollsGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
+                                    ALongTitleScrollsGently, ALongLyricLineSlidesGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
                                     AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
                                     WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,
                                     [] { EveryPositionOnScreen(1); }, [] { EveryPositionOnScreen(2); }, [] { EveryPositionOnScreen(3); }, PositionsAcrossScreens, AnOffsetGlides, APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, PositionsChangeWhateverItShows,

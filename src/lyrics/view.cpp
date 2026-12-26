@@ -469,8 +469,8 @@ class View {
         if (!collapsedLyricCur_.layout) return;
 
         const float since = MotionSince(collapsedLyricAnimStart_, now);
-        const PillChange change = since >= 1.1f ? PillChange{} : PillChangeAt(std::max(since, 0.0f));
-        if (since < 1.1f) KeepAnimating();
+        const PillChange change = since >= kChangeSec ? PillChange{} : PillChangeAt(std::max(since, 0.0f));
+        if (since < kChangeSec) KeepAnimating();
         alpha *= collapsedLyricPlayMix_.To(state.media->playing.Shown() ? 1.0f : 0.5f, Springs::kMark);   // paused it stays put, muted
 
         core_.target_->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -485,6 +485,7 @@ class View {
 
     static constexpr int kTitleLine = -3;   // in place of a line of the lyrics. -1 is before the first one
     static constexpr float kRise = 12.0f;
+    static constexpr float kChangeSec = 0.6f;   // by then the new line is in its place and the old one is gone
     // Lays out what is shown when that changes.
     void ChangePillLine(const AppState& state, int line, IDWriteTextFormat* format, double now) {
         const bool here = collapsedLyricSeen_.Here(), title = line == kTitleLine;
@@ -536,7 +537,7 @@ class View {
             core_.titles_.KeepScrolling(core_.titles_.titleScroll_.startedAt, now);
         } else if (over > 0.0f && index >= 0) {
             // On a spring, which evens out the letters' steps and any correction of the position.
-            scrolled = std::clamp(collapsedLyricPan_.To(CollapsedPan(state, index, posMs, room, over, wipe), 0.6f), 0.0f, over);
+            scrolled = std::clamp(collapsedLyricPan_.Drift(CollapsedPan(state, index, posMs, room, over, wipe), 0.6f), 0.0f, over);
             x = area.left - scrolled;
         }
         line.x = x;

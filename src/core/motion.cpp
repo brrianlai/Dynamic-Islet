@@ -135,18 +135,20 @@ struct Animated : SpringFloat {
     bool Moving() const { return velocity != 0.0f || value != goal; }
 
     // A spring that may overshoot (damping below 1) moves something; at 1 it is a fade or a level, unless it says Travel().
-    float To(float target, float response, float damping = 1.0f, float settle = 0.002f) {
+    float To(float target, float response, float damping = 1.0f, float settle = 0.002f, void (*ask)() = KeepAnimating) {
         if (seen.frame == g_frame.number) return value;   // moved already; a control may be drawn twice in a frame
         goal = target;
         if ((!seen.Here(away) && away < kForever) || (damping < 1.0f && ReduceMotion())) {
             value = target;
             velocity = 0.0f;
         } else if (Step(target, g_frame.dt, response, damping, settle)) {
-            KeepAnimating();
+            ask();
         }
         return value;
     }
     float To(float target, Spring s, float settle = 0.002f) { return To(target, s.response, s.damping, settle); }
+    // For a long, slow way, such as a line of text sliding along: it asks for no more than gentle motion does.
+    float Drift(float target, float response) { return To(target, response, 1.0f, 0.002f, KeepAnimatingGently); }
     // The same for what goes from one place to another: with less motion it is simply there, also on a spring without a bounce.
     float Travel(float target, Spring s, float settle = 0.002f) {
         if (ReduceMotion() && seen.frame != g_frame.number) *this = target;

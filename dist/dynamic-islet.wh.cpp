@@ -4035,18 +4035,20 @@ struct Animated : SpringFloat {
 	bool Moving() const { return velocity != 0.0f || value != goal; }
 
 	// A spring that may overshoot (damping below 1) moves something; at 1 it is a fade or a level, unless it says Travel().
-	float To(float target, float response, float damping = 1.0f, float settle = 0.002f) {
+	float To(float target, float response, float damping = 1.0f, float settle = 0.002f, void (*ask)() = KeepAnimating) {
 		if (seen.frame == g_frame.number) return value;   // moved already; a control may be drawn twice in a frame
 		goal = target;
 		if ((!seen.Here(away) && away < kForever) || (damping < 1.0f && ReduceMotion())) {
 			value = target;
 			velocity = 0.0f;
 		} else if (Step(target, g_frame.dt, response, damping, settle)) {
-			KeepAnimating();
+			ask();
 		}
 		return value;
 	}
 	float To(float target, Spring s, float settle = 0.002f) { return To(target, s.response, s.damping, settle); }
+	// For a long, slow way, such as a line of text sliding along: it asks for no more than gentle motion does.
+	float Drift(float target, float response) { return To(target, response, 1.0f, 0.002f, KeepAnimatingGently); }
 	// The same for what goes from one place to another: with less motion it is simply there, also on a spring without a bounce.
 	float Travel(float target, Spring s, float settle = 0.002f) {
 		if (ReduceMotion() && seen.frame != g_frame.number) *this = target;
@@ -12563,13 +12565,15 @@ class GpuSurface {
 	// and the composition device the menus draw with. The swap chain comes later,
 	// once the stage size is known.
 	bool CreateGpuDevice() {
-		const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-		HRESULT hr = D3D11CreateDevice(nullptr, driver, nullptr, flags, nullptr, 0,
-									   D3D11_SDK_VERSION, &d3dDevice_, nullptr, nullptr);
-		if (FAILED(hr)) {
-			hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION,
-								   &d3dDevice_, nullptr, nullptr);
-		}
+		const auto create = [this](D3D_DRIVER_TYPE type) {
+			UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+			// A frame here is so little work that handing it to the driver's own threads costs more than doing it.
+			// WARP draws with the CPU, and does need its threads.
+			if (type == D3D_DRIVER_TYPE_HARDWARE) flags |= D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+			return D3D11CreateDevice(nullptr, type, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &d3dDevice_, nullptr, nullptr);
+		};
+		HRESULT hr = create(driver);
+		if (FAILED(hr)) hr = create(D3D_DRIVER_TYPE_WARP);
 		if (FAILED(hr) || FAILED(d3dDevice_.As(&dxgiDevice_))) return false;
 		ComPtr<IDXGIDevice1> dxgiDevice1;
 		if (SUCCEEDED(dxgiDevice_.As(&dxgiDevice1))) dxgiDevice1->SetMaximumFrameLatency(1);
@@ -15957,8 +15961,8 @@ class View {
 		if (!collapsedLyricCur_.layout) return;
 
 		const float since = MotionSince(collapsedLyricAnimStart_, now);
-		const PillChange change = since >= 1.1f ? PillChange{} : PillChangeAt(std::max(since, 0.0f));
-		if (since < 1.1f) KeepAnimating();
+		const PillChange change = since >= kChangeSec ? PillChange{} : PillChangeAt(std::max(since, 0.0f));
+		if (since < kChangeSec) KeepAnimating();
 		alpha *= collapsedLyricPlayMix_.To(state.media->playing.Shown() ? 1.0f : 0.5f, Springs::kMark);   // paused it stays put, muted
 
 		core_.target_->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
@@ -15973,6 +15977,7 @@ class View {
 
 	static constexpr int kTitleLine = -3;   // in place of a line of the lyrics. -1 is before the first one
 	static constexpr float kRise = 12.0f;
+	static constexpr float kChangeSec = 0.6f;   // by then the new line is in its place and the old one is gone
 	// Lays out what is shown when that changes.
 	void ChangePillLine(const AppState& state, int line, IDWriteTextFormat* format, double now) {
 		const bool here = collapsedLyricSeen_.Here(), title = line == kTitleLine;
@@ -16024,7 +16029,7 @@ class View {
 			core_.titles_.KeepScrolling(core_.titles_.titleScroll_.startedAt, now);
 		} else if (over > 0.0f && index >= 0) {
 			// On a spring, which evens out the letters' steps and any correction of the position.
-			scrolled = std::clamp(collapsedLyricPan_.To(CollapsedPan(state, index, posMs, room, over, wipe), 0.6f), 0.0f, over);
+			scrolled = std::clamp(collapsedLyricPan_.Drift(CollapsedPan(state, index, posMs, room, over, wipe), 0.6f), 0.0f, over);
 			x = area.left - scrolled;
 		}
 		line.x = x;

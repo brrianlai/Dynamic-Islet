@@ -1,6 +1,6 @@
 # Dynamic Islet
 
-Dynamic Islet is a [Windhawk](https://windhawk.net) mod that adds a small island to the top or bottom of your Windows screen, with music, lyrics, weather, reminders, timers, and alerts.
+Dynamic Islet is a [Windhawk](https://windhawk.net) mod that adds a small island to the edge of your Windows screen, with music, lyrics, weather, reminders, timers, and alerts.
 
 ![A message, a song with its lyrics, and the weather](docs/images/island.webp)
 

@@ -10,13 +10,15 @@ class GpuSurface {
     // and the composition device the menus draw with. The swap chain comes later,
     // once the stage size is known.
     bool CreateGpuDevice() {
-        const UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-        HRESULT hr = D3D11CreateDevice(nullptr, driver, nullptr, flags, nullptr, 0,
-                                       D3D11_SDK_VERSION, &d3dDevice_, nullptr, nullptr);
-        if (FAILED(hr)) {
-            hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION,
-                                   &d3dDevice_, nullptr, nullptr);
-        }
+        const auto create = [this](D3D_DRIVER_TYPE type) {
+            UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+            // A frame here is so little work that handing it to the driver's own threads costs more than doing it.
+            // WARP draws with the CPU, and does need its threads.
+            if (type == D3D_DRIVER_TYPE_HARDWARE) flags |= D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+            return D3D11CreateDevice(nullptr, type, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &d3dDevice_, nullptr, nullptr);
+        };
+        HRESULT hr = create(driver);
+        if (FAILED(hr)) hr = create(D3D_DRIVER_TYPE_WARP);
         if (FAILED(hr) || FAILED(d3dDevice_.As(&dxgiDevice_))) return false;
         ComPtr<IDXGIDevice1> dxgiDevice1;
         if (SUCCEEDED(dxgiDevice_.As(&dxgiDevice1))) dxgiDevice1->SetMaximumFrameLatency(1);
