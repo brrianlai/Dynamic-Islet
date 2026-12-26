@@ -2134,6 +2134,56 @@ void TheMusicMovesEvenly() {
     Media::g_ui.lyricsOpen = false;
 }
 
+// Settings, and what they rewrite, changed while it is in sight. Each has to end where it does without motion, also when
+// it is taken back halfway.
+void PublishShown() { g_publishedSettings = std::make_shared<Settings>(g_shown); }
+void WhileSettingsChange(const std::function<void(const Settings& kept, const std::function<void()>& base)>& moves) {
+    if (g_write || g_readmes) return;
+    g_now = 1997.0;
+    g_fixedHour = 15;
+    const Settings kept = g_shown;
+    moves(kept, [&] {
+        g_shown = kept;
+        g_shown.clockFollowSystem = g_shown.use24HourClock = g_shown.weatherFeelsLike = g_shown.weatherFahrenheit = false;
+        g_shown.karaokeLyrics = true;
+        g_store.pointer.hovered = Spot{};
+        PublishShown();
+    });
+    g_shown = kept;
+    PublishShown();
+}
+// Gaps and soft ends are cut out and not painted black. On white, that would show.
+void NothingIsPaintedBlack() {
+    const auto look = [](const char* name, const std::function<void()>& draw) {
+        g_renderer->BeginFrameResources();
+        g_renderer->target_->BeginDraw();
+        g_renderer->target_->Clear(IslandUI::White(1.0f));
+        draw();
+        g_renderer->target_->EndDraw();
+        const Picture drawn = CaptureWindow();
+        size_t dark = 0;
+        for (size_t k = 0; k < drawn.bgra.size(); k += 4) dark += std::max({drawn.bgra[k], drawn.bgra[k + 1], drawn.bgra[k + 2]}) < 200;
+        if (dark) ++g_failures, std::printf("  FAILED %s paints black: %zu\n", name, dark);
+    };
+    const D2D1_RECT_F pill = D2D1::RectF(20.0f, 20.0f, 300.0f, 78.0f);
+    look("the bolt", [] { g_renderer->glyphs_.DrawBattery({60.0f, 60.0f}, 48.0f, 0.8f, true, IslandUI::White(1.0f)); });
+    AppState state;
+    state.alerts.Edit().notification.count = 3;
+    look("the count of notifications", [&] { g_renderer->alerts_.DrawNotification(state, pill); });
+    state.mediaSources.Edit() = {{.aumid = L"a", .badge = L"A", .playing = true}, {.aumid = L"b", .badge = L"B", .playing = true}};
+    look("the dot of an app that plays", [&] { g_renderer->media_.DrawSourceDock(state, 20.0f, 60.0f, false); });
+    look("the line of the timer", [] { g_renderer->tools_.timer_.DrawDial(g_renderer->IslandUiFor(g_shown, 1.0f), 10.0f, 1.0f, false); });
+    ScrollList list{.target = 50.0f, .at = 50.0f};
+    look("a list that scrolls", [&] { const ListView view(*g_renderer, list, pill, 200.0f); });
+    look("a long title", [&] { const ScrollingText::SoftLine line(g_renderer->titles_, pill, 1.0f, 1.0f); });
+}
+void TheSystemKeepsUp() {
+    WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
+        base();
+        Shot(nullptr, Open(), std::nullopt, 1);   // so there is something to draw with
+        NothingIsPaintedBlack();
+    });
+}
 int main() {
     g_write = wcsstr(GetCommandLineW(), L"--write") != nullptr;
     g_readmes = wcsstr(GetCommandLineW(), L"--readmes") != nullptr;
@@ -2171,7 +2221,7 @@ int main() {
     SomethingToShow();
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
     struct Part { void (*draw)(); const wchar_t* film = nullptr; };
-    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheReadmes},
+    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheSystemKeepsUp}, {TheReadmes},
                                {FilmTheTabs, L"tabs"}, {FilmMedia, L"media"}, {FilmTheClosedMusic, L"closed-music"}, {FilmTheIdleIsland, L"idle"}, {FilmAlerts, L"alerts"},
                                {FilmTheWeather, L"weather-pages"}, {FilmTheSystem, L"system-pages"}, {FilmTheIsland, L"island"}, {FilmTheToggles, L"quick-toggles"},
                                {FilmTheKeys, L"keyboard"}, {FilmControlCenter, L"control-center"}, {FilmTimer, L"timer"},

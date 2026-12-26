@@ -88,28 +88,12 @@ class ScrollingText {
         Presence seen;
     } titleScroll_;
 
-    // 0..1 strength each side.
     static constexpr float kMarqueeEdge = 14.0f;
-    void DrawMarqueeEdges(D2D1_RECT_F rect, float top, float bottom, float left, float right, float fw = kMarqueeEdge) {
-        const D2D1_GRADIENT_STOP stops[2] = {{0.0f, IslandUI::Black(1.0f)},
-                                             {1.0f, IslandUI::Black(0.0f)}};
-        if (right > 0.01f) {
-            if (ID2D1LinearGradientBrush* g = canvas_.UseLinearGradient(marqueeEdgeGrad_, stops, 2,
-                    D2D1::Point2F(rect.right, rect.top), D2D1::Point2F(rect.right - fw, rect.top))) {
-                g->SetOpacity(right);
-                canvas_.target_->FillRectangle(D2D1::RectF(rect.right - fw, top, rect.right, bottom), g);
-                g->SetOpacity(1.0f);
-            }
-        }
-        if (left > 0.01f) {
-            if (ID2D1LinearGradientBrush* g = canvas_.UseLinearGradient(marqueeEdgeGrad_, stops, 2,
-                    D2D1::Point2F(rect.left, rect.top), D2D1::Point2F(rect.left + fw, rect.top))) {
-                g->SetOpacity(left);
-                canvas_.target_->FillRectangle(D2D1::RectF(rect.left, top, rect.left + fw, bottom), g);
-                g->SetOpacity(1.0f);
-            }
-        }
-    }
+    // For a line that is cut off at its ends, 0..1 each.
+    struct SoftLine : Canvas::SoftEnds {
+        SoftLine(ScrollingText& titles, const D2D1_RECT_F& area, float left, float right, float edge = kMarqueeEdge)
+            : SoftEnds(titles.canvas_, titles.marqueeEdgeGrad_, area, Along::X, left, right, edge) {}
+    };
 
     // Its own: scrolls at `speed`. Title: in step with the other places that show the title (TitleTrips).
     // Frozen: stays where it was last drawn, for a title that is leaving.
@@ -143,39 +127,37 @@ class ScrollingText {
         const auto draw = [&](float x) {
             TextCache::DrawLayout(canvas_.target_.Get(), D2D1::Point2F(rect.left + x, rect.top), cache.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
         };
-        canvas_.target_->PushAxisAlignedClip(D2D1::RectF(rect.left, rect.top - 10.0f, rect.right, rect.bottom + 10.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        const D2D1_RECT_F area = D2D1::RectF(rect.left, rect.top - 10.0f, rect.right, rect.bottom + 10.0f);
         cache.scrolls = look.scrolls;
         if (look.scrolls <= 0.0f) {
+            const SoftLine line(*this, area, 0.0f, 0.0f);
             draw(0.0f);
             cache.startedAt = -1.0;
             cache.offset = 0.0f;
             cache.forward = false;
-        } else {
-            const float cycle = width + kMarqueeGap * look.px;
-            if (cache.startedAt < 0.0) cache.startedAt = now;
-            if (look.mode != Marquee::Frozen) {
-                const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
-                cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
-                const float at = (trips - std::floor(trips)) * cycle;
-                // Where all of it shows, it goes to its nearest start: its own or the one that comes round.
-                if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
-                else if (at < cycle * 0.5f) cache.forward = false;
-                cache.offset = cache.forward ? cycle - (cycle - at) * look.scrolls : at * look.scrolls;
-            }
-            const float x = -cache.offset;
-            draw(x);
-            const float second = cache.forward ? 1.0f : look.scrolls;
-            brush->SetOpacity(second);
-            draw(x + cycle);
-            brush->SetOpacity(1.0f);
-            // The right edge fades, and the left one once the text is moving. Only on this line: another one is close by.
-            const float edge = kMarqueeEdge * look.px, end = x + width + (cache.forward ? cycle : 0.0f);
-            const float cutLeft = std::clamp(std::min(cache.offset, width - cache.offset) / (10.0f * look.px), 0.0f, 1.0f);
-            const float cutRight = std::clamp((end - (rect.right - rect.left)) / edge, 0.0f, 1.0f);
-            DrawMarqueeEdges(rect, rect.top, rect.bottom, std::max(cache.moved * look.scrolls, cutLeft), std::max(look.scrolls, cutRight), edge);
-            if (look.mode != Marquee::Frozen) KeepScrolling(look.mode == Marquee::Title ? titleScroll_.startedAt : cache.startedAt, now);
+            return;
         }
-        canvas_.target_->PopAxisAlignedClip();
+        const float cycle = width + kMarqueeGap * look.px;
+        if (cache.startedAt < 0.0) cache.startedAt = now;
+        if (look.mode != Marquee::Frozen) {
+            const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
+            cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
+            const float at = (trips - std::floor(trips)) * cycle;
+            // Where all of it shows, it goes to its nearest start: its own or the one that comes round.
+            if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
+            else if (at < cycle * 0.5f) cache.forward = false;
+            cache.offset = cache.forward ? cycle - (cycle - at) * look.scrolls : at * look.scrolls;
+        }
+        // The right edge fades, and the left one once the text is moving.
+        const float edge = kMarqueeEdge * look.px, end = width - cache.offset + (cache.forward ? cycle : 0.0f);
+        const float cutLeft = std::clamp(std::min(cache.offset, width - cache.offset) / (10.0f * look.px), 0.0f, 1.0f);
+        const float cutRight = std::clamp((end - (rect.right - rect.left)) / edge, 0.0f, 1.0f);
+        const SoftLine line(*this, area, std::max(cache.moved * look.scrolls, cutLeft), std::max(look.scrolls, cutRight), edge);
+        draw(-cache.offset);
+        brush->SetOpacity(cache.forward ? 1.0f : look.scrolls);
+        draw(cycle - cache.offset);
+        brush->SetOpacity(1.0f);
+        if (look.mode != Marquee::Frozen) KeepScrolling(look.mode == Marquee::Title ? titleScroll_.startedAt : cache.startedAt, now);
     }
 
     SongSwap songSwap_;

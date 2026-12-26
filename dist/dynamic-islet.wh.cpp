@@ -12849,6 +12849,65 @@ class Canvas : public GpuSurface, public Fonts {
 		return slot.brush.Get();
 	}
 
+	// While it is alive, nothing is drawn in `hole`, so what is behind shows through it. A gap is cut out like this and not
+	// painted black, as what is behind it may be something else, or be fading. `at` moves or turns the hole.
+	class CutOut {
+	   public:
+		CutOut(Canvas& canvas, const D2D1_RECT_F& hole, float radius, const D2D1_MATRIX_3X2_F& at = D2D1::IdentityMatrix()) {
+			constexpr float kFar = 4096.0f;
+			ComPtr<ID2D1RectangleGeometry> all;
+			ComPtr<ID2D1RoundedRectangleGeometry> inside;
+			ComPtr<ID2D1GeometryGroup> around;
+			ID2D1Factory* factory = canvas.d2dFactory_.Get();
+			if (!factory || hole.right <= hole.left || hole.bottom <= hole.top ||
+				FAILED(factory->CreateRectangleGeometry(D2D1::RectF(-kFar, -kFar, kFar, kFar), &all)) ||
+				FAILED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(hole, radius, radius), &inside))) return;
+			ID2D1Geometry* both[] = {all.Get(), inside.Get()};
+			if (FAILED(factory->CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, both, 2, &around))) return;
+			ID2D1Layer* layer = canvas.AcquireLayer();
+			if (!layer) return;
+			target_ = canvas.target_.Get();
+			target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), around.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, at), layer);
+		}
+		~CutOut() {
+			if (target_) target_->PopLayer();
+		}
+		CutOut(const CutOut&) = delete;
+		CutOut& operator=(const CutOut&) = delete;
+
+	   private:
+		ID2D1RenderTarget* target_ = nullptr;
+	};
+
+	// While it is alive, what is drawn is cut to `area`, and fades out toward its two ends: left and right, or top and
+	// bottom. `before` and `after`, 0..1: how much, as there is only more to see behind an end now and then.
+	class SoftEnds {
+	   public:
+		enum class Along { X, Y };
+		SoftEnds(Canvas& canvas, LinearGradientSlot& slot, const D2D1_RECT_F& area, Along along, float before, float after, float length)
+			: target_(canvas.target_.Get()) {
+			target_->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+			if (std::max(before, after) <= 0.01f) return;
+			const bool x = along == Along::X;
+			const float share = std::min(length / std::max(x ? area.right - area.left : area.bottom - area.top, 1.0f), 0.5f);
+			const D2D1_GRADIENT_STOP stops[] = {{0.0f, IslandUI::White(1.0f - before)}, {share, IslandUI::White(1.0f)},
+												{1.0f - share, IslandUI::White(1.0f)}, {1.0f, IslandUI::White(1.0f - after)}};
+			ID2D1Brush* mask = canvas.UseLinearGradient(slot, stops, 4, {area.left, area.top}, x ? D2D1::Point2F(area.right, area.top) : D2D1::Point2F(area.left, area.bottom));
+			layer_ = mask ? canvas.AcquireLayer() : nullptr;
+			if (layer_) target_->PushLayer(D2D1::LayerParameters(area, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1.0f, mask), layer_);
+		}
+		~SoftEnds() {
+			if (layer_) target_->PopLayer();
+			target_->PopAxisAlignedClip();
+		}
+		SoftEnds(const SoftEnds&) = delete;
+		SoftEnds& operator=(const SoftEnds&) = delete;
+
+	   private:
+		ID2D1RenderTarget* target_;
+		ID2D1Layer* layer_ = nullptr;
+	};
+
 	// Cached by rect + radius. Ref-counted, so a caller holding it is safe even if the entry is evicted meanwhile.
 	ComPtr<ID2D1Geometry> GetShapeGeometry(D2D1_RECT_F rect, float radius) {
 		const ShapeKey key{rect.left, rect.top, rect.right, rect.bottom, radius};
@@ -13138,38 +13197,65 @@ class Glyphs {
 		const SvgPath path = ParseSvgPath(d);
 		return EmitSvgGlyph(path.cmds.data(), path.cmds.size(), 12.0f, -12.0f, pxPerUnit, 0.0f);
 	}
-	// One of FluentGlyphs' icons, `size` px across its grid, with its visual middle on `c`. `rim`: the width of a line
-	// around it in the island's color, in grid units, to keep it clear of what is behind.
-	void DrawIcon(const char* glyph, D2D1_POINT_2F c, float size, D2D1_COLOR_F color, float rim = 0.0f) {
+	// One of FluentGlyphs' icons, `size` px across its grid, with its visual middle on `c`.
+	void DrawIcon(const char* glyph, D2D1_POINT_2F c, float size, D2D1_COLOR_F color) {
 		ComPtr<ID2D1PathGeometry>& shape = icons_[glyph];
 		if (!shape) shape = BuildGridGlyph(glyph, 1.0f);
 		ID2D1SolidColorBrush* b = canvas_.AcquireBrush(color);
 		if (!shape || !b) return;
+		const Transformed placed(canvas_.target_.Get(), OnGrid(glyph, c, size));
+		canvas_.target_->FillGeometry(shape.Get(), b);
+	}
+	// From the icon's grid to where it goes.
+	static D2D1::Matrix3x2F OnGrid(const char* glyph, D2D1_POINT_2F c, float size) {
 		const FluentGlyphs::Fit fit = FluentGlyphs::FitOf(glyph);
 		const float scale = size / 24.0f * fit.scale;
-		const Transformed placed(canvas_.target_.Get(), D2D1::Matrix3x2F::Translation(12.0f - fit.x, 12.0f - fit.y) * D2D1::Matrix3x2F::Scale(scale, scale) *
-									D2D1::Matrix3x2F::Translation(c.x, c.y));
-		if (rim > 0.0f) {
-			b->SetColor(IslandUI::Black(1.0f));
-			canvas_.target_->DrawGeometry(shape.Get(), b, rim);
-			b->SetColor(color);
-		}
-		canvas_.target_->FillGeometry(shape.Get(), b);
+		return D2D1::Matrix3x2F::Translation(12.0f - fit.x, 12.0f - fit.y) * D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(c.x, c.y);
 	}
 	static D2D1_COLOR_F BatteryColor(int percent, bool plugged, bool saver, const D2D1_COLOR_F& otherwise) {
 		return plugged ? SystemColor::kGreen : saver ? SystemColor::kYellow : percent <= 20 ? SystemColor::kRed : otherwise;
 	}
-	// Filled in to its charge, 0..1. The bolt has a rim, which keeps it clear of the fill.
+	// Filled in to its charge, 0..1. A gap keeps it clear of the bolt. That is cut out and not painted over, as there may
+	// be something behind it, and it may be fading.
 	void DrawBattery(D2D1_POINT_2F c, float size, float level, bool plugged, D2D1_COLOR_F color) {
+		if (!plugged) return DrawBatteryBody(FluentGlyphs::kBattery, c, size, level, color);
+		ID2D1Layer* layer = canvas_.AcquireLayer();
+		if (!aroundBolt_) aroundBolt_ = BuildAroundBolt();
+		if (layer && aroundBolt_) {
+			canvas_.target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), aroundBolt_.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+															 OnGrid(FluentGlyphs::kBatteryBolt, c, size)), layer);
+		}
+		DrawBatteryBody(FluentGlyphs::kBatteryPlugged, c, size, level, color);
+		if (layer && aroundBolt_) canvas_.target_->PopLayer();
+		DrawIcon(FluentGlyphs::kBatteryBolt, c, size, color);
+	}
+	void DrawBatteryBody(const char* outline, D2D1_POINT_2F c, float size, float level, D2D1_COLOR_F color) {
 		const float unit = size / 24.0f;
 		const float w = std::max(12.0f * level, 1.6f) * unit, r = std::min(unit, w * 0.5f);
 		const float left = c.x - 7.0f * unit;
 		if (ID2D1SolidColorBrush* b = canvas_.AcquireBrush(color); b && level > 0.0f) {
 			canvas_.target_->FillRoundedRectangle(D2D1::RoundedRect({left, c.y - 3.0f * unit, left + w, c.y + 3.0f * unit}, r, r), b);
 		}
-		DrawIcon(plugged ? FluentGlyphs::kBatteryPlugged : FluentGlyphs::kBattery, c, size, color);
-		if (plugged) DrawIcon(FluentGlyphs::kBatteryBolt, c, size, color, 2.4f);
+		DrawIcon(outline, c, size, color);
 	}
+	// All of the icon's grid but the bolt and the gap around it.
+	ComPtr<ID2D1Geometry> BuildAroundBolt() {
+		constexpr float kGap = 1.2f;   // grid units
+		const ComPtr<ID2D1PathGeometry> bolt = BuildGridGlyph(FluentGlyphs::kBatteryBolt, 1.0f);
+		ComPtr<ID2D1RectangleGeometry> grid;
+		ComPtr<ID2D1PathGeometry> rim, clear, around;
+		ComPtr<ID2D1GeometrySink> sink;
+		ID2D1Factory* factory = canvas_.d2dFactory_.Get();
+		if (!bolt || !factory || FAILED(factory->CreateRectangleGeometry(D2D1::RectF(-24.0f, -24.0f, 24.0f, 24.0f), &grid))) return nullptr;
+		const auto build = [&](ComPtr<ID2D1PathGeometry>& out, const auto& write) {
+			return SUCCEEDED(factory->CreatePathGeometry(&out)) && SUCCEEDED(out->Open(&sink)) && SUCCEEDED(write(sink.Get())) && SUCCEEDED(sink->Close());
+		};
+		const bool built = build(rim, [&](ID2D1GeometrySink* to) { return bolt->Widen(2.0f * kGap, nullptr, nullptr, to); }) &&
+						   build(clear, [&](ID2D1GeometrySink* to) { return bolt->CombineWithGeometry(rim.Get(), D2D1_COMBINE_MODE_UNION, nullptr, to); }) &&
+						   build(around, [&](ID2D1GeometrySink* to) { return grid->CombineWithGeometry(clear.Get(), D2D1_COMBINE_MODE_EXCLUDE, nullptr, to); });
+		return built ? around : nullptr;
+	}
+	ComPtr<ID2D1Geometry> aroundBolt_;
 	std::unordered_map<const char*, ComPtr<ID2D1PathGeometry>> icons_;
 
 	// Centered on its bounds and scaled, then nudged right by dx: a triangle's mass sits left of its middle.
@@ -13283,28 +13369,12 @@ class ScrollingText {
 		Presence seen;
 	} titleScroll_;
 
-	// 0..1 strength each side.
 	static constexpr float kMarqueeEdge = 14.0f;
-	void DrawMarqueeEdges(D2D1_RECT_F rect, float top, float bottom, float left, float right, float fw = kMarqueeEdge) {
-		const D2D1_GRADIENT_STOP stops[2] = {{0.0f, IslandUI::Black(1.0f)},
-											 {1.0f, IslandUI::Black(0.0f)}};
-		if (right > 0.01f) {
-			if (ID2D1LinearGradientBrush* g = canvas_.UseLinearGradient(marqueeEdgeGrad_, stops, 2,
-					D2D1::Point2F(rect.right, rect.top), D2D1::Point2F(rect.right - fw, rect.top))) {
-				g->SetOpacity(right);
-				canvas_.target_->FillRectangle(D2D1::RectF(rect.right - fw, top, rect.right, bottom), g);
-				g->SetOpacity(1.0f);
-			}
-		}
-		if (left > 0.01f) {
-			if (ID2D1LinearGradientBrush* g = canvas_.UseLinearGradient(marqueeEdgeGrad_, stops, 2,
-					D2D1::Point2F(rect.left, rect.top), D2D1::Point2F(rect.left + fw, rect.top))) {
-				g->SetOpacity(left);
-				canvas_.target_->FillRectangle(D2D1::RectF(rect.left, top, rect.left + fw, bottom), g);
-				g->SetOpacity(1.0f);
-			}
-		}
-	}
+	// For a line that is cut off at its ends, 0..1 each.
+	struct SoftLine : Canvas::SoftEnds {
+		SoftLine(ScrollingText& titles, const D2D1_RECT_F& area, float left, float right, float edge = kMarqueeEdge)
+			: SoftEnds(titles.canvas_, titles.marqueeEdgeGrad_, area, Along::X, left, right, edge) {}
+	};
 
 	// Its own: scrolls at `speed`. Title: in step with the other places that show the title (TitleTrips).
 	// Frozen: stays where it was last drawn, for a title that is leaving.
@@ -13338,39 +13408,37 @@ class ScrollingText {
 		const auto draw = [&](float x) {
 			TextCache::DrawLayout(canvas_.target_.Get(), D2D1::Point2F(rect.left + x, rect.top), cache.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
 		};
-		canvas_.target_->PushAxisAlignedClip(D2D1::RectF(rect.left, rect.top - 10.0f, rect.right, rect.bottom + 10.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+		const D2D1_RECT_F area = D2D1::RectF(rect.left, rect.top - 10.0f, rect.right, rect.bottom + 10.0f);
 		cache.scrolls = look.scrolls;
 		if (look.scrolls <= 0.0f) {
+			const SoftLine line(*this, area, 0.0f, 0.0f);
 			draw(0.0f);
 			cache.startedAt = -1.0;
 			cache.offset = 0.0f;
 			cache.forward = false;
-		} else {
-			const float cycle = width + kMarqueeGap * look.px;
-			if (cache.startedAt < 0.0) cache.startedAt = now;
-			if (look.mode != Marquee::Frozen) {
-				const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
-				cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
-				const float at = (trips - std::floor(trips)) * cycle;
-				// Where all of it shows, it goes to its nearest start: its own or the one that comes round.
-				if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
-				else if (at < cycle * 0.5f) cache.forward = false;
-				cache.offset = cache.forward ? cycle - (cycle - at) * look.scrolls : at * look.scrolls;
-			}
-			const float x = -cache.offset;
-			draw(x);
-			const float second = cache.forward ? 1.0f : look.scrolls;
-			brush->SetOpacity(second);
-			draw(x + cycle);
-			brush->SetOpacity(1.0f);
-			// The right edge fades, and the left one once the text is moving. Only on this line: another one is close by.
-			const float edge = kMarqueeEdge * look.px, end = x + width + (cache.forward ? cycle : 0.0f);
-			const float cutLeft = std::clamp(std::min(cache.offset, width - cache.offset) / (10.0f * look.px), 0.0f, 1.0f);
-			const float cutRight = std::clamp((end - (rect.right - rect.left)) / edge, 0.0f, 1.0f);
-			DrawMarqueeEdges(rect, rect.top, rect.bottom, std::max(cache.moved * look.scrolls, cutLeft), std::max(look.scrolls, cutRight), edge);
-			if (look.mode != Marquee::Frozen) KeepScrolling(look.mode == Marquee::Title ? titleScroll_.startedAt : cache.startedAt, now);
+			return;
 		}
-		canvas_.target_->PopAxisAlignedClip();
+		const float cycle = width + kMarqueeGap * look.px;
+		if (cache.startedAt < 0.0) cache.startedAt = now;
+		if (look.mode != Marquee::Frozen) {
+			const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
+			cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
+			const float at = (trips - std::floor(trips)) * cycle;
+			// Where all of it shows, it goes to its nearest start: its own or the one that comes round.
+			if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
+			else if (at < cycle * 0.5f) cache.forward = false;
+			cache.offset = cache.forward ? cycle - (cycle - at) * look.scrolls : at * look.scrolls;
+		}
+		// The right edge fades, and the left one once the text is moving.
+		const float edge = kMarqueeEdge * look.px, end = width - cache.offset + (cache.forward ? cycle : 0.0f);
+		const float cutLeft = std::clamp(std::min(cache.offset, width - cache.offset) / (10.0f * look.px), 0.0f, 1.0f);
+		const float cutRight = std::clamp((end - (rect.right - rect.left)) / edge, 0.0f, 1.0f);
+		const SoftLine line(*this, area, std::max(cache.moved * look.scrolls, cutLeft), std::max(look.scrolls, cutRight), edge);
+		draw(-cache.offset);
+		brush->SetOpacity(cache.forward ? 1.0f : look.scrolls);
+		draw(cycle - cache.offset);
+		brush->SetOpacity(1.0f);
+		if (look.mode != Marquee::Frozen) KeepScrolling(look.mode == Marquee::Title ? titleScroll_.startedAt : cache.startedAt, now);
 	}
 
 	SongSwap songSwap_;
@@ -13773,7 +13841,7 @@ class RenderCore : public Canvas {
 
 	Animated pillText_;                    // 1 while a title or the lyrics are in the pill
 	bool pillSaysTitle_ = true;            // and not the lyrics; kept while it fades out
-	LinearGradientSlot listFadeTop_, listFadeBottom_;      // the ends of a list that scrolls
+	LinearGradientSlot listFade_;                          // the ends of a list that scrolls
 };
 // @source src/render/pill_slot.cpp
 // A part of the closed pill that comes and goes: the date, the weather, the rain, the battery, or the clock beside the
@@ -13868,27 +13936,19 @@ struct PageTurn {
 	}
 };
 
-// Clips to `view` and moves the list along; rows are then drawn at their place minus scroll.at.
-void BeginList(RenderCore& core, ScrollList& scroll, const D2D1_RECT_F& view, float contentHeight) {
-	scroll.Lay(contentHeight, view.bottom - view.top);
-	if (scroll.Step(g_frame.dt)) KeepAnimating();
-	core.target_->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-}
-// Fades the ends that have more behind them.
-void EndList(RenderCore& core, const ScrollList& scroll, const D2D1_RECT_F& view, const D2D1_COLOR_F& ground = IslandUI::Black(1.0f), float length = 30.0f) {
-	const D2D1_GRADIENT_STOP stops[2] = {{0.0f, ground}, {1.0f, SystemColor::A(ground, 0.0f)}};
-	auto fade = [&](RenderCore::LinearGradientSlot& slot, float from, float to, float strength) {
-		if (strength < 0.01f) return;
-		if (ID2D1LinearGradientBrush* g = core.UseLinearGradient(slot, stops, 2, D2D1::Point2F(view.left, from), D2D1::Point2F(view.left, to))) {
-			g->SetOpacity(strength);
-			core.target_->FillRectangle(D2D1::RectF(view.left, std::min(from, to), view.right, std::max(from, to)), g);
-			g->SetOpacity(1.0f);
-		}
-	};
-	fade(core.listFadeTop_, view.top, view.top + length, scroll.FadeAbove());
-	fade(core.listFadeBottom_, view.bottom, view.bottom - length, scroll.FadeBelow());
-	core.target_->PopAxisAlignedClip();
-}
+// Moves the list along. While it is alive, what is drawn is cut to `view`, and the ends that have more behind them fade
+// out over `fade` px. Rows are drawn at their place minus scroll.at.
+class ListView {
+   public:
+	ListView(RenderCore& core, ScrollList& scroll, const D2D1_RECT_F& view, float contentHeight, float fade = 30.0f) {
+		scroll.Lay(contentHeight, view.bottom - view.top);
+		if (scroll.Step(g_frame.dt)) KeepAnimating();
+		ends_.emplace(core, core.listFade_, view, RenderCore::SoftEnds::Along::Y, scroll.FadeAbove(), scroll.FadeBelow(), fade);
+	}
+
+   private:
+	std::optional<RenderCore::SoftEnds> ends_;
+};
 
 // The arrow that leads back to a tab's first page. Its name goes at kBackIndent from the arrow's edge.
 constexpr float kBackIndent = 28.0f;
@@ -15643,18 +15703,9 @@ class View {
 
 		// Down to nothing at the bottom, so a long line dissolves there.
 		const float bottomFade = std::max(type.fadeZone, 24.0f) * type.scale;
-		ID2D1Layer* layer = core_.AcquireLayer();
-		ID2D1LinearGradientBrush* mask = nullptr;
-		if (layer && rect.bottom - rect.top > bottomFade) {
-			const D2D1_GRADIENT_STOP stops[] = {{0.0f, IslandUI::White(1)}, {1.0f, IslandUI::White(0)}};
-			mask = core_.UseLinearGradient(lyricsBottomMask_, stops, 2, {rect.left, rect.bottom - bottomFade}, {rect.left, rect.bottom});
-		}
-		if (mask) core_.target_->PushLayer(D2D1::LayerParameters(rect, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1.0f, mask), layer);
-		else core_.target_->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+		const RenderCore::SoftEnds soft(core_, lyricsBottomMask_, rect, RenderCore::SoftEnds::Along::Y, 0.0f, rect.bottom - rect.top > bottomFade ? 1.0f : 0.0f, bottomFade);
 		if (state.lyrics->synced) DrawTimedLines(f, snap);
 		else ScrollPlainLines(f, bottomFade), DrawPlainLines(f);
-		if (mask) core_.target_->PopLayer();
-		else core_.target_->PopAxisAlignedClip();
 	}
 
 	// Without times, they start at the top, and the wheel scrolls them. They stay there while the island is closed.
@@ -15952,14 +16003,12 @@ class View {
 		if (since < kChangeSec) KeepAnimating();
 		alpha *= collapsedLyricPlayMix_.To(state.media->playing.Shown() ? 1.0f : 0.5f, Springs::kMark);   // dimmed while paused
 
-		core_.target_->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 		const float middle = (area.top + area.bottom) * 0.5f, px = format->GetFontSize();
 		if (const CollapsedLyricLine& old = collapsedLyricPrev_; old.layout && change.oldSeen > 0.0f) {
+			const ScrollingText::SoftLine soft(core_.titles_, area, old.cutLeft, old.cutRight);
 			DrawPillLine(old, old.x, middle - old.height * 0.5f - change.way * kRise, px, alpha * change.oldSeen * old.seen);
-			core_.titles_.DrawMarqueeEdges(area, area.top, area.bottom, old.cutLeft * change.oldSeen, old.cutRight * change.oldSeen);
 		}
 		DrawCurrentPillLine(state, area, line, posMs, karaoke, px, alpha, change, now);
-		core_.target_->PopAxisAlignedClip();
 	}
 
 	static constexpr int kTitleLine = -3;   // in place of a line of the lyrics. -1 is before the first one
@@ -16022,6 +16071,10 @@ class View {
 		const float y = (area.top + area.bottom) * 0.5f - line.height * 0.5f + (1.0f - change.way) * kRise;
 		line.seen = change.newSeen * (line.isTitle ? 0.90f : 0.97f);
 		const float opacity = alpha * line.seen;
+		// Soft edges, as in the player: right while text runs past it, left while it is scrolled.
+		line.cutLeft = over > 0.0f ? std::clamp(scrolled / 10.0f, 0.0f, 1.0f) : 0.0f;
+		line.cutRight = over <= 0.0f ? 0.0f : cycle > 0.0f ? 1.0f : std::clamp((over - scrolled) / 10.0f, 0.0f, 1.0f);
+		const ScrollingText::SoftLine soft(core_.titles_, area, line.cutLeft, line.cutRight);
 		DrawPillLine(line, x, y, px, wipe >= 0.0f ? opacity * 0.38f : opacity);
 		if (wipe >= 0.0f && wipe < line.width && state.media->playing.Shown()) KeepAnimatingGently();   // the light needs more frames than the waveform
 		if (wipe > 0.0f) {
@@ -16029,10 +16082,6 @@ class View {
 			if (ID2D1Brush* b = WipeAt(x + EdgeAt(0.0f, line.width, wipe, kEdge), y, kEdge, opacity)) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b);
 		}
 		if (cycle > 0.0f) DrawPillText(line, x + cycle, y, opacity);
-		// Soft edges, as in the player: right while text runs past it, left while it is scrolled.
-		line.cutLeft = over > 0.0f ? std::clamp(scrolled / 10.0f, 0.0f, 1.0f) * change.newSeen : 0.0f;
-		line.cutRight = over <= 0.0f ? 0.0f : cycle > 0.0f ? change.newSeen : std::clamp((over - scrolled) / 10.0f, 0.0f, 1.0f) * change.newSeen;
-		core_.titles_.DrawMarqueeEdges(area, area.top, area.bottom, line.cutLeft, line.cutRight);
 	}
 
 	// The lyrics button: comment_note of Microsoft's Fluent UI System Icons (MIT, copyright Microsoft Corporation), filled.
@@ -16382,6 +16431,10 @@ class View : public Lyrics::View {
 			const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(s, s, c));
 
 			const int srcIdx = slots.sourceIndex[i];
+			const float dot = srcIdx < 0 ? 0.0f : std::max(0.0f, dock_[i].dot.value);
+			const D2D1_POINT_2F corner = D2D1::Point2F(c.x + 9.5f, c.y + 9.5f);
+			if (dot > 0.01f) core_.FillCircle(corner, 3.5f * dot, SystemColor::A(SystemColor::kGreen, std::min(1.0f, dot * 2.0f)));
+			const RenderCore::CutOut gap(core_, Around(corner, 5.0f * dot), 5.0f * dot);   // keeps the dot clear of the icon
 			if (srcIdx < 0) {
 				const std::wstring more = std::format(L"+{}", slots.overflow);
 				IslandUI::Text(core_.Kit(), more, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kSecondaryLabel, 0.55f + 0.45f * lit),
@@ -16394,13 +16447,6 @@ class View : public Lyrics::View {
 				} else {
 					IslandUI::Text(core_.Kit(), src.badge, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kLabel, opacity),
 								   DWRITE_TEXT_ALIGNMENT_CENTER);
-				}
-
-				if (const float k = std::max(0.0f, dock_[i].dot.value); k > 0.01f) {
-					const D2D1_POINT_2F d = D2D1::Point2F(c.x + 9.5f, c.y + 9.5f);
-					const float fade = std::min(1.0f, k * 2.0f);
-					core_.FillCircle(d, 5.0f * k, IslandUI::Black(fade));
-					core_.FillCircle(d, 3.5f * k, SystemColor::A(SystemColor::kGreen, fade));
 				}
 			}
 		}
@@ -16933,30 +16979,30 @@ class View {
 											 rect.left + inset + iconSz, cy + iconSz * 0.5f);
 		const float iconR = iconSz * 0.2237f;      // app-icon corner ratio
 
-		if (n.icon) {
-			core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
-		} else {
-			core_.FillRound(icon, iconR, IslandUI::White(Fill::kButton));
-			core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, cy), iconSz * 0.58f,
-						   IslandUI::White(Ink::kPrimary));
-		}
-
 		// One that is fading out is drawn from an older state, beside its replacement.
 		const float since = n.shownAt < noteShownAt_ ? 10.0f : StepNote(n);
 		const TextTurn turn = TextTurn::At(since, 15.0f);
 
-		// The count, in a red badge on the icon's corner.
-		if (n.count > 1) {
-			const float pop = since < 0.8f ? (n.count == 2 ? 0.0f : 0.72f) + (n.count == 2 ? 1.0f : 0.28f) * SpringCurve(since, Springs::kPop) : 1.0f;
-			const Transformed popped(core_.target_.Get(), D2D1::Matrix3x2F::Scale(std::max(pop, 0.01f), std::max(pop, 0.01f), {icon.right - 2.0f, icon.top + 2.0f}));
-			const std::wstring label = n.count > 99 ? L"99+" : std::to_wstring(n.count);
-			const float bh = 16.0f, bw = std::max(bh, 7.0f + 6.5f * static_cast<float>(label.size()));
-			const D2D1_RECT_F badge = D2D1::RectF(icon.right - bw * 0.5f - 2.0f, icon.top - bh * 0.5f + 2.0f,
-												  icon.right + bw * 0.5f - 2.0f, icon.top + bh * 0.5f + 2.0f);
-			if (ID2D1SolidColorBrush* ring = core_.AcquireBrush(IslandUI::Black(1.0f))) {
-				const D2D1_RECT_F outer = D2D1::RectF(badge.left - 1.5f, badge.top - 1.5f, badge.right + 1.5f, badge.bottom + 1.5f);
-				core_.target_->FillRoundedRectangle(D2D1::RoundedRect(outer, bh * 0.5f + 1.5f, bh * 0.5f + 1.5f), ring);
+		// The count, in a red badge on the icon's corner. A gap in the icon keeps it clear.
+		const float pop = std::max(since < 0.8f ? (n.count == 2 ? 0.0f : 0.72f) + (n.count == 2 ? 1.0f : 0.28f) * SpringCurve(since, Springs::kPop) : 1.0f, 0.01f);
+		const D2D1_MATRIX_3X2_F popped = D2D1::Matrix3x2F::Scale(pop, pop, {icon.right - 2.0f, icon.top + 2.0f});
+		const std::wstring label = n.count > 99 ? L"99+" : std::to_wstring(n.count);
+		const float bh = 16.0f, bw = std::max(bh, 7.0f + 6.5f * static_cast<float>(label.size()));
+		const D2D1_RECT_F badge = Around({icon.right - 2.0f, icon.top + 2.0f}, bw * 0.5f, bh * 0.5f);
+		{
+			constexpr float kGap = 1.5f;
+			std::optional<RenderCore::CutOut> gap;
+			if (n.count > 1) gap.emplace(core_, Around({icon.right - 2.0f, icon.top + 2.0f}, bw * 0.5f + kGap, bh * 0.5f + kGap), bh * 0.5f + kGap, popped);
+			if (n.icon) {
+				core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
+			} else {
+				core_.FillRound(icon, iconR, IslandUI::White(Fill::kButton));
+				core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, cy), iconSz * 0.58f,
+							   IslandUI::White(Ink::kPrimary));
 			}
+		}
+		if (n.count > 1) {
+			const Transformed placed(core_.target_.Get(), popped);
 			core_.FillRound(badge, bh * 0.5f, SystemColor::kRed);
 			IslandUI::Text(ui, label, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, badge, IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
 		}
@@ -20045,8 +20091,8 @@ class ToolKit {
 	void FillPill(D2D1_RECT_F box, D2D1_COLOR_F color) {
 		core_.FillRound(box, std::min(box.right - box.left, box.bottom - box.top) * 0.5f, color);
 	}
-	void Icon(const char* glyph, D2D1_POINT_2F c, float size, D2D1_COLOR_F color, float rim = 0.0f) {
-		core_.glyphs_.DrawIcon(glyph, c, size, color, rim);
+	void Icon(const char* glyph, D2D1_POINT_2F c, float size, D2D1_COLOR_F color) {
+		core_.glyphs_.DrawIcon(glyph, c, size, color);
 	}
 	void DrawRing(D2D1_POINT_2F c, float r, float stroke, float t, D2D1_COLOR_F color) {
 		core_.DrawArc(c, r, stroke, 0.0f, t, color);
@@ -20511,20 +20557,21 @@ class TimerPage : ToolPart {
 		const float px = ruler.W() / TimerDial::kSpan, needle = ruler.Center().x, over = std::max(kit_.Hover(ToolHit::kDial), dial.held ? 1.0f : 0.0f);
 		const int from = std::max(0, static_cast<int>(std::ceil(start)));
 		const int to = static_cast<int>(std::floor(std::min(start + TimerDial::kSpan, end_)));
-		for (int m = from; m <= to; ++m) {
-			const float x = ruler.left + (static_cast<float>(m) - start) * px;
-			const float a = strong * SmoothStep01(std::min(x - ruler.left, ruler.right - x) / 40.0f);
-			const bool five = m % 5 == 0;
-			// Square ends: on a line this thin, round ones fall on one side of a pixel, and it seems to lean.
-			core_.FillRound(Box{x - 0.75f, ruler.bottom - (five ? 12.0f : 8.0f), x + 0.75f, ruler.bottom}, 0.0f,
-					 static_cast<float>(m) <= at + 0.01f ? SystemColor::A(SystemColor::kOrange, a) : IslandUI::White((five ? 0.45f : 0.22f) * (1.0f + 0.35f * over) * a));
-			if (five) {
-				kit_.Label(ui, std::to_wstring(m), 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({x, ruler.top - 8.5f}, 14.0f, 7.0f),
-						   SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
+		{
+			const RenderCore::CutOut gap(core_, Box{needle - 4.5f, ruler.top - 1.0f, needle + 4.5f, ruler.bottom + 1.0f}, 0.0f);   // keeps the line clear of the ticks
+			for (int m = from; m <= to; ++m) {
+				const float x = ruler.left + (static_cast<float>(m) - start) * px;
+				const float a = strong * SmoothStep01(std::min(x - ruler.left, ruler.right - x) / 40.0f);
+				const bool five = m % 5 == 0;
+				// Square ends: on a line this thin, round ones fall on one side of a pixel, and it seems to lean.
+				core_.FillRound(Box{x - 0.75f, ruler.bottom - (five ? 12.0f : 8.0f), x + 0.75f, ruler.bottom}, 0.0f,
+						 static_cast<float>(m) <= at + 0.01f ? SystemColor::A(SystemColor::kOrange, a) : IslandUI::White((five ? 0.45f : 0.22f) * (1.0f + 0.35f * over) * a));
+				if (five) {
+					kit_.Label(ui, std::to_wstring(m), 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({x, ruler.top - 8.5f}, 14.0f, 7.0f),
+							   SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
+				}
 			}
 		}
-		// A gap around the line keeps it clear of the ticks.
-		core_.target_->FillRectangle(Box{needle - 4.5f, ruler.top - 1.0f, needle + 4.5f, ruler.bottom + 1.0f}, core_.AcquireBrush(IslandUI::Black(1.0f)));
 		kit_.FillPill(Box{needle - 1.5f, ruler.top - 2.0f, needle + 1.5f, ruler.bottom + 2.0f}, IslandUI::White(0.45f + 0.55f * strong));
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kDial, Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 5.0f},
 							   0, RenderCore::Outline{Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 1.0f}, 9.0f});
@@ -20607,7 +20654,7 @@ class StopwatchPage : ToolPart {
 		if (n > lapsShown_ && lapsShown_ && live) scroll.Insert(kLapH * static_cast<float>(n - lapsShown_));
 		lapsShown_ = n;
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kLapList, view.Inset(-6.0f, 0.0f));
-		BeginList(core_, scroll, view, kLapH * static_cast<float>(n + 1));
+		const ListView shown(core_, scroll, view, kLapH * static_cast<float>(n + 1), 18.0f);
 		for (size_t row = 0; row <= n; ++row) {
 			const float y = view.top - scroll.at + kLapH * static_cast<float>(row);
 			if (y > view.bottom) break;
@@ -20619,7 +20666,6 @@ class StopwatchPage : ToolPart {
 			kit_.Label(ui, std::format(L"Lap {}", i + 1), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, ink, DWRITE_TEXT_ALIGNMENT_LEADING, true);
 			kit_.Label(ui, LapTime(split(i)), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, true);
 		}
-		EndList(core_, scroll, view, IslandUI::Black(1.0f), 18.0f);
 	}
 
    private:
@@ -20739,7 +20785,7 @@ class RemindersPage : ToolPart {
 		const Box view{kPage.left - kBeyond, 55.0f, kRight + kBeyond, 55.0f + 3.0f * kReminderRowH};
 		ScrollList& scroll = g_ui.reminderScroll;
 		if (live && !list.empty()) core_.AddHit(HitKind::Tool, ToolHit::kReminderList, view);   // empty, the button is there
-		BeginList(core_, scroll, view, kReminderRowH * list.size());
+		const ListView shown(core_, scroll, view, kReminderRowH * static_cast<float>(list.size()));
 		for (size_t i = 0; i < list.size(); ++i) {
 			const Reminder& r = list[i];
 			Row& row = rows_.Step(r.id, static_cast<float>(i) * kReminderRowH);
@@ -20757,7 +20803,6 @@ class RemindersPage : ToolPart {
 			DrawRow(ui, r, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings);
 		}
 		rows_.Done();
-		EndList(core_, scroll, view);
 	}
 
 	// The same on its page and beside the calendar: the circle, the name, and when it is due. Once that is soon, how

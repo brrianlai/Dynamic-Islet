@@ -125,8 +125,8 @@ class ToolKit {
     void FillPill(D2D1_RECT_F box, D2D1_COLOR_F color) {
         core_.FillRound(box, std::min(box.right - box.left, box.bottom - box.top) * 0.5f, color);
     }
-    void Icon(const char* glyph, D2D1_POINT_2F c, float size, D2D1_COLOR_F color, float rim = 0.0f) {
-        core_.glyphs_.DrawIcon(glyph, c, size, color, rim);
+    void Icon(const char* glyph, D2D1_POINT_2F c, float size, D2D1_COLOR_F color) {
+        core_.glyphs_.DrawIcon(glyph, c, size, color);
     }
     void DrawRing(D2D1_POINT_2F c, float r, float stroke, float t, D2D1_COLOR_F color) {
         core_.DrawArc(c, r, stroke, 0.0f, t, color);

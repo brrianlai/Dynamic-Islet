@@ -71,7 +71,7 @@ An activity is what the closed island can be, and a tab is a page of the open on
 
 - Views take their colors, sizes and springs from the kit: `src/ui/tokens.cpp`, `src/ui/island_ui.cpp`. `--check` and `--test` stop on a color made in a view.
 - Icons and weather symbols are path data, which `src/ui/svg_path.cpp` turns into shapes.
-- `Transformed` moves or scales what is drawn while it is alive, and `Fade` makes it fainter. Both put things back by themselves.
+- `Transformed` moves or scales what is drawn while it is alive, and `Fade` makes it fainter. `CutOut` leaves a gap in what is drawn, such as the one around a badge, and `SoftEnds` fades out the ends of a list or a long line. Nothing is hidden by painting black over it. They all put things back by themselves.
 - `src/ui/layout.cpp` has `Box`, which strips can be cut from, and `Columns`, `Rows` and `Cell`. The tabs lay themselves out on a card of 380 by 184, which `CardSpace` stretches over the island.
 - `Animated` (`src/core/motion.cpp`) is a value that glides to where it is told. A view keeps its own as members and says where each should be. One that was off screen jumps into place.
 - A button draws itself and adds its click area from the same box, so the two can't drift apart.

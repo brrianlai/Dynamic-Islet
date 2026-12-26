@@ -260,7 +260,7 @@ TESTS = {
     "tests/shots_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/shots_test.cpp": 13, "tests/loop_test.cpp": 55, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+PARTS = {"tests/shots_test.cpp": 14, "tests/loop_test.cpp": 55, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
 # Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
 STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.cpp")
 # Those that look at what is drawn, which has the time on it: tests/fixed_clock.cpp stops the clock under the sources.

@@ -166,18 +166,9 @@ class View {
 
         // Down to nothing at the bottom, so a long line dissolves there.
         const float bottomFade = std::max(type.fadeZone, 24.0f) * type.scale;
-        ID2D1Layer* layer = core_.AcquireLayer();
-        ID2D1LinearGradientBrush* mask = nullptr;
-        if (layer && rect.bottom - rect.top > bottomFade) {
-            const D2D1_GRADIENT_STOP stops[] = {{0.0f, IslandUI::White(1)}, {1.0f, IslandUI::White(0)}};
-            mask = core_.UseLinearGradient(lyricsBottomMask_, stops, 2, {rect.left, rect.bottom - bottomFade}, {rect.left, rect.bottom});
-        }
-        if (mask) core_.target_->PushLayer(D2D1::LayerParameters(rect, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1.0f, mask), layer);
-        else core_.target_->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        const RenderCore::SoftEnds soft(core_, lyricsBottomMask_, rect, RenderCore::SoftEnds::Along::Y, 0.0f, rect.bottom - rect.top > bottomFade ? 1.0f : 0.0f, bottomFade);
         if (state.lyrics->synced) DrawTimedLines(f, snap);
         else ScrollPlainLines(f, bottomFade), DrawPlainLines(f);
-        if (mask) core_.target_->PopLayer();
-        else core_.target_->PopAxisAlignedClip();
     }
 
     // Without times, they start at the top, and the wheel scrolls them. They stay there while the island is closed.
@@ -475,14 +466,12 @@ class View {
         if (since < kChangeSec) KeepAnimating();
         alpha *= collapsedLyricPlayMix_.To(state.media->playing.Shown() ? 1.0f : 0.5f, Springs::kMark);   // dimmed while paused
 
-        core_.target_->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
         const float middle = (area.top + area.bottom) * 0.5f, px = format->GetFontSize();
         if (const CollapsedLyricLine& old = collapsedLyricPrev_; old.layout && change.oldSeen > 0.0f) {
+            const ScrollingText::SoftLine soft(core_.titles_, area, old.cutLeft, old.cutRight);
             DrawPillLine(old, old.x, middle - old.height * 0.5f - change.way * kRise, px, alpha * change.oldSeen * old.seen);
-            core_.titles_.DrawMarqueeEdges(area, area.top, area.bottom, old.cutLeft * change.oldSeen, old.cutRight * change.oldSeen);
         }
         DrawCurrentPillLine(state, area, line, posMs, karaoke, px, alpha, change, now);
-        core_.target_->PopAxisAlignedClip();
     }
 
     static constexpr int kTitleLine = -3;   // in place of a line of the lyrics. -1 is before the first one
@@ -545,6 +534,10 @@ class View {
         const float y = (area.top + area.bottom) * 0.5f - line.height * 0.5f + (1.0f - change.way) * kRise;
         line.seen = change.newSeen * (line.isTitle ? 0.90f : 0.97f);
         const float opacity = alpha * line.seen;
+        // Soft edges, as in the player: right while text runs past it, left while it is scrolled.
+        line.cutLeft = over > 0.0f ? std::clamp(scrolled / 10.0f, 0.0f, 1.0f) : 0.0f;
+        line.cutRight = over <= 0.0f ? 0.0f : cycle > 0.0f ? 1.0f : std::clamp((over - scrolled) / 10.0f, 0.0f, 1.0f);
+        const ScrollingText::SoftLine soft(core_.titles_, area, line.cutLeft, line.cutRight);
         DrawPillLine(line, x, y, px, wipe >= 0.0f ? opacity * 0.38f : opacity);
         if (wipe >= 0.0f && wipe < line.width && state.media->playing.Shown()) KeepAnimatingGently();   // the light needs more frames than the waveform
         if (wipe > 0.0f) {
@@ -552,10 +545,6 @@ class View {
             if (ID2D1Brush* b = WipeAt(x + EdgeAt(0.0f, line.width, wipe, kEdge), y, kEdge, opacity)) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b);
         }
         if (cycle > 0.0f) DrawPillText(line, x + cycle, y, opacity);
-        // Soft edges, as in the player: right while text runs past it, left while it is scrolled.
-        line.cutLeft = over > 0.0f ? std::clamp(scrolled / 10.0f, 0.0f, 1.0f) * change.newSeen : 0.0f;
-        line.cutRight = over <= 0.0f ? 0.0f : cycle > 0.0f ? change.newSeen : std::clamp((over - scrolled) / 10.0f, 0.0f, 1.0f) * change.newSeen;
-        core_.titles_.DrawMarqueeEdges(area, area.top, area.bottom, line.cutLeft, line.cutRight);
     }
 
     // The lyrics button: comment_note of Microsoft's Fluent UI System Icons (MIT, copyright Microsoft Corporation), filled.

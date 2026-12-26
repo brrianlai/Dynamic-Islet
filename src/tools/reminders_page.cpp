@@ -108,7 +108,7 @@ class RemindersPage : ToolPart {
         const Box view{kPage.left - kBeyond, 55.0f, kRight + kBeyond, 55.0f + 3.0f * kReminderRowH};
         ScrollList& scroll = g_ui.reminderScroll;
         if (live && !list.empty()) core_.AddHit(HitKind::Tool, ToolHit::kReminderList, view);   // empty, the button is there
-        BeginList(core_, scroll, view, kReminderRowH * list.size());
+        const ListView shown(core_, scroll, view, kReminderRowH * static_cast<float>(list.size()));
         for (size_t i = 0; i < list.size(); ++i) {
             const Reminder& r = list[i];
             Row& row = rows_.Step(r.id, static_cast<float>(i) * kReminderRowH);
@@ -126,7 +126,6 @@ class RemindersPage : ToolPart {
             DrawRow(ui, r, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings);
         }
         rows_.Done();
-        EndList(core_, scroll, view);
     }
 
     // The same on its page and beside the calendar: the circle, the name, and when it is due. Once that is soon, how

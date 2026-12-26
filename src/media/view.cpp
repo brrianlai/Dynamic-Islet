@@ -158,6 +158,10 @@ class View : public Lyrics::View {
             const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(s, s, c));
 
             const int srcIdx = slots.sourceIndex[i];
+            const float dot = srcIdx < 0 ? 0.0f : std::max(0.0f, dock_[i].dot.value);
+            const D2D1_POINT_2F corner = D2D1::Point2F(c.x + 9.5f, c.y + 9.5f);
+            if (dot > 0.01f) core_.FillCircle(corner, 3.5f * dot, SystemColor::A(SystemColor::kGreen, std::min(1.0f, dot * 2.0f)));
+            const RenderCore::CutOut gap(core_, Around(corner, 5.0f * dot), 5.0f * dot);   // keeps the dot clear of the icon
             if (srcIdx < 0) {
                 const std::wstring more = std::format(L"+{}", slots.overflow);
                 IslandUI::Text(core_.Kit(), more, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kSecondaryLabel, 0.55f + 0.45f * lit),
@@ -170,13 +174,6 @@ class View : public Lyrics::View {
                 } else {
                     IslandUI::Text(core_.Kit(), src.badge, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kLabel, opacity),
                                    DWRITE_TEXT_ALIGNMENT_CENTER);
-                }
-
-                if (const float k = std::max(0.0f, dock_[i].dot.value); k > 0.01f) {
-                    const D2D1_POINT_2F d = D2D1::Point2F(c.x + 9.5f, c.y + 9.5f);
-                    const float fade = std::min(1.0f, k * 2.0f);
-                    core_.FillCircle(d, 5.0f * k, IslandUI::Black(fade));
-                    core_.FillCircle(d, 3.5f * k, SystemColor::A(SystemColor::kGreen, fade));
                 }
             }
         }

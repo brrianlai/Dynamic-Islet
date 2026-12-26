@@ -138,20 +138,21 @@ class TimerPage : ToolPart {
         const float px = ruler.W() / TimerDial::kSpan, needle = ruler.Center().x, over = std::max(kit_.Hover(ToolHit::kDial), dial.held ? 1.0f : 0.0f);
         const int from = std::max(0, static_cast<int>(std::ceil(start)));
         const int to = static_cast<int>(std::floor(std::min(start + TimerDial::kSpan, end_)));
-        for (int m = from; m <= to; ++m) {
-            const float x = ruler.left + (static_cast<float>(m) - start) * px;
-            const float a = strong * SmoothStep01(std::min(x - ruler.left, ruler.right - x) / 40.0f);
-            const bool five = m % 5 == 0;
-            // Square ends: on a line this thin, round ones fall on one side of a pixel, and it seems to lean.
-            core_.FillRound(Box{x - 0.75f, ruler.bottom - (five ? 12.0f : 8.0f), x + 0.75f, ruler.bottom}, 0.0f,
-                     static_cast<float>(m) <= at + 0.01f ? SystemColor::A(SystemColor::kOrange, a) : IslandUI::White((five ? 0.45f : 0.22f) * (1.0f + 0.35f * over) * a));
-            if (five) {
-                kit_.Label(ui, std::to_wstring(m), 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({x, ruler.top - 8.5f}, 14.0f, 7.0f),
-                           SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
+        {
+            const RenderCore::CutOut gap(core_, Box{needle - 4.5f, ruler.top - 1.0f, needle + 4.5f, ruler.bottom + 1.0f}, 0.0f);   // keeps the line clear of the ticks
+            for (int m = from; m <= to; ++m) {
+                const float x = ruler.left + (static_cast<float>(m) - start) * px;
+                const float a = strong * SmoothStep01(std::min(x - ruler.left, ruler.right - x) / 40.0f);
+                const bool five = m % 5 == 0;
+                // Square ends: on a line this thin, round ones fall on one side of a pixel, and it seems to lean.
+                core_.FillRound(Box{x - 0.75f, ruler.bottom - (five ? 12.0f : 8.0f), x + 0.75f, ruler.bottom}, 0.0f,
+                         static_cast<float>(m) <= at + 0.01f ? SystemColor::A(SystemColor::kOrange, a) : IslandUI::White((five ? 0.45f : 0.22f) * (1.0f + 0.35f * over) * a));
+                if (five) {
+                    kit_.Label(ui, std::to_wstring(m), 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({x, ruler.top - 8.5f}, 14.0f, 7.0f),
+                               SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
+                }
             }
         }
-        // A gap around the line keeps it clear of the ticks.
-        core_.target_->FillRectangle(Box{needle - 4.5f, ruler.top - 1.0f, needle + 4.5f, ruler.bottom + 1.0f}, core_.AcquireBrush(IslandUI::Black(1.0f)));
         kit_.FillPill(Box{needle - 1.5f, ruler.top - 2.0f, needle + 1.5f, ruler.bottom + 2.0f}, IslandUI::White(0.45f + 0.55f * strong));
         if (live) core_.AddHit(HitKind::Tool, ToolHit::kDial, Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 5.0f},
                                0, RenderCore::Outline{Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 1.0f}, 9.0f});

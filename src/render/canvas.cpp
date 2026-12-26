@@ -125,6 +125,65 @@ class Canvas : public GpuSurface, public Fonts {
         return slot.brush.Get();
     }
 
+    // While it is alive, nothing is drawn in `hole`, so what is behind shows through it. A gap is cut out like this and not
+    // painted black, as what is behind it may be something else, or be fading. `at` moves or turns the hole.
+    class CutOut {
+       public:
+        CutOut(Canvas& canvas, const D2D1_RECT_F& hole, float radius, const D2D1_MATRIX_3X2_F& at = D2D1::IdentityMatrix()) {
+            constexpr float kFar = 4096.0f;
+            ComPtr<ID2D1RectangleGeometry> all;
+            ComPtr<ID2D1RoundedRectangleGeometry> inside;
+            ComPtr<ID2D1GeometryGroup> around;
+            ID2D1Factory* factory = canvas.d2dFactory_.Get();
+            if (!factory || hole.right <= hole.left || hole.bottom <= hole.top ||
+                FAILED(factory->CreateRectangleGeometry(D2D1::RectF(-kFar, -kFar, kFar, kFar), &all)) ||
+                FAILED(factory->CreateRoundedRectangleGeometry(D2D1::RoundedRect(hole, radius, radius), &inside))) return;
+            ID2D1Geometry* both[] = {all.Get(), inside.Get()};
+            if (FAILED(factory->CreateGeometryGroup(D2D1_FILL_MODE_ALTERNATE, both, 2, &around))) return;
+            ID2D1Layer* layer = canvas.AcquireLayer();
+            if (!layer) return;
+            target_ = canvas.target_.Get();
+            target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), around.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, at), layer);
+        }
+        ~CutOut() {
+            if (target_) target_->PopLayer();
+        }
+        CutOut(const CutOut&) = delete;
+        CutOut& operator=(const CutOut&) = delete;
+
+       private:
+        ID2D1RenderTarget* target_ = nullptr;
+    };
+
+    // While it is alive, what is drawn is cut to `area`, and fades out toward its two ends: left and right, or top and
+    // bottom. `before` and `after`, 0..1: how much, as there is only more to see behind an end now and then.
+    class SoftEnds {
+       public:
+        enum class Along { X, Y };
+        SoftEnds(Canvas& canvas, LinearGradientSlot& slot, const D2D1_RECT_F& area, Along along, float before, float after, float length)
+            : target_(canvas.target_.Get()) {
+            target_->PushAxisAlignedClip(area, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+            if (std::max(before, after) <= 0.01f) return;
+            const bool x = along == Along::X;
+            const float share = std::min(length / std::max(x ? area.right - area.left : area.bottom - area.top, 1.0f), 0.5f);
+            const D2D1_GRADIENT_STOP stops[] = {{0.0f, IslandUI::White(1.0f - before)}, {share, IslandUI::White(1.0f)},
+                                                {1.0f - share, IslandUI::White(1.0f)}, {1.0f, IslandUI::White(1.0f - after)}};
+            ID2D1Brush* mask = canvas.UseLinearGradient(slot, stops, 4, {area.left, area.top}, x ? D2D1::Point2F(area.right, area.top) : D2D1::Point2F(area.left, area.bottom));
+            layer_ = mask ? canvas.AcquireLayer() : nullptr;
+            if (layer_) target_->PushLayer(D2D1::LayerParameters(area, nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1.0f, mask), layer_);
+        }
+        ~SoftEnds() {
+            if (layer_) target_->PopLayer();
+            target_->PopAxisAlignedClip();
+        }
+        SoftEnds(const SoftEnds&) = delete;
+        SoftEnds& operator=(const SoftEnds&) = delete;
+
+       private:
+        ID2D1RenderTarget* target_;
+        ID2D1Layer* layer_ = nullptr;
+    };
+
     // Cached by rect + radius. Ref-counted, so a caller holding it is safe even if the entry is evicted meanwhile.
     ComPtr<ID2D1Geometry> GetShapeGeometry(D2D1_RECT_F rect, float radius) {
         const ShapeKey key{rect.left, rect.top, rect.right, rect.bottom, radius};

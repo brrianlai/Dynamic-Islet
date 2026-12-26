@@ -40,30 +40,30 @@ class View {
                                              rect.left + inset + iconSz, cy + iconSz * 0.5f);
         const float iconR = iconSz * 0.2237f;      // app-icon corner ratio
 
-        if (n.icon) {
-            core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
-        } else {
-            core_.FillRound(icon, iconR, IslandUI::White(Fill::kButton));
-            core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, cy), iconSz * 0.58f,
-                           IslandUI::White(Ink::kPrimary));
-        }
-
         // One that is fading out is drawn from an older state, beside its replacement.
         const float since = n.shownAt < noteShownAt_ ? 10.0f : StepNote(n);
         const TextTurn turn = TextTurn::At(since, 15.0f);
 
-        // The count, in a red badge on the icon's corner.
-        if (n.count > 1) {
-            const float pop = since < 0.8f ? (n.count == 2 ? 0.0f : 0.72f) + (n.count == 2 ? 1.0f : 0.28f) * SpringCurve(since, Springs::kPop) : 1.0f;
-            const Transformed popped(core_.target_.Get(), D2D1::Matrix3x2F::Scale(std::max(pop, 0.01f), std::max(pop, 0.01f), {icon.right - 2.0f, icon.top + 2.0f}));
-            const std::wstring label = n.count > 99 ? L"99+" : std::to_wstring(n.count);
-            const float bh = 16.0f, bw = std::max(bh, 7.0f + 6.5f * static_cast<float>(label.size()));
-            const D2D1_RECT_F badge = D2D1::RectF(icon.right - bw * 0.5f - 2.0f, icon.top - bh * 0.5f + 2.0f,
-                                                  icon.right + bw * 0.5f - 2.0f, icon.top + bh * 0.5f + 2.0f);
-            if (ID2D1SolidColorBrush* ring = core_.AcquireBrush(IslandUI::Black(1.0f))) {
-                const D2D1_RECT_F outer = D2D1::RectF(badge.left - 1.5f, badge.top - 1.5f, badge.right + 1.5f, badge.bottom + 1.5f);
-                core_.target_->FillRoundedRectangle(D2D1::RoundedRect(outer, bh * 0.5f + 1.5f, bh * 0.5f + 1.5f), ring);
+        // The count, in a red badge on the icon's corner. A gap in the icon keeps it clear.
+        const float pop = std::max(since < 0.8f ? (n.count == 2 ? 0.0f : 0.72f) + (n.count == 2 ? 1.0f : 0.28f) * SpringCurve(since, Springs::kPop) : 1.0f, 0.01f);
+        const D2D1_MATRIX_3X2_F popped = D2D1::Matrix3x2F::Scale(pop, pop, {icon.right - 2.0f, icon.top + 2.0f});
+        const std::wstring label = n.count > 99 ? L"99+" : std::to_wstring(n.count);
+        const float bh = 16.0f, bw = std::max(bh, 7.0f + 6.5f * static_cast<float>(label.size()));
+        const D2D1_RECT_F badge = Around({icon.right - 2.0f, icon.top + 2.0f}, bw * 0.5f, bh * 0.5f);
+        {
+            constexpr float kGap = 1.5f;
+            std::optional<RenderCore::CutOut> gap;
+            if (n.count > 1) gap.emplace(core_, Around({icon.right - 2.0f, icon.top + 2.0f}, bw * 0.5f + kGap, bh * 0.5f + kGap), bh * 0.5f + kGap, popped);
+            if (n.icon) {
+                core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
+            } else {
+                core_.FillRound(icon, iconR, IslandUI::White(Fill::kButton));
+                core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, cy), iconSz * 0.58f,
+                               IslandUI::White(Ink::kPrimary));
             }
+        }
+        if (n.count > 1) {
+            const Transformed placed(core_.target_.Get(), popped);
             core_.FillRound(badge, bh * 0.5f, SystemColor::kRed);
             IslandUI::Text(ui, label, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, badge, IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
         }
