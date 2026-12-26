@@ -50,6 +50,7 @@ class IslandLoop {
             look_ |= g_lookAgain.exchange(0);
             checks_.At(kExpiry, Reducer::NextExpiry(StateStore::app));   // ApplyEvents does it
             NoteBehind();
+            NotePlayer();
             const bool idleNews = LookAtIdle();
             if (Hidden() || !RendererWorks()) {
                 steppedAt_ = NowSeconds();
@@ -107,6 +108,11 @@ class IslandLoop {
     }
     // Away from the edge of the screen it is at.
     void Bounce() { springs_.Bounce(AtBottom(settings_->position) ? -1.0f : 1.0f); }
+
+    // The input thread listens for the media keys only while there is a player.
+    void NotePlayer() {
+        if (std::exchange(hasPlayer_, state_->media->available) != state_->media->available) NotifyInputThreadSettingChanged();
+    }
 
     // What rests behind a full-screen app starts again when that is over.
     void NoteBehind() {
@@ -737,7 +743,7 @@ class IslandLoop {
     double steppedAt_ = NowSeconds(), nextFrame_ = 0.0, wheelAt_ = 0.0;
     IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;
     bool arrived_ = false;   // since the last pass
-    bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, fullscreen_ = false, behind_ = false;
+    bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, fullscreen_ = false, behind_ = false, hasPlayer_ = false;
     int refreshRate_ = 60;
     HMONITOR monitor_ = nullptr;
     Position position_ = Position::TopCenter;

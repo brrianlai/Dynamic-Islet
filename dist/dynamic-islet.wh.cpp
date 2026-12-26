@@ -7,7 +7,7 @@
 // @homepage        https://github.com/brrianlai/dynamic-islet
 // @github          https://github.com/brrianlai
 // @include         windhawk.exe
-// @compilerOptions -lole32 -loleaut32 -ld2d1 -ld3d11 -ldxgi -lcoremessaging -ldwrite -lgdi32 -lruntimeobject -lwindowscodecs -lwinhttp -lwinmm -lpdh -lshcore -lwlanapi -lwbemuuid -ldxva2 -DWIN32_LEAN_AND_MEAN -fms-extensions
+// @compilerOptions -lole32 -loleaut32 -ld2d1 -ld3d11 -ldxgi -lcoremessaging -ldwrite -lgdi32 -lruntimeobject -lwindowscodecs -lwinhttp -lwinmm -lpdh -lshcore -lwbemuuid -ldxva2 -DWIN32_LEAN_AND_MEAN -fms-extensions
 // @license         MIT
 // ==/WindhawkMod==
 
@@ -690,7 +690,6 @@ To block both connections, turn on **Block network access** under **Privacy**.
 #include <propsys.h>
 #include <pdh.h>
 #include <pdhmsg.h>
-#include <wlanapi.h>
 #include <wbemidl.h>
 #include <physicalmonitorenumerationapi.h>
 #include <highlevelmonitorconfigurationapi.h>
@@ -734,6 +733,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Control.h>
+#include <winrt/Windows.Networking.Connectivity.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.UI.Notifications.h>
@@ -11042,26 +11042,15 @@ struct WifiConnection {
 	std::wstring name;
 	int signal = 0;   // 0-100
 };
-// Nothing when Wi-Fi isn't connected.
+// Nothing when Wi-Fi isn't connected. From Windows' list of networks: asking the adapter for its network needs the
+// location permission on Windows 11, and fails altogether without it.
 std::optional<WifiConnection> ReadWifiConnection() {
-	HANDLE wlan = nullptr;
-	DWORD version = 0;
-	if (WlanOpenHandle(2, nullptr, &version, &wlan) != ERROR_SUCCESS) return {};
-	const auto close = wil::scope_exit([&] { WlanCloseHandle(wlan, nullptr); });
-	PWLAN_INTERFACE_INFO_LIST list = nullptr;
-	if (WlanEnumInterfaces(wlan, nullptr, &list) != ERROR_SUCCESS || !list) return {};
-	const auto freeList = wil::scope_exit([&] { WlanFreeMemory(list); });
-	for (const WLAN_INTERFACE_INFO& adapter : std::span(list->InterfaceInfo, list->dwNumberOfItems)) {
-		if (adapter.isState != wlan_interface_state_connected) continue;
-		DWORD size = 0;
-		PWLAN_CONNECTION_ATTRIBUTES connection = nullptr;
-		if (WlanQueryInterface(wlan, &adapter.InterfaceGuid, wlan_intf_opcode_current_connection, nullptr, &size,
-							   reinterpret_cast<PVOID*>(&connection), nullptr) != ERROR_SUCCESS || !connection) continue;
-		const auto freeConnection = wil::scope_exit([&] { WlanFreeMemory(connection); });
-		const WLAN_ASSOCIATION_ATTRIBUTES& network = connection->wlanAssociationAttributes;
-		std::wstring name = SharedJson::FromUtf8({reinterpret_cast<const char*>(network.dot11Ssid.ucSSID), network.dot11Ssid.uSSIDLength});
-		if (name.empty()) name = connection->strProfileName;   // Windows can withhold the SSID; the profile is named after it
-		return WifiConnection{std::move(name), static_cast<int>(network.wlanSignalQuality)};
+	using winrt::Windows::Networking::Connectivity::NetworkConnectivityLevel;
+	using winrt::Windows::Networking::Connectivity::NetworkInformation;
+	for (const auto& profile : NetworkInformation::GetConnectionProfiles()) {
+		if (!profile.IsWlanConnectionProfile() || profile.GetNetworkConnectivityLevel() == NetworkConnectivityLevel::None) continue;
+		const auto bars = profile.GetSignalBars();   // 0-5
+		return WifiConnection{std::wstring(profile.ProfileName()), bars ? bars.Value() * 20 : 0};
 	}
 	return {};
 }
@@ -11094,7 +11083,13 @@ Task<> ReadAll() {
 		if (SUCCEEDED(v->GetMute(&m))) read.micMuted = m ? 1 : 0;
 	}
 	if (wifi > 0) {
-		WifiConnection connection = ReadWifiConnection().value_or(WifiConnection{.signal = -1});
+		WifiConnection connection{.signal = -1};
+		try {
+			connection = ReadWifiConnection().value_or(connection);
+		} catch (...) {
+			static bool logged = false;
+			if (!std::exchange(logged, true)) Wh_Log(L"The networks can't be read; Wi-Fi shows as not connected.");
+		}
 		read.wifiName = std::move(connection.name), read.wifiSignal = connection.signal;
 	}
 	// Slower than the rest, so every 6 s.
@@ -23067,7 +23062,8 @@ DWORD WINAPI InputThreadProc(void*) {
 	bool quit = false;
 	while (!quit && WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
 		const bool capsWanted = CapsLockWanted();
-		const bool keysWanted = capsWanted || CurrentSettings()->media || g_store.keys.armed;   // armed: any other key ends it
+		const bool skipsWanted = CurrentSettings()->media && CurrentState()->media->available;   // no player, nothing to slide
+		const bool keysWanted = capsWanted || skipsWanted || g_store.keys.armed;   // armed: any other key ends it
 		if (rawWnd && keysWanted != rawRegistered) {
 			RAWINPUTDEVICE dev = {0x01, 0x06, keysWanted ? DWORD(RIDEV_INPUTSINK) : DWORD(RIDEV_REMOVE),
 								  keysWanted ? rawWnd : nullptr};   // generic desktop / keyboard
@@ -24303,6 +24299,7 @@ class IslandLoop {
 			look_ |= g_lookAgain.exchange(0);
 			checks_.At(kExpiry, Reducer::NextExpiry(StateStore::app));   // ApplyEvents does it
 			NoteBehind();
+			NotePlayer();
 			const bool idleNews = LookAtIdle();
 			if (Hidden() || !RendererWorks()) {
 				steppedAt_ = NowSeconds();
@@ -24360,6 +24357,11 @@ class IslandLoop {
 	}
 	// Away from the edge of the screen it is at.
 	void Bounce() { springs_.Bounce(AtBottom(settings_->position) ? -1.0f : 1.0f); }
+
+	// The input thread listens for the media keys only while there is a player.
+	void NotePlayer() {
+		if (std::exchange(hasPlayer_, state_->media->available) != state_->media->available) NotifyInputThreadSettingChanged();
+	}
 
 	// What rests behind a full-screen app starts again when that is over.
 	void NoteBehind() {
@@ -24984,7 +24986,7 @@ class IslandLoop {
 	double steppedAt_ = NowSeconds(), nextFrame_ = 0.0, wheelAt_ = 0.0;
 	IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;
 	bool arrived_ = false;   // since the last pass
-	bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, fullscreen_ = false, behind_ = false;
+	bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, fullscreen_ = false, behind_ = false, hasPlayer_ = false;
 	int refreshRate_ = 60;
 	HMONITOR monitor_ = nullptr;
 	Position position_ = Position::TopCenter;

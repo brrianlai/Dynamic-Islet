@@ -16,26 +16,15 @@ struct WifiConnection {
     std::wstring name;
     int signal = 0;   // 0-100
 };
-// Nothing when Wi-Fi isn't connected.
+// Nothing when Wi-Fi isn't connected. From Windows' list of networks: asking the adapter for its network needs the
+// location permission on Windows 11, and fails altogether without it.
 std::optional<WifiConnection> ReadWifiConnection() {
-    HANDLE wlan = nullptr;
-    DWORD version = 0;
-    if (WlanOpenHandle(2, nullptr, &version, &wlan) != ERROR_SUCCESS) return {};
-    const auto close = wil::scope_exit([&] { WlanCloseHandle(wlan, nullptr); });
-    PWLAN_INTERFACE_INFO_LIST list = nullptr;
-    if (WlanEnumInterfaces(wlan, nullptr, &list) != ERROR_SUCCESS || !list) return {};
-    const auto freeList = wil::scope_exit([&] { WlanFreeMemory(list); });
-    for (const WLAN_INTERFACE_INFO& adapter : std::span(list->InterfaceInfo, list->dwNumberOfItems)) {
-        if (adapter.isState != wlan_interface_state_connected) continue;
-        DWORD size = 0;
-        PWLAN_CONNECTION_ATTRIBUTES connection = nullptr;
-        if (WlanQueryInterface(wlan, &adapter.InterfaceGuid, wlan_intf_opcode_current_connection, nullptr, &size,
-                               reinterpret_cast<PVOID*>(&connection), nullptr) != ERROR_SUCCESS || !connection) continue;
-        const auto freeConnection = wil::scope_exit([&] { WlanFreeMemory(connection); });
-        const WLAN_ASSOCIATION_ATTRIBUTES& network = connection->wlanAssociationAttributes;
-        std::wstring name = SharedJson::FromUtf8({reinterpret_cast<const char*>(network.dot11Ssid.ucSSID), network.dot11Ssid.uSSIDLength});
-        if (name.empty()) name = connection->strProfileName;   // Windows can withhold the SSID; the profile is named after it
-        return WifiConnection{std::move(name), static_cast<int>(network.wlanSignalQuality)};
+    using winrt::Windows::Networking::Connectivity::NetworkConnectivityLevel;
+    using winrt::Windows::Networking::Connectivity::NetworkInformation;
+    for (const auto& profile : NetworkInformation::GetConnectionProfiles()) {
+        if (!profile.IsWlanConnectionProfile() || profile.GetNetworkConnectivityLevel() == NetworkConnectivityLevel::None) continue;
+        const auto bars = profile.GetSignalBars();   // 0-5
+        return WifiConnection{std::wstring(profile.ProfileName()), bars ? bars.Value() * 20 : 0};
     }
     return {};
 }
@@ -68,7 +57,13 @@ Task<> ReadAll() {
         if (SUCCEEDED(v->GetMute(&m))) read.micMuted = m ? 1 : 0;
     }
     if (wifi > 0) {
-        WifiConnection connection = ReadWifiConnection().value_or(WifiConnection{.signal = -1});
+        WifiConnection connection{.signal = -1};
+        try {
+            connection = ReadWifiConnection().value_or(connection);
+        } catch (...) {
+            static bool logged = false;
+            if (!std::exchange(logged, true)) Wh_Log(L"The networks can't be read; Wi-Fi shows as not connected.");
+        }
         read.wifiName = std::move(connection.name), read.wifiSignal = connection.signal;
     }
     // Slower than the rest, so every 6 s.
