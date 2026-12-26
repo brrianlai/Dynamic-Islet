@@ -4,31 +4,25 @@ Ideas for future versions.
 
 ## Planned
 
+- **Separate battery alerts from other status alerts**: comes before the new alerts below, which would otherwise look and act like battery alerts.
 - **Faint border**: off, 1 px, or 2 px, so the island stands out on dark backgrounds.
 - **Num Lock alert**: like the one for Caps Lock, with its own setting.
 - **Microphone and camera in use**: a small dot while an app uses either one, and which app it is.
 - **Focus session alert**: when a focus session starts or ends.
-- **Network alert**: when Wi-Fi or the internet is lost or comes back.
 - **Device battery**: the charge of Bluetooth devices and game controllers when they connect, and an alert when it's low. Not every device reports it.
-- **Print alert**: when a print job finishes.
-- **Eject button** on the USB alert.
 - **Clear from Windows**: dismissing a notification on the island also removes it from Windows.
+- **Choose the apps** whose notifications show.
+- **Keyboard shortcut to expand the island**, so it can be used without the mouse.
+- **Light mode**: a light version of the island.
 
 ## Ideas
 
 ### Quick toggles and shortcuts
 
+These need a new layout first, since quick toggles and the control center are both full.
+
 - **Night light**: a button that opens its page in Windows' settings, since Windows has no supported way for apps to switch it.
 - **Lock and sleep** buttons.
-
-### Alerts
-
-- **Choose the apps** whose notifications show.
-
-### Everyday use
-
-- **Keyboard shortcut to expand the island**, so it can be used without the mouse.
-- **More languages**.
 
 ## Once Windhawk 2.0 is stable
 
