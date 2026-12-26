@@ -216,7 +216,8 @@ class View {
     }
 
     Presence wxSeen_;
-    Animated wxSel_, wxHover_[kModes], wxPress_[kModes];
+    FigureUI::GlidingSwitch wxModes_;
+    Animated wxHover_[kModes], wxPress_[kModes];
     int wxMode_ = 0, wxPrev_ = 0;
     Handover wxTurn_;
     double wxSwapAt_ = -10.0;
@@ -268,8 +269,8 @@ class View {
         }
         Chrome chrome;
         chrome.mode = wxMode_;
-        chrome.tabs = settings.weatherTabs;
-        const float at = static_cast<float>(std::ranges::find(chrome.tabs, chosen) - chrome.tabs.begin());
+        wxModes_.Step(settings.weatherTabs, chosen);
+        chrome.modes = wxModes_.Look();
         chrome.prevMode = wxPrev_;
         chrome.turn = wxTurn_;
         chrome.figureFrom = wxFigureFrom_;
@@ -284,7 +285,6 @@ class View {
         chrome.mix = std::clamp(MotionSince(wxSwapAt_, now) / Change::kSec, 0.0f, 1.0f);
         chrome.graphFrom = Further(wxGraphFrom_, wxGraphBefore_, Change::Onward(chrome.mix, wxFrame_));
         if (chrome.mix < 1.0f) KeepAnimating();
-        chrome.selPos = wxSel_.To(at, Springs::kPick);
         const int hovered = g_store.pointer.Hovered(HitKind::WeatherSegment);
         const int pressed = g_store.pointer.Pressed(HitKind::WeatherSegment);
         for (int i = 0; i < kModes; ++i) {
@@ -320,14 +320,13 @@ class View {
         wxHours_ = chrome.hoursNow;
 
         // The switch's segments, with a little slop above and below the capsule.
-        if (chrome.switchRect.right > chrome.switchRect.left) {
-            const D2D1_RECT_F sw = chrome.switchRect;
-            const int count = static_cast<int>(chrome.tabs.size());
-            const float seg = (sw.right - sw.left) / count, pad = 4.0f * scale;
-            for (int i = 0; i < count; ++i)
-                core_.AddHit(HitKind::WeatherSegment, chrome.tabs[i],
-                       D2D1::RectF(sw.left + seg * float(i), sw.top - pad, sw.left + seg * float(i + 1), sw.bottom + pad),
-                             0, RenderCore::Round({sw.left + seg * (float(i) + 0.5f), (sw.top + sw.bottom) * 0.5f}, seg * 0.5f - 2.0f * scale));
+        if (!wxCard_.hasData || settings.weatherTabs.size() < 2) return;
+        const float right = rect.right - IslandSpacing::kEdge * scale, half = 0.5f * chrome.modes.segment * scale;
+        const float middle = rect.top + (IslandSpacing::kEdge - IslandSpacing::kTextLead + kSwitchY) * scale, high = (0.5f * FigureUI::kSwitchHeight + 4.0f) * scale;
+        for (const auto& [mode, place, seen] : chrome.modes.segments) {
+            if (!std::ranges::contains(settings.weatherTabs, mode)) continue;   // it is on its way out
+            const D2D1_POINT_2F at{right - place * scale, middle};
+            core_.AddHit(HitKind::WeatherSegment, mode, D2D1::RectF(at.x - half, at.y - high, at.x + half, at.y + high), 0, RenderCore::Round(at, half - 2.0f * scale));
         }
     }
 

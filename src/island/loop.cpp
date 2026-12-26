@@ -412,7 +412,9 @@ class IslandLoop {
     void TakeSettings(std::shared_ptr<const Settings> wanted = CurrentSettings()) {
         const POINT aside = springs_.Aside();
         const auto inPlace = [&](const Settings& s) { return s.position == position_ && s.offsetX == aside.x && s.offsetY == aside.y; };
-        const bool same = std::exchange(wanted_, wanted) == wanted;
+        const std::shared_ptr<const Settings> before = std::exchange(wanted_, wanted);
+        const bool same = before == wanted;
+        if (before && !same) Weather::PagesChanged(before->weatherTabs, wanted->weatherTabs);
         if (inPlace(*wanted)) {
             settings_ = std::move(wanted);
         } else if (!same || !inPlace(*settings_)) {

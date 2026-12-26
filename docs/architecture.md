@@ -77,6 +77,7 @@ An activity is what the closed island can be, and a tab is a page of the open on
 - A button draws itself and adds its click area from the same box, so the two can't drift apart.
 - `GlidingTexts` (`src/ui/gliding_texts.cpp`) moves the words of a page that a setting rearranges, as on the clock and the calendar. A view says where each belongs, and whether a setting has changed.
 - `RollingText` (`src/ui/rolling_text.cpp`) rolls a time over when a setting writes it in another way, such as 3 PM and 15:00. Any other change, such as the next minute, is there at once.
+- `GlidingSwitch` (`src/ui/figures.cpp`) is a page's switch whose segments can come and go, by a setting or with a battery.
 - A page that moves as it gives way to another is drawn inside `OnPage` (`src/render/canvas.cpp`), as `TabStrip` and `PageTurn` do. The light on the button that Tab has reached is drawn last, and goes by that to move and fade with its page.
 - `ReduceMotion()` follows Windows' "Animation effects". With those off, things fade but don't travel.
 

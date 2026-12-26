@@ -2204,10 +2204,28 @@ void TheCountPopsIn() {
 }
 void TheSystemKeepsUp() {
     WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
-        base();
-        Shot(nullptr, Open(), std::nullopt, 1);   // so there is something to draw with
+        GoToTab(Tab::System);
+        const auto battery = [](bool on) { return [on] { g_state.system.Edit().battery = on ? 76 : -1; }; };
+        const auto page = [&](int shown, bool on) {
+            return [&, shown, on] {
+                base();
+                ALaptop();
+                battery(on)();
+                System::shown = shown;
+                FillTheGraphs(63);
+            };
+        };
+        MovesEvenly({"system_battery_comes", {{3, battery(true)}}}, page(0, false));
+        MovesEvenly({"system_battery_goes", {{3, battery(false)}}}, page(0, true));
+        MovesEvenly({"system_battery_comes_and_goes", {{3, battery(true)}, {10, battery(false)}}}, page(0, false));
+        MovesEvenly({"system_battery_goes_and_comes", {{3, battery(false)}, {10, battery(true)}}}, page(0, true));
+        MovesEvenly({"system_battery_goes_from_memory", {{3, battery(false)}}}, page(3, true));
+        MovesEvenly({"system_battery_goes_from_its_page", {{3, battery(false)}}}, page(6, true));
+        MovesEvenly({"system_opens_as_battery_goes", {{3, battery(false)}, {8, [] { System::shown = 3; }}}}, page(0, true));
         NothingIsPaintedBlack();
         TheCountPopsIn();
+        System::shown = 0;
+        g_state.system.Edit() = {};
     });
 }
 void TheMusicKeepsUp() {
@@ -2236,9 +2254,18 @@ void TheWeatherKeepsUp() {
         const auto page = [&](std::vector<int> pages, int mode = 0) {
             return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherTabs = pages, g_state.weather.Edit().lastUpdated = g_now; };
         };
+        const auto pages = [](std::vector<int> to) { return [to] { Weather::PagesChanged(g_shown.weatherTabs, to), g_shown.weatherTabs = to; }; };
         const std::vector<int> every{0, 1, 2, 3, 4, 5, 6};
         MovesEvenly({"weather_24_hours", {{3, HoursOnTheClock(true)}}}, page(every));
         MovesEvenly({"weather_24_hours_and_back", {{3, HoursOnTheClock(true)}, {10, HoursOnTheClock(false)}}}, page(every));
+        MovesEvenly({"weather_fewer_pages", {{3, pages({0, 2, 5})}}}, page(every, 2));
+        MovesEvenly({"weather_more_pages", {{3, pages(every)}}}, page({0, 2, 5}, 5));
+        MovesEvenly({"weather_fewer_pages_and_back", {{3, pages({0, 2, 5})}, {10, pages(every)}}}, page(every, 2));
+        MovesEvenly({"weather_shown_page_goes", {{3, pages({0, 1})}}}, page(every, 4));
+        MovesEvenly({"weather_one_page", {{3, pages({0})}}}, page(every));
+        MovesEvenly({"weather_one_page_and_back", {{3, pages({0})}, {8, pages({0, 1})}}}, page(every));
+        base();
+        MovesEvenly({"weather_two_pages", {{3, pages({0, 1})}}}, page({0}));
         Weather::mode = 0;
     });
 }

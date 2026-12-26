@@ -36,11 +36,10 @@ struct EventSpot {
 
 // The switch above the hourly strip: conditions, precipitation, wind, then a graph for each of HourView::readings.
 struct Chrome {
-    std::vector<int> tabs;        // the modes on the switch. One alone needs no switch
+    SwitchLook modes;             // the switch
     int mode = 0, prevMode = 0;   // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs
     float mix = 1.0f;             // 0..1: how far the strip has crossed from prevMode to mode
     Handover turn;
-    float selPos = 0.0f;          // in segments (springs between them)
     float hover[kModes] = {};     // by mode, like press
     float press[kModes] = {};
     GraphShape graphFrom;         // when the mode changed
@@ -53,7 +52,6 @@ struct Chrome {
     std::array<Animated, 6>* hourBars = nullptr;   // 0..1
     const std::array<RollingText, 6>* hourTimes = nullptr;
     EventSpot* eventAt = nullptr;
-    D2D1_RECT_F switchRect{};     // out: where the switch was drawn
 };
 
 const D2D1_COLOR_F kWindTeal = Rgb(0x00D2E0);
@@ -67,6 +65,7 @@ inline float PrecipLevel(double mm) {
 }
 
 constexpr float kGraphBand = 29.0f;
+constexpr float kSwitchY = 10.5f;   // the middle of the switch, from the top of the text
 
 // Wind has the speed over the gusts, the others an area under a line, both colored by height.
 GraphShape GraphOf(const Card& v, int which) {
@@ -149,17 +148,15 @@ class CardPainter {
     float S(float x) const { return ui_.S(x); }
 
     void DrawModes() {
-        const int segments = c_.tabs.size() > 1 ? static_cast<int>(c_.tabs.size()) : 0;
-        if (!segments) return;
-        switchWidth_ = SwitchSegment(segments) * static_cast<float>(segments) + 10.0f;
+        if (c_.modes.alpha <= 0.003f) return;
+        switchWidth_ = (c_.modes.width + 10.0f) * c_.modes.alpha;
         // For a 24 px capsule (the 70 px one scaled).
         static constexpr std::pair<Id, float> kGlyphs[kModes] = {{Id::CloudSunPlain, 15.6f}, {Id::Drop, 12.3f}, {Id::Wind, 12.0f}, {Id::SunMax, 15.2f},
                                                                  {Id::Humidity, 14.0f}, {Id::Eye, 15.6f}, {Id::Gauge, 13.6f}};
-        const auto modeAt = [&](int i) { return c_.tabs[static_cast<size_t>(i)]; };
-        c_.switchRect = DrawSwitch(ui_, right_, top_ + S(10.5f), segments, c_.selPos, [&](int i) { return c_.hover[modeAt(i)]; }, [&](int i, D2D1_POINT_2F at, float ink) {
-            const auto& [glyph, box] = kGlyphs[modeAt(i)];
+        DrawSwitch(ui_, right_, top_ + S(kSwitchY), c_.modes, [&](int mode) { return c_.hover[mode]; }, [&](int mode, D2D1_POINT_2F at, float ink) {
+            const auto& [glyph, box] = kGlyphs[mode];
             const D2D1_COLOR_F white = White(ink);
-            const float half = S(box * kSwitchHeight / 24.0f) * 0.5f * (1.0f - PointerMotion::kSink * c_.press[modeAt(i)]);
+            const float half = S(box * kSwitchHeight / 24.0f) * 0.5f * (1.0f - PointerMotion::kSink * c_.press[mode]);
             SymbolById(ui_, Around(at, half, half), Symbol(glyph), 1.0f, &white);
         });
     }
@@ -450,7 +447,6 @@ class CardPainter {
 };
 
 void DrawCard(Ui& ui, D2D1_RECT_F rect, const Card& card, Chrome& chrome) {
-    chrome.switchRect = D2D1::RectF();
     if (card.hasData) CardPainter(ui, rect, card, chrome).Draw();
     else Text(ui, card.waiting, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, rect, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
 }

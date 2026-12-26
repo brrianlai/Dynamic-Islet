@@ -154,6 +154,19 @@ std::vector<int> ParseTabs(std::wstring_view text) {
     return tabs;
 }
 
+// When the page that shows is taken off the list, the one before it takes over, or the first if there is none.
+void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) {
+    auto at = std::ranges::find(before, mode.Value());
+    if (at == before.end() || std::ranges::contains(now, *at)) return;
+    while (at != before.begin()) {
+        if (std::ranges::contains(now, *--at)) {
+            mode = *at;
+            return;
+        }
+    }
+    mode = now.front();
+}
+
 // module.cpp
 void Start();
 void SettingsChanged();   // another city, or the weather was turned on

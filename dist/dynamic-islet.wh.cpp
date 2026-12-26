@@ -3704,6 +3704,19 @@ std::vector<int> ParseTabs(std::wstring_view text) {
 	return tabs;
 }
 
+// When the page that shows is taken off the list, the one before it takes over, or the first if there is none.
+void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) {
+	auto at = std::ranges::find(before, mode.Value());
+	if (at == before.end() || std::ranges::contains(now, *at)) return;
+	while (at != before.begin()) {
+		if (std::ranges::contains(now, *--at)) {
+			mode = *at;
+			return;
+		}
+	}
+	mode = now.front();
+}
+
 // module.cpp
 void Start();
 void SettingsChanged();   // another city, or the weather was turned on
@@ -3787,7 +3800,7 @@ struct Settings : SettingValues {
 };
 
 namespace Weather {
-// A mode that was taken off the list gives way to the first.
+// The first, when the one that was on isn't on the list: see PagesChanged.
 int ShownMode(const Settings& settings) {
 	const std::vector<int>& tabs = settings.weatherTabs;
 	const int at = mode;
@@ -14365,36 +14378,107 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 	brush->SetOpacity(before);
 }
 
-// The switch at the top right of a page. `selected` is a place between two segments while it moves. `hover` and `press`
-// give 0..1 for a segment, and `icon` draws it. Returns where it is.
+// The switch at the top right of a page.
 constexpr float kSwitchHeight = 28.0f;
+struct SwitchLook {   // in design px
+	struct Segment { int key; float place, seen; };   // place: how far its middle is from the right end
+	std::vector<Segment> segments;
+	float width = 0.0f, segment = 0.0f;   // of all of it, and of one
+	float lit = 0.0f;                     // the light's place
+	float alpha = 0.0f;
+};
 float SwitchSegment(int segments) { return std::clamp(182.0f / static_cast<float>(std::max(segments, 1)), 26.0f, 28.0f); }
+// `selected` is a place between two segments while it moves.
+SwitchLook SwitchAtRest(const std::vector<int>& keys, float selected) {
+	SwitchLook look;
+	look.segment = SwitchSegment(static_cast<int>(keys.size()));
+	look.width = look.segment * static_cast<float>(keys.size());
+	look.alpha = 1.0f;
+	const auto placeOf = [&](float at) { return look.width - look.segment * (at + 0.5f); };
+	for (size_t i = 0; i < keys.size(); ++i) look.segments.push_back({keys[i], placeOf(static_cast<float>(i)), 1.0f});
+	look.lit = placeOf(selected);
+	return look;
+}
+
+// Its segments come and go with a setting: those that stay glide to their new places, and the others fade. With only one
+// left there is no switch, and all of it fades as it was.
+class GlidingSwitch {
+   public:
+	// Once a frame. `chosen`: one of `keys`.
+	void Step(const std::vector<int>& keys, int chosen) {
+		const bool shows = keys.size() > 1, fresh = !seen_.Here() || look_.alpha <= 0.0f;
+		look_.alpha = std::clamp(alpha_.To(shows ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
+		if (!shows) return;
+		const SwitchLook goal = SwitchAtRest(keys, static_cast<float>(std::ranges::find(keys, chosen) - keys.begin()));
+		const bool others = std::exchange(keys_, keys) != keys, picked = std::exchange(chosen_, chosen) != chosen;
+		if (others) lightBy_ = Springs::kSlide;
+		else if (picked) lightBy_ = Springs::kPick;
+		const auto glide = [fresh](Animated& value, float to, Spring by) {
+			if (fresh) value = to;
+			return value.To(to, by);
+		};
+		look_.width = glide(width_, goal.width, Springs::kSlide);
+		look_.segment = glide(segment_, goal.segment, Springs::kSlide);
+		look_.lit = glide(lit_, goal.lit, lightBy_);
+
+		if (fresh) parts_.clear();
+		look_.segments.clear();
+		for (const SwitchLook::Segment& segment : goal.segments) {
+			const auto [at, comes] = parts_.try_emplace(segment.key);
+			Part& part = at->second;
+			if (comes) part.place = segment.place, part.seen = fresh ? 1.0f : 0.0f;
+			part.place.To(segment.place, Springs::kSlide);
+		}
+		for (auto& [key, part] : parts_) {
+			const float seen = part.seen.To(std::ranges::contains(keys, key) ? 1.0f : 0.0f, Springs::kChange);
+			if (seen > 0.0f) look_.segments.push_back({key, part.place, std::min(seen, 1.0f)});
+		}
+		std::ranges::sort(look_.segments, std::ranges::greater(), &SwitchLook::Segment::place);   // from left to right, as Tab goes through them
+		std::erase_if(parts_, [&](const auto& part) { return part.second.seen.value <= 0.0f && !std::ranges::contains(keys, part.first); });
+	}
+	const SwitchLook& Look() const { return look_; }
+
+   private:
+	struct Part { Animated place, seen; };
+	std::map<int, Part> parts_;
+	std::vector<int> keys_;
+	int chosen_ = -1;
+	Spring lightBy_ = Springs::kPick;
+	Animated alpha_, width_, segment_, lit_;
+	SwitchLook look_;
+	Presence seen_;
+};
+
+// `hover` gives 0..1 for a segment's key, and `icon` draws it. Returns where it is.
 template <class Hover, class Icon>
-D2D1_RECT_F DrawSwitch(Ui& ui, float right, float middle, int segments, float selected, const Hover& hover, const Icon& icon) {
+D2D1_RECT_F DrawSwitch(Ui& ui, float right, float middle, const SwitchLook& look, const Hover& hover, const Icon& icon) {
 	const auto S = [&](float x) { return ui.S(x); };
 	constexpr float kInset = 2.0f;
-	const float segW = SwitchSegment(segments), insetY = (kSwitchHeight - segW) * 0.5f + kInset;   // the lit part is round
-	const float l = right - S(static_cast<float>(segments) * segW), top = middle - S(kSwitchHeight) * 0.5f;
+	const float segW = look.segment, insetY = (kSwitchHeight - segW) * 0.5f + kInset;   // the lit part is round
+	const float l = right - S(look.width), top = middle - S(kSwitchHeight) * 0.5f;
 	const auto fill = [&](const D2D1_RECT_F& r, float radius, float alpha) {
-		if (ID2D1SolidColorBrush* b = ui.Color(White(alpha))) ui.rt->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+		if (ID2D1SolidColorBrush* b = ui.Color(White(alpha * look.alpha))) ui.rt->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
 	};
 	const auto light = [&](float place, float alpha) {
-		const float x = l + S(segW) * place;
+		const float x = right - S(place + 0.5f * segW);
 		fill(D2D1::RectF(x + S(kInset), top + S(insetY), x + S(segW - kInset), top + S(kSwitchHeight - insetY)), S(segW - 2.0f * kInset) * 0.5f, alpha);
 	};
 	const D2D1_RECT_F all = D2D1::RectF(l, top, right, top + S(kSwitchHeight));
 	fill(all, S(kSwitchHeight) * 0.5f, Fill::kCard);
-	for (int i = 0; i < segments; ++i) {
-		const float pointed = hover(i) * std::min(1.0f, std::fabs(selected - static_cast<float>(i)));
-		if (pointed > 0.003f) light(static_cast<float>(i), Fill::kHover * pointed);
+	const auto away = [&](const SwitchLook::Segment& one) { return std::fabs(look.lit - one.place) / segW; };   // from the light, in segments
+	ui.rt->PushAxisAlignedClip(all, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);   // one that goes doesn't stick out of a shorter switch
+	for (const SwitchLook::Segment& one : look.segments) {
+		const float pointed = hover(one.key) * one.seen * std::min(1.0f, away(one));
+		if (pointed > 0.003f) light(one.place, Fill::kHover * pointed);
 	}
-	light(selected, 0.22f);
+	light(look.lit, 0.22f);
 	// The one that is on is bright, and so is one that is pointed at. It changes along with the light.
 	constexpr float kOff = 0.60f;
-	for (int i = 0; i < segments; ++i) {
-		const float on = SmoothStep01(1.0f - std::fabs(selected - static_cast<float>(i)));
-		icon(i, D2D1::Point2F(l + S(segW * (static_cast<float>(i) + 0.5f)), middle), kOff + (1.0f - kOff) * std::max(on, std::clamp(static_cast<float>(hover(i)), 0.0f, 1.0f)));
+	for (const SwitchLook::Segment& one : look.segments) {
+		const float on = SmoothStep01(1.0f - away(one)), bright = kOff + (1.0f - kOff) * std::max(on, std::clamp(static_cast<float>(hover(one.key)), 0.0f, 1.0f));
+		icon(one.key, D2D1::Point2F(right - S(one.place), middle), bright * one.seen * look.alpha);
 	}
+	ui.rt->PopAxisAlignedClip();
 	return all;
 }
 
@@ -14694,11 +14778,10 @@ struct EventSpot {
 
 // The switch above the hourly strip: conditions, precipitation, wind, then a graph for each of HourView::readings.
 struct Chrome {
-	std::vector<int> tabs;        // the modes on the switch. One alone needs no switch
+	SwitchLook modes;             // the switch
 	int mode = 0, prevMode = 0;   // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs
 	float mix = 1.0f;             // 0..1: how far the strip has crossed from prevMode to mode
 	Handover turn;
-	float selPos = 0.0f;          // in segments (springs between them)
 	float hover[kModes] = {};     // by mode, like press
 	float press[kModes] = {};
 	GraphShape graphFrom;         // when the mode changed
@@ -14711,7 +14794,6 @@ struct Chrome {
 	std::array<Animated, 6>* hourBars = nullptr;   // 0..1
 	const std::array<RollingText, 6>* hourTimes = nullptr;
 	EventSpot* eventAt = nullptr;
-	D2D1_RECT_F switchRect{};     // out: where the switch was drawn
 };
 
 const D2D1_COLOR_F kWindTeal = Rgb(0x00D2E0);
@@ -14725,6 +14807,7 @@ inline float PrecipLevel(double mm) {
 }
 
 constexpr float kGraphBand = 29.0f;
+constexpr float kSwitchY = 10.5f;   // the middle of the switch, from the top of the text
 
 // Wind has the speed over the gusts, the others an area under a line, both colored by height.
 GraphShape GraphOf(const Card& v, int which) {
@@ -14807,17 +14890,15 @@ class CardPainter {
 	float S(float x) const { return ui_.S(x); }
 
 	void DrawModes() {
-		const int segments = c_.tabs.size() > 1 ? static_cast<int>(c_.tabs.size()) : 0;
-		if (!segments) return;
-		switchWidth_ = SwitchSegment(segments) * static_cast<float>(segments) + 10.0f;
+		if (c_.modes.alpha <= 0.003f) return;
+		switchWidth_ = (c_.modes.width + 10.0f) * c_.modes.alpha;
 		// For a 24 px capsule (the 70 px one scaled).
 		static constexpr std::pair<Id, float> kGlyphs[kModes] = {{Id::CloudSunPlain, 15.6f}, {Id::Drop, 12.3f}, {Id::Wind, 12.0f}, {Id::SunMax, 15.2f},
 																 {Id::Humidity, 14.0f}, {Id::Eye, 15.6f}, {Id::Gauge, 13.6f}};
-		const auto modeAt = [&](int i) { return c_.tabs[static_cast<size_t>(i)]; };
-		c_.switchRect = DrawSwitch(ui_, right_, top_ + S(10.5f), segments, c_.selPos, [&](int i) { return c_.hover[modeAt(i)]; }, [&](int i, D2D1_POINT_2F at, float ink) {
-			const auto& [glyph, box] = kGlyphs[modeAt(i)];
+		DrawSwitch(ui_, right_, top_ + S(kSwitchY), c_.modes, [&](int mode) { return c_.hover[mode]; }, [&](int mode, D2D1_POINT_2F at, float ink) {
+			const auto& [glyph, box] = kGlyphs[mode];
 			const D2D1_COLOR_F white = White(ink);
-			const float half = S(box * kSwitchHeight / 24.0f) * 0.5f * (1.0f - PointerMotion::kSink * c_.press[modeAt(i)]);
+			const float half = S(box * kSwitchHeight / 24.0f) * 0.5f * (1.0f - PointerMotion::kSink * c_.press[mode]);
 			SymbolById(ui_, Around(at, half, half), Symbol(glyph), 1.0f, &white);
 		});
 	}
@@ -15108,7 +15189,6 @@ class CardPainter {
 };
 
 void DrawCard(Ui& ui, D2D1_RECT_F rect, const Card& card, Chrome& chrome) {
-	chrome.switchRect = D2D1::RectF();
 	if (card.hasData) CardPainter(ui, rect, card, chrome).Draw();
 	else Text(ui, card.waiting, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, rect, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
 }
@@ -15333,7 +15413,8 @@ class View {
 	}
 
 	Presence wxSeen_;
-	Animated wxSel_, wxHover_[kModes], wxPress_[kModes];
+	FigureUI::GlidingSwitch wxModes_;
+	Animated wxHover_[kModes], wxPress_[kModes];
 	int wxMode_ = 0, wxPrev_ = 0;
 	Handover wxTurn_;
 	double wxSwapAt_ = -10.0;
@@ -15385,8 +15466,8 @@ class View {
 		}
 		Chrome chrome;
 		chrome.mode = wxMode_;
-		chrome.tabs = settings.weatherTabs;
-		const float at = static_cast<float>(std::ranges::find(chrome.tabs, chosen) - chrome.tabs.begin());
+		wxModes_.Step(settings.weatherTabs, chosen);
+		chrome.modes = wxModes_.Look();
 		chrome.prevMode = wxPrev_;
 		chrome.turn = wxTurn_;
 		chrome.figureFrom = wxFigureFrom_;
@@ -15401,7 +15482,6 @@ class View {
 		chrome.mix = std::clamp(MotionSince(wxSwapAt_, now) / Change::kSec, 0.0f, 1.0f);
 		chrome.graphFrom = Further(wxGraphFrom_, wxGraphBefore_, Change::Onward(chrome.mix, wxFrame_));
 		if (chrome.mix < 1.0f) KeepAnimating();
-		chrome.selPos = wxSel_.To(at, Springs::kPick);
 		const int hovered = g_store.pointer.Hovered(HitKind::WeatherSegment);
 		const int pressed = g_store.pointer.Pressed(HitKind::WeatherSegment);
 		for (int i = 0; i < kModes; ++i) {
@@ -15437,14 +15517,13 @@ class View {
 		wxHours_ = chrome.hoursNow;
 
 		// The switch's segments, with a little slop above and below the capsule.
-		if (chrome.switchRect.right > chrome.switchRect.left) {
-			const D2D1_RECT_F sw = chrome.switchRect;
-			const int count = static_cast<int>(chrome.tabs.size());
-			const float seg = (sw.right - sw.left) / count, pad = 4.0f * scale;
-			for (int i = 0; i < count; ++i)
-				core_.AddHit(HitKind::WeatherSegment, chrome.tabs[i],
-					   D2D1::RectF(sw.left + seg * float(i), sw.top - pad, sw.left + seg * float(i + 1), sw.bottom + pad),
-							 0, RenderCore::Round({sw.left + seg * (float(i) + 0.5f), (sw.top + sw.bottom) * 0.5f}, seg * 0.5f - 2.0f * scale));
+		if (!wxCard_.hasData || settings.weatherTabs.size() < 2) return;
+		const float right = rect.right - IslandSpacing::kEdge * scale, half = 0.5f * chrome.modes.segment * scale;
+		const float middle = rect.top + (IslandSpacing::kEdge - IslandSpacing::kTextLead + kSwitchY) * scale, high = (0.5f * FigureUI::kSwitchHeight + 4.0f) * scale;
+		for (const auto& [mode, place, seen] : chrome.modes.segments) {
+			if (!std::ranges::contains(settings.weatherTabs, mode)) continue;   // it is on its way out
+			const D2D1_POINT_2F at{right - place * scale, middle};
+			core_.AddHit(HitKind::WeatherSegment, mode, D2D1::RectF(at.x - half, at.y - high, at.x + half, at.y + high), 0, RenderCore::Round(at, half - 2.0f * scale));
 		}
 	}
 
@@ -17733,13 +17812,21 @@ class View {
 		const RenderCore::CardSpace card(core_.target_.Get(), rect);
 		IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
 
-		const std::array<Stat, kStats> stats = Describe(st);
+		std::array<Stat, kStats> stats = Describe(st);
 		const int count = StatCount(st);
+		const bool six = count == kStats;
+		if (six) battery_ = stats[kBattery], plugged_ = st.plugged;
+		else stats[kBattery] = battery_;   // it leaves with its last numbers
 		// The first numbers fade in over dashes, while the bars grow.
 		const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, Fades::kLight.sec);
 		const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}) : stats;
 		const bool here = seen_.Here();
+		Arrange(six, here, now);
 		Choose(shown > count ? 0 : shown.Value(), here, now);
+		std::vector<int> segments(static_cast<size_t>(count) + 1);
+		std::ranges::generate(segments, [i = 0]() mutable { return i++; });
+		switch_.Step(segments, tab_);
+		const Box title = TitleBox();
 		const float open = std::clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, Springs::kOpen, 0.0005f), 0.0f, 1.0f);
 		const float mix = MixAt(now);
 		if (mix < 1.0f) KeepAnimating();
@@ -17747,23 +17834,50 @@ class View {
 		// All of them. The one that is open leaves this page and grows.
 		const float all = 1.0f - SmoothStep01(open * 3.5f);
 		const bool grows = open > 0.0f && !ReduceMotion();
-		if (all > 0.0f) IslandUI::Text(ui, L"System", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, TitleBox(count), IslandUI::White(all));
-		for (int i = 0; i < count; ++i) {
-			const Stat& s = stats[static_cast<size_t>(i)];
-			fill_[i].To(st.valid && s.level >= 0.0f ? std::clamp(s.level, 0.0f, 1.0f) : 0.0f, Springs::kLevel);
-			const Box cell = CellOf(i, count);
+		if (all > 0.0f) IslandUI::Text(ui, L"System", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, title, IslandUI::White(all));
+		const float told = st.valid ? known : 1.0f, leaving = LayoutLeaving(now), arriving = LayoutArriving(now);
+		const std::array<Stat, kStats> other = leaving > 0.003f ? Describe(WithBattery(st, !six)) : stats;
+		for (int i = 0; i < kStats; ++i) {
+			const size_t at = static_cast<size_t>(i);
+			const bool stays = i < count;
+			if (!stays && batterySeen_ <= 0.0f) continue;
+			const Stat& s = stats[at];
+			if (stays) fill_[i].To(st.valid && s.level >= 0.0f ? std::clamp(s.level, 0.0f, 1.0f) : 0.0f, Springs::kLevel);
+			const Box cell = PlaceOf(i);
 			const float hover = PointerMotion::Hover(hover_[kCells + i], g_store.pointer.Hovered(HitKind::Stat) == kCells + i);
 			const float press = PointerMotion::Press(press_[kCells + i], g_store.pointer.Pressed(HitKind::Stat) == kCells + i);
 			// Its light grows along with it, and fades on the way.
 			if (const float light = hover * (1.0f - SmoothStep01(open * 2.0f)); grows && i == stat_ - 1 && light > 0.003f) {
 				core_.FillRound(Between(cell.Inset(-8.0f, -3.0f), Box{14.0f, 56.0f, 366.0f, 170.0f}, open), 12.0f, IslandUI::White(Fill::kCard * light));
 			}
-			if (all > 0.0f && !(grows && i == stat_ - 1)) DrawCell(ui, s, before[static_cast<size_t>(i)], st.valid ? known : 1.0f, cell, fill_[i], all, hover, press);
-			if (tab_ == 0) core_.AddHit(HitKind::Stat, kCells + i, cell.Inset(-8.0f, -3.0f), 0, RenderCore::Outline{cell.Inset(-8.0f, -3.0f), 12.0f});
+			if (all > 0.0f && !(grows && i == stat_ - 1)) {
+				const auto draw = [&](const Box& where, float alpha) { DrawCell(ui, s, before[at], told, where, fill_[i], alpha, hover, press); };
+				const auto aside = [&](const Stat& of, bool withBattery, const Box& where, float alpha) {
+					DrawAside(ui, of, where, AsideOf(ui, of, CellOf(i, withBattery)), alpha * Told(told));
+				};
+				if (ReduceMotion()) {   // the two layouts fade into each other in place
+					for (const auto& [withBattery, of, alpha] : {std::tuple{!six, &other[at], all * leaving}, {six, &s, all * arriving}}) {
+						if (alpha <= 0.003f || (i == kBattery && !withBattery)) continue;
+						const Box where = CellOf(i, withBattery);
+						draw(where, alpha);
+						aside(*of, withBattery, where, alpha);
+					}
+				} else if (const float alpha = all * (i == kBattery ? BatteryAlpha() : 1.0f); alpha > 0.003f) {
+					D2D1_MATRIX_3X2_F space;
+					core_.target_->GetTransform(&space);
+					const TextCache::Ahead rest({(places_[i].top.goal - cell.top) * space._22}, true);
+					draw(cell, alpha);
+					// The line beside the value is shorter where there is less room.
+					const bool same = i == kBattery || (s.aside == other[at].aside && AsideOf(ui, s, CellOf(i, six)).px == AsideOf(ui, s, CellOf(i, !six)).px);
+					if (!same) aside(other[at], !six, cell, alpha * leaving);
+					aside(s, six || i == kBattery, cell, same ? alpha : alpha * arriving);
+				}
+			}
+			if (tab_ == 0 && stays) core_.AddHit(HitKind::Stat, kCells + i, cell.Inset(-8.0f, -3.0f), 0, RenderCore::Outline{cell.Inset(-8.0f, -3.0f), 12.0f});
 		}
 		if (open > 0.0f) {
-			const RenderCore::Fade fade(core_, st.valid ? SmoothStep01(known) : 1.0f);
-			DrawOne(ui, st, stats, count, open, mix, now);
+			const RenderCore::Fade fade(core_, (st.valid ? SmoothStep01(known) : 1.0f) * (stat_ == kBattery + 1 ? std::min<float>(batterySeen_, 1.0f) : 1.0f));
+			DrawOne(ui, st, stats, title.W(), open, mix, now);
 		}
 
 		const float hoverBack = PointerMotion::Hover(hover_[kBack], g_store.pointer.Hovered(HitKind::Stat) == kBack);
@@ -17773,19 +17887,21 @@ class View {
 			const RenderCore::Fade fade(core_, late);
 			DrawBackArrow(core_, arrow, hoverBack, pressBack);
 		}
-		if (tab_ > 0) core_.AddHit(HitKind::Stat, kBack, D2D1::RectF(arrow.x - 16.0f, 20.0f, TitleBox(count).right, 52.0f), 0, RenderCore::Round(arrow, 13.0f));
+		if (tab_ > 0) core_.AddHit(HitKind::Stat, kBack, D2D1::RectF(arrow.x - 16.0f, 20.0f, title.right, 52.0f), 0, RenderCore::Round(arrow, 13.0f));
 
-		selected_.To(static_cast<float>(tab_), Springs::kPick);
-		const D2D1_RECT_F sw = FigureUI::DrawSwitch(ui, kRight, 36.0f, count + 1, selected_,
+		const FigureUI::SwitchLook& look = switch_.Look();
+		constexpr float kMiddle = 36.0f;
+		FigureUI::DrawSwitch(ui, kRight, kMiddle, look,
 			[&](int i) { return PointerMotion::Hover(hover_[i], g_store.pointer.Hovered(HitKind::Stat) == i); },
 			[&](int i, D2D1_POINT_2F at, float ink) {
 				const float size = 16.0f * (1.0f - PointerMotion::kSink * PointerMotion::Press(press_[i], g_store.pointer.Pressed(HitKind::Stat) == i));
-				if (i == kBattery + 1) core_.glyphs_.DrawBattery(at, size + 2.0f, static_cast<float>(st.battery) / 100.0f, st.plugged, IslandUI::White(ink));
+				if (i == kBattery + 1) core_.glyphs_.DrawBattery(at, size + 2.0f, battery_.level, plugged_, IslandUI::White(ink));
 				else core_.glyphs_.DrawIcon(kIcons[i], at, size, IslandUI::White(ink));
 			});
-		for (int i = 0; i <= count; ++i) {
-			const Box segment = Cell(sw, count + 1, 1, i);
-			core_.AddHit(HitKind::Stat, i, segment.Inset(0.0f, -4.0f), 0, RenderCore::Round(segment.Center(), segment.W() * 0.5f - 2.0f));
+		for (const FigureUI::SwitchLook::Segment& one : look.segments) {
+			if (one.key > count) continue;   // on its way out
+			const D2D1_POINT_2F middle{kRight - one.place, kMiddle};
+			core_.AddHit(HitKind::Stat, one.key, Around(middle, look.segment * 0.5f, FigureUI::kSwitchHeight * 0.5f + 4.0f), 0, RenderCore::Round(middle, look.segment * 0.5f - 2.0f));
 		}
 	}
 
@@ -17879,13 +17995,47 @@ class View {
 		return most;
 	}
 
+	static constexpr float kCellHeight = 48.0f;
 	// Where one of them is among the others. With a battery, there are six, all alike; without, the first two are wider.
-	static Box CellOf(int i, int count) {
-		const bool six = count == kStats;
-		const Box row = Box{kLeft, i < (six ? 3 : 2) ? 62.0f : 115.0f, kRight, i < (six ? 3 : 2) ? 110.0f : 163.0f};
+	static Box CellOf(int i, bool six) {
+		const float top = i < (six ? 3 : 2) ? 62.0f : 115.0f;
+		const Box row{kLeft, top, kRight, top + kCellHeight};
 		return six ? Cell(row, 3, 1, i % 3, 18.0f) : i < 2 ? Cell(row, 2, 1, i, 18.0f) : Cell(row, 3, 1, i - 2, 18.0f);
 	}
-	static Box TitleBox(int count) { return {kLeft, 26.0f, kRight - FigureUI::SwitchSegment(count + 1) * static_cast<float>(count + 1) - 10.0f, 46.0f}; }
+	Box TitleBox() const { return {kLeft, 26.0f, kRight - switch_.Look().width - 10.0f, 46.0f}; }
+
+	// A battery comes or goes: the others glide to their new places, and it fades. With animations off, all of it fades.
+	void Arrange(bool six, bool here, double now) {
+		if (std::exchange(six_, six) != six) {
+			layoutFrom_ = LayoutArriving(now);
+			layoutAt_ = here ? now : -10.0;
+		}
+		if (LayoutArriving(now) < 1.0f) KeepAnimating();
+		batterySeen_.To(six ? 1.0f : 0.0f, Springs::kChange);
+		for (int i = 0; i < kStats; ++i) {
+			const Box to = CellOf(i, six || i == kBattery);
+			places_[i].left.To(to.left, Springs::kSlide, 0.02f);
+			places_[i].top.To(to.top, Springs::kSlide, 0.02f);
+			places_[i].width.To(to.W(), Springs::kSlide, 0.02f);
+		}
+	}
+	float LayoutArriving(double now) const { return FadeIn(MotionSince(layoutAt_, now), Fades::kFollow); }
+	float LayoutLeaving(double now) const { return layoutFrom_ * FadeOut(MotionSince(layoutAt_, now), Fades::kOut); }
+	Box PlaceOf(int i) const {
+		const Place& at = places_[i];
+		return {at.left, at.top, at.left + at.width, at.top + kCellHeight};
+	}
+	// Not over its neighbor while that one is still in its place.
+	float BatteryAlpha() const {
+		constexpr float kClears = 14.0f;
+		return std::clamp<float>(batterySeen_, 0.0f, 1.0f) * SmoothStep01((PlaceOf(kBattery).left - PlaceOf(kNet).right) / kClears);
+	}
+	static Readings WithBattery(Readings st, bool battery) {
+		st.battery = battery ? 100 : -1;
+		return st;
+	}
+	// How much there is to see of the first numbers.
+	static float Told(float known) { return SmoothStep01(known * 1.6f - 0.6f); }
 	// From the top of the cell.
 	static constexpr float kNameAt = 8.0f, kValueAt = 28.0f, kBarAt = 42.0f;
 
@@ -17905,9 +18055,8 @@ class View {
 		const float room = cell.W() - IslandUI::WidthOf(ui, s.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) - 4.0f;
 		return {IslandUI::WidthOf(ui, s.aside, 11, DWRITE_FONT_WEIGHT_NORMAL, true) > room ? 10.0f : 11.0f, room};
 	}
-	void DrawAside(IslandUI::Ui& ui, const Stat& s, const Box& cell, float alpha) {
+	void DrawAside(IslandUI::Ui& ui, const Stat& s, const Box& cell, const AsideSize& size, float alpha) {
 		if (s.aside.empty() || alpha <= 0.003f) return;
-		const AsideSize size = AsideOf(ui, s, cell);
 		const float y = cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD) -
 						IslandUI::BaselineFromMiddle(ui, size.px, DWRITE_FONT_WEIGHT_NORMAL);
 		IslandUI::Text(ui, s.aside, size.px, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cell.right - size.room, y - 8.0f, cell.right, y + 8.0f),
@@ -17924,12 +18073,11 @@ class View {
 			if (seen > 0.003f) IslandUI::Text(ui, of.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
 											  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 		};
-		const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * SmoothStep01(known * 1.6f - 0.6f);
+		const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * Told(known);
 		if (s.name == was.name) name(s, alpha);
 		else name(was, goes), name(s, comes);
 		if (s.value == was.value) value(s, alpha);
 		else value(was, goes), value(s, comes);
-		DrawAside(ui, s, cell, comes);
 		Bar({cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar}, s.color, level, alpha, hover);
 	}
 
@@ -18004,9 +18152,9 @@ class View {
 		draw();
 	}
 
-	void DrawOne(IslandUI::Ui& ui, const Readings& st, const std::array<Stat, kStats>& stats, int count, float open, float mix, double now) {
+	void DrawOne(IslandUI::Ui& ui, const Readings& st, const std::array<Stat, kStats>& stats, float titleRoom, float open, float mix, double now) {
 		Opening o(open, mix, turn_, stats[static_cast<size_t>(stat_ - 1)], mix < 1.0f ? &stats[static_cast<size_t>(turn_.before - 1)] : nullptr);
-		o.cell = CellOf(stat_ - 1, count);
+		o.cell = PlaceOf(stat_ - 1);
 		o.fill = fill_[stat_ - 1];
 		if (o.old) {
 			const float onward = 1.0f + FigureUI::Change::Onward(mix, frame_);
@@ -18014,11 +18162,11 @@ class View {
 			o.fill = std::lerp(std::lerp(fillBefore_, fillFrom_, onward), o.fill, o.moved);
 		}
 		cellLast_ = std::exchange(cell_, o.cell), levelLast_ = std::exchange(level_, o.fill), drawnFor_ = g_frame.dt;
-		DrawName(ui, o, TitleBox(count).W() - kBackIndent);
+		DrawName(ui, o, titleRoom - kBackIndent);
 		const float unitEnd = DrawFigure(ui, o);
 		if (o.old) DrawNote(ui, o, *o.old, st.plugged, unitEnd, o.leaving);
 		DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
-		DrawOpenGraph(ui, st, o, count, now);
+		DrawOpenGraph(ui, st, o, now);
 	}
 
 	// The font has a cut of its own for small text, so scaling alone would jump as it lands. Both cuts are drawn to one
@@ -18151,7 +18299,7 @@ class View {
 	}
 
 	// It unfolds from the bar. The battery has a large bar instead.
-	void DrawOpenGraph(IslandUI::Ui& ui, const Readings& st, const Opening& o, int count, double now) {
+	void DrawOpenGraph(IslandUI::Ui& ui, const Readings& st, const Opening& o, double now) {
 		const auto isLevel = [](const Stat& of) { return !of.state.empty(); };
 		const float level = isLevel(o.s) ? o.arriving : o.old && isLevel(*o.old) ? o.leaving : 0.0f;
 		for (const float y : {kGraphTop - 1.0f, kGraphBottom}) {
@@ -18160,7 +18308,7 @@ class View {
 			}
 		}
 		if (level > 0.0f) {
-			const Box cell = CellOf(kBattery, count), from{cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar};
+			const Box cell = CellOf(kBattery, true), from{cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar};
 			Level(Between(from, Box{kLeft, kLevelTop, kRight, kLevelBottom}, o.old ? 1.0f : o.grown), (isLevel(o.s) ? o.s : *o.old).color, fill_[kBattery], level * o.seen);
 		}
 
@@ -18183,7 +18331,16 @@ class View {
 	float drawnFor_ = 0.0f, frame_ = 0.0f;     // how long the last frame was, and what it was when another one was picked on the way
 	Box cell_{}, cellFrom_{};           // where the open one grew from, as drawn last and when another one was picked
 	float level_ = 0.0f, fillFrom_ = 0.0f;   // of the bar there
-	Animated open_, selected_, netTop_, loaded_;
+	Animated open_, netTop_, loaded_;
+	FigureUI::GlidingSwitch switch_;
+	struct Place { Animated left, top, width; };
+	Place places_[kStats];
+	bool six_ = false;                  // there is a battery
+	double layoutAt_ = -10.0;           // when it came or went
+	float layoutFrom_ = 1.0f;           // how much there was to see of the layout before
+	Animated batterySeen_;
+	Stat battery_;                      // as it was last
+	bool plugged_ = false;
 	bool unitTurns_ = false;   // another one was picked, with a figure and unit of its own
 	Animated hover_[kBack + 1], press_[kBack + 1];
 	Animated fill_[kStats];             // carried on from where they were, so the bars slide to their new places
@@ -24829,7 +24986,9 @@ class IslandLoop {
 	void TakeSettings(std::shared_ptr<const Settings> wanted = CurrentSettings()) {
 		const POINT aside = springs_.Aside();
 		const auto inPlace = [&](const Settings& s) { return s.position == position_ && s.offsetX == aside.x && s.offsetY == aside.y; };
-		const bool same = std::exchange(wanted_, wanted) == wanted;
+		const std::shared_ptr<const Settings> before = std::exchange(wanted_, wanted);
+		const bool same = before == wanted;
+		if (before && !same) Weather::PagesChanged(before->weatherTabs, wanted->weatherTabs);
 		if (inPlace(*wanted)) {
 			settings_ = std::move(wanted);
 		} else if (!same || !inPlace(*settings_)) {

@@ -390,36 +390,107 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
     brush->SetOpacity(before);
 }
 
-// The switch at the top right of a page. `selected` is a place between two segments while it moves. `hover` and `press`
-// give 0..1 for a segment, and `icon` draws it. Returns where it is.
+// The switch at the top right of a page.
 constexpr float kSwitchHeight = 28.0f;
+struct SwitchLook {   // in design px
+    struct Segment { int key; float place, seen; };   // place: how far its middle is from the right end
+    std::vector<Segment> segments;
+    float width = 0.0f, segment = 0.0f;   // of all of it, and of one
+    float lit = 0.0f;                     // the light's place
+    float alpha = 0.0f;
+};
 float SwitchSegment(int segments) { return std::clamp(182.0f / static_cast<float>(std::max(segments, 1)), 26.0f, 28.0f); }
+// `selected` is a place between two segments while it moves.
+SwitchLook SwitchAtRest(const std::vector<int>& keys, float selected) {
+    SwitchLook look;
+    look.segment = SwitchSegment(static_cast<int>(keys.size()));
+    look.width = look.segment * static_cast<float>(keys.size());
+    look.alpha = 1.0f;
+    const auto placeOf = [&](float at) { return look.width - look.segment * (at + 0.5f); };
+    for (size_t i = 0; i < keys.size(); ++i) look.segments.push_back({keys[i], placeOf(static_cast<float>(i)), 1.0f});
+    look.lit = placeOf(selected);
+    return look;
+}
+
+// Its segments come and go with a setting: those that stay glide to their new places, and the others fade. With only one
+// left there is no switch, and all of it fades as it was.
+class GlidingSwitch {
+   public:
+    // Once a frame. `chosen`: one of `keys`.
+    void Step(const std::vector<int>& keys, int chosen) {
+        const bool shows = keys.size() > 1, fresh = !seen_.Here() || look_.alpha <= 0.0f;
+        look_.alpha = std::clamp(alpha_.To(shows ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
+        if (!shows) return;
+        const SwitchLook goal = SwitchAtRest(keys, static_cast<float>(std::ranges::find(keys, chosen) - keys.begin()));
+        const bool others = std::exchange(keys_, keys) != keys, picked = std::exchange(chosen_, chosen) != chosen;
+        if (others) lightBy_ = Springs::kSlide;
+        else if (picked) lightBy_ = Springs::kPick;
+        const auto glide = [fresh](Animated& value, float to, Spring by) {
+            if (fresh) value = to;
+            return value.To(to, by);
+        };
+        look_.width = glide(width_, goal.width, Springs::kSlide);
+        look_.segment = glide(segment_, goal.segment, Springs::kSlide);
+        look_.lit = glide(lit_, goal.lit, lightBy_);
+
+        if (fresh) parts_.clear();
+        look_.segments.clear();
+        for (const SwitchLook::Segment& segment : goal.segments) {
+            const auto [at, comes] = parts_.try_emplace(segment.key);
+            Part& part = at->second;
+            if (comes) part.place = segment.place, part.seen = fresh ? 1.0f : 0.0f;
+            part.place.To(segment.place, Springs::kSlide);
+        }
+        for (auto& [key, part] : parts_) {
+            const float seen = part.seen.To(std::ranges::contains(keys, key) ? 1.0f : 0.0f, Springs::kChange);
+            if (seen > 0.0f) look_.segments.push_back({key, part.place, std::min(seen, 1.0f)});
+        }
+        std::ranges::sort(look_.segments, std::ranges::greater(), &SwitchLook::Segment::place);   // from left to right, as Tab goes through them
+        std::erase_if(parts_, [&](const auto& part) { return part.second.seen.value <= 0.0f && !std::ranges::contains(keys, part.first); });
+    }
+    const SwitchLook& Look() const { return look_; }
+
+   private:
+    struct Part { Animated place, seen; };
+    std::map<int, Part> parts_;
+    std::vector<int> keys_;
+    int chosen_ = -1;
+    Spring lightBy_ = Springs::kPick;
+    Animated alpha_, width_, segment_, lit_;
+    SwitchLook look_;
+    Presence seen_;
+};
+
+// `hover` gives 0..1 for a segment's key, and `icon` draws it. Returns where it is.
 template <class Hover, class Icon>
-D2D1_RECT_F DrawSwitch(Ui& ui, float right, float middle, int segments, float selected, const Hover& hover, const Icon& icon) {
+D2D1_RECT_F DrawSwitch(Ui& ui, float right, float middle, const SwitchLook& look, const Hover& hover, const Icon& icon) {
     const auto S = [&](float x) { return ui.S(x); };
     constexpr float kInset = 2.0f;
-    const float segW = SwitchSegment(segments), insetY = (kSwitchHeight - segW) * 0.5f + kInset;   // the lit part is round
-    const float l = right - S(static_cast<float>(segments) * segW), top = middle - S(kSwitchHeight) * 0.5f;
+    const float segW = look.segment, insetY = (kSwitchHeight - segW) * 0.5f + kInset;   // the lit part is round
+    const float l = right - S(look.width), top = middle - S(kSwitchHeight) * 0.5f;
     const auto fill = [&](const D2D1_RECT_F& r, float radius, float alpha) {
-        if (ID2D1SolidColorBrush* b = ui.Color(White(alpha))) ui.rt->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
+        if (ID2D1SolidColorBrush* b = ui.Color(White(alpha * look.alpha))) ui.rt->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
     };
     const auto light = [&](float place, float alpha) {
-        const float x = l + S(segW) * place;
+        const float x = right - S(place + 0.5f * segW);
         fill(D2D1::RectF(x + S(kInset), top + S(insetY), x + S(segW - kInset), top + S(kSwitchHeight - insetY)), S(segW - 2.0f * kInset) * 0.5f, alpha);
     };
     const D2D1_RECT_F all = D2D1::RectF(l, top, right, top + S(kSwitchHeight));
     fill(all, S(kSwitchHeight) * 0.5f, Fill::kCard);
-    for (int i = 0; i < segments; ++i) {
-        const float pointed = hover(i) * std::min(1.0f, std::fabs(selected - static_cast<float>(i)));
-        if (pointed > 0.003f) light(static_cast<float>(i), Fill::kHover * pointed);
+    const auto away = [&](const SwitchLook::Segment& one) { return std::fabs(look.lit - one.place) / segW; };   // from the light, in segments
+    ui.rt->PushAxisAlignedClip(all, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);   // one that goes doesn't stick out of a shorter switch
+    for (const SwitchLook::Segment& one : look.segments) {
+        const float pointed = hover(one.key) * one.seen * std::min(1.0f, away(one));
+        if (pointed > 0.003f) light(one.place, Fill::kHover * pointed);
     }
-    light(selected, 0.22f);
+    light(look.lit, 0.22f);
     // The one that is on is bright, and so is one that is pointed at. It changes along with the light.
     constexpr float kOff = 0.60f;
-    for (int i = 0; i < segments; ++i) {
-        const float on = SmoothStep01(1.0f - std::fabs(selected - static_cast<float>(i)));
-        icon(i, D2D1::Point2F(l + S(segW * (static_cast<float>(i) + 0.5f)), middle), kOff + (1.0f - kOff) * std::max(on, std::clamp(static_cast<float>(hover(i)), 0.0f, 1.0f)));
+    for (const SwitchLook::Segment& one : look.segments) {
+        const float on = SmoothStep01(1.0f - away(one)), bright = kOff + (1.0f - kOff) * std::max(on, std::clamp(static_cast<float>(hover(one.key)), 0.0f, 1.0f));
+        icon(one.key, D2D1::Point2F(right - S(one.place), middle), bright * one.seen * look.alpha);
     }
+    ui.rt->PopAxisAlignedClip();
     return all;
 }
 

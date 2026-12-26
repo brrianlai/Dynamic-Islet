@@ -15,13 +15,21 @@ class View {
         const RenderCore::CardSpace card(core_.target_.Get(), rect);
         IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
 
-        const std::array<Stat, kStats> stats = Describe(st);
+        std::array<Stat, kStats> stats = Describe(st);
         const int count = StatCount(st);
+        const bool six = count == kStats;
+        if (six) battery_ = stats[kBattery], plugged_ = st.plugged;
+        else stats[kBattery] = battery_;   // it leaves with its last numbers
         // The first numbers fade in over dashes, while the bars grow.
         const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, Fades::kLight.sec);
         const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}) : stats;
         const bool here = seen_.Here();
+        Arrange(six, here, now);
         Choose(shown > count ? 0 : shown.Value(), here, now);
+        std::vector<int> segments(static_cast<size_t>(count) + 1);
+        std::ranges::generate(segments, [i = 0]() mutable { return i++; });
+        switch_.Step(segments, tab_);
+        const Box title = TitleBox();
         const float open = std::clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, Springs::kOpen, 0.0005f), 0.0f, 1.0f);
         const float mix = MixAt(now);
         if (mix < 1.0f) KeepAnimating();
@@ -29,23 +37,50 @@ class View {
         // All of them. The one that is open leaves this page and grows.
         const float all = 1.0f - SmoothStep01(open * 3.5f);
         const bool grows = open > 0.0f && !ReduceMotion();
-        if (all > 0.0f) IslandUI::Text(ui, L"System", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, TitleBox(count), IslandUI::White(all));
-        for (int i = 0; i < count; ++i) {
-            const Stat& s = stats[static_cast<size_t>(i)];
-            fill_[i].To(st.valid && s.level >= 0.0f ? std::clamp(s.level, 0.0f, 1.0f) : 0.0f, Springs::kLevel);
-            const Box cell = CellOf(i, count);
+        if (all > 0.0f) IslandUI::Text(ui, L"System", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, title, IslandUI::White(all));
+        const float told = st.valid ? known : 1.0f, leaving = LayoutLeaving(now), arriving = LayoutArriving(now);
+        const std::array<Stat, kStats> other = leaving > 0.003f ? Describe(WithBattery(st, !six)) : stats;
+        for (int i = 0; i < kStats; ++i) {
+            const size_t at = static_cast<size_t>(i);
+            const bool stays = i < count;
+            if (!stays && batterySeen_ <= 0.0f) continue;
+            const Stat& s = stats[at];
+            if (stays) fill_[i].To(st.valid && s.level >= 0.0f ? std::clamp(s.level, 0.0f, 1.0f) : 0.0f, Springs::kLevel);
+            const Box cell = PlaceOf(i);
             const float hover = PointerMotion::Hover(hover_[kCells + i], g_store.pointer.Hovered(HitKind::Stat) == kCells + i);
             const float press = PointerMotion::Press(press_[kCells + i], g_store.pointer.Pressed(HitKind::Stat) == kCells + i);
             // Its light grows along with it, and fades on the way.
             if (const float light = hover * (1.0f - SmoothStep01(open * 2.0f)); grows && i == stat_ - 1 && light > 0.003f) {
                 core_.FillRound(Between(cell.Inset(-8.0f, -3.0f), Box{14.0f, 56.0f, 366.0f, 170.0f}, open), 12.0f, IslandUI::White(Fill::kCard * light));
             }
-            if (all > 0.0f && !(grows && i == stat_ - 1)) DrawCell(ui, s, before[static_cast<size_t>(i)], st.valid ? known : 1.0f, cell, fill_[i], all, hover, press);
-            if (tab_ == 0) core_.AddHit(HitKind::Stat, kCells + i, cell.Inset(-8.0f, -3.0f), 0, RenderCore::Outline{cell.Inset(-8.0f, -3.0f), 12.0f});
+            if (all > 0.0f && !(grows && i == stat_ - 1)) {
+                const auto draw = [&](const Box& where, float alpha) { DrawCell(ui, s, before[at], told, where, fill_[i], alpha, hover, press); };
+                const auto aside = [&](const Stat& of, bool withBattery, const Box& where, float alpha) {
+                    DrawAside(ui, of, where, AsideOf(ui, of, CellOf(i, withBattery)), alpha * Told(told));
+                };
+                if (ReduceMotion()) {   // the two layouts fade into each other in place
+                    for (const auto& [withBattery, of, alpha] : {std::tuple{!six, &other[at], all * leaving}, {six, &s, all * arriving}}) {
+                        if (alpha <= 0.003f || (i == kBattery && !withBattery)) continue;
+                        const Box where = CellOf(i, withBattery);
+                        draw(where, alpha);
+                        aside(*of, withBattery, where, alpha);
+                    }
+                } else if (const float alpha = all * (i == kBattery ? BatteryAlpha() : 1.0f); alpha > 0.003f) {
+                    D2D1_MATRIX_3X2_F space;
+                    core_.target_->GetTransform(&space);
+                    const TextCache::Ahead rest({(places_[i].top.goal - cell.top) * space._22}, true);
+                    draw(cell, alpha);
+                    // The line beside the value is shorter where there is less room.
+                    const bool same = i == kBattery || (s.aside == other[at].aside && AsideOf(ui, s, CellOf(i, six)).px == AsideOf(ui, s, CellOf(i, !six)).px);
+                    if (!same) aside(other[at], !six, cell, alpha * leaving);
+                    aside(s, six || i == kBattery, cell, same ? alpha : alpha * arriving);
+                }
+            }
+            if (tab_ == 0 && stays) core_.AddHit(HitKind::Stat, kCells + i, cell.Inset(-8.0f, -3.0f), 0, RenderCore::Outline{cell.Inset(-8.0f, -3.0f), 12.0f});
         }
         if (open > 0.0f) {
-            const RenderCore::Fade fade(core_, st.valid ? SmoothStep01(known) : 1.0f);
-            DrawOne(ui, st, stats, count, open, mix, now);
+            const RenderCore::Fade fade(core_, (st.valid ? SmoothStep01(known) : 1.0f) * (stat_ == kBattery + 1 ? std::min<float>(batterySeen_, 1.0f) : 1.0f));
+            DrawOne(ui, st, stats, title.W(), open, mix, now);
         }
 
         const float hoverBack = PointerMotion::Hover(hover_[kBack], g_store.pointer.Hovered(HitKind::Stat) == kBack);
@@ -55,19 +90,21 @@ class View {
             const RenderCore::Fade fade(core_, late);
             DrawBackArrow(core_, arrow, hoverBack, pressBack);
         }
-        if (tab_ > 0) core_.AddHit(HitKind::Stat, kBack, D2D1::RectF(arrow.x - 16.0f, 20.0f, TitleBox(count).right, 52.0f), 0, RenderCore::Round(arrow, 13.0f));
+        if (tab_ > 0) core_.AddHit(HitKind::Stat, kBack, D2D1::RectF(arrow.x - 16.0f, 20.0f, title.right, 52.0f), 0, RenderCore::Round(arrow, 13.0f));
 
-        selected_.To(static_cast<float>(tab_), Springs::kPick);
-        const D2D1_RECT_F sw = FigureUI::DrawSwitch(ui, kRight, 36.0f, count + 1, selected_,
+        const FigureUI::SwitchLook& look = switch_.Look();
+        constexpr float kMiddle = 36.0f;
+        FigureUI::DrawSwitch(ui, kRight, kMiddle, look,
             [&](int i) { return PointerMotion::Hover(hover_[i], g_store.pointer.Hovered(HitKind::Stat) == i); },
             [&](int i, D2D1_POINT_2F at, float ink) {
                 const float size = 16.0f * (1.0f - PointerMotion::kSink * PointerMotion::Press(press_[i], g_store.pointer.Pressed(HitKind::Stat) == i));
-                if (i == kBattery + 1) core_.glyphs_.DrawBattery(at, size + 2.0f, static_cast<float>(st.battery) / 100.0f, st.plugged, IslandUI::White(ink));
+                if (i == kBattery + 1) core_.glyphs_.DrawBattery(at, size + 2.0f, battery_.level, plugged_, IslandUI::White(ink));
                 else core_.glyphs_.DrawIcon(kIcons[i], at, size, IslandUI::White(ink));
             });
-        for (int i = 0; i <= count; ++i) {
-            const Box segment = Cell(sw, count + 1, 1, i);
-            core_.AddHit(HitKind::Stat, i, segment.Inset(0.0f, -4.0f), 0, RenderCore::Round(segment.Center(), segment.W() * 0.5f - 2.0f));
+        for (const FigureUI::SwitchLook::Segment& one : look.segments) {
+            if (one.key > count) continue;   // on its way out
+            const D2D1_POINT_2F middle{kRight - one.place, kMiddle};
+            core_.AddHit(HitKind::Stat, one.key, Around(middle, look.segment * 0.5f, FigureUI::kSwitchHeight * 0.5f + 4.0f), 0, RenderCore::Round(middle, look.segment * 0.5f - 2.0f));
         }
     }
 
@@ -161,13 +198,47 @@ class View {
         return most;
     }
 
+    static constexpr float kCellHeight = 48.0f;
     // Where one of them is among the others. With a battery, there are six, all alike; without, the first two are wider.
-    static Box CellOf(int i, int count) {
-        const bool six = count == kStats;
-        const Box row = Box{kLeft, i < (six ? 3 : 2) ? 62.0f : 115.0f, kRight, i < (six ? 3 : 2) ? 110.0f : 163.0f};
+    static Box CellOf(int i, bool six) {
+        const float top = i < (six ? 3 : 2) ? 62.0f : 115.0f;
+        const Box row{kLeft, top, kRight, top + kCellHeight};
         return six ? Cell(row, 3, 1, i % 3, 18.0f) : i < 2 ? Cell(row, 2, 1, i, 18.0f) : Cell(row, 3, 1, i - 2, 18.0f);
     }
-    static Box TitleBox(int count) { return {kLeft, 26.0f, kRight - FigureUI::SwitchSegment(count + 1) * static_cast<float>(count + 1) - 10.0f, 46.0f}; }
+    Box TitleBox() const { return {kLeft, 26.0f, kRight - switch_.Look().width - 10.0f, 46.0f}; }
+
+    // A battery comes or goes: the others glide to their new places, and it fades. With animations off, all of it fades.
+    void Arrange(bool six, bool here, double now) {
+        if (std::exchange(six_, six) != six) {
+            layoutFrom_ = LayoutArriving(now);
+            layoutAt_ = here ? now : -10.0;
+        }
+        if (LayoutArriving(now) < 1.0f) KeepAnimating();
+        batterySeen_.To(six ? 1.0f : 0.0f, Springs::kChange);
+        for (int i = 0; i < kStats; ++i) {
+            const Box to = CellOf(i, six || i == kBattery);
+            places_[i].left.To(to.left, Springs::kSlide, 0.02f);
+            places_[i].top.To(to.top, Springs::kSlide, 0.02f);
+            places_[i].width.To(to.W(), Springs::kSlide, 0.02f);
+        }
+    }
+    float LayoutArriving(double now) const { return FadeIn(MotionSince(layoutAt_, now), Fades::kFollow); }
+    float LayoutLeaving(double now) const { return layoutFrom_ * FadeOut(MotionSince(layoutAt_, now), Fades::kOut); }
+    Box PlaceOf(int i) const {
+        const Place& at = places_[i];
+        return {at.left, at.top, at.left + at.width, at.top + kCellHeight};
+    }
+    // Not over its neighbor while that one is still in its place.
+    float BatteryAlpha() const {
+        constexpr float kClears = 14.0f;
+        return std::clamp<float>(batterySeen_, 0.0f, 1.0f) * SmoothStep01((PlaceOf(kBattery).left - PlaceOf(kNet).right) / kClears);
+    }
+    static Readings WithBattery(Readings st, bool battery) {
+        st.battery = battery ? 100 : -1;
+        return st;
+    }
+    // How much there is to see of the first numbers.
+    static float Told(float known) { return SmoothStep01(known * 1.6f - 0.6f); }
     // From the top of the cell.
     static constexpr float kNameAt = 8.0f, kValueAt = 28.0f, kBarAt = 42.0f;
 
@@ -187,9 +258,8 @@ class View {
         const float room = cell.W() - IslandUI::WidthOf(ui, s.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) - 4.0f;
         return {IslandUI::WidthOf(ui, s.aside, 11, DWRITE_FONT_WEIGHT_NORMAL, true) > room ? 10.0f : 11.0f, room};
     }
-    void DrawAside(IslandUI::Ui& ui, const Stat& s, const Box& cell, float alpha) {
+    void DrawAside(IslandUI::Ui& ui, const Stat& s, const Box& cell, const AsideSize& size, float alpha) {
         if (s.aside.empty() || alpha <= 0.003f) return;
-        const AsideSize size = AsideOf(ui, s, cell);
         const float y = cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD) -
                         IslandUI::BaselineFromMiddle(ui, size.px, DWRITE_FONT_WEIGHT_NORMAL);
         IslandUI::Text(ui, s.aside, size.px, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cell.right - size.room, y - 8.0f, cell.right, y + 8.0f),
@@ -206,12 +276,11 @@ class View {
             if (seen > 0.003f) IslandUI::Text(ui, of.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
                                               DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
         };
-        const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * SmoothStep01(known * 1.6f - 0.6f);
+        const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * Told(known);
         if (s.name == was.name) name(s, alpha);
         else name(was, goes), name(s, comes);
         if (s.value == was.value) value(s, alpha);
         else value(was, goes), value(s, comes);
-        DrawAside(ui, s, cell, comes);
         Bar({cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar}, s.color, level, alpha, hover);
     }
 
@@ -286,9 +355,9 @@ class View {
         draw();
     }
 
-    void DrawOne(IslandUI::Ui& ui, const Readings& st, const std::array<Stat, kStats>& stats, int count, float open, float mix, double now) {
+    void DrawOne(IslandUI::Ui& ui, const Readings& st, const std::array<Stat, kStats>& stats, float titleRoom, float open, float mix, double now) {
         Opening o(open, mix, turn_, stats[static_cast<size_t>(stat_ - 1)], mix < 1.0f ? &stats[static_cast<size_t>(turn_.before - 1)] : nullptr);
-        o.cell = CellOf(stat_ - 1, count);
+        o.cell = PlaceOf(stat_ - 1);
         o.fill = fill_[stat_ - 1];
         if (o.old) {
             const float onward = 1.0f + FigureUI::Change::Onward(mix, frame_);
@@ -296,11 +365,11 @@ class View {
             o.fill = std::lerp(std::lerp(fillBefore_, fillFrom_, onward), o.fill, o.moved);
         }
         cellLast_ = std::exchange(cell_, o.cell), levelLast_ = std::exchange(level_, o.fill), drawnFor_ = g_frame.dt;
-        DrawName(ui, o, TitleBox(count).W() - kBackIndent);
+        DrawName(ui, o, titleRoom - kBackIndent);
         const float unitEnd = DrawFigure(ui, o);
         if (o.old) DrawNote(ui, o, *o.old, st.plugged, unitEnd, o.leaving);
         DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
-        DrawOpenGraph(ui, st, o, count, now);
+        DrawOpenGraph(ui, st, o, now);
     }
 
     // The font has a cut of its own for small text, so scaling alone would jump as it lands. Both cuts are drawn to one
@@ -433,7 +502,7 @@ class View {
     }
 
     // It unfolds from the bar. The battery has a large bar instead.
-    void DrawOpenGraph(IslandUI::Ui& ui, const Readings& st, const Opening& o, int count, double now) {
+    void DrawOpenGraph(IslandUI::Ui& ui, const Readings& st, const Opening& o, double now) {
         const auto isLevel = [](const Stat& of) { return !of.state.empty(); };
         const float level = isLevel(o.s) ? o.arriving : o.old && isLevel(*o.old) ? o.leaving : 0.0f;
         for (const float y : {kGraphTop - 1.0f, kGraphBottom}) {
@@ -442,7 +511,7 @@ class View {
             }
         }
         if (level > 0.0f) {
-            const Box cell = CellOf(kBattery, count), from{cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar};
+            const Box cell = CellOf(kBattery, true), from{cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar};
             Level(Between(from, Box{kLeft, kLevelTop, kRight, kLevelBottom}, o.old ? 1.0f : o.grown), (isLevel(o.s) ? o.s : *o.old).color, fill_[kBattery], level * o.seen);
         }
 
@@ -465,7 +534,16 @@ class View {
     float drawnFor_ = 0.0f, frame_ = 0.0f;     // how long the last frame was, and what it was when another one was picked on the way
     Box cell_{}, cellFrom_{};           // where the open one grew from, as drawn last and when another one was picked
     float level_ = 0.0f, fillFrom_ = 0.0f;   // of the bar there
-    Animated open_, selected_, netTop_, loaded_;
+    Animated open_, netTop_, loaded_;
+    FigureUI::GlidingSwitch switch_;
+    struct Place { Animated left, top, width; };
+    Place places_[kStats];
+    bool six_ = false;                  // there is a battery
+    double layoutAt_ = -10.0;           // when it came or went
+    float layoutFrom_ = 1.0f;           // how much there was to see of the layout before
+    Animated batterySeen_;
+    Stat battery_;                      // as it was last
+    bool plugged_ = false;
     bool unitTurns_ = false;   // another one was picked, with a figure and unit of its own
     Animated hover_[kBack + 1], press_[kBack + 1];
     Animated fill_[kStats];             // carried on from where they were, so the bars slide to their new places
