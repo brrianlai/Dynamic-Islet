@@ -94,6 +94,8 @@ struct Ui {
     ScrollList lapScroll, reminderScroll;
     bool holdClosed = false;   // an alert was answered: stay small until the pointer has left
     int visitPage = 0, pageBehind = -1;   // the page that pointing at the timer led to, and the one it replaced, or -1
+    int entryPage = 0;         // the page that another tab led to: see g_store.tabs.backTo
+    bool left = false;         // Back has returned there, and this page is still sliding out
     bool loaded = false;       // the reminders, from storage
 };
 Ui g_ui;

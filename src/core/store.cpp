@@ -133,6 +133,7 @@ struct IslandStore {
         Drawn<int> current{0};
         int visitedFrom = -1;        // the tab to go back to once the island has closed: it was opened on another one by pointing at the timer. Or -1
         bool usedThere = false;      // and something has been done there since
+        int backTo = -1;             // the tab that Back returns to from the page that something on it led to, or -1
         double closedAt = -1.0;      // -1 while it is open
         bool forgotten = false;      // closed for so long that the tab went back to the first one
         bool playerSetAside = false; // music sat paused long enough that the clock took the player's place

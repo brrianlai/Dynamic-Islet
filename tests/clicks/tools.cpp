@@ -126,6 +126,22 @@ void TheWheelLeavesTheCalendar() {
     Tools::g_ui.reminderScroll = {};
 }
 
+// A reminder beside the calendar leads to their page, and Back returns from there.
+void BackReturnsToTheCalendar() {
+    GoToTab(Tab::Calendar);
+    Tools::RunToolHit(Tools::ToolHit::kUpcoming, *CurrentSettings());
+    CHECK(g_store.tabs.current == static_cast<int>(Tab::Control) && Tools::g_ui.page == Tools::ToolPage::kReminders);
+    Tools::GoBack();
+    CHECK(g_store.tabs.current == static_cast<int>(Tab::Calendar));
+    Tools::SettleLeftPage();
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kGrid);
+    // Gone elsewhere meanwhile, Back only leaves the page.
+    Tools::RunToolHit(Tools::ToolHit::kUpcoming, *CurrentSettings());
+    GoToTab(Tab::Control);
+    Tools::GoBack();
+    CHECK(g_store.tabs.current == static_cast<int>(Tab::Control) && Tools::g_ui.page == Tools::ToolPage::kGrid);
+}
+
 // The wheel reaches all of them.
 void ManyRemindersScroll() {
     AppState state;
@@ -172,7 +188,7 @@ void TheEndMovesWithTheRuler() {
     }
     Tools::ToggleTimer();
     Draw(state, open, std::nullopt);
-    CHECK(note.text == L"Paused" && g_testNow - note.at < 0.3);
+    CHECK(note.text == L"Paused" && g_testNow - note.at > 0.3);   // it rolls over, and does not fade
     Tools::ResetTimer();
     Tools::g_ui.page = Tools::ToolPage::kGrid;
 }

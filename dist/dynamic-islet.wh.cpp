@@ -3228,6 +3228,7 @@ struct IslandStore {
 		Drawn<int> current{0};
 		int visitedFrom = -1;        // the tab to go back to once the island has closed: it was opened on another one by pointing at the timer. Or -1
 		bool usedThere = false;      // and something has been done there since
+		int backTo = -1;             // the tab that Back returns to from the page that something on it led to, or -1
 		double closedAt = -1.0;      // -1 while it is open
 		bool forgotten = false;      // closed for so long that the tab went back to the first one
 		bool playerSetAside = false; // music sat paused long enough that the clock took the player's place
@@ -7080,6 +7081,7 @@ int CurrentTabIndex(const Settings& settings) { return std::max(0, FindTab(TabLi
 // The user went to `tab`: that is the one to remember.
 void GoToTab(Tab tab) {
 	g_store.tabs.visitedFrom = -1;
+	g_store.tabs.backTo = -1;
 	g_store.tabs.playerSetAside = false;
 	g_store.tabs.playerChosen = tab == Tab::Media && Media::g_ui.idle;
 	g_store.tabs.current = static_cast<int>(tab);
@@ -7124,6 +7126,7 @@ bool SettleClosedTab(const Settings& settings, double now) {
 	auto& t = g_store.tabs;
 	if (t.visitedFrom >= 0) t.current = std::exchange(t.visitedFrom, -1);
 	if (t.closedAt < 0.0) t.closedAt = now;
+	t.backTo = -1;
 	const bool forget = settings.rememberTabMin >= 0 && !t.forgotten && now - t.closedAt >= settings.rememberTabMin * 60.0;
 	if (forget) {
 		t.forgotten = true;
@@ -19122,6 +19125,8 @@ struct Ui {
 	ScrollList lapScroll, reminderScroll;
 	bool holdClosed = false;   // an alert was answered: stay small until the pointer has left
 	int visitPage = 0, pageBehind = -1;   // the page that pointing at the timer led to, and the one it replaced, or -1
+	int entryPage = 0;         // the page that another tab led to: see g_store.tabs.backTo
+	bool left = false;         // Back has returned there, and this page is still sliding out
 	bool loaded = false;       // the reminders, from storage
 };
 Ui g_ui;
@@ -19986,8 +19991,30 @@ void OpenReminderForm(int64_t id, const Settings& settings) {
 	}
 	FocusField(ToolHit::kFieldMessage);
 }
+// Goes to what `open` shows on this tab. From another one, Back returns there.
+template <class Open>
+void LeadTo(const Open& open) {
+	const int from = g_store.tabs.current;
+	open();
+	if (from == static_cast<int>(Tab::Control)) return;
+	g_store.tabs.backTo = from;
+	g_ui.entryPage = g_ui.page;
+}
+// Leaving `page`: back to the tab that led to it, if one did.
+bool ReturnFrom(int page) {
+	const int to = g_store.tabs.backTo;
+	if (to < 0 || page != g_ui.entryPage) return false;
+	GoToTab(static_cast<Tab>(to));
+	g_ui.left = true;
+	return true;
+}
+// Once a frame with no tab on its way: a page that was returned from makes way for the grid.
+void SettleLeftPage() {
+	if (std::exchange(g_ui.left, false) && g_store.tabs.current != static_cast<int>(Tab::Control)) g_ui.page = ToolPage::kGrid;
+}
 void CloseForm() {
-	g_ui.page = g_form.ForReminder() ? ToolPage::kReminders : ToolPage::kTimer;
+	const bool returned = ReturnFrom(g_ui.page);
+	if (!returned) g_ui.page = g_form.ForReminder() ? ToolPage::kReminders : ToolPage::kTimer;
 	g_form.focus = 0;
 	g_form.unsent = false;
 	if (!g_store.keys.browsing) IslandKeys::Release();   // else the keys go on through the page
@@ -19996,7 +20023,7 @@ void CloseForm() {
 void GoBack() {
 	if (g_ui.page == ToolPage::kDatePicker) g_ui.page = ToolPage::kReminderForm;
 	else if (OnToolForm()) CloseForm();
-	else g_ui.page = ToolPage::kGrid;
+	else if (!ReturnFrom(g_ui.page)) g_ui.page = ToolPage::kGrid;
 }
 void SubmitForm() {
 	g_form.typedAt = -10.0;
@@ -20362,7 +20389,7 @@ MenuItems LiveToolItems(LiveTool tool) {
 }
 MenuItems ToolPageItems(const Settings& settings) {
 	if (!TabEnabled(settings, Tab::Control)) return {};
-	const auto open = [](int page) { return [page] { OpenOnTab(Tab::Control); g_ui.page = page; }; };
+	const auto open = [](int page) { return [page] { LeadTo([page] { OpenOnTab(Tab::Control); g_ui.page = page; }); }; };
 	return {{.label = L"Timer", .icon = FluentGlyphs::kTimer, .run = open(ToolPage::kTimer)},
 			{.label = L"Stopwatch", .icon = FluentGlyphs::kStopwatch, .run = open(ToolPage::kStopwatch)}};
 }
@@ -20402,8 +20429,10 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 	if (row >= 0 && row < static_cast<int>(list.size()) && !list[row].firing) {
 		if (list[row].tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [which = list[row].id] { Do(ReminderTicked{which}); }}};
 		MenuItems items = {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [which = list[row].id] {
-			OpenOnTab(Tab::Control);
-			OpenReminderForm(which, *CurrentSettings());
+			LeadTo([which] {
+				OpenOnTab(Tab::Control);
+				OpenReminderForm(which, *CurrentSettings());
+			});
 		}}};
 		items.push_back({.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [which = list[row].id] { Do(ReminderDeleted{which}); }});
 		return items;
@@ -20450,8 +20479,10 @@ void RunToolHit(int id, const Settings& settings) {
 	else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
 	else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
 	else if (in(kUpcoming, kUpcomingCount)) {
-		g_ui.page = ToolPage::kReminders;
-		GoToTab(Tab::Control);
+		LeadTo([] {
+			g_ui.page = ToolPage::kReminders;
+			GoToTab(Tab::Control);
+		});
 	}
 	else if (id >= kReminderFirst) {
 		const std::vector<Reminder> list = UpcomingReminders(Latest());
@@ -26094,6 +26125,7 @@ class IslandLoop {
 			return false;
 		}
 		drawnChanges_ = changes_;
+		if (!renderer_->tabAnimating_) Tools::SettleLeftPage();
 		if (scene.provider->HasTabs()) {   // there is a clock on it, or a date
 			DrawAgainAt(now_ + ToNextTick(LocalTimeNow(), scene.Opened() || scene.newTrack ? settings_->secondsExpanded : settings_->secondsCollapsed));
 		}

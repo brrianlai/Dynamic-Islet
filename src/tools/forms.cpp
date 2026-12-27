@@ -261,8 +261,30 @@ void OpenReminderForm(int64_t id, const Settings& settings) {
     }
     FocusField(ToolHit::kFieldMessage);
 }
+// Goes to what `open` shows on this tab. From another one, Back returns there.
+template <class Open>
+void LeadTo(const Open& open) {
+    const int from = g_store.tabs.current;
+    open();
+    if (from == static_cast<int>(Tab::Control)) return;
+    g_store.tabs.backTo = from;
+    g_ui.entryPage = g_ui.page;
+}
+// Leaving `page`: back to the tab that led to it, if one did.
+bool ReturnFrom(int page) {
+    const int to = g_store.tabs.backTo;
+    if (to < 0 || page != g_ui.entryPage) return false;
+    GoToTab(static_cast<Tab>(to));
+    g_ui.left = true;
+    return true;
+}
+// Once a frame with no tab on its way: a page that was returned from makes way for the grid.
+void SettleLeftPage() {
+    if (std::exchange(g_ui.left, false) && g_store.tabs.current != static_cast<int>(Tab::Control)) g_ui.page = ToolPage::kGrid;
+}
 void CloseForm() {
-    g_ui.page = g_form.ForReminder() ? ToolPage::kReminders : ToolPage::kTimer;
+    const bool returned = ReturnFrom(g_ui.page);
+    if (!returned) g_ui.page = g_form.ForReminder() ? ToolPage::kReminders : ToolPage::kTimer;
     g_form.focus = 0;
     g_form.unsent = false;
     if (!g_store.keys.browsing) IslandKeys::Release();   // else the keys go on through the page
@@ -271,7 +293,7 @@ void CloseForm() {
 void GoBack() {
     if (g_ui.page == ToolPage::kDatePicker) g_ui.page = ToolPage::kReminderForm;
     else if (OnToolForm()) CloseForm();
-    else g_ui.page = ToolPage::kGrid;
+    else if (!ReturnFrom(g_ui.page)) g_ui.page = ToolPage::kGrid;
 }
 void SubmitForm() {
     g_form.typedAt = -10.0;
@@ -637,7 +659,7 @@ MenuItems LiveToolItems(LiveTool tool) {
 }
 MenuItems ToolPageItems(const Settings& settings) {
     if (!TabEnabled(settings, Tab::Control)) return {};
-    const auto open = [](int page) { return [page] { OpenOnTab(Tab::Control); g_ui.page = page; }; };
+    const auto open = [](int page) { return [page] { LeadTo([page] { OpenOnTab(Tab::Control); g_ui.page = page; }); }; };
     return {{.label = L"Timer", .icon = FluentGlyphs::kTimer, .run = open(ToolPage::kTimer)},
             {.label = L"Stopwatch", .icon = FluentGlyphs::kStopwatch, .run = open(ToolPage::kStopwatch)}};
 }
@@ -677,8 +699,10 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
     if (row >= 0 && row < static_cast<int>(list.size()) && !list[row].firing) {
         if (list[row].tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [which = list[row].id] { Do(ReminderTicked{which}); }}};
         MenuItems items = {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [which = list[row].id] {
-            OpenOnTab(Tab::Control);
-            OpenReminderForm(which, *CurrentSettings());
+            LeadTo([which] {
+                OpenOnTab(Tab::Control);
+                OpenReminderForm(which, *CurrentSettings());
+            });
         }}};
         items.push_back({.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [which = list[row].id] { Do(ReminderDeleted{which}); }});
         return items;
@@ -725,8 +749,10 @@ void RunToolHit(int id, const Settings& settings) {
     else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
     else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
     else if (in(kUpcoming, kUpcomingCount)) {
-        g_ui.page = ToolPage::kReminders;
-        GoToTab(Tab::Control);
+        LeadTo([] {
+            g_ui.page = ToolPage::kReminders;
+            GoToTab(Tab::Control);
+        });
     }
     else if (id >= kReminderFirst) {
         const std::vector<Reminder> list = UpcomingReminders(Latest());

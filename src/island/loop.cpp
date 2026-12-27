@@ -703,6 +703,7 @@ class IslandLoop {
             return false;
         }
         drawnChanges_ = changes_;
+        if (!renderer_->tabAnimating_) Tools::SettleLeftPage();
         if (scene.provider->HasTabs()) {   // there is a clock on it, or a date
             DrawAgainAt(now_ + ToNextTick(LocalTimeNow(), scene.Opened() || scene.newTrack ? settings_->secondsExpanded : settings_->secondsCollapsed));
         }
