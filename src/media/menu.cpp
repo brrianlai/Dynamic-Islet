@@ -22,7 +22,7 @@ MenuItems SleepMenuItems() {
     return {MenuChoice(L"Off", g_sleepAt <= 0.0 && !g_songEnd.On(), [] { SetSleepTimer(0); }),
             MenuLine(),
             in(L"In 15 minutes", 15), in(L"In 30 minutes", 30), in(L"In 45 minutes", 45), in(L"In 1 hour", 60),
-            MenuChoice(L"When this song ends", g_songEnd.On(), [] {
+            MenuChoice(L"End of song", g_songEnd.On(), [] {
                 SetSleepTimer(0);
                 g_songEnd.Set(*CurrentState()->media, static_cast<int64_t>(GetTickCount64()));
             })};
@@ -36,7 +36,7 @@ void ShowLyrics() {
 // Always on the player's page. MenuUnder says when it is on the others.
 MenuItem CollapsedLyricsItem() {
     const auto settings = CurrentSettings();
-    MenuItem item = MenuChoice(L"Lyrics on collapsed pill", settings->collapsedLyrics, [] { PickSetting(Picks::kCollapsedLyrics, !CurrentSettings()->collapsedLyrics); });
+    MenuItem item = MenuChoice(L"Lyrics on collapsed island", settings->collapsedLyrics, [] { PickSetting(Picks::kCollapsedLyrics, !CurrentSettings()->collapsedLyrics); });
     item.icon = FluentGlyphs::kLyricsPill;
     item.enabled = !settings->blockNetwork;
     return item;

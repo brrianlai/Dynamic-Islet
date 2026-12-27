@@ -14,6 +14,8 @@
 - Dismissing a notification on the island also removes it from Windows
 - Lyric timing is now set in the right-click menu
 - Weather and system pages are enabled or disabled in the right-click menu instead of the settings
+- The system pages are named CPU and GPU
+- Clearer names in the settings and the right-click menu
 - Back, Esc, and the mouse's back button return to the tab that a page was opened from
 
 ### Fixed

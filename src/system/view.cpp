@@ -134,7 +134,7 @@ class View {
     static std::wstring UsedOf(double used, double total) { return std::format(L"{:.1f} / {:.0f} GB", used, total); }
     // `layout`: those that show, as in CellOf.
     static std::array<Stat, kStats> Describe(const Readings& st, const std::vector<int>& layout = {}) {
-        std::array<Stat, kStats> out = {{{L"Processor", SystemColor::kBlue, st.cpu / 100.0f}, {L"Graphics", SystemColor::kPurple, st.gpu / 100.0f},
+        std::array<Stat, kStats> out = {{{L"CPU", SystemColor::kBlue, st.cpu / 100.0f}, {L"GPU", SystemColor::kPurple, st.gpu / 100.0f},
                                          {L"Memory", SystemColor::kYellow, st.mem / 100.0f}, {L"Disk", SystemColor::kOrange, st.disk / 100.0f},
                                          {L"Network", SystemColor::kCyan, st.net / 100.0f},
                                          {L"Battery", SystemColor::kGreen, static_cast<float>(st.battery) / 100.0f}}};

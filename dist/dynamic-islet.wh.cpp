@@ -28,9 +28,9 @@ Requires Windows 11.
 ### Collapsed
 
 - **Music**: album art, a live waveform, and the song title or current lyric.
-- **Weather**: the temperature next to the clock, and a note when rain or snow is on the way.
+- **Weather**: the temperature beside the clock, and a note when rain or snow is on the way.
 - **Date and battery**: shown beside the clock. Both are off by default.
-- **Timers**: a running timer or stopwatch gets its own small pill next to the island. Hover to open it.
+- **Timers**: a running timer or stopwatch gets its own small pill beside the island. Hover to open it.
 
 ![The date, the weather, a rain note, and the battery appearing beside the clock one by one](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-everything.webp)
 
@@ -127,7 +127,7 @@ Monitor CPU, GPU, memory, disk, network, and battery usage.
 
 ![Alerts arriving one after another](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/alerts.webp)
 
-Drag an alert to the edge of the screen to dismiss it. A dismissed notification leaves Windows too. Alerts (besides reminders and timers) can be turned off, and alert duration can be changed.
+Drag an alert to the edge of the screen to dismiss it. A dismissed notification leaves Windows too. Alerts (except reminders and timers) can be turned off, and alert duration can be changed.
 
 **To see Windows notifications**, go to **Settings > Privacy & security > Notifications** in Windows and turn on **Let apps access your notifications**.
 
@@ -140,7 +140,7 @@ These can be changed in the mod's settings:
 - **Position and size**: top or bottom of the screen, centered or in a corner, on any monitor.
 - **Tabs**: reorder them or turn off unused ones. Reminders don't go off while the control center is off.
 - **Collapsed island**: show or hide the date, weather, battery, seconds, lyrics, and song title.
-- **Music and lyrics**: ignore certain apps and expand the player when the song changes.
+- **Music and lyrics**: ignore certain apps and sites, and expand the player when the song changes.
 - **Weather**: set your city and choose actual or "feels like" temperatures.
 - **Timers and reminders**: choose their sounds, volume, and snooze duration.
 - **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.
@@ -182,7 +182,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
       - bottom-left: Bottom left
       - bottom-right: Bottom right
   - Monitor: primary
-    $name: Monitor
+    $name: Show on
     $description: Uses the primary monitor if the chosen one isn't connected. One can also be picked by name in the island's right-click menu.
     $options:
       - primary: Primary monitor
@@ -245,7 +245,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
     $name: Hide in full screen
   - HiddenApps: [""]
     $name: Hide while these apps are focused
-    $description: The app's exe name, like chrome.exe.
+    $description: The app's name, like chrome or chrome.exe.
   - DimWhenIdle: '0'
     $name: Dim when idle
     $description: After a period without mouse or keyboard use.
@@ -315,7 +315,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
     $name: Show control center
     $description: A timer, a stopwatch, reminders, screenshots, and Calculator. Reminders don't go off while this is off.
   - System: true
-    $name: Show system
+    $name: Show system stats
     $description: CPU, GPU, memory, disk, network, and battery usage.
   - Gpu: ""
     $name: GPU in the system tab
@@ -349,7 +349,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
   $name: Collapsed island
 - Clock:
   - Format: system
-    $name: 12- or 24-hour clock
+    $name: Time format
     $description: For every time on the island.
     $options:
       - system: Follow Windows
@@ -371,10 +371,10 @@ To block both connections, turn on **Block network access** under **Privacy**.
       - expanded: Clock tab
       - both: Both
   - DateFormat: ""
-    $name: Date format in the Clock tab
+    $name: Date format in the clock tab
     $description: Leave empty for a long one, like Thursday, December 24. Supports yyyy, MM, M, dd, d, MMM, MMMM, ddd, and dddd.
   - DateFirst: false
-    $name: Show date above the time in the Clock tab
+    $name: Show date above the time in the clock tab
   - OtherZones: ""
     $name: Other time zones
     $description: Up to three cities or time zones, with commas between them, like Tokyo, London, New York.
@@ -409,7 +409,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
       - remaining: Time remaining (-2:41)
       - total: Song length (3:58)
   - IgnoredApps: [""]
-    $name: Ignore these apps
+    $name: Ignore these apps and sites
     $description: App or site names, like Firefox, YouTube, or TikTok.
   $name: Media player
 - Lyrics:
@@ -439,7 +439,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
     $description: The temperature beside the clock.
   - RainNote: true
     $name: Show when rain or snow is coming
-    $description: Next to the temperature on the collapsed island, up to 4 hours ahead.
+    $description: Beside the temperature on the collapsed island, up to 4 hours ahead.
   - City: ""
     $name: City
     $description: Leave empty to use your approximate location.
@@ -3888,7 +3888,7 @@ struct Readings {
 // Without a battery, there is one less.
 constexpr int StatCount(const Readings& r) { return r.battery >= 0 ? kStats : kStats - 1; }
 
-constexpr PageName kStatNames[kStats] = {{L"processor", L"Processor"}, {L"graphics", L"Graphics"}, {L"memory", L"Memory"},
+constexpr PageName kStatNames[kStats] = {{L"processor", L"CPU"}, {L"graphics", L"GPU"}, {L"memory", L"Memory"},
 										 {L"disk", L"Disk"}, {L"network", L"Network"}, {L"battery", L"Battery"}};
 std::vector<int> StatsThere(const Readings& r) {
 	std::vector<int> all(static_cast<size_t>(StatCount(r)));
@@ -8851,7 +8851,7 @@ bool IsProgramOf(const std::wstring& program, const std::wstring& id) {
 	return other && other->name == known->name;
 }
 
-// Whether the "Ignore these apps" setting names it. An ignored app is no source at all (PlayerWatch). A site only shows
+// Whether the "Ignore these apps and sites" setting names it. An ignored app is no source at all (PlayerWatch). A site only shows
 // in the titles, so the chosen player is checked again for every frame.
 bool Ignored(const std::wstring& name, const std::wstring& id, const std::wstring& title = {}) {
 	const auto settings = CurrentSettings();
@@ -9351,7 +9351,7 @@ class PlayerWatch {
 		next.sourceIconGeneration = next.sourceIcon->generation;
 	}
 
-	// For the sites among the "Ignore these apps". What was seen for a song stays, also once another tab is in front. The browser
+	// For the sites among the "Ignore these apps and sites". What was seen for a song stays, also once another tab is in front. The browser
 	// may be a moment behind with the title, and doesn't say when it has changed.
 	void FindTitle(State& next) {
 		constexpr double kLateSec = 10.0;
@@ -11994,7 +11994,7 @@ MenuItems SleepMenuItems() {
 	return {MenuChoice(L"Off", g_sleepAt <= 0.0 && !g_songEnd.On(), [] { SetSleepTimer(0); }),
 			MenuLine(),
 			in(L"In 15 minutes", 15), in(L"In 30 minutes", 30), in(L"In 45 minutes", 45), in(L"In 1 hour", 60),
-			MenuChoice(L"When this song ends", g_songEnd.On(), [] {
+			MenuChoice(L"End of song", g_songEnd.On(), [] {
 				SetSleepTimer(0);
 				g_songEnd.Set(*CurrentState()->media, static_cast<int64_t>(GetTickCount64()));
 			})};
@@ -12008,7 +12008,7 @@ void ShowLyrics() {
 // Always on the player's page. MenuUnder says when it is on the others.
 MenuItem CollapsedLyricsItem() {
 	const auto settings = CurrentSettings();
-	MenuItem item = MenuChoice(L"Lyrics on collapsed pill", settings->collapsedLyrics, [] { PickSetting(Picks::kCollapsedLyrics, !CurrentSettings()->collapsedLyrics); });
+	MenuItem item = MenuChoice(L"Lyrics on collapsed island", settings->collapsedLyrics, [] { PickSetting(Picks::kCollapsedLyrics, !CurrentSettings()->collapsedLyrics); });
 	item.icon = FluentGlyphs::kLyricsPill;
 	item.enabled = !settings->blockNetwork;
 	return item;
@@ -18367,7 +18367,7 @@ class View {
 	static std::wstring UsedOf(double used, double total) { return std::format(L"{:.1f} / {:.0f} GB", used, total); }
 	// `layout`: those that show, as in CellOf.
 	static std::array<Stat, kStats> Describe(const Readings& st, const std::vector<int>& layout = {}) {
-		std::array<Stat, kStats> out = {{{L"Processor", SystemColor::kBlue, st.cpu / 100.0f}, {L"Graphics", SystemColor::kPurple, st.gpu / 100.0f},
+		std::array<Stat, kStats> out = {{{L"CPU", SystemColor::kBlue, st.cpu / 100.0f}, {L"GPU", SystemColor::kPurple, st.gpu / 100.0f},
 										 {L"Memory", SystemColor::kYellow, st.mem / 100.0f}, {L"Disk", SystemColor::kOrange, st.disk / 100.0f},
 										 {L"Network", SystemColor::kCyan, st.net / 100.0f},
 										 {L"Battery", SystemColor::kGreen, static_cast<float>(st.battery) / 100.0f}}};

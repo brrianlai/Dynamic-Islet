@@ -24,7 +24,7 @@ struct Readings {
 // Without a battery, there is one less.
 constexpr int StatCount(const Readings& r) { return r.battery >= 0 ? kStats : kStats - 1; }
 
-constexpr PageName kStatNames[kStats] = {{L"processor", L"Processor"}, {L"graphics", L"Graphics"}, {L"memory", L"Memory"},
+constexpr PageName kStatNames[kStats] = {{L"processor", L"CPU"}, {L"graphics", L"GPU"}, {L"memory", L"Memory"},
                                          {L"disk", L"Disk"}, {L"network", L"Network"}, {L"battery", L"Battery"}};
 std::vector<int> StatsThere(const Readings& r) {
     std::vector<int> all(static_cast<size_t>(StatCount(r)));

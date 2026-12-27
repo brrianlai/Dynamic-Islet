@@ -592,7 +592,7 @@ void AnUnfinishedReminderIsKept() {
     ResetTimer();
     ToolsNow().reminders.clear();
 }
-// "When this song ends" is about the end: not about a song that was skipped, and not about tomorrow's.
+// "End of song" is about the end: not about a song that was skipped, and not about tomorrow's.
 void TheMusicStopsWithTheSong() {
     constexpr int64_t kSec = 10000000;
     struct Player {

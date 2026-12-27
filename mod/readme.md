@@ -13,9 +13,9 @@ Requires Windows 11.
 ### Collapsed
 
 - **Music**: album art, a live waveform, and the song title or current lyric.
-- **Weather**: the temperature next to the clock, and a note when rain or snow is on the way.
+- **Weather**: the temperature beside the clock, and a note when rain or snow is on the way.
 - **Date and battery**: shown beside the clock. Both are off by default.
-- **Timers**: a running timer or stopwatch gets its own small pill next to the island. Hover to open it.
+- **Timers**: a running timer or stopwatch gets its own small pill beside the island. Hover to open it.
 
 ![The date, the weather, a rain note, and the battery appearing beside the clock one by one](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-everything.webp)
 
@@ -112,7 +112,7 @@ Monitor CPU, GPU, memory, disk, network, and battery usage.
 
 ![Alerts arriving one after another](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/alerts.webp)
 
-Drag an alert to the edge of the screen to dismiss it. A dismissed notification leaves Windows too. Alerts (besides reminders and timers) can be turned off, and alert duration can be changed.
+Drag an alert to the edge of the screen to dismiss it. A dismissed notification leaves Windows too. Alerts (except reminders and timers) can be turned off, and alert duration can be changed.
 
 **To see Windows notifications**, go to **Settings > Privacy & security > Notifications** in Windows and turn on **Let apps access your notifications**.
 
@@ -125,7 +125,7 @@ These can be changed in the mod's settings:
 - **Position and size**: top or bottom of the screen, centered or in a corner, on any monitor.
 - **Tabs**: reorder them or turn off unused ones. Reminders don't go off while the control center is off.
 - **Collapsed island**: show or hide the date, weather, battery, seconds, lyrics, and song title.
-- **Music and lyrics**: ignore certain apps and expand the player when the song changes.
+- **Music and lyrics**: ignore certain apps and sites, and expand the player when the song changes.
 - **Weather**: set your city and choose actual or "feels like" temperatures.
 - **Timers and reminders**: choose their sounds, volume, and snooze duration.
 - **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.

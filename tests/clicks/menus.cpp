@@ -185,7 +185,7 @@ void EachPageHasItsOwnMenu() {
     CHECK((page() == Names{L"Output", L"Microphone"}));
     g_store.tabs.mediaViewActive = true;
     GoToTab(Tab::Media);
-    CHECK((page() == Names{L"Lyrics on collapsed pill", L"", L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));   // nothing is playing
+    CHECK((page() == Names{L"Lyrics on collapsed island", L"", L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));   // nothing is playing
     // A music player has them, unless the song turned out to have none.
     const AppState kept = StateStore::app;
     const auto song = [&](Lyrics::State lyrics) {
@@ -195,9 +195,9 @@ void EachPageHasItsOwnMenu() {
         StateStore::app.lyrics.Edit() = std::move(lyrics);
         StateStore::published = std::make_shared<AppState>(StateStore::app);
     };
-    const std::wstring kFirst = L"Lyrics on collapsed pill";   // always there
+    const std::wstring kFirst = L"Lyrics on collapsed island";   // always there
     song({});
-    CHECK((page() == Names{L"Show lyrics", L"Lyrics on collapsed pill", L"", L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));
+    CHECK((page() == Names{L"Show lyrics", L"Lyrics on collapsed island", L"", L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));
     ContextMenuItems(MenuUnder({}, 10, settings))[0].run();
     CHECK(Media::g_ui.lyricsOpen && CurrentTab(settings) == Tab::Media && g_store.view.openUntil > NowSeconds() + 1.0);
     song({.matchedTitle = L"Song", .matchedArtist = L"Someone"});
@@ -214,11 +214,11 @@ void EachPageHasItsOwnMenu() {
     Media::g_ui.lyricsOpen = false;
     settings.lyricsButton = false;
     g_publishedSettings = std::make_shared<Settings>(settings);
-    CHECK(page().front() == L"Lyrics on collapsed pill");   // it isn't about the button
+    CHECK(page().front() == L"Lyrics on collapsed island");   // it isn't about the button
     // Ticked while they are on, and a click turns them round, also from the closed pill.
     const auto onPill = [] {
         const MenuItems items = Media::MediaMenuItems(false);
-        return *std::ranges::find(items, L"Lyrics on collapsed pill", &MenuItem::label);
+        return *std::ranges::find(items, L"Lyrics on collapsed island", &MenuItem::label);
     };
     for (const bool shown : {true, false}) {
         CHECK(CurrentSettings()->collapsedLyrics == shown && onPill().checked == shown);

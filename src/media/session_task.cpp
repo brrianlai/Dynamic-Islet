@@ -206,7 +206,7 @@ class PlayerWatch {
         next.sourceIconGeneration = next.sourceIcon->generation;
     }
 
-    // For the sites among the "Ignore these apps". What was seen for a song stays, also once another tab is in front. The browser
+    // For the sites among the "Ignore these apps and sites". What was seen for a song stays, also once another tab is in front. The browser
     // may be a moment behind with the title, and doesn't say when it has changed.
     void FindTitle(State& next) {
         constexpr double kLateSec = 10.0;

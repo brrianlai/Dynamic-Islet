@@ -17,7 +17,7 @@ A starting point, to be settled in a prototype.
 
 ## Acrylic
 
-A setting, "Use acrylic": "Off", "In dark mode", "In light mode", or "Both". It blurs what is behind the island, whether it is open or closed.
+A setting, "Use acrylic": "Off", "In dark mode", "In light mode", or "Both". It blurs what is behind the island, whether it is expanded or collapsed.
 
 - **Dark**: the values of Windows' dark menus, as in [acrylic while dimmed](acrylic-while-dimmed.md#the-look): `#2C2C2C` at 96% by luminosity, then at 15% by color.
 - **Light**: Windows' light menus have a `#FCFCFC` tint at 0% with 85% luminosity (`#F9F9F9` without transparency), and its larger light surfaces `#F3F3F3` at 0% with 90% (`#EEEEEE`).
@@ -37,7 +37,7 @@ A setting, "Use acrylic": "Off", "In dark mode", "In light mode", or "Both". It 
 
 ## Step 1: a prototype
 
-The closed island, the player, the weather, the system graph, the quick toggles, a timer, an alert, and a right-click menu, light beside dark, each solid and with acrylic. Also the two dark tiles on a light island: the stand-in for a missing cover, and the app's letter on a cover's corner.
+The collapsed island, the player, the weather, the system graph, the quick toggles, a timer, an alert, and a right-click menu, light beside dark, each solid and with acrylic. Also the two dark tiles on a light island: the stand-in for a missing cover, and the app's letter on a cover's corner.
 
 ## Step 2: a palette, with nothing that looks different
 

@@ -9,7 +9,7 @@
       - bottom-left: Bottom left
       - bottom-right: Bottom right
   - Monitor: primary              #> targetMonitor primary=0 follow=-1
-    $name: Monitor
+    $name: Show on
     $description: Uses the primary monitor if the chosen one isn't connected. One can also be picked by name in the island's right-click menu.
     $options:
       - primary: Primary monitor
@@ -72,7 +72,7 @@
     $name: Hide in full screen
   - HiddenApps: [""]              #> by hand
     $name: Hide while these apps are focused
-    $description: The app's exe name, like chrome.exe.
+    $description: The app's name, like chrome or chrome.exe.
   - DimWhenIdle: '0'              #> idleDimSec 0..3600
     $name: Dim when idle
     $description: After a period without mouse or keyboard use.
@@ -142,7 +142,7 @@
     $name: Show control center
     $description: A timer, a stopwatch, reminders, screenshots, and Calculator. Reminders don't go off while this is off.
   - System: true                  #> systemTab
-    $name: Show system
+    $name: Show system stats
     $description: CPU, GPU, memory, disk, network, and battery usage.
   - Gpu: ""                       #> systemGpu
     $name: GPU in the system tab
@@ -176,7 +176,7 @@
   $name: Collapsed island
 - Clock:
   - Format: system                #> clockFollowSystem = system, use24HourClock = 24h
-    $name: 12- or 24-hour clock
+    $name: Time format
     $description: For every time on the island.
     $options:
       - system: Follow Windows
@@ -198,10 +198,10 @@
       - expanded: Clock tab
       - both: Both
   - DateFormat: ""                #> dateFormat
-    $name: Date format in the Clock tab
+    $name: Date format in the clock tab
     $description: Leave empty for a long one, like Thursday, December 24. Supports yyyy, MM, M, dd, d, MMM, MMMM, ddd, and dddd.
   - DateFirst: false              #> dateFirst
-    $name: Show date above the time in the Clock tab
+    $name: Show date above the time in the clock tab
   - OtherZones: ""                #> by hand
     $name: Other time zones
     $description: Up to three cities or time zones, with commas between them, like Tokyo, London, New York.
@@ -236,7 +236,7 @@
       - remaining: Time remaining (-2:41)
       - total: Song length (3:58)
   - IgnoredApps: [""]             #> by hand
-    $name: Ignore these apps
+    $name: Ignore these apps and sites
     $description: App or site names, like Firefox, YouTube, or TikTok.
   $name: Media player
 - Lyrics:
@@ -266,7 +266,7 @@
     $description: The temperature beside the clock.
   - RainNote: true                #> weatherRainNote
     $name: Show when rain or snow is coming
-    $description: Next to the temperature on the collapsed island, up to 4 hours ahead.
+    $description: Beside the temperature on the collapsed island, up to 4 hours ahead.
   - City: ""                      #> weatherCity
     $name: City
     $description: Leave empty to use your approximate location.

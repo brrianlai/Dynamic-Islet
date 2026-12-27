@@ -91,7 +91,7 @@ bool IsProgramOf(const std::wstring& program, const std::wstring& id) {
     return other && other->name == known->name;
 }
 
-// Whether the "Ignore these apps" setting names it. An ignored app is no source at all (PlayerWatch). A site only shows
+// Whether the "Ignore these apps and sites" setting names it. An ignored app is no source at all (PlayerWatch). A site only shows
 // in the titles, so the chosen player is checked again for every frame.
 bool Ignored(const std::wstring& name, const std::wstring& id, const std::wstring& title = {}) {
     const auto settings = CurrentSettings();

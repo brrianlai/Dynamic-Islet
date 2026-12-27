@@ -9,14 +9,14 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 | Command | What it does |
 |---|---|
 | `python build/build.py` | writes `dist/` |
-| `python build/build.py --check` | compiles and links it for x86, x64 and ARM64, and checks the rules below |
+| `python build/build.py --check` | compiles and links it for x86, x64, and ARM64, and checks the rules below |
 | `python build/build.py --install` | installs it in Windhawk over the version there, without optimization: much quicker to compile, but slower to run. With `--testing`, it installs the test build |
 | `python build/build.py --test` | runs the tests in `tests/`. With `--quick`, only those that need no screen, with `--x86` as 32-bit programs, and with names after it (`--test clicks loop`) only those |
 | `python build/build.py --shots` | draws the pictures in `tests/shots`: once on a new PC, before changing anything. After that, it lists the ones that look different, with before and after, and keeps none; `--shots NAME` keeps those named, `"alert_*"` too |
 | `python build/build.py --readmes` | draws the pictures in `docs/images` again, for the readmes. The animations need ffmpeg. With names, such as `--readmes tabs weather-pages`, only those |
 | `python build/build.py --fuzz 60` | feeds the lyrics and weather parsers made-up input, 60 seconds each |
 
-`mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`. The right-click menu can pick over a few of them, such as the screen, the size, and the units. `PickedOver` there keeps such a pick until its setting is changed, and `Settings::own` has what Windhawk itself says. Which weather and system pages show is only in that menu (`PickPages`).
+`mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults, and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`. The right-click menu can pick over a few of them, such as the screen, the size, and the units. `PickedOver` there keeps such a pick until its setting is changed, and `Settings::own` has what Windhawk itself says. Which weather and system pages show is only in that menu (`PickPages`).
 
 ## One state
 
@@ -31,7 +31,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 
 `g_store` holds how the island is shown rather than what is true: expanded or not, the open tab, what the pointer is on, what can be clicked. A feature's own part of that is its `g_ui`. It belongs to the window thread. A `Drawn` field asks for a frame when it changes; the few that other threads read as well are `Watched`. In the test build, using a `Drawn` one from another thread is counted, and the loop tests fail on it.
 
-What the island shows is decided once in each pass of the loop, and kept in `g_onIsland` (`src/core/activities.cpp`). Clicks, the cursor and the menus go by that, so they are about what is on the screen. The sound's waveform changes with every audio packet, so it stays outside the state, in `g_bands`.
+What the island shows is decided once in each pass of the loop, and kept in `g_onIsland` (`src/core/activities.cpp`). Clicks, the cursor, and the menus go by that, so they are about what is on the screen. The sound's waveform changes with every audio packet, so it stays outside the state, in `g_bands`.
 
 ## Modules
 
@@ -40,28 +40,28 @@ A feature lives in one folder and one namespace:
 | Module | What it is |
 |---|---|
 | `alerts` | notifications, battery, Bluetooth, USB, Caps Lock, Num Lock, Do Not Disturb, airplane mode, output changes, and pausing all of these |
-| `clock` | the Clock and Calendar tabs. The calendar asks the renderer for the next reminders, which `tools` draws |
+| `clock` | the clock and calendar tabs. The calendar asks the renderer for the next reminders, which `tools` draws |
 | `devices` | the quick toggles and the brightness |
-| `lyrics` | looking them up, keeping them, timing and drawing them |
-| `media` | the player, its pill and the choice of source |
-| `system` | processor, memory and network |
-| `tools` | the timer, stopwatch and reminders |
+| `lyrics` | looking them up, keeping them, and timing and drawing them |
+| `media` | the player, its pill, and the choice of source |
+| `system` | CPU, GPU, memory, disk, network, and battery usage |
+| `tools` | the timer, stopwatch, and reminders |
 | `weather` | the forecast and its tab |
 
 Most have the same files:
 
-- `state.cpp`: its part of `AppState`, its events and its effects.
+- `state.cpp`: its part of `AppState`, its events, and its effects.
 - `events.cpp`: an `Apply` for each event. Its `Event` is joined into `StateEvent` in `src/core/reducer.cpp`.
 - `view.cpp`: the drawing. `tools` has a file for each page instead, over the shared controls in `tool_kit.cpp`.
 - `module.cpp`: its activities and tabs, and `Start` if it has a task.
 
 A module reads another one through the state (`state.weather->temperature`) and never says its namespace. `--check` and `--test` stop on a line that does. One may, one way only: the player draws the lyrics (`USES` in `build/build.py`).
 
-The other folders are shared: `core`, `ui`, `render`, `island`, `window`, `input`, `menus`, `audio`, `platform`, `net` and `util`. `activities` has the idle strip, which is the clock and the weather together. Code that two modules need belongs in one of these, such as the dates in `src/util/dates.cpp`, which the calendar and the reminders share.
+The other folders are shared: `core`, `ui`, `render`, `island`, `window`, `input`, `menus`, `audio`, `platform`, `net`, and `util`. `activities` has the idle strip, which is the clock and the weather together. Code that two modules need belongs in one of these, such as the dates in `src/util/dates.cpp`, which the calendar and the reminders share.
 
 ### Adding something
 
-An activity is what the closed island can be, and a tab is a page of the open one. `src/core/providers.cpp` has the two interfaces. An `ActivityProvider` says when it is active, how pressing it is, how big its pill is and how to draw it, and can answer a click. A `TabProvider` has a name, whether it is enabled, how to draw it, and its part of the right-click menu. Creating the object registers it.
+An activity is what the collapsed island can be, and a tab is a page of the expanded one. `src/core/providers.cpp` has the two interfaces. An `ActivityProvider` says when it is active, how pressing it is, how big its pill is, and how to draw it, and can answer a click. A `TabProvider` has a name, whether it is enabled, how to draw it, and its part of the right-click menu. Creating the object registers it.
 
 - An activity: the object in its module, its name in `IslandKind`.
 - A tab: the same with `Tab` and `kTabCount`.
@@ -69,10 +69,10 @@ An activity is what the closed island can be, and a tab is a page of the open on
 
 ## Drawing
 
-- Views take their colors, sizes and springs from the kit: `src/ui/tokens.cpp`, `src/ui/island_ui.cpp`. `--check` and `--test` stop on a color made in a view.
+- Views take their colors, sizes, and springs from the kit: `src/ui/tokens.cpp`, `src/ui/island_ui.cpp`. `--check` and `--test` stop on a color made in a view.
 - Icons and weather symbols are path data, which `src/ui/svg_path.cpp` turns into shapes.
 - `Transformed` moves or scales what is drawn while it is alive, and `Fade` makes it fainter. `FadeOver` is for what takes the place of something that fades out: what both of them show doesn't dim on the way. `CutOut` leaves a gap in what is drawn, such as the one around a badge, and `SoftEnds` fades out the ends of a list or a long line. Nothing is hidden by painting black over it. They all put things back by themselves.
-- `src/ui/layout.cpp` has `Box`, which strips can be cut from, and `Columns`, `Rows` and `Cell`. The tabs lay themselves out on a card of 380 by 184, which `CardSpace` stretches over the island.
+- `src/ui/layout.cpp` has `Box`, which strips can be cut from, and `Columns`, `Rows`, and `Cell`. The tabs lay themselves out on a card of 380 by 184, which `CardSpace` stretches over the island.
 - `Animated` (`src/core/motion.cpp`) is a value that glides to where it is told. A view keeps its own as members and says where each should be. One that was off screen jumps into place.
 - A button draws itself and adds its click area from the same box, so the two can't drift apart.
 - `GlidingTexts` (`src/ui/gliding_texts.cpp`) moves the words of a page that a setting rearranges, as on the clock and the calendar. A view says where each belongs, and whether a setting has changed.
@@ -85,21 +85,21 @@ An activity is what the closed island can be, and a tab is a page of the open on
 The renderer is a few layers, each in its own file in `src/render`:
 
 - `gpu_surface.cpp` has the graphics device and the swap chain, `fonts.cpp` the fonts and how wide their texts are.
-- `canvas.cpp` is what everything is drawn with: brushes, layers and shapes that are kept between frames, the island's surface and shadow, and the click areas.
-- On that stand the parts that several views use: `glyphs.cpp` (icons), `scrolling_text.cpp` (long titles, and one song giving way to the next), `cover_art.cpp`, `wave_bars.cpp`, and `pill_slot.cpp` (how something comes and goes on the closed pill, and how one text there fades into another). `RenderCore` holds them, and the views reach them through it (`core_.cover_`).
+- `canvas.cpp` is what everything is drawn with: brushes, layers, and shapes that are kept between frames, the island's surface and shadow, and the click areas.
+- On that stand the parts that several views use: `glyphs.cpp` (icons), `scrolling_text.cpp` (long titles, and one song giving way to the next), `cover_art.cpp`, `wave_bars.cpp`, and `pill_slot.cpp` (how something comes and goes on the collapsed pill, and how one text there fades into another). `RenderCore` holds them, and the views reach them through it (`core_.cover_`).
 - `renderer.cpp` sets a frame up and shows it. What is on the pills is in `island_pill.cpp`, `idle_strip.cpp`, `music_island.cpp` and `tab_strip.cpp`. When the whole island goes away or comes back, `Vanish` (`view_state.cpp`) fades and shrinks what is on it, whatever that is, so the views do nothing for it themselves.
 
-`src/render/compositor.cpp` puts both windows on `Windows.UI.Composition`. What only moves, scales or fades as a whole is animated by DWM itself, at the screen's rate: the menus, and the island as it dims while nobody is there (`Stage::FadeTo`). A finished picture between two pixels is a little soft, so what has text on it and is meant to be read meanwhile is drawn instead: the push when something arrives is one of the island's own springs. `Compose::Spring` takes the same numbers as the springs in `motion.cpp`; Windows' `Period` is one radian of the swing, so the response is divided by 2π (measured).
+`src/render/compositor.cpp` puts both windows on `Windows.UI.Composition`. What only moves, scales, or fades as a whole is animated by DWM itself, at the screen's rate: the menus, and the island as it dims while nobody is there (`Stage::FadeTo`). A finished picture between two pixels is a little soft, so what has text on it and is meant to be read meanwhile is drawn instead: the push when something arrives is one of the island's own springs. `Compose::Spring` takes the same numbers as the springs in `motion.cpp`; Windows' `Period` is one radian of the swing, so the response is divided by 2π (measured).
 
 The island's size stays with the window thread. Its contents are laid out anew for every size, so an edge moved by DWM would run ahead of what is inside it. When the Size setting changes, `IslandSprings::Scale` takes the contents along, and the window stays as large as the larger of the two sizes until they arrive.
 
 ### Menus
 
-`src/menus/menu.cpp` is the menu without any window: the items, where the panels go, the hover delays and the keys. `menu_window.cpp` shows it. `OpenMenu(at, build)` opens one; `build` returns the items, and is asked again after an item marked `stays`, such as everything with a tick (`MenuChoice`). No rows come or go while a menu is open. The words, the value, and the tick of a row are pictures of their own, so what changes can fade or roll by itself. The right-click menu has the open page's own items first, then the ones that are always there (`popups_and_context_menu.cpp`). Only a page's own actions have icons; lists of choices and submenus have none.
+`src/menus/menu.cpp` is the menu without any window: the items, where the panels go, the hover delays, and the keys. `menu_window.cpp` shows it. `OpenMenu(at, build)` opens one; `build` returns the items, and is asked again after an item marked `stays`, such as everything with a tick (`MenuChoice`). No rows come or go while a menu is open. The words, the value, and the tick of a row are pictures of their own, so what changes can fade or roll by itself. The right-click menu has the open page's own items first, then the ones that are always there (`popups_and_context_menu.cpp`). Only a page's own actions have icons; lists of choices and submenus have none.
 
 ## Threads
 
-There are three: drawing (which is also the window's), input and audio capture. While the pointer is on the open island, every turn of the wheel on the PC passes through a hook there, so it can't share a thread with anything slow.
+There are three: drawing (which is also the window's), input, and audio capture. While the pointer is on the open island, every turn of the wheel on the PC passes through a hook there, so it can't share a thread with anything slow.
 
 Everything else is a coroutine on Windows' thread pool (`src/core/tasks.cpp`) and holds no thread while it waits:
 
@@ -116,9 +116,9 @@ Every web request goes through `HttpGet` (`src/net/http.cpp`), which asks for no
 
 At rest, the mod draws nothing.
 
-- `src/island/loop.cpp` is the window thread's loop, and the only place that decides what shows and whether the island goes in front of other windows. Only when there is a message, an event, a moving pointer or a deadline does it work out what to show, and it draws only if that looks different.
+- `src/island/loop.cpp` is the window thread's loop, and the only place that decides what shows and whether the island goes in front of other windows. Only when there is a message, an event, a moving pointer, or a deadline does it work out what to show, and it draws only if that looks different.
 - What it decides sits next to it in small pieces without Windows calls: whether the pointer means it (`hover.cpp`), whether the island shows over a full-screen app, while nobody is there, or once it is hidden by hand (`visibility.cpp`), its size (`springs.cpp`), and when to draw (`frame_clock.cpp`).
-- Publishing the state and writing a `Watched` field ask for a frame by themselves. Draw code says what it needs next: `KeepAnimating()` while something moves, `KeepAnimatingGently()` for small, slow things such as the waveform, `KeepAnimatingSlowly()` for that on the closed island (`Animated::Drift()` is a spring at the gentle pace), and `DrawAgainAt(when)` for a picture that changes at a known time, such as a clock.
+- Publishing the state and writing a `Watched` field ask for a frame by themselves. Draw code says what it needs next: `KeepAnimating()` while something moves, `KeepAnimatingGently()` for small, slow things such as the waveform, `KeepAnimatingSlowly()` for that on the collapsed island (`Animated::Drift()` is a spring at the gentle pace), and `DrawAgainAt(when)` for a picture that changes at a known time, such as a clock.
 - What ends by itself, such as an alert or a click that nobody answers, is over at a known time. `Reducer::NextExpiry` says when, and the loop wakes for it.
 - Nobody has used the mouse or keyboard for as long as the settings say: the island dims, or its window is gone as for a full-screen app, and only an alert brings it up. While something is typed on it, it only dims, and with the pointer on the open island, it does neither. The loop then looks ten times a second whether somebody is back (`src/platform/last_input.cpp`).
 - With the display off, the loop sleeps until it is back on, or until a timer or reminder is due.
@@ -126,12 +126,12 @@ At rest, the mod draws nothing.
 
 ## Tests
 
-- The pure parts have unit tests: the reducer, the timer and reminders, whose music is shown, which window the cover opens, the island's size and when it shows.
-- `tests/shots_test.cpp` draws the pills, tabs and tools with Windows' software renderer at a fixed date and compares them with `tests/shots`. They depend on Windows' fonts and language, so they aren't in git: each PC draws its own with `--shots`.
+- The pure parts have unit tests: the reducer, the timer and reminders, whose music is shown, which window the cover opens, the island's size, and when it shows.
+- `tests/shots_test.cpp` draws the pills, tabs, and tools with Windows' software renderer at a fixed date and compares them with `tests/shots`. They depend on Windows' fonts and language, so they aren't in git: each PC draws its own with `--shots`.
 - `tests/motion_test.cpp` plays each transition picture by picture, also with another pick half way, and stops on one that changes far more than those around it (`MovesEvenly`). With `ISLAND_FRAMES` set to a folder, it leaves the pictures there. What it shares with the pictures is in `tests/scene.cpp`.
 - `tests/clicks_test.cpp`, with the files in `tests/clicks/`, draws the island on a desktop of its own and clicks through it. The clock stands still there, as in the pictures (`tests/fixed_clock.cpp`). Its first part draws with the graphics card, the others with Windows' software renderer, so they don't wait for each other.
 - `tests/loop_test.cpp` runs the loop on a desktop nobody sees and counts its frames: none at rest or with a paused player open, one a second for a running timer. It also starts itself once more as another app, to see which window is in front.
-- `tests/random_test.cpp` clicks, drags, types, opens menus, and sends alerts, songs and settings in an order drawn by lot, with the compiler's checks for bad indexes and arithmetic on. Afterward, the island has to be closed and at rest. `--seed=` and `--seconds=` go to the program itself.
-- `--test --quick` leaves out the last five. They need a desktop, a graphics device or this PC's fonts, which a build server may not have. The display has to be on for them. The loop tests run once the others are done, as they count frames.
+- `tests/random_test.cpp` clicks, drags, types, opens menus, and sends alerts, songs, and settings in an order drawn by lot, with the compiler's checks for bad indexes and arithmetic on. Afterward, the island has to be collapsed and at rest. `--seed=` and `--seconds=` go to the program itself.
+- `--test --quick` leaves out the last five. They need a desktop, a graphics device, or this PC's fonts, which a build server may not have. The display has to be on for them. The loop tests run once the others are done, as they count frames.
 - What the compiler makes of a test is kept in `%TEMP%\island-built` for three days, so a test whose sources are still the same starts at once. The sources most tests share are compiled ahead there too, in the steps `STAGES` in `build/build.py` lists. Tests with a clock of their own set `GpuSurface::refreshes` to 0, and then no frame waits for the screen.
 - The fuzzers run with libc++ checking every index and clang the arithmetic. AddressSanitizer doesn't start in this toolchain on current Windows. `tests/fuzz/seeds` has the examples they start from.

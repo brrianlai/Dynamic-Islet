@@ -4,8 +4,6 @@ Dynamic Islet is a [Windhawk](https://windhawk.net) mod that adds a small island
 
 ![A message, a song with its lyrics, and the weather](docs/images/island.webp)
 
-Based on [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) by Himanshu and contributors (MIT), with a redesigned interface, new animations, and a largely rewritten codebase.
-
 ## Features
 
 - Hover over the island to expand it, then scroll or swipe to switch tabs
@@ -78,7 +76,7 @@ Windhawk loads each mod from a single source file. To keep the code manageable, 
 | `src/` | The source code |
 | `build/` | The build scripts, and `manifest.txt`, which sets the order the files are combined in |
 | `tests/` | The tests |
-| `docs/` | The architecture guide and the images used in the readmes |
+| `docs/` | The architecture guide, the roadmap, plans, and the images used in the readmes |
 | `dist/` | The built mod, ready to download |
 
 Python and Windhawk need to be installed, since the checks and tests use Windhawk's compiler.
@@ -103,6 +101,11 @@ Inside `src/`:
 
 For how it all fits together, see the [architecture guide](docs/architecture.md).
 
+## Credits
+
+- Based on [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) by Himanshu and contributors (MIT license), with a redesigned interface, new animations, and a largely rewritten codebase.
+- Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT license, Microsoft).
+
 ## License
 
-Dynamic Islet is available under the [MIT license](license). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft).
+Dynamic Islet is available under the [MIT license](license).
