@@ -543,15 +543,12 @@ class View {
     void DrawTimeLines(const Readings& st, float alpha, double now) {
         constexpr float kTop = 85.0f, kFoot = kGraphBottom - 0.35f, kEnds = 14.0f;
         if (alpha <= 0.003f || st.past.empty()) return;
-        const std::array<D2D1_GRADIENT_STOP, 2> stops{{{0.0f, IslandUI::White(Fill::kTimeLine)}, {1.0f, IslandUI::White(0.0f)}}};
-        Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
-        Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush;
-        if (FAILED(core_.target_->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors)) ||
-            FAILED(core_.target_->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0.0f, kFoot), D2D1::Point2F(0.0f, kTop)),
-                                                            colors.Get(), &brush))) return;
+        const D2D1_GRADIENT_STOP stops[] = {{0.0f, IslandUI::White(Fill::kTimeLine)}, {1.0f, IslandUI::White(0.0f)}};
+        ID2D1LinearGradientBrush* brush = core_.UseLinearGradient(timeLine_, stops, 2, {0.0f, kFoot}, {0.0f, kTop});
+        if (!brush) return;
         for (const float x : TimeLinesAt(now)) {
             brush->SetOpacity(alpha * std::clamp(std::min(x - kLeft, kRight - x) / kEnds, 0.0f, 1.0f));
-            core_.target_->FillRectangle(D2D1::RectF(x - 0.35f, kTop, x + 0.35f, kFoot), brush.Get());
+            core_.target_->FillRectangle(D2D1::RectF(x - 0.35f, kTop, x + 0.35f, kFoot), brush);
         }
     }
 
@@ -581,6 +578,7 @@ class View {
     float levelLast_ = 0.0f, fillBefore_ = 0.0f;
     FigureUI::GraphShape graphLast_, graphBefore_;
     FigureUI::GraphShape graph_, graphFrom_;
+    RenderCore::LinearGradientSlot timeLine_;   // fades on the way up
 };
 
 }

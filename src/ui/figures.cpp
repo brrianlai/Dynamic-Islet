@@ -237,12 +237,19 @@ std::array<float, GraphShape::kSteps + 1> CurveThrough(std::vector<D2D1_POINT_2F
             const float u = 1.0f - t;
             return u * u * u * a + 3.0f * u * u * t * b + 3.0f * u * t * t * c + t * t * t * d;
         };
-        float low = 0.0f, high = 1.0f;   // the curve only runs to the right, so halving finds the spot
+        // The curve only runs to the right. Points that are evenly apart make it run evenly, so the first guess is right;
+        // others take a few steps along its slope, or halving where that leads out of what is left.
+        const float x1 = p1.x + (p2.x - p0.x) / 6, x2 = p2.x - (p3.x - p1.x) / 6;
+        float low = 0.0f, high = 1.0f, t = p2.x > p1.x ? std::clamp((at - p1.x) / (p2.x - p1.x), 0.0f, 1.0f) : 1.0f;
         for (int k = 0; k < 14; ++k) {
-            const float t = (low + high) * 0.5f;
-            (bezier(p1.x, p1.x + (p2.x - p0.x) / 6, p2.x - (p3.x - p1.x) / 6, p2.x, t) < at ? low : high) = t;
+            const float off = bezier(p1.x, x1, x2, p2.x, t) - at;
+            if (std::fabs(off) < 1e-6f) break;
+            (off < 0.0f ? low : high) = t;
+            const float u = 1.0f - t, slope = 3.0f * (u * u * (x1 - p1.x) + 2.0f * u * t * (x2 - x1) + t * t * (p2.x - x2));
+            const float next = slope > 0.0f ? t - off / slope : low;
+            t = next > low && next < high ? next : (low + high) * 0.5f;
         }
-        out[step] = bezier(p1.y, std::max(least, p1.y + (p2.y - p0.y) / 6), std::max(least, p2.y - (p3.y - p1.y) / 6), p2.y, low);
+        out[step] = bezier(p1.y, std::max(least, p1.y + (p2.y - p0.y) / 6), std::max(least, p2.y - (p3.y - p1.y) / 6), p2.y, t);
     }
     return out;
 }

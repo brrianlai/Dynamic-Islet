@@ -125,6 +125,15 @@ void EveryMoveIsDrawn() {
     }
     CHECK(moves > 0);
 }
+// A graph's curve goes through its points, however far apart they are.
+void TheCurveMeetsItsPoints() {
+    constexpr int kSteps = FigureUI::GraphShape::kSteps;
+    const std::vector<std::pair<int, float>> points{{0, 5.0f}, {1, 40.0f}, {4, 12.0f}, {60, 30.0f}, {61, 2.0f}, {200, 25.0f}, {330, 8.0f}, {kSteps, 20.0f}};
+    std::vector<D2D1_POINT_2F> line;
+    for (const auto& [step, y] : points) line.push_back({static_cast<float>(step) / kSteps, y});
+    const auto curve = FigureUI::CurveThrough(line, 1.0f);
+    for (const auto& [step, y] : points) CHECK(std::fabs(curve[static_cast<size_t>(step)] - y) < 0.05f);
+}
 // A large alert has no room for a second pill. One that is there goes in as the alert opens, and one that isn't never shows:
 // the island doesn't swing to the side and back.
 void ALargeAlertOpensInPlace() {
@@ -445,6 +454,7 @@ int main() {
     AnArrivalNudgesTheIsland();
     AMoveEndsOnItsLastPixel();
     EveryMoveIsDrawn();
+    TheCurveMeetsItsPoints();
     TheSmallPillWaitsForTheIslandToClose();
     TheSmallPillGetsNoTallerThanMusic();
     TheSmallPillNeverJumps();

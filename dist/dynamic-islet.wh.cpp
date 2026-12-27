@@ -14382,12 +14382,19 @@ std::array<float, GraphShape::kSteps + 1> CurveThrough(std::vector<D2D1_POINT_2F
 			const float u = 1.0f - t;
 			return u * u * u * a + 3.0f * u * u * t * b + 3.0f * u * t * t * c + t * t * t * d;
 		};
-		float low = 0.0f, high = 1.0f;   // the curve only runs to the right, so halving finds the spot
+		// The curve only runs to the right. Points that are evenly apart make it run evenly, so the first guess is right;
+		// others take a few steps along its slope, or halving where that leads out of what is left.
+		const float x1 = p1.x + (p2.x - p0.x) / 6, x2 = p2.x - (p3.x - p1.x) / 6;
+		float low = 0.0f, high = 1.0f, t = p2.x > p1.x ? std::clamp((at - p1.x) / (p2.x - p1.x), 0.0f, 1.0f) : 1.0f;
 		for (int k = 0; k < 14; ++k) {
-			const float t = (low + high) * 0.5f;
-			(bezier(p1.x, p1.x + (p2.x - p0.x) / 6, p2.x - (p3.x - p1.x) / 6, p2.x, t) < at ? low : high) = t;
+			const float off = bezier(p1.x, x1, x2, p2.x, t) - at;
+			if (std::fabs(off) < 1e-6f) break;
+			(off < 0.0f ? low : high) = t;
+			const float u = 1.0f - t, slope = 3.0f * (u * u * (x1 - p1.x) + 2.0f * u * t * (x2 - x1) + t * t * (p2.x - x2));
+			const float next = slope > 0.0f ? t - off / slope : low;
+			t = next > low && next < high ? next : (low + high) * 0.5f;
 		}
-		out[step] = bezier(p1.y, std::max(least, p1.y + (p2.y - p0.y) / 6), std::max(least, p2.y - (p3.y - p1.y) / 6), p2.y, low);
+		out[step] = bezier(p1.y, std::max(least, p1.y + (p2.y - p0.y) / 6), std::max(least, p2.y - (p3.y - p1.y) / 6), p2.y, t);
 	}
 	return out;
 }
@@ -18532,15 +18539,12 @@ class View {
 	void DrawTimeLines(const Readings& st, float alpha, double now) {
 		constexpr float kTop = 85.0f, kFoot = kGraphBottom - 0.35f, kEnds = 14.0f;
 		if (alpha <= 0.003f || st.past.empty()) return;
-		const std::array<D2D1_GRADIENT_STOP, 2> stops{{{0.0f, IslandUI::White(Fill::kTimeLine)}, {1.0f, IslandUI::White(0.0f)}}};
-		Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
-		Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush;
-		if (FAILED(core_.target_->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors)) ||
-			FAILED(core_.target_->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(0.0f, kFoot), D2D1::Point2F(0.0f, kTop)),
-															colors.Get(), &brush))) return;
+		const D2D1_GRADIENT_STOP stops[] = {{0.0f, IslandUI::White(Fill::kTimeLine)}, {1.0f, IslandUI::White(0.0f)}};
+		ID2D1LinearGradientBrush* brush = core_.UseLinearGradient(timeLine_, stops, 2, {0.0f, kFoot}, {0.0f, kTop});
+		if (!brush) return;
 		for (const float x : TimeLinesAt(now)) {
 			brush->SetOpacity(alpha * std::clamp(std::min(x - kLeft, kRight - x) / kEnds, 0.0f, 1.0f));
-			core_.target_->FillRectangle(D2D1::RectF(x - 0.35f, kTop, x + 0.35f, kFoot), brush.Get());
+			core_.target_->FillRectangle(D2D1::RectF(x - 0.35f, kTop, x + 0.35f, kFoot), brush);
 		}
 	}
 
@@ -18570,6 +18574,7 @@ class View {
 	float levelLast_ = 0.0f, fillBefore_ = 0.0f;
 	FigureUI::GraphShape graphLast_, graphBefore_;
 	FigureUI::GraphShape graph_, graphFrom_;
+	RenderCore::LinearGradientSlot timeLine_;   // fades on the way up
 };
 
 }
