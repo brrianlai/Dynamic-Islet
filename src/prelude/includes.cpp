@@ -27,7 +27,6 @@
 #include <propsys.h>
 #include <pdh.h>
 #include <pdhmsg.h>
-#include <wlanapi.h>
 #include <wbemidl.h>
 #include <physicalmonitorenumerationapi.h>
 #include <highlevelmonitorconfigurationapi.h>
@@ -71,6 +70,7 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.Control.h>
+#include <winrt/Windows.Networking.Connectivity.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.UI.Notifications.h>

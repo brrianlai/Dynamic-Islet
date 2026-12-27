@@ -36,11 +36,13 @@ struct EventSpot {
 
 // The switch above the hourly strip: conditions, precipitation, wind, then a graph for each of HourView::readings.
 struct Chrome {
-    std::vector<int> tabs;        // the modes on the switch. One alone needs no switch
+    SwitchLook modes;             // the switch
     int mode = 0, prevMode = 0;   // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs
     float mix = 1.0f;             // 0..1: how far the strip has crossed from prevMode to mode
     Handover turn;
-    float selPos = 0.0f;          // in segments (springs between them)
+    float countMix = 1.0f;        // the same for the numbers, which also count from one unit to the other
+    bool recounts = false;        // they do, on one page
+    bool leaves = false;          // this is the card with the unit before
     float hover[kModes] = {};     // by mode, like press
     float press[kModes] = {};
     GraphShape graphFrom;         // when the mode changed
@@ -51,8 +53,8 @@ struct Chrome {
     Decimals* decimals = nullptr;   // of the large number
     std::array<Animated, 6>* hourEnds = nullptr;   // how far right of its column's middle each hour's number ends
     std::array<Animated, 6>* hourBars = nullptr;   // 0..1
+    const std::array<RollingText, 6>* hourTimes = nullptr;
     EventSpot* eventAt = nullptr;
-    D2D1_RECT_F switchRect{};     // out: where the switch was drawn
 };
 
 const D2D1_COLOR_F kWindTeal = Rgb(0x00D2E0);
@@ -66,6 +68,7 @@ inline float PrecipLevel(double mm) {
 }
 
 constexpr float kGraphBand = 29.0f;
+constexpr float kSwitchY = 10.5f;   // the middle of the switch, from the top of the text
 
 // Wind has the speed over the gusts, the others an area under a line, both colored by height.
 GraphShape GraphOf(const Card& v, int which) {
@@ -120,10 +123,10 @@ class CardPainter {
           top_(rect.top + ui.S(IslandSpacing::kEdge - IslandSpacing::kTextLead)),
           rowTop_(rect.bottom - ui.S(IslandSpacing::kEdge - IslandSpacing::kTextLead) - ui.S(70)),
           hours_(std::span(card.hours).first(std::min<size_t>(card.hours.size(), 6))),
-          changing_(chrome.mix < 1.0f && chrome.prevMode != chrome.mode),
+          changing_(chrome.mix < 1.0f && chrome.prevMode != chrome.mode), counting_(changing_ || chrome.recounts),
           moved_(Change::MovedAt(chrome.mix)),
           leaving_(chrome.turn.Leaving(chrome.mix)), arriving_(changing_ ? chrome.turn.Arriving(chrome.mix) : 1.0f),
-          unitLeaving_(1.0f - SmoothStep01(chrome.mix * 5.0f)), unitArriving_(changing_ ? SmoothStep01((chrome.mix - 0.15f) * 2.5f) : 1.0f) {}
+          unitLeaving_(1.0f - SmoothStep01(chrome.countMix * 5.0f)), unitArriving_(counting_ ? SmoothStep01((chrome.countMix - 0.15f) * 2.5f) : 1.0f) {}
 
     void Draw() {
         DrawModes();
@@ -148,24 +151,22 @@ class CardPainter {
     float S(float x) const { return ui_.S(x); }
 
     void DrawModes() {
-        const int segments = c_.tabs.size() > 1 ? static_cast<int>(c_.tabs.size()) : 0;
-        if (!segments) return;
-        switchWidth_ = SwitchSegment(segments) * static_cast<float>(segments) + 10.0f;
+        if (c_.modes.alpha <= 0.003f) return;
+        switchWidth_ = (c_.modes.width + 10.0f) * c_.modes.alpha;
         // For a 24 px capsule (the 70 px one scaled).
         static constexpr std::pair<Id, float> kGlyphs[kModes] = {{Id::CloudSunPlain, 15.6f}, {Id::Drop, 12.3f}, {Id::Wind, 12.0f}, {Id::SunMax, 15.2f},
                                                                  {Id::Humidity, 14.0f}, {Id::Eye, 15.6f}, {Id::Gauge, 13.6f}};
-        const auto modeAt = [&](int i) { return c_.tabs[static_cast<size_t>(i)]; };
-        c_.switchRect = DrawSwitch(ui_, right_, top_ + S(10.5f), segments, c_.selPos, [&](int i) { return c_.hover[modeAt(i)]; }, [&](int i, D2D1_POINT_2F at, float ink) {
-            const auto& [glyph, box] = kGlyphs[modeAt(i)];
+        DrawSwitch(ui_, right_, top_ + S(kSwitchY), c_.modes, [&](int mode) { return c_.hover[mode]; }, [&](int mode, D2D1_POINT_2F at, float ink) {
+            const auto& [glyph, box] = kGlyphs[mode];
             const D2D1_COLOR_F white = White(ink);
-            const float half = S(box * kSwitchHeight / 24.0f) * 0.5f * (1.0f - PointerMotion::kSink * c_.press[modeAt(i)]);
+            const float half = S(box * kSwitchHeight / 24.0f) * 0.5f * (1.0f - PointerMotion::kSink * c_.press[mode]);
             SymbolById(ui_, Around(at, half, half), Symbol(glyph), 1.0f, &white);
         });
     }
 
-    // On a change of mode, a number counts to the next one in its place. Without one there, or without motion, it fades.
+    // On a change of mode or unit, a number counts to the next one in its place. Without one there, or without motion, it fades.
     bool Counts(const std::wstring& to, float moved) {
-        c_.figure = changing_ && !ReduceMotion() ? Counted(c_.figureFrom, to, moved) : std::wstring();
+        c_.figure = numberChanges_ && !ReduceMotion() ? Counted(c_.figureFrom, to, moved) : std::wstring();
         if (!c_.figure.empty()) return true;
         c_.figure = to;
         return false;
@@ -178,20 +179,21 @@ class CardPainter {
         const std::wstring& goal = c_.mode > 0 ? v_.details[c_.mode - 1].value : v_.temp;
         const float length = LengthOf(goal);
         const std::wstring& from = c_.figureFrom;
+        numberChanges_ = changing_ || (c_.recounts && from != goal);
         const bool longer = length > LengthOf(from) + 1.0f;
         const auto movedAt = [&](float mix) { return Change::MovedAt(WaitsForUnit(mix, longer, Change::kSec)); };
-        valueCounts_ = Counts(goal, movedAt(c_.mix));
+        valueCounts_ = Counts(goal, movedAt(c_.countMix));
         const auto width = [&](const std::wstring& text) { return WidthOf(ui_, text, kFigurePx, kBold, true); };
         const std::wstring wholeFrom = Decimals::Whole(from), wholeTo = Decimals::Whole(goal);
         const bool wider = width(wholeTo) > width(wholeFrom) + 1.0f;
-        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, Change::MovedAt(WaitsForUnit(c_.mix + sec / Change::kSec, wider, Change::kSec))); };
+        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, Change::MovedAt(WaitsForUnit(c_.countMix + sec / Change::kSec, wider, Change::kSec))); };
         if (c_.decimals->Step(from, goal, valueCounts_, width, wholeAt)) {
             valueCounts_ = true;
             c_.figure = wholeAt(0.0f) + c_.decimals->Now();
             c_.unit->Step(length, [&](float sec) { return c_.decimals->LengthAt(sec, width(wholeAt(sec)), width); });
-        } else if (changing_ && !valueCounts_) c_.unit->Put(length);
-        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figureFrom, goal, movedAt(c_.mix + sec / Change::kSec))) : length; });
-        glides_ = valueCounts_ || (!changing_ && c_.unit->Comes() < 1.0f);
+        } else if (numberChanges_ && !valueCounts_) c_.unit->Put(length);
+        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figureFrom, goal, movedAt(c_.countMix + sec / Change::kSec))) : length; });
+        glides_ = valueCounts_ || (!numberChanges_ && c_.unit->Comes() < 1.0f);
     }
 
     // The name and the large value at the left, and what goes with them under the switch.
@@ -202,8 +204,9 @@ class CardPainter {
         const std::wstring& value = detail ? detail->value : v_.temp;
         const size_t end = NumberEnd(value);
         const std::wstring sign = end ? value.substr(end) : std::wstring();
-        const float unitAlpha = !glides_ ? alpha : which == c_.mode ? c_.unit->Comes() : c_.unit->Goes(), start = left_ - S(2);
-        const float unit = which == c_.mode ? c_.unit->At() : c_.unit->Before();
+        const bool unitStays = which == c_.mode && !c_.leaves;
+        const float unitAlpha = !glides_ ? alpha : unitStays ? c_.unit->Comes() : c_.unit->Goes(), start = left_ - S(2);
+        const float unit = unitStays ? c_.unit->At() : c_.unit->Before();
         const auto figure = [&](const std::wstring& text, float at, float a) {
             Text(ui_, text, kFigurePx, kBold, D2D1::RectF(at, top_ + S(6), right_, top_ + S(80)), White(a), DWRITE_TEXT_ALIGNMENT_LEADING,
                  DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);   // digits of one width, so it doesn't wobble as it counts
@@ -287,7 +290,7 @@ class CardPainter {
             const Column at = ColumnOf(i);
             // The times are the same in every mode, so they stay put while the rest crossfades. Drawn twice, they would
             // seem to glow.
-            if (which == c_.mode) InColumn(at, h.time, 11.5f, 0, 15, SystemColor::kSecondaryLabel);
+            if (which == c_.mode) DrawHourTime(i, at);
             if (h.event) continue;   // DrawEvents
             if (which == 0) DrawHourWeather(h, at, alpha);
             if (which == 1) DrawHourRain(i, at, alpha);
@@ -297,6 +300,13 @@ class CardPainter {
             const float y = rowTop_ + S(70) - S(29) * static_cast<float>(k) * 0.5f;
             ui_.rt->FillRectangle(D2D1::RectF(left_, y - S(0.35f), right_, y + S(0.35f)), line);
         }
+    }
+    void DrawHourTime(size_t i, const Column& at) {
+        constexpr float kPx = 11.5f;
+        const auto draw = [&](const std::wstring& text, float alpha, float dy) { InColumn(at, text, kPx, dy, 15.0f + dy, SystemColor::A(SystemColor::kSecondaryLabel, alpha)); };
+        const RollingText& rolling = (*c_.hourTimes)[i];
+        if (rolling.Rolls()) rolling.Draw(kPx, draw);
+        else draw(hours_[i].time, 1.0f, 0.0f);
     }
     void InColumn(const Column& at, const std::wstring& text, float px, float from, float to, D2D1_COLOR_F color) {
         Text(ui_, text, px, kBold, D2D1::RectF(at.left, rowTop_ + S(from), at.right, rowTop_ + S(to)), color, DWRITE_TEXT_ALIGNMENT_CENTER);
@@ -312,6 +322,7 @@ class CardPainter {
         const HourFigure& from = c_.hoursFrom[i];
         HourFigure& now = c_.hoursNow[i];
         Animated& end = (*c_.hourEnds)[i];
+        const bool changes = changing_ || (c_.recounts && from.digits != digits);
         const auto draw = [&](const std::wstring& text, float x, float seen, bool before) {
             if (text.empty() || seen <= 0.003f) return;
             Text(ui_, text, 13, kBold, D2D1::RectF(before ? column.left - S(10) : x, rowTop_ + S(16), before ? x : column.right + S(10), rowTop_ + S(33)), White(seen),
@@ -319,7 +330,7 @@ class CardPainter {
         };
         const float goes = changing_ ? Handover{}.Leaving(c_.mix) : 0.0f;   // of what there was to see of it, which `from` knows
         const float goal = WidthOf(ui_, figure, 13, kBold) * 0.5f - WidthOf(ui_, sign, 13, kBold);
-        const std::wstring counted = changing_ && !ReduceMotion() ? Counted(from.digits, digits, moved_) : std::wstring();
+        const std::wstring counted = changes && !ReduceMotion() ? Counted(from.digits, digits, Change::MovedAt(c_.countMix)) : std::wstring();
         if (counted.empty()) {
             if (!from.digits.empty() && goes > 0.0f) {   // before `end` goes to the next one's place
                 const float split = column.middle + end;
@@ -435,14 +446,14 @@ class CardPainter {
     const float left_, right_, middle_, top_, rowTop_;   // rowTop_: the hours'. Their last line ends kEdge above the bottom
     const std::span<const HourView> hours_;
     const bool changing_;                                // from one mode to another
+    const bool counting_;                                // that, or from one unit to the other
     const float moved_;                                  // sets off at once and eases into place
     const float leaving_, arriving_, unitLeaving_, unitArriving_;
     float switchWidth_ = 0.0f;                           // design px
-    bool valueCounts_ = false, glides_ = false;          // the large number
+    bool numberChanges_ = false, valueCounts_ = false, glides_ = false;   // the large number
 };
 
 void DrawCard(Ui& ui, D2D1_RECT_F rect, const Card& card, Chrome& chrome) {
-    chrome.switchRect = D2D1::RectF();
     if (card.hasData) CardPainter(ui, rect, card, chrome).Draw();
     else Text(ui, card.waiting, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, rect, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
 }

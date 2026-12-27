@@ -8,5 +8,5 @@ class RenderCore : public Canvas {
 
     Animated pillText_;                    // 1 while a title or the lyrics are in the pill
     bool pillSaysTitle_ = true;            // and not the lyrics; kept while it fades out
-    LinearGradientSlot listFadeTop_, listFadeBottom_;      // the ends of a list that scrolls
+    LinearGradientSlot listFade_;                          // the ends of a list that scrolls
 };

@@ -144,8 +144,7 @@ class Counters {
    public:
     Counters() {
         if (PdhOpenQueryW(nullptr, 0, &query_) != ERROR_SUCCESS) query_ = nullptr;
-        cpu = Add(L"\\Processor Information(_Total)\\% Processor Utility");
-        if (!cpu) cpu = Add(L"\\Processor(_Total)\\% Processor Time");
+        cpu = Add(L"\\Processor Information(_Total)\\% Processor Time");   // not "Utility", which turbo boost inflates
         cpuSpeed = Add(L"\\Processor Information(_Total)\\% Processor Performance");
         cpuMhz = Add(L"\\Processor Information(_Total)\\Processor Frequency");
         diskIdle = Add(L"\\PhysicalDisk(_Total)\\% Idle Time");

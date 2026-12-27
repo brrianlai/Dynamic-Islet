@@ -168,15 +168,17 @@ void LaunchToolApp(int id) {
     g_slowWork.Post([target] { ShellExecuteW(nullptr, L"open", target, nullptr, nullptr, SW_SHOWNORMAL); });
 }
 
-// The timer before the stopwatch. One that is paused leaves the pill after a few minutes, but keeps its time, and comes
-// back when it is resumed.
+// One that runs before one that is paused, and then the timer before the stopwatch. One that is paused leaves the pill
+// after a few minutes, but keeps its time, and comes back when it is resumed.
 enum class LiveTool { None, Timer, Stopwatch };
 LiveTool LiveToolNow(const State& tools) {
     const auto stays = [now = ToolClock::now()](ToolClock::time_point since) { return now - since < std::chrono::minutes(5); };
     const TimerState& t = tools.timer;
-    if (t.phase == TimerState::Phase::Running || (t.phase == TimerState::Phase::Paused && stays(t.pausedAt))) return LiveTool::Timer;
     const StopwatchState& s = tools.stopwatch;
-    if (s.running || (s.Active() && stays(s.stoppedAt))) return LiveTool::Stopwatch;
+    if (t.phase == TimerState::Phase::Running) return LiveTool::Timer;
+    if (s.running) return LiveTool::Stopwatch;
+    if (t.phase == TimerState::Phase::Paused && stays(t.pausedAt)) return LiveTool::Timer;
+    if (s.Active() && stays(s.stoppedAt)) return LiveTool::Stopwatch;
     return LiveTool::None;
 }
 

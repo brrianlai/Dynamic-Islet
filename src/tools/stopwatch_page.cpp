@@ -63,7 +63,7 @@ class StopwatchPage : ToolPart {
         if (n > lapsShown_ && lapsShown_ && live) scroll.Insert(kLapH * static_cast<float>(n - lapsShown_));
         lapsShown_ = n;
         if (live) core_.AddHit(HitKind::Tool, ToolHit::kLapList, view.Inset(-6.0f, 0.0f));
-        BeginList(core_, scroll, view, kLapH * static_cast<float>(n + 1));
+        const ListView shown(core_, scroll, view, kLapH * static_cast<float>(n + 1), 18.0f);
         for (size_t row = 0; row <= n; ++row) {
             const float y = view.top - scroll.at + kLapH * static_cast<float>(row);
             if (y > view.bottom) break;
@@ -75,7 +75,6 @@ class StopwatchPage : ToolPart {
             kit_.Label(ui, std::format(L"Lap {}", i + 1), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, ink, DWRITE_TEXT_ALIGNMENT_LEADING, true);
             kit_.Label(ui, LapTime(split(i)), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, true);
         }
-        EndList(core_, scroll, view, IslandUI::Black(1.0f), 18.0f);
     }
 
    private:

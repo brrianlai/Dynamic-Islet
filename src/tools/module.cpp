@@ -21,7 +21,7 @@ double ToNextToolSecond(const State& tools) {
     return ((timer ? ms : 1000 - ms) + 1) / 1000.0;
 }
 
-// Music keeps the main pill; the timer wins over the stopwatch.
+// Music keeps the main pill.
 const struct ToolLiveActivity : ActivityProvider {
     ToolLiveActivity() : ActivityProvider(IslandKind::ToolLive, 10, Place::Beside) {}
     bool Active(const AppState& state, const Settings&, double) const override {

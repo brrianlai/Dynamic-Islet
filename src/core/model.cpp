@@ -72,7 +72,7 @@ struct Settings : SettingValues {
 };
 
 namespace Weather {
-// A mode that was taken off the list gives way to the first.
+// The first, when the one that was on isn't on the list: see PagesChanged.
 int ShownMode(const Settings& settings) {
     const std::vector<int>& tabs = settings.weatherTabs;
     const int at = mode;

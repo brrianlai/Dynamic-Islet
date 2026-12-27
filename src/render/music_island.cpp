@@ -166,12 +166,11 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
 
     // The same face, size, and time format as the idle strip.
     if (m.clock.sectionWidth > 0.0f) {
-        const std::wstring clockText = CollapsedTime(LocalTimeNow(), settings);
         // It comes in from the left, once there is room for it.
         constexpr float kWithItsRoom = 0.11f;   // about as long as the room for it takes
-        const float seen = media_.pillClock_.Seen(SmoothStep01(m.clock.shown * 2.0f - 1.0f), kWithItsRoom), clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft - 0.35f * (m.clock.fullWidth - m.clock.sectionWidth);
-        IslandUI::PillText(IslandUiFor(settings, 1.0f), clockText, D2D1::RectF(clockLeft, m.rect.top, clockLeft + m.clock.clockWidth, m.rect.bottom),
-                           SystemColor::A(SystemColor::kLabel, 0.96f * seen), settings.secondsCollapsed);
+        const float seen = media_.pillClock_.Seen(SmoothStep01(m.clock.shown * 2.0f - 1.0f), kWithItsRoom), clockLeft = m.rect.left + MediaPillLayout::kClockPadLeft - 0.35f * (m.clock.wideNow - m.clock.sectionWidth);
+        media_.pillTime_.Draw(IslandUiFor(settings, 1.0f), D2D1::RectF(clockLeft - 20.0f, m.rect.top, clockLeft + m.clock.clockWidth + 20.0f, m.rect.bottom),
+                              SystemColor::A(SystemColor::kLabel, Ink::kPill * seen), now);
 
         if (ID2D1SolidColorBrush* divider =
                 AcquireBrush(SystemColor::A(SystemColor::kSeparator, seen))) {

@@ -4,6 +4,7 @@ struct TextField {
     size_t caret = 0, anchor = 0;   // the selection runs between them
     size_t maxLength = 200;
     float scroll = 0.0f;            // kept by the drawing code
+    bool leapt = false;             // the caret went to an end, so the text glides there. The drawing code takes this back
 
     size_t SelStart() const { return std::min(caret, anchor); }
     size_t SelEnd() const { return std::max(caret, anchor); }
@@ -20,6 +21,11 @@ struct TextField {
         caret = std::min(pos, text.size());
         if (caret > 0 && caret < text.size() && IsLowHalf(text[caret]) && IsHighHalf(text[caret - 1])) --caret;
         if (!select) anchor = caret;
+    }
+
+    void Leap(size_t pos, bool select) {
+        MoveTo(pos, select);
+        leapt = true;
     }
 
     void Insert(std::wstring_view typed) {

@@ -1,67 +1,8 @@
 // Draws the island in its various states with Windows' software renderer (WARP) and compares each picture with the
 // one in tests/shots (see build/build.py --test). After a change that is meant to show: build/build.py --shots, and once more with the names of those to keep.
 // The pictures hold for one version of Windows and its fonts, so small differences are let through.
-int g_failures = 0;
 bool g_write = false, g_readmes = false;
-ComPtr<IWICImagingFactory> g_wic;
-Renderer* g_renderer = nullptr;
-Settings g_shown;
-AppState g_state;
-Weather::Snapshot& Reading() { return g_state.weather.Edit(); }
-double g_now = 1000.0;
-float g_size = 1.5f;   // twice that for the readmes
 
-// The timer, stopwatch and reminders are in the state the clicks change.
-Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
-struct Picture {
-    UINT width = 0, height = 0;
-    std::vector<uint8_t> bgra;
-    uint8_t* At(UINT x, UINT y) { return bgra.data() + (static_cast<size_t>(y) * width + x) * 4; }
-};
-// What was drawn last, cut to the part that isn't empty.
-// All of the window, also where there is nothing on it.
-Picture CaptureWindow() {
-    const D2D1_SIZE_U size = g_renderer->backBuffer_->GetPixelSize();
-    const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, g_renderer->backBuffer_->GetPixelFormat());
-    ComPtr<ID2D1Bitmap1> copy;
-    g_renderer->target_->CreateBitmap(size, nullptr, 0, &properties, &copy);
-    copy->CopyFromBitmap(nullptr, g_renderer->backBuffer_.Get(), nullptr);
-    D2D1_MAPPED_RECT mapped = {};
-    copy->Map(D2D1_MAP_OPTIONS_READ, &mapped);
-    Picture p{.width = size.width, .height = size.height};
-    p.bgra.resize(static_cast<size_t>(p.width) * p.height * 4);
-    for (UINT y = 0; y < p.height; ++y) memcpy(p.At(0, y), mapped.bits + y * mapped.pitch, p.width * 4);
-    return p;
-}
-Picture Capture() {
-    Picture all = CaptureWindow();
-    UINT left = all.width, top = all.height, right = 0, bottom = 0;
-    for (UINT y = 0; y < all.height; ++y) {
-        for (UINT x = 0; x < all.width; ++x) {
-            if (all.At(x, y)[3] == 0) continue;
-            left = std::min(left, x), right = std::max(right, x + 1), top = std::min(top, y), bottom = std::max(bottom, y + 1);
-        }
-    }
-    Picture p;
-    if (right <= left) return p;
-    p.width = right - left;
-    p.height = bottom - top;
-    p.bgra.resize(static_cast<size_t>(p.width) * p.height * 4);
-    for (UINT y = 0; y < p.height; ++y) memcpy(p.At(0, y), all.At(left, top + y), p.width * 4);
-    return p;
-}
-bool Save(const std::wstring& path, Picture p) {
-    ComPtr<IWICStream> stream;
-    ComPtr<IWICBitmapEncoder> encoder;
-    ComPtr<IWICBitmapFrameEncode> frame;
-    WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
-    return SUCCEEDED(g_wic->CreateStream(&stream)) && SUCCEEDED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
-           SUCCEEDED(g_wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder)) &&
-           SUCCEEDED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache)) && SUCCEEDED(encoder->CreateNewFrame(&frame, nullptr)) &&
-           SUCCEEDED(frame->Initialize(nullptr)) && SUCCEEDED(frame->SetSize(p.width, p.height)) && SUCCEEDED(frame->SetPixelFormat(&format)) &&
-           SUCCEEDED(frame->WritePixels(p.height, p.width * 4, static_cast<UINT>(p.bgra.size()), p.bgra.data())) &&
-           SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
-}
 Picture Load(const std::wstring& path) {
     ComPtr<IWICBitmapDecoder> decoder;
     ComPtr<IWICBitmapFrameDecode> frame;
@@ -77,18 +18,6 @@ Picture Load(const std::wstring& path) {
     return p;
 }
 
-// The pixels are compared over black, as they look: the color of a clear pixel means nothing.
-size_t Different(const Picture& a, const Picture& b) {
-    size_t different = 0;
-    for (size_t i = 0; i < a.bgra.size(); i += 4) {
-        int most = 0;
-        for (size_t c = 0; c < 4; ++c) most = std::max(most, std::abs(a.bgra[i + c] - b.bgra[i + c]));
-        if (most > 24) ++different;
-    }
-    return different;
-}
-
-std::function<void()> g_eachFrame;   // to hold a running time still
 // The pictures in the readmes: what each is called here, and in docs/images.
 constexpr std::pair<const char*, const wchar_t*> kReadmePictures[] = {
     {"readme_closed_clock", L"closed-clock"},
@@ -159,27 +88,13 @@ void Compare(const char* name) {
 }
 void Shot(const char* name, const Activity& main, std::optional<Activity> side = std::nullopt, int frames = 60) {
     if (g_readmes && name && ReadmePicture(name)) frames += 200;   // until the dots of the tabs have gone
-    for (int i = 0; i < frames; ++i) {
-        if (g_eachFrame) g_eachFrame();
-        g_state.tools = StateStore::app.tools;
-        g_now += 0.02;
-        g_renderer->Render(g_state, g_shown, main, side, side ? 1.0f : 0.0f, main.width, main.height, false, false, g_now);
-    }
+    Draw(main, side, frames);
     if (name) Compare(name);   // without one it is only to let time pass
 }
 
-Activity SizeOf(IslandKind kind, bool beside = false) { return ActivityForKind(kind, PillContext{*g_renderer, g_state, g_shown, g_now}, beside); }
 void Shot(const char* name, IslandKind kind) {
     if (kind == IslandKind::Idle) Shot(nullptr, SizeOf(kind), std::nullopt, 30);   // it makes room for the weather and the battery first
     Shot(name, SizeOf(kind));
-}
-
-Activity Open(IslandKind kind = IslandKind::Idle) {
-    Activity open = SizeOf(IslandKind::Idle);
-    open.kind = kind;
-    open.width = 380 * g_size;
-    open.height = 184 * g_size;
-    return open;
 }
 
 // The clock on the music's pill comes or goes: its setting has just changed.
@@ -223,20 +138,6 @@ void Moves(const char* name, const Activity& from, const Activity& to, std::opti
     for (int i = 0; i < 90; ++i) step(to);
 }
 
-// What every group starts from.
-void SomethingToShow() {
-    g_state.devices.Edit().read = true;
-    const double ago = NowSeconds() - 20, later = 1e9;
-    Reading() = {.hasData = true, .temperature = {12.0f}, .weatherCode = 116, .city = L"Vancouver", .lastUpdated = 1e6};
-    g_state.alerts.Edit().capsLock = {true, true, ago, ago, later};
-    g_state.alerts.Edit().output = {true, L"Speakers (USB Audio)", ago, later};
-    g_state.alerts.Edit().status = {true, Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", 0, ago, later};
-    g_state.alerts.Edit().notification.active = true;
-    g_state.alerts.Edit().notification.app = L"Mail";
-    g_state.alerts.Edit().notification.title = L"Hello";
-    g_state.alerts.Edit().notification.body = L"A message";
-    g_state.alerts.Edit().notification.expiresAt = later;
-}
 void ThePills() {
     Shot("pill_clock", IslandKind::Idle);
     GoToTab(Tab::Clock);
@@ -284,48 +185,6 @@ void TheAlerts() {
     ToolsNow().alertShownAt = g_now;
     Shot("alert_reminder", IslandKind::ToolAlert);
     ToolsNow().alerts.clear();
-}
-void AddForecast() {
-    Weather::Snapshot& w = g_state.weather.Edit();
-    w.maxTempC = 15, w.minTempC = 7, w.sunriseMin = 7 * 60 + 34, w.sunsetMin = 19 * 60 + 8;   // Vancouver on March 10
-    w.windKmph = 15, w.windFromDeg = 220, w.gustKmph = 28, w.precipMm = 0.0;
-    w.feelsLike = {9.0f}, w.uvIndex = 4, w.humidityPct = 81, w.visibilityKm = 9, w.pressureHpa = 1024;
-    const double uv[6] = {5, 7, 2, 0, 0, 0}, sight[6] = {10, 6, 4, 8, 11, 10};
-    const int codes[6] = {116, 296, 308, 296, 113, 113};
-    for (int i = 0; i < 6; ++i) {
-        w.hours[i] = {.minutes = 720 + 180 * i, .code = codes[i], .tempC = 13.0 - i, .chanceRain = i < 4 ? 80 - 10 * i : 0, .chanceSnow = 0,
-                      .precipMm = i < 4 ? 1.2 : 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0 + i,
-                      .uvIndex = uv[i], .humidityPct = 80.0 + 4 * (i % 4), .visibilityKm = sight[i], .pressureHpa = 1023.0 - 4 * i};
-    }
-    w.hourCount = 6;
-}
-void ALaptop() {
-    g_state.system.Edit() = {.valid = true, .cpu = 23, .cpuGhz = 4.2f, .gpu = 61, .mem = 48, .disk = 7, .net = 12, .memUsedGB = 15.3, .memTotalGB = 32,
-                      .gpuTempC = 58, .vramUsedGB = 5.1, .vramTotalGB = 8, .diskTempC = 41, .diskReadBps = 124e6, .diskWriteBps = 0.4e6,
-                      .netDownBps = 3.2e6, .battery = 76, .charging = false, .batterySecondsLeft = 3 * 3600 + 1200,
-                      .cpuName = L"Ultra 7 356H", .gpuName = L"RTX 5070"};
-}
-// As if the system tab had been open for so long.
-void FillTheGraphs(double sec) {
-    System::Readings& now = g_state.system.Edit();
-    now.past.clear();
-    // None of them reaches 0, where it would be cut off flat.
-    for (double ago = sec; ago >= 0.0; ago -= 1.0) {
-        const auto wave = [&](float level, float by, float every) { return std::clamp(level + by * static_cast<float>(std::sin(ago / every) + 0.5 * std::sin(ago / every * 2.7)), 0.0f, 100.0f); };
-        now.past.push_back({g_now - ago, {wave(now.cpu, 12, 4), wave(now.gpu, 20, 6), wave(now.mem, 2, 9), wave(now.disk, 4, 3),
-                                          wave(50, 32, 5) / 70.0f * static_cast<float>(now.netDownBps), static_cast<float>(now.battery)}, wave(50, 32, 5) * 5.6e6f});
-    }
-}
-void SomeDevices() {
-    AudioState& audio = g_state.audio.Edit();
-    Devices::State& devices = g_state.devices.Edit();
-    devices.read = devices.brightnessRead = true;
-    devices.wifi.reported = devices.bluetooth.reported = 1, audio.micMuted.reported = 0, devices.wifiSignal = 60;
-    devices.wifiName = L"Home network";
-    devices.bluetoothName = L"Noise Canceling Headphones";
-    audio.outputs.list = {{L"a", L"Speakers"}, {L"b", L"Headphones (Wireless Headset)"}, {L"c", L"Monitor (Display Audio)"}, {L"d", L"Digital Output"}, {L"e", L"Living Room TV"}};
-    audio.inputs.list = {{L"m", L"Microphone (USB Audio Interface)"}, {L"n", L"Microphone (Webcam)"}};
-    audio.outputs.inUse.reported = L"a", audio.inputs.inUse.reported = L"m", audio.level.reported = 0.4f, devices.brightness.reported = 62;
 }
 // One that was open goes back among the others without a jump at the end, when its text is no longer drawn at another size.
 void TheFiguresLandSoftly() {
@@ -1215,78 +1074,6 @@ void Covers() {
     g_store.keys.on = Spot{};
 }
 
-// A picture from the color at each point, whose x and y go from 0 to 1.
-PixelsRef Painted(D2D1_COLOR_F (*color)(float x, float y)) {
-    constexpr int kSide = static_cast<int>(kCoverSide), kFine = 3;   // each pixel is the mean of kFine x kFine points
-    BitmapPixels p{.width = kCoverSide, .height = kCoverSide};
-    for (int y = 0; y < kSide; ++y) {
-        for (int x = 0; x < kSide; ++x) {
-            float b = 0, g = 0, r = 0;
-            for (int i = 0; i < kFine * kFine; ++i) {
-                const D2D1_COLOR_F c = color((x + (i % kFine + 0.5f) / kFine) / kSide, (y + (i / kFine + 0.5f) / kFine) / kSide);
-                b += c.b, g += c.g, r += c.r;
-            }
-            for (float v : {b, g, r}) p.bgra.push_back(static_cast<uint8_t>(v / (kFine * kFine) * 255.0f + 0.5f));
-            p.bgra.push_back(255);
-        }
-    }
-    p.generation = ++g_artGenerationCounter;
-    p.colors = SampleCoverColors(p);
-    return PixelsRef(std::move(p));
-}
-// The cover of the made-up song in the readmes: a paper boat under a low sun.
-PixelsRef BoatCover() {
-    return Painted([](float x, float y) -> D2D1_COLOR_F {
-        struct Point { float x, y; };
-        const auto in = [&](Point a, Point b, Point c) {
-            const auto side = [&](Point p, Point q) { return (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x); };
-            const float i = side(a, b), j = side(b, c), k = side(c, a);
-            return (i >= 0 && j >= 0 && k >= 0) || (i <= 0 && j <= 0 && k <= 0);
-        };
-        const auto wave = [&](float level, float shift) { return y > level + 0.018f * std::sin(x * 18.0f + shift); };
-        if (wave(0.86f, 2.0f)) return D2D1::ColorF(0x0E4F63);
-        if (wave(0.76f, 0.0f)) return D2D1::ColorF(0x17788A);
-        if (in({0.18f, 0.60f}, {0.82f, 0.60f}, {0.68f, 0.80f}) || in({0.18f, 0.60f}, {0.68f, 0.80f}, {0.32f, 0.80f})) return D2D1::ColorF(0xF3E3CC);
-        if (in({0.50f, 0.32f}, {0.50f, 0.60f}, {0.34f, 0.60f})) return D2D1::ColorF(0xFFFAF0);
-        if (in({0.50f, 0.32f}, {0.66f, 0.60f}, {0.50f, 0.60f})) return D2D1::ColorF(0xE2CDB0);
-        if (wave(0.68f, 4.0f)) return D2D1::ColorF(0x2FA3A8);
-        if (std::hypot(x - 0.70f, y - 0.30f) < 0.15f) return D2D1::ColorF(0xFFE08A);
-        return D2D1::ColorF(0.98f, 0.45f + 0.30f * y, 0.36f + 0.10f * y);
-    });
-}
-// A chat app's icon, for the notification in the readmes. It isn't any real app's logo.
-PixelsRef ChatIcon() {
-    return Painted([](float x, float y) -> D2D1_COLOR_F {
-        const float dx = std::max(std::fabs(x - 0.5f) - 0.14f, 0.0f), dy = std::max(std::fabs(y - 0.46f) - 0.06f, 0.0f);
-        const bool bubble = std::hypot(dx, dy) < 0.14f || (x > 0.32f && x < 0.46f && y > 0.55f && y < 0.76f - (x - 0.32f) * 1.2f);
-        for (const float dot : {0.38f, 0.50f, 0.62f}) {
-            if (std::hypot(x - dot, y - 0.46f) < 0.035f) return D2D1::ColorF(0x5865F2);
-        }
-        return D2D1::ColorF(bubble ? 0xFFFFFF : 0x5865F2);
-    });
-}
-void PlayTheMadeUpSong(int64_t from = 42000, int64_t perLine = 6000, size_t most = 6) {
-    constexpr float kHeard[] = {0.55f, 0.90f, 0.70f, 0.40f, 0.62f, 0.85f, 0.50f, 0.30f, 0.58f, 0.74f, 0.42f, 0.25f};
-    for (int i = 0; i < kSpectrumBands; ++i) g_bands[i] = kHeard[i % std::size(kHeard)];
-    g_state.media.Edit() = {.available = true, .playing = {true}, .title = L"Paperboat Weather", .artist = L"Moss & Marigold", .endTicks = 2000000000, .positionTicks = 500000000};
-    g_state.media.Edit().art = BoatCover();
-    g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = g_state.media.Edit().shuffle.reported = true;
-    g_state.audio.Edit().level.reported = 0.6f;
-    std::vector<Lyrics::LyricsLine> lines;
-    for (const wchar_t* text : {L"We folded up the morning", L"And sailed it down the street", L"The rain kept perfect time", L"With the puddles at our feet",
-                                L"We waved at all the windows", L"And drifted out to sea"}) {
-        Lyrics::LyricsLine line{.timeMs = from + perLine * static_cast<int64_t>(lines.size()), .text = text};
-        const int64_t sung = perLine * 9 / 10;
-        line.endMs = line.timeMs + sung;
-        for (size_t at = 0; at < line.text.size(); at = std::min(line.text.find(L' ', at), line.text.size() - 1) + 1) {   // it fills in as it is sung
-            line.words.push_back({static_cast<uint32_t>(at), line.timeMs + sung * static_cast<int64_t>(at) / static_cast<int64_t>(line.text.size())});
-        }
-        if (lines.size() < most) lines.push_back(std::move(line));
-    }
-    if (most < 6) lines.push_back({.timeMs = from + perLine * static_cast<int64_t>(most), .text = L""});   // and then nobody sings
-    g_state.lyrics.Edit() = {.hasData = true, .synced = true, .matchedTitle = L"Paperboat Weather", .matchedArtist = L"Moss & Marigold", .lines = Lyrics::LyricsLines(std::move(lines))};
-    g_store.tabs.mediaViewActive = true;
-}
 // What only the readmes show (see kReadmePictures). The song, the band, the words, and the message are made up.
 void TheReadmes() {
     if (!g_readmes) return;
@@ -1486,12 +1273,6 @@ Picture KeyCap(const wchar_t* name, float down) {
         IslandUI::Text(ui, name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, 0.0f, width, height), IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
     });
 }
-// Only the test build has these in its menu, and what opens a menu comes after what is built here.
-MenuItems TestAlertItems() { return {}; }
-MenuItems PretendBatteryItems() { return {}; }
-MenuItems AnimationSpeedItems() { return {}; }
-MenuItem EnterIdleItem() { return {}; }
-void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // nor is there a window for one
 // Somebody at the control center: its buttons light up under a pointer that isn't shown, and clicks do what they do in the app. The timer and the
 // stopwatch keep the film's time.
 class AtTheControls {
@@ -1861,317 +1642,15 @@ void FilmTheSystem() {
     g_eachFrame = nullptr;
 }
 
-// What moves does so evenly: no picture on the way may differ from the last one far more than those around it do. Also when
-// something else is picked half way there. And it all ends where it does when nothing moves.
-struct Transition {
-    const char* name;
-    std::vector<std::pair<int, std::function<void()>>> acts;   // the picture before which each happens
-    IslandKind kind = IslandKind::Idle;
-    bool closed = false;
-    int frames = 70;
-};
-std::vector<float> Play(const Transition& t, Picture& last) {
-    IslandSprings springs;
-    const auto step = [&] {
-        g_state.tools = StateStore::app.tools;
-        g_now += 1.0 / 60.0;
-        const Activity at = t.closed ? SizeOf(t.kind) : Open(t.kind);
-        springs.Aim({at.width, at.height}, std::nullopt, g_size);
-        springs.Step(1.0f / 60.0f);
-        g_renderer->Render(g_state, g_shown, at, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_now);
-        if (g_eachFrame) g_eachFrame();
-    };
-    for (int i = 0; i < 90; ++i) step();
-    wchar_t folder[MAX_PATH] = {};   // to look at them: where each picture goes
-    const bool keep = GetEnvironmentVariableW(L"ISLAND_FRAMES", folder, MAX_PATH) > 0;
-    const auto whole = [] {   // the closed island changes its size, so this one keeps the place that things have
-        Picture island = Capture(), p{.width = 640, .height = 330};
-        p.bgra.resize(static_cast<size_t>(p.width) * p.height * 4);
-        for (UINT y = 0; y < std::min(island.height, p.height); ++y) {
-            const UINT width = std::min(island.width, p.width);
-            memcpy(p.At((p.width - width) / 2, y), island.At(0, y), width * 4);
-        }
-        return p;
-    };
-    std::vector<float> changes;
-    Picture before = whole();
-    for (int i = 0; i < t.frames; ++i) {
-        for (const auto& [at, act] : t.acts) if (at == i) act();
-        step();
-        Picture now = whole();
-        int64_t changed = 0;
-        for (size_t k = 0; k < now.bgra.size(); ++k) changed += std::abs(int(now.bgra[k]) - int(before.bgra[k]));
-        changes.push_back(static_cast<float>(changed) / 1000.0f);
-        if (keep && !ReduceMotion()) Save(std::format(L"{}\\{}_{:02}.png", std::wstring(folder), std::wstring(t.name, t.name + strlen(t.name)), i), now);
-        before = std::move(now);
-    }
-    for (int i = 0; i < 120; ++i) step();
-    last = whole();
-    return changes;
-}
-void MovesEvenly(const Transition& t, const std::function<void()>& reset) {
-    reset();
-    Picture moved, still;
-    const std::vector<float> c = Play(t, moved);
-    const float all = std::ranges::fold_left(c, 0.0f, std::plus());
-    for (size_t i = 1; i + 1 < c.size(); ++i) {
-        const float beside = std::max(c[i - 1], c[i + 1]);
-        if (c[i] <= 0.08f * all || c[i] < 3.0f * beside) continue;
-        ++g_failures;
-        std::printf("  FAILED %s: picture %zu changes by %.0f, those beside it by %.0f, all by %.0f\n", t.name, i, c[i], beside, all);
-    }
-    if (GetEnvironmentVariableW(L"ISLAND_FRAMES", nullptr, 0)) {
-        std::printf("%s:", t.name);
-        for (const float change : c) std::printf(" %.0f", change);
-        std::printf("\n");
-    }
-    g_reduceMotion = true;
-    reset();
-    Play(t, still);
-    g_reduceMotion = false;
-    if (const size_t apart = Different(moved, still); apart > 150) ++g_failures, std::printf("  FAILED %s: it ends %zu pixels away from where it does without motion\n", t.name, apart);
-}
-void TheSystemMovesEvenly() {
-    if (g_write || g_readmes) return;
-    g_now = 1997.0;
-    ALaptop();
-    GoToTab(Tab::System);
-    const auto stat = [](int which) { return [which] { System::shown = which; }; };
-    const auto system = [&](int from) { return [from] { System::shown = from, g_store.pointer.hovered = Spot{}, FillTheGraphs(63); }; };
-    MovesEvenly({"system_opens", {{0, stat(2)}}}, system(0));
-    MovesEvenly({"system_opens_hovered", {{0, [] { System::shown = 2, g_store.pointer.hovered = Spot{}; }}}}, [] { System::shown = 0, FillTheGraphs(63), g_store.pointer.hovered = Spot{HitKind::Stat, System::kCells + 1}; });
-    MovesEvenly({"system_closes", {{0, stat(0)}}}, system(2));
-    MovesEvenly({"system_closes_battery", {{0, stat(0)}}}, system(6));
-    MovesEvenly({"system_opens_and_closes", {{0, stat(2)}, {9, stat(0)}}}, system(0));
-    MovesEvenly({"system_closes_and_opens", {{0, stat(0)}, {9, stat(2)}}}, system(2));
-    MovesEvenly({"system_closes_and_opens_another", {{0, stat(0)}, {9, stat(4)}}}, system(2));
-    MovesEvenly({"system_goes_on", {{0, stat(3)}}}, system(2));
-    MovesEvenly({"system_goes_on_twice", {{0, stat(3)}, {6, stat(4)}}}, system(2));
-    MovesEvenly({"system_goes_on_thrice", {{0, stat(3)}, {12, stat(4)}, {18, stat(6)}}}, system(2));
-    MovesEvenly({"system_goes_on_and_back", {{0, stat(3)}, {8, stat(2)}}}, system(2));
-    System::shown = 0;
-}
-// The hours' times are the same in every mode. Drawn twice while it changes, their edges would get brighter for a moment.
-void TheTimesDoNotGlow() {
-    const auto light = [] {
-        const Picture p = Capture();
-        const UINT middle = p.height / 2;   // the times are the first line under it
-        size_t sum = 0;
-        for (UINT y = middle; y < middle + static_cast<UINT>(12 * g_size); ++y) for (UINT x = 0; x < p.width; ++x) sum += p.bgra[(static_cast<size_t>(y) * p.width + x) * 4 + 1];
-        return static_cast<double>(sum);
-    };
-    Weather::mode = 4;
-    Shot(nullptr, Open());
-    const double rest = light();
-    double most = rest;
-    Weather::mode = 6;
-    for (int i = 0; i < 4; ++i) Shot(nullptr, Open(), std::nullopt, 1), most = std::max(most, light());
-    if (rest <= 0.0 || most > rest * 1.02) ++g_failures, std::printf("  FAILED: the times glow, %.0f and at rest %.0f\n", most, rest);
-    Weather::mode = 0;
-    Shot(nullptr, Open());
-}
-// The clock's and the calendar's settings, changed while they are open.
-void TheClockMovesEvenly() {
-    if (g_write || g_readmes) return;
-    g_now = 1997.0;
-    const Settings kept = g_shown;
-    g_fixedHour = 15;
-    const auto plain = [&] {
-        g_shown = kept;
-        g_shown.clockFollowSystem = g_shown.use24HourClock = g_shown.secondsExpanded = g_shown.amPmExpanded = g_shown.dateFirst = false;
-        g_shown.dateFormat = L"dddd, MMMM d";
-        g_shown.zones.clear();
-    };
-    const auto zones = [](size_t count) {
-        return [count] {
-            const std::vector<ZoneChoice> all = {{L"Tokyo Standard Time", L"Tokyo"}, {L"GMT Standard Time", L"London"}, {L"Eastern Standard Time", L"New York"}};
-            g_shown.zones.assign(all.begin(), all.begin() + static_cast<ptrdiff_t>(count));
-        };
-    };
-    const auto day = [] { g_shown.use24HourClock = true; };
-    const auto half = [] { g_shown.use24HourClock = false; };
-    GoToTab(Tab::Clock);
-    MovesEvenly({"clock_24_hours", {{3, day}}}, plain);
-    MovesEvenly({"clock_24_hours_and_back", {{3, day}, {10, half}}}, plain);
-    MovesEvenly({"clock_seconds", {{3, [] { g_shown.secondsExpanded = true; }}}}, plain);
-    MovesEvenly({"clock_am_pm", {{3, [] { g_shown.amPmExpanded = true; }}}}, plain);
-    MovesEvenly({"clock_date_format", {{3, [] { g_shown.dateFormat = L"ddd, MMM d"; }}}}, plain);
-    MovesEvenly({"clock_date_above", {{3, [] { g_shown.dateFirst = true; }}}}, plain);
-    MovesEvenly({"clock_one_zone", {{3, zones(1)}}}, plain);
-    MovesEvenly({"clock_three_zones", {{3, zones(3)}}}, [&] { plain(), zones(1)(); });
-    MovesEvenly({"clock_no_zones", {{3, zones(0)}}}, [&] { plain(), zones(3)(); });
-    const auto starts = [](int on) { return [on] { g_shown.firstDayOfWeek = on; }; };
-    GoToTab(Tab::Calendar);
-    MovesEvenly({"calendar_starts_on_monday", {{3, starts(1)}}}, starts(0));
-    MovesEvenly({"calendar_starts_on_sunday_and_back", {{3, starts(0)}, {10, starts(1)}}}, starts(1));
-    g_shown = kept;
-    g_fixedHour = 10;
-}
-void TheWeatherMovesEvenly() {
-    if (g_write || g_readmes) return;
-    g_now = 1997.0;
-    AddForecast();
-    GoToTab(Tab::Weather);
-    TheTimesDoNotGlow();
-    const auto detail = [](int which) { return [which] { Weather::mode = which; }; };
-    const auto fresh = [&](int from) { return [from] { Weather::mode = from, g_state.weather.Edit().lastUpdated = g_now; }; };
-    MovesEvenly({"weather_goes_on", {{0, detail(1)}}}, fresh(0));
-    MovesEvenly({"weather_goes_on_twice", {{0, detail(2)}, {7, detail(3)}}}, fresh(1));
-    MovesEvenly({"weather_goes_on_and_back", {{0, detail(2)}, {8, detail(1)}}}, fresh(1));
-    const Weather::State loaded = *g_state.weather;
-    const auto comes = [loaded] { g_state.weather.Edit() = loaded, g_state.weather.Edit().lastUpdated = g_now; };
-    MovesEvenly({"weather_loads", {{0, comes}}}, [] { Weather::mode = 0, g_state.weather.Edit() = {}; });
-    MovesEvenly({"weather_fails", {{0, [] { g_state.weather.Edit().requestFailed = true; }}}}, [] { g_state.weather.Edit() = {}; });
-    comes();
-    const auto imperial = [](bool on) { return [on] { g_shown.weatherFahrenheit = on; }; };
-    MovesEvenly({"weather_other_units", {{3, imperial(true)}}}, [&] { fresh(0)(), g_shown.weatherFahrenheit = false; });
-    g_shown.weatherFahrenheit = false;
-
-    GoToTab(Tab::Clock);
-    const auto closed = [&] { comes(), g_shown.weatherRainNote = true, g_shown.weather = g_shown.weatherInPill = true; };
-    MovesEvenly({.name = "rain_goes", .acts = {{0, [] { g_shown.weatherRainNote = false; }}}, .closed = true}, closed);
-    MovesEvenly({.name = "rain_comes", .acts = {{0, [] { g_shown.weatherRainNote = true; }}}, .closed = true}, [&] { closed(), g_shown.weatherRainNote = false; });
-    MovesEvenly({.name = "rain_another_hour", .acts = {{0, [] { for (auto& h : g_state.weather.Edit().hours) h.minutes += 60; }}}, .closed = true}, closed);
-}
-// So many reminders, a day apart.
-void SomeReminders(size_t count) {
-    ToolsNow().reminders.clear();
-    for (size_t i = 0; i < count; ++i) ToolsNow().reminders.push_back({static_cast<int64_t>(i) + 1, UnixNowSeconds() + 86400 * (static_cast<int64_t>(i) + 1), std::format(L"Reminder {}", i + 1)});
-}
-void TheToolsMoveEvenly() {
-    if (g_write || g_readmes) return;
-    g_now = 1997.0;
-    GoToTab(Tab::Control);
-    using namespace Tools;
-    const auto timer = [] { g_ui.page = ToolPage::kTimer, g_ui.dial = {}, ResetTimer(), SetTimerMinutes(5.0f); };
-    g_eachFrame = [] { if (ToolsNow().timer.phase == TimerState::Phase::Running) ToolsNow().timer.endsAt = ToolClock::now() + ToolMs(299900); };
-    const auto start = [] { ToggleTimer(), g_eachFrame(); };
-    MovesEvenly({"timer_starts", {{0, start}}}, timer);
-    MovesEvenly({"timer_stops", {{0, [] { ResetTimer(); }}}}, [&] { timer(), start(); });
-    MovesEvenly({"timer_starts_and_stops", {{0, start}, {8, [] { ResetTimer(); }}}}, timer);
-    MovesEvenly({"timer_glides", {{0, [] { SetTimerMinutes(45.0f); }}}}, timer);
-    MovesEvenly({"timer_glides_to_the_end", {{0, [] { SetTimerMinutes(120.0f); }}}}, timer);
-    MovesEvenly({"timer_glides_from_beyond", {{0, [] { SetTimerMinutes(60.0f); }}}}, [&] { timer(), SetTimerMinutes(180.0f); });
-    g_eachFrame = nullptr;
-    timer();
-    const auto month = [](int by) { return [by] { MovePickerMonth(by); }; };
-    const auto picker = [] { g_ui.page = ToolPage::kDatePicker, g_form.day = {2026, 4, 0, 14, 0, 0, 0, 0}, g_form.picking = {2026, 4, 0, 14, 0, 0, 0, 0}, g_form.pickingByKeys = false; };
-    MovesEvenly({"month_five_to_six_weeks", {{0, month(1)}}}, picker);
-    MovesEvenly({"month_six_to_five_weeks", {{0, month(-1)}}}, [&] { picker(), MovePickerMonth(1); });
-    MovesEvenly({"month_twice", {{0, month(1)}, {8, month(1)}}}, picker);
-    MovesEvenly({"month_and_back", {{0, month(1)}, {8, month(-1)}}}, picker);
-    // Tab goes on from the name, with the pointer on it and without.
-    const auto form = [] {
-        OpenReminderForm(0, g_shown);
-        IslandKeys::active = true;
-        g_store.pointer.hovered = Spot{};
-    };
-    const auto tab = [](int by) { return [by] { FocusNextField(by); }; };
-    g_eachFrame = [] { g_form.caretAt = g_now; };
-    MovesEvenly({"form_tab", {{3, tab(1)}}}, form);
-    MovesEvenly({"form_tab_hovered", {{3, tab(1)}}}, [&] { form(), g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kFieldMessage}; });
-    MovesEvenly({"form_tab_and_back", {{3, tab(1)}, {10, tab(-1)}}}, form);
-    g_eachFrame = nullptr;
-    IslandKeys::active = false;
-    g_form = {};
-    // The list of reminders fills up, and has room again.
-    const auto holds = [](size_t count) {
-        return [count] {
-            g_ui.page = ToolPage::kReminders;
-            SomeReminders(count);
-        };
-    };
-    // As in the mod: they were ticked off a while ago, fade, and then go.
-    const auto fade = [](size_t count) {
-        return [count] { for (size_t i = 0; i < count; ++i) ToolsNow().reminders[i].tickedAt = g_now - kTickSec + Fades::kRow.sec; };
-    };
-    const auto go = [] { std::erase_if(ToolsNow().reminders, [](const Reminder& r) { return r.tickedAt > 0.0; }); };
-    constexpr int kFaded = 22;
-    const auto full = holds(kMaxReminders), almost = holds(kMaxReminders - 1);
-    MovesEvenly({"reminders_fill_up", {{0, full}}}, almost);
-    MovesEvenly({"reminders_fill_up_hovered", {{0, full}}}, [&] { almost(), g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kReminderNew}; });
-    g_store.pointer.hovered = Spot{};
-    MovesEvenly({"reminders_have_room", {{0, fade(1)}, {kFaded, go}}}, full);
-    MovesEvenly({"reminders_fill_up_and_have_room", {{0, full}, {8, almost}}}, almost);
-    MovesEvenly({"reminders_have_room_and_fill_up", {{0, almost}, {8, full}}}, full);
-    MovesEvenly({"reminders_all_go", {{0, fade(kMaxReminders)}, {kFaded, go}}}, full);
-    MovesEvenly({"reminders_last_one_saved", {{0, full}}}, [&] { almost(), g_ui.page = ToolPage::kReminderForm; });
-    holds(0)();
-    g_ui.page = 0;
-
-    SomeDevices();
-    GoToTab(Tab::Toggles);
-    MovesEvenly({"toggles_change", {{0, [] { g_state.devices.Edit().wifi.reported = 0; }}}}, [] { SomeDevices(); });
-
-}
-void TheMusicMovesEvenly() {
-    if (g_write || g_readmes) return;
-    g_now = 1997.0;
-    PlayTheMadeUpSong();
-    GoToTab(Tab::Media);
-    g_state.media.Edit().playing.reported = false;
-    const auto point = [](Spot at) { return [at] { g_store.pointer.hovered = at; }; };
-    const auto player = [] { Media::g_ui.lyricsOpen = false, g_store.pointer.hovered = Spot{}; };
-    MovesEvenly({"volume_opens", {{0, point({HitKind::Transport, kSpeaker})}}, IslandKind::Media}, player);
-    MovesEvenly({"volume_closes", {{0, point({})}}, IslandKind::Media}, point({HitKind::Transport, kSpeaker}));
-    MovesEvenly({"volume_opens_and_closes", {{0, point({HitKind::Transport, kSpeaker})}, {16, point({})}}, IslandKind::Media, false, 100}, player);
-    {   // passing over the speaker opens nothing
-        Picture last;
-        player();
-        Play({"volume_passed_over", {{0, point({HitKind::Transport, kSpeaker})}, {7, point({})}}, IslandKind::Media}, last);
-        if (g_renderer->media_.volume_.hotAt > g_now - 2.0) ++g_failures, std::printf("  FAILED: the volume opens as the pointer passes over the speaker\n");
-    }
-    const auto sing = [](int64_t at) { return [at] { g_state.media.Edit().positionTicks = at * 10000, ++g_state.media.Edit().seeks; }; };
-    const auto words = [&](int64_t at) { return [=] { g_store.pointer.hovered = Spot{}, Lyrics::g_browse.on = false, Media::g_ui.lyricsOpen = true, sing(at)(); }; };
-    const auto wheel = [](float by) { return [by] { Lyrics::g_browse.By(by); }; };
-    MovesEvenly({"lyrics_go_on", {{0, sing(54500)}}, IslandKind::Media}, words(49000));
-    MovesEvenly({"lyrics_after_the_intro", {{0, sing(42500)}}, IslandKind::Media}, words(20000));
-    MovesEvenly({"lyrics_hovered", {{0, point({HitKind::LyricLine, 2})}}, IslandKind::Media}, words(49000));
-    MovesEvenly({"lyrics_browsed", {{0, wheel(1.0f)}, {4, wheel(1.0f)}, {8, wheel(1.0f)}}, IslandKind::Media, false, 280}, words(49000));
-    MovesEvenly({"lyrics_browsed_as_they_go_on", {{0, wheel(-1.0f)}, {10, sing(54500)}}, IslandKind::Media, false, 280}, words(49000));
-    Lyrics::g_browse = {};
-    g_store.pointer.hovered = Spot{};
-    Media::g_ui.lyricsOpen = false;
-}
-
 int main() {
     g_write = wcsstr(GetCommandLineW(), L"--write") != nullptr;
     g_readmes = wcsstr(GetCommandLineW(), L"--readmes") != nullptr;
     if (g_readmes) g_size *= 2.0f;
-    HDESK desk = CreateDesktopW(L"IslandShots", nullptr, nullptr, 0, GENERIC_ALL, nullptr);
-    if (!desk || !SetThreadDesktop(desk)) {
-        std::printf("screenshot tests skipped: no desktop to run them on\n");
-        return 2;
-    }
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_wic));
-    WNDCLASSW wc{};
-    wc.lpfnWndProc = DefWindowProcW;
-    wc.lpszClassName = L"IslandShots";
-    wc.hInstance = GetModuleHandleW(nullptr);
-    RegisterClassW(&wc);
-    HWND window = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP,
-                                  0, 0, 520, 140, nullptr, nullptr, wc.hInstance, nullptr);
-    g_screenScale = g_size;   // as on a monitor scaled that far, at the default Size
-    g_shown.clockFollowSystem = false;   // 12-hour, whatever this PC uses
-    g_shown.dateFormat = L"dddd, MMMM d";
-    g_shown.firstDayOfWeek = 0;
-    g_shown.toolSound = false;
-    g_publishedSettings = std::make_shared<Settings>(g_shown);
-    Tools::g_ui.loaded = true;
-    Devices::g_toggles.refreshing = true;   // not this PC's radios
-    RenderCore::driver = D3D_DRIVER_TYPE_WARP;
-    GpuSurface::refreshes = 0;
     Renderer renderer;
-    g_renderer = &renderer;
-    if (!g_wic || !renderer.Initialize(window)) {
-        std::printf("screenshot tests skipped: can't draw here\n");
-        return 2;
-    }
-    SomethingToShow();
+    if (!SetTheScene(renderer)) return 2;
     // Each group has a run of its own, so they can be drawn at the same time (see PARTS in build.py).
     struct Part { void (*draw)(); const wchar_t* film = nullptr; };
-    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheSystemMovesEvenly}, {TheWeatherMovesEvenly}, {TheToolsMoveEvenly}, {TheClockMovesEvenly}, {TheMusicMovesEvenly}, {TheReadmes},
+    constexpr Part kParts[] = {{ThePills}, {TheAlerts}, {TheTabs}, {TheTimesIn24Hours}, {TheFullTabs}, {Music}, {Covers}, {TheTools}, {TheReadmes},
                                {FilmTheTabs, L"tabs"}, {FilmMedia, L"media"}, {FilmTheClosedMusic, L"closed-music"}, {FilmTheIdleIsland, L"idle"}, {FilmAlerts, L"alerts"},
                                {FilmTheWeather, L"weather-pages"}, {FilmTheSystem, L"system-pages"}, {FilmTheIsland, L"island"}, {FilmTheToggles, L"quick-toggles"},
                                {FilmTheKeys, L"keyboard"}, {FilmControlCenter, L"control-center"}, {FilmTimer, L"timer"},

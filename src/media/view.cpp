@@ -13,38 +13,50 @@ class View : public Lyrics::View {
         MediaPillMetrics metrics{.shown = ClockShown(settings)};
         if (metrics.shown <= 0.0f && !settings.mediaPillClock) return metrics;
 
-        core_.EnsureTextFormats(settings);
-        IDWriteTextFormat* fmt = core_.idleTextFormat_.Get();
-
-        const std::wstring clock = CollapsedTime(LocalTimeNow(), settings);
-        metrics.clockWidth =
-            core_.MeasureTextWidthCached(WidestDigitForm(clock), fmt, core_.widths_.clock, settings.secondsCollapsed);
-
-        float section = MediaPillLayout::kClockPadLeft + metrics.clockWidth +
-                        MediaPillLayout::kSlotGap + MediaPillLayout::kDividerWidth;
-        section = std::ceil(section / MediaPillLayout::kWidthQuantum) * MediaPillLayout::kWidthQuantum;
-        metrics.fullWidth = section;
-        metrics.sectionWidth = section * metrics.shown;
+        const ClockRoom goal = RoomForClock(settings);
+        metrics.clockWidth = Stepped(pillTime_.room) ? pillTime_.room.value : goal.time;
+        metrics.fullWidth = goal.all;
+        metrics.wideNow = Stepped(pillWide_) ? pillWide_.value : goal.all;
+        metrics.sectionWidth = metrics.wideNow * metrics.shown;
         return metrics;
+    }
+    struct ClockRoom { float time, all; };   // the time alone, and with what goes around it and the divider
+    ClockRoom RoomForClock(const Settings& settings) {
+        core_.EnsureTextFormats(settings);
+        const std::wstring widest = WidestDigitForm(CollapsedTime(LocalTimeNow(), settings));
+        const float time = core_.MeasureTextWidthCached(widest, core_.idleTextFormat_.Get(), core_.widths_.clock, settings.secondsCollapsed);
+        const float all = MediaPillLayout::kClockPadLeft + time + MediaPillLayout::kSlotGap + MediaPillLayout::kDividerWidth;
+        return {time, std::ceil(all / MediaPillLayout::kWidthQuantum) * MediaPillLayout::kWidthQuantum};
     }
     // Once a frame. All that is measured and drawn in it goes by the same value.
     void StepClock(const Settings& settings) {
-        pillClock_.Room(settings.mediaPillClock);
+        const bool comes = pillClock_.room.value <= 0.0f;
+        if (pillClock_.Room(settings.mediaPillClock) <= 0.0f) return;
+        // Another format: the time fades, and all that is after it glides to its new place.
+        const ClockRoom goal = RoomForClock(settings);
+        const std::wstring time = CollapsedTime(LocalTimeNow(), settings);
+        if (comes) {
+            pillTime_.Rest(goal.time);
+            pillTime_.text = time;
+            pillWide_ = goal.all;
+        }
+        pillTime_.Tell(time, settings.secondsCollapsed, g_frame.now);
+        pillTime_.room.To(goal.time, Springs::kSlide, 0.05f);
+        pillWide_.To(goal.all, Springs::kSlide, 0.05f);
     }
+    static bool Stepped(const Animated& value) { return value.seen.frame != 0 && value.seen.frame + 1 >= g_frame.number; }
     float ClockShown(const Settings& settings) const {
-        const Presence& seen = pillClock_.room.seen;
-        const bool stepped = seen.frame != 0 && seen.frame + 1 >= g_frame.number;
-        return stepped ? std::max(0.0f, pillClock_.room.value) : settings.mediaPillClock ? 1.0f : 0.0f;
+        return Stepped(pillClock_.room) ? std::max(0.0f, pillClock_.room.value) : settings.mediaPillClock ? 1.0f : 0.0f;
     }
 
     // For a title or a line of the lyrics.
     float PillTextRoom(const Settings& settings) {
         const MediaPillMetrics clock = MeasureMediaPill(settings);
-        return RoomWith(clock, clock.shown);
+        return RoomWith(clock.wideNow, clock.shown);
     }
-    // `much`: how much of the clock there is, 0..1.
-    static float RoomWith(const MediaPillMetrics& clock, float much) {
-        return std::lerp(kCollapsedLyricsWidth, MediaLayout::kExpandedWidth - clock.fullWidth, much) - MediaPillLayout::kTextLeft - MediaPillLayout::kTextRight;
+    // `clock`: its width, and `much`: how much of it there is, 0..1.
+    static float RoomWith(float clock, float much) {
+        return std::lerp(kCollapsedLyricsWidth, MediaLayout::kExpandedWidth - clock, much) - MediaPillLayout::kTextLeft - MediaPillLayout::kTextRight;
     }
     float PillTitleLength(const AppState& state, const Settings& settings) {
         core_.EnsureTextFormats(settings);
@@ -62,7 +74,7 @@ class View : public Lyrics::View {
         const PillText text = PillTextAt(state, settings, now);
         const MediaPillMetrics clock = MeasureMediaPill(settings);
         // The pill goes ahead when the clock comes, and waits when it goes, so the cover never pushes the title out.
-        const float much = settings.mediaPillClock && clock.fullWidth > 0.0f ? 1.0f : clock.shown > 0.0f ? pillClock_.Takes() : 0.0f, room = RoomWith(clock, much);
+        const float much = settings.mediaPillClock && clock.fullWidth > 0.0f ? 1.0f : clock.shown > 0.0f ? pillClock_.Takes() : 0.0f, room = RoomWith(clock.fullWidth, much);
         const bool lyrics = text == PillText::Lyrics ||
                             (text == PillText::Title && settings.collapsedLyrics &&
                              (Lyrics::HasSyncedLyrics(state) || (state.media->FromMusicPlayer() && !settings.keepPillTitle)));
@@ -158,6 +170,10 @@ class View : public Lyrics::View {
             const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(s, s, c));
 
             const int srcIdx = slots.sourceIndex[i];
+            const float dot = srcIdx < 0 ? 0.0f : std::max(0.0f, dock_[i].dot.value);
+            const D2D1_POINT_2F corner = D2D1::Point2F(c.x + 9.5f, c.y + 9.5f);
+            if (dot > 0.01f) core_.FillCircle(corner, 3.5f * dot, SystemColor::A(SystemColor::kGreen, std::min(1.0f, dot * 2.0f)));
+            const RenderCore::CutOut gap(core_, Around(corner, 5.0f * dot), 5.0f * dot);   // keeps the dot clear of the icon
             if (srcIdx < 0) {
                 const std::wstring more = std::format(L"+{}", slots.overflow);
                 IslandUI::Text(core_.Kit(), more, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kSecondaryLabel, 0.55f + 0.45f * lit),
@@ -170,13 +186,6 @@ class View : public Lyrics::View {
                 } else {
                     IslandUI::Text(core_.Kit(), src.badge, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kLabel, opacity),
                                    DWRITE_TEXT_ALIGNMENT_CENTER);
-                }
-
-                if (const float k = std::max(0.0f, dock_[i].dot.value); k > 0.01f) {
-                    const D2D1_POINT_2F d = D2D1::Point2F(c.x + 9.5f, c.y + 9.5f);
-                    const float fade = std::min(1.0f, k * 2.0f);
-                    core_.FillCircle(d, 5.0f * k, IslandUI::Black(fade));
-                    core_.FillCircle(d, 3.5f * k, SystemColor::A(SystemColor::kGreen, fade));
                 }
             }
         }
@@ -511,7 +520,9 @@ class View : public Lyrics::View {
 
         const auto written = [](int64_t s) { return std::format(L"{}:{:02}", s / 60, s % 60); };
         const TrackTimes times = ShownTrackTimes(seconds, duration);
-        DrawTimes({written(times.elapsed), settings.showTotalTime ? written(times.total) : L"-" + written(times.left)}, left, right, y, now);
+        Times shownTimes{written(times.elapsed), settings.showTotalTime ? written(times.total) : L"-" + written(times.left)};
+        timeLeft_.Step(shownTimes.left, settings.showTotalTime);
+        DrawTimes(std::move(shownTimes), left, right, y, now);
 
         // No thumb: it gets thicker under the pointer and while it is dragged.
         const float grown = scrubGrow_, half = kThinBar + (kThickBar - kThinBar) * grown;
@@ -534,18 +545,20 @@ class View : public Lyrics::View {
         ScrollingText::SongTextMotion change;
         if (!core_.titles_.SongTextMotionAt(now, change) || timesBefore_.elapsed.empty()) change = {};
         constexpr float kRoom = 52.0f;   // room for the times of a song of an hour or more
-        const auto draw = [&](const Times& t, float alpha) {
+        const auto draw = [&](const Times& t, float alpha, bool rolls) {
             if (alpha <= 0.01f) return;
-            const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side) {
+            const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side, float seen = 1.0f, float dy = 0.0f) {
                 const float low = IslandUI::FiguresBelowMiddle(core_.Kit(), 11, DWRITE_FONT_WEIGHT_NORMAL);
-                IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(from, y - low - 10.0f, from + kRoom, y - low + 10.0f),
-                               SystemColor::A(SystemColor::kSecondaryLabel, kQuieter * alpha), side, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+                IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(from, y + dy - low - 10.0f, from + kRoom, y + dy - low + 10.0f),
+                               SystemColor::A(SystemColor::kSecondaryLabel, kQuieter * alpha * seen), side, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
             };
             time(t.elapsed, left - kBarGap - kRoom, DWRITE_TEXT_ALIGNMENT_TRAILING);
-            time(t.left, right + kBarGap, DWRITE_TEXT_ALIGNMENT_LEADING);
+            const auto last = [&](const std::wstring& text, float seen, float dy) { time(text, right + kBarGap, DWRITE_TEXT_ALIGNMENT_LEADING, seen, dy); };
+            if (rolls) timeLeft_.Draw(11.0f, last);
+            else last(t.left, 1.0f, 0.0f);
         };
-        if (change.outA > 0.0f) draw(timesBefore_, change.outA);
-        draw(times_, change.inA);
+        if (change.outA > 0.0f) draw(timesBefore_, change.outA, false);
+        draw(times_, change.inA, true);
     }
 
     // Under the volume slider, only the keys get to a button, and that closes the slider.
@@ -627,6 +640,8 @@ class View : public Lyrics::View {
 
    public:
     PillSlot pillClock_;
+    ChangingText pillTime_;                 // the time in it
+    Animated pillWide_{0.0f, kForever};     // its width with the divider
     SliderGlide scrubShown_;
     float scrubLast_ = 0.0f;        // to notice a jump
     bool scrubHeld_ = false;
@@ -635,6 +650,7 @@ class View : public Lyrics::View {
     std::optional<Awaited> lyricsAwaited_;
     bool songHasLyrics_ = true;     // as far as is known
     Times times_, timesBefore_;
+    RollingText timeLeft_;          // the one at the right, which a setting changes to the song's length
     double timesSwapAt_ = -10.0;    // the change they were last kept for
     Presence timesSeen_;
     HoverReveal volume_;

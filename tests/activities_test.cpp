@@ -189,6 +189,9 @@ void WeatherTabsAreTheOnesAskedFor() {
     CHECK(Weather::ShownMode(s) == 0);
     Weather::mode = 5;                       // taken off the list while it was open
     CHECK(Weather::ShownMode(s) == 2);
+    const auto after = [](int shown, std::vector<int> pages) { Weather::mode = shown, Weather::PagesChanged({3, 0, 5, 2}, pages); return Weather::mode.Value(); };
+    CHECK(after(5, {3, 0, 2}) == 0 && after(5, {3, 2}) == 3 && after(3, {0, 5, 2}) == 0);   // the one before it, or the first
+    CHECK(after(5, {2, 5}) == 5 && after(1, {0}) == 1);   // still there, or never was
     const MenuItems menu = ProviderFor(Tab::Weather)->Menu(s);
     CHECK(menu.size() == 4 && menu[0].label == L"Wind" && menu[0].checked && menu[1].label == L"Conditions");
     s.weatherTabs = {1};

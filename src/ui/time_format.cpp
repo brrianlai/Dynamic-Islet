@@ -41,6 +41,8 @@ bool Shows24Hours(std::wstring_view pattern) {
     }
     return false;
 }
+// Another number once the settings write the time in another way.
+int TimeStyle(const Settings& settings) { return settings.clockFollowSystem ? 2 : settings.use24HourClock ? 1 : 0; }
 // As shown by the island's clock, and used by everything that is typed.
 bool Uses12Hours(const Settings& settings) {
     return !(settings.clockFollowSystem ? Shows24Hours(SystemTimePattern(false)) : settings.use24HourClock);

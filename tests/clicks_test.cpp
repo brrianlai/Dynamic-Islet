@@ -953,10 +953,11 @@ void TheWeatherCounts() {
     CHECK(Counted(L"10", L"1,024", 0.99f) == L"1,014");
     CHECK(Counted(L"1,024", L"62%", 0.0f) == L"1,024");
     CHECK(Counted(L"12\u00B0", L"80%", 1.0f) == L"80");
-    CHECK(FigureUI::CountedWithin(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f) == L"H:30\u00B0 L:9\u00B0");
-    CHECK(FigureUI::CountedWithin(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 1.0f) == L"H:50\u00B0 L:23\u00B0");
-    CHECK(FigureUI::CountedWithin(L"Gusts 28 km/h", L"Gusts 17 mph", 0.5f).empty() && FigureUI::CountedWithin(L"Sunset", L"12\u00B0", 0.5f).empty() && FigureUI::CountedWithin(L"H:10\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f).empty());
-    CHECK(Counted(L"-4\u00B0", L"2.5", 0.0f) == L"-4" && Counted(L"-4\u00B0", L"2.5", 1.0f) == L"2.5");
+    const auto count = [](std::wstring from, std::wstring to, float t) { FigureUI::CountNumbers(from, to, t); return std::pair{from, to}; };
+    CHECK(count(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f) == std::pair(std::wstring(L"H:30\u00B0 L:9\u00B0"), std::wstring(L"H:30\u00B0 L:9\u00B0")));
+    CHECK(count(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 1.0f).second == L"H:50\u00B0 L:23\u00B0");
+    CHECK(count(L"Gusts 28 km/h", L"Gusts 18 mph", 0.5f) == std::pair(std::wstring(L"Gusts 23 km/h"), std::wstring(L"Gusts 23 mph")));   // each keeps its words
+    CHECK(count(L"Sunset", L"12\u00B0", 0.5f) == std::pair(std::wstring(L"Sunset"), std::wstring(L"12\u00B0")) && count(L"H:10\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f).first == L"H:10\u00B0");
     // From inches of rain to miles an hour, the decimals go one by one, and come back the same way.
     CHECK(Counted(L"0.57", L"9", 0.0f) == L"0.57" && Counted(L"0.57", L"9", 0.5f) == L"5.2" && Counted(L"0.57", L"9", 0.9f) == L"8");
     CHECK(Counted(L"9", L"0.57", 0.1f) == L"8" && Counted(L"9", L"0.57", 0.5f) == L"5.2" && Counted(L"9", L"0.57", 1.0f) == L"0.57");
@@ -990,6 +991,50 @@ void TheGraphKeepsItsShape() {
     }
     CHECK(high - low < 0.1f && moved < 0.01f);
     if (high - low >= 0.1f || moved >= 0.01f) std::printf("  the peak goes from %.2f to %.2f, and a new reading moves it by %.2f\n", low, high, moved);
+}
+// It covers a minute from the first reading on: it lies at 0 up to there, and moves as fast as it does later.
+void TheGraphKeepsItsPace() {
+    constexpr int kSteps = FigureUI::GraphShape::kSteps;
+    for (const double seconds : {5.0, 20.0, 50.0}) {
+        System::Readings st;
+        st.valid = true;
+        for (double at = 1000.0; at <= 1000.0 + seconds; at += 1.0) st.past.push_back({at, {0, 0, 0, 50.0f, 0, 0}});
+        // Where it has come halfway up from 0, in seconds before its end.
+        const auto rises = [&](double now) {
+            const auto graph = g_testRenderer->system_.GraphOf(st, System::kDisk, now);
+            const float half = 0.5f * (graph.line.front() + graph.line.back());
+            const auto at = std::ranges::find_if(graph.line, [&](float y) { return y > half; }) - graph.line.begin();
+            CHECK(graph.line.front() == 1.0f && graph.line.back() > 20.0f);
+            CHECK(std::ranges::min(graph.line) > 0.999f && std::is_sorted(graph.line.begin(), graph.line.begin() + at, [](float a, float b) { return a < b - 0.001f; }));
+            return (1.0f - FigureUI::PlaceOf(static_cast<size_t>(at), graph.shift)) * 60.0f;
+        };
+        const float before = rises(1000.0 + seconds), after = rises(1001.0 + seconds);
+        CHECK(std::fabs(before - (static_cast<float>(seconds) - 1.8f)) < 60.0f / kSteps + 0.1f);
+        CHECK(std::fabs(after - before - 1.0f) < 60.0f / kSteps + 0.01f);
+    }
+}
+// As a bar opens, its color fills it from its level to the end, wherever the level goes on the way.
+void TheColorFillsTheOpeningBar() {
+    using FigureUI::Unfolding;
+    CHECK(std::fabs(Unfolding({0.0f, 0.3f, 0.0f}).ColorEnd(200.0f) - 60.0f) < 0.001f && Unfolding({1.0f, 0.3f, 0.0f}).ColorEnd(200.0f) == 200.0f);
+    CHECK(Unfolding({0.0f, 0.0f, 0.0f}).ColorEnd(200.0f) == 0.0f);
+    for (const float level : {0.0f, 0.3f, 1.0f}) {
+        float last = 0.0f;
+        for (float open = 0.0f; open <= 1.0f; open += 0.05f) {
+            const float end = Unfolding({open, level, 0.0f}).ColorEnd(200.0f);
+            CHECK(end >= last && end <= 200.0f);
+            last = end;
+        }
+    }
+}
+// There is a line every 15 seconds, a quarter of the width apart, and each moves left as fast as the graph.
+void TheTimeLinesMoveWithTheGraph() {
+    const auto before = System::View::TimeLinesAt(1070.0), after = System::View::TimeLinesAt(1071.0);
+    const float width = System::View::kRight - System::View::kLeft;
+    CHECK(before.size() == 4 && after.size() == 4);
+    if (before.size() != 4 || after.size() != 4) return;
+    for (size_t i = 0; i < 4; ++i) CHECK(std::fabs(before[i] - after[i] - width / 60.0f) < 0.01f);
+    CHECK(std::fabs(before[1] - before[0] - width / 4.0f) < 0.01f);
 }
 // Muting dims the volume slider bit by bit, and once dimmed it rests.
 void MutingFadesTheVolume() {
@@ -1993,8 +2038,9 @@ void AnAlertMeetsAHalfOpenIsland() {
     Reducer::Apply(state, Alerts::CapsLockPressed{true}, g_testNow);
     CHECK(frame(caps, 300.0f, 140.0f) < 60.0f && g_testRenderer->mainLook_.prevSize.height > 100.0f);
 }
-// How much of what is on the closed island is lit, from `left` on.
-int Lit(UINT left = 0) {
+// The brightness and the alpha of each pixel of the closed island, from `left` on.
+template <typename See>
+void SeePixels(UINT left, const See& see) {
     const D2D1_SIZE_U stage = g_testRenderer->backBuffer_->GetPixelSize();
     const D2D1_SIZE_U size{stage.width, std::min(stage.height, 130u)};
     const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, g_testRenderer->backBuffer_->GetPixelFormat());
@@ -2004,15 +2050,25 @@ int Lit(UINT left = 0) {
     copy->CopyFromBitmap(nullptr, g_testRenderer->backBuffer_.Get(), &part);
     D2D1_MAPPED_RECT mapped = {};
     copy->Map(D2D1_MAP_OPTIONS_READ, &mapped);
-    int lit = 0;
     for (UINT y = 0; y < size.height; ++y) {
         for (UINT x = left; x < size.width; ++x) {
             const BYTE* p = mapped.bits + y * mapped.pitch + x * 4;
-            lit += p[3] > 250 && std::max({p[0], p[1], p[2]}) > 100;
+            see(std::max({p[0], p[1], p[2]}), p[3]);
         }
     }
     copy->Unmap();
+}
+// How many pixels are lit.
+int Lit(UINT left = 0) {
+    int lit = 0;
+    SeePixels(left, [&](BYTE bright, BYTE alpha) { lit += alpha > 250 && bright > 100; });
     return lit;
+}
+// All of the light together. Unlike the number of lit pixels, it stays the same when text lands between two pixels.
+float Light() {
+    float light = 0.0f;
+    SeePixels(0, [&](BYTE bright, BYTE) { light += static_cast<float>(bright) / 255.0f; });
+    return light;
 }
 // In the right half: the battery, where nothing else is.
 int LitOnTheRight() { return Lit(g_testRenderer->backBuffer_->GetPixelSize().width / 2 + 20); }
@@ -2095,15 +2151,17 @@ void WhatIsOnItGoesWithTheIsland() {
         GoingAway island(kind == IslandKind::Media);
         island.Rest(kind);
         const float tall = island.Height();
-        const int rest = Lit(), edges = rest / 20;   // px that count or not as it shrinks
+        const int rest = Lit();
+        const float light = Light();
         CHECK(rest > 30 && island.Look().vanish.Whole());
         bool faded = false;
-        for (int i = 0, before = rest; i < 60; ++i) {
+        float before = light;
+        for (int i = 0; i < 60; ++i) {
             island.Frame(kind, true);
-            const int lit = Lit();
-            CHECK(lit <= before + edges);   // it only gets less
-            before = lit;
-            if (island.Height() > 4.0f && island.Height() < 0.5f * tall) { faded = true; CHECK(lit == 0); }
+            const float now = Light();
+            CHECK(now <= before + 0.02f * light);   // it only gets less
+            before = now;
+            if (island.Height() > 4.0f && island.Height() < 0.5f * tall) { faded = true; CHECK(Lit() == 0); }
         }
         CHECK(faded && island.springs.Gone());
         bool coming = false;
@@ -2820,7 +2878,8 @@ void TheHandsStayWhileTheirPillLeaves() {
     AppState state;
     const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
     const auto draw = [&] { Draw(state, ActivityForKind(IslandKind::Idle, c), ActivityForKind(IslandKind::ToolLive, c, true)); };
-    const auto points = [](float at) { return std::fabs(g_testRenderer->tools_.live_.bubbleTurn_ - at) < 0.02f; };
+    Tools::LiveView& live = g_testRenderer->tools_.live_;
+    const auto points = [&](float at) { return std::fabs(live.BubbleOf(live.bubbleTool_).turn - at) < 0.02f; };
     GoToTab(Tab::Clock);
     Tools::StartTimer(Tools::ToolMs(60000), L"");
     ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(20000);
@@ -3170,6 +3229,9 @@ void TheRest() {
     GoToTab(Tab::Media);
     MutingFadesTheVolume();
     TheGraphKeepsItsShape();
+    TheGraphKeepsItsPace();
+    TheColorFillsTheOpeningBar();
+    TheTimeLinesMoveWithTheGraph();
     TheWeatherCounts();
     TheCoverLandsWithTheIsland();
     TheCoverFadesIntoTheClock();

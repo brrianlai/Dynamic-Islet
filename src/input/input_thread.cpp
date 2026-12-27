@@ -99,7 +99,8 @@ DWORD WINAPI InputThreadProc(void*) {
     bool quit = false;
     while (!quit && WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
         const bool capsWanted = CapsLockWanted();
-        const bool keysWanted = capsWanted || CurrentSettings()->media || g_store.keys.armed;   // armed: any other key ends it
+        const bool skipsWanted = CurrentSettings()->media && CurrentState()->media->available;   // no player, nothing to slide
+        const bool keysWanted = capsWanted || skipsWanted || g_store.keys.armed;   // armed: any other key ends it
         if (rawWnd && keysWanted != rawRegistered) {
             RAWINPUTDEVICE dev = {0x01, 0x06, keysWanted ? DWORD(RIDEV_INPUTSINK) : DWORD(RIDEV_REMOVE),
                                   keysWanted ? rawWnd : nullptr};   // generic desktop / keyboard

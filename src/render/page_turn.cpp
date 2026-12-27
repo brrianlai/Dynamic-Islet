@@ -47,27 +47,19 @@ struct PageTurn {
     }
 };
 
-// Clips to `view` and moves the list along; rows are then drawn at their place minus scroll.at.
-void BeginList(RenderCore& core, ScrollList& scroll, const D2D1_RECT_F& view, float contentHeight) {
-    scroll.Lay(contentHeight, view.bottom - view.top);
-    if (scroll.Step(g_frame.dt)) KeepAnimating();
-    core.target_->PushAxisAlignedClip(view, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-}
-// Fades the ends that have more behind them.
-void EndList(RenderCore& core, const ScrollList& scroll, const D2D1_RECT_F& view, const D2D1_COLOR_F& ground = IslandUI::Black(1.0f), float length = 30.0f) {
-    const D2D1_GRADIENT_STOP stops[2] = {{0.0f, ground}, {1.0f, SystemColor::A(ground, 0.0f)}};
-    auto fade = [&](RenderCore::LinearGradientSlot& slot, float from, float to, float strength) {
-        if (strength < 0.01f) return;
-        if (ID2D1LinearGradientBrush* g = core.UseLinearGradient(slot, stops, 2, D2D1::Point2F(view.left, from), D2D1::Point2F(view.left, to))) {
-            g->SetOpacity(strength);
-            core.target_->FillRectangle(D2D1::RectF(view.left, std::min(from, to), view.right, std::max(from, to)), g);
-            g->SetOpacity(1.0f);
-        }
-    };
-    fade(core.listFadeTop_, view.top, view.top + length, scroll.FadeAbove());
-    fade(core.listFadeBottom_, view.bottom, view.bottom - length, scroll.FadeBelow());
-    core.target_->PopAxisAlignedClip();
-}
+// Moves the list along. While it is alive, what is drawn is cut to `view`, and the ends that have more behind them fade
+// out over `fade` px. Rows are drawn at their place minus scroll.at.
+class ListView {
+   public:
+    ListView(RenderCore& core, ScrollList& scroll, const D2D1_RECT_F& view, float contentHeight, float fade = 30.0f) {
+        scroll.Lay(contentHeight, view.bottom - view.top);
+        if (scroll.Step(g_frame.dt)) KeepAnimating();
+        ends_.emplace(core, core.listFade_, view, RenderCore::SoftEnds::Along::Y, scroll.FadeAbove(), scroll.FadeBelow(), fade);
+    }
+
+   private:
+    std::optional<RenderCore::SoftEnds> ends_;
+};
 
 // The arrow that leads back to a tab's first page. Its name goes at kBackIndent from the arrow's edge.
 constexpr float kBackIndent = 28.0f;

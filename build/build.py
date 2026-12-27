@@ -258,17 +258,22 @@ TESTS = {
     "tests/random_test.cpp": "src/island/loop.cpp",
     "tests/clicks_test.cpp": "src/window/window_proc.cpp",
     "tests/shots_test.cpp": "src/weather/module.cpp",
+    "tests/motion_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/shots_test.cpp": 13, "tests/loop_test.cpp": 55, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+PARTS = {"tests/shots_test.cpp": 8, "tests/motion_test.cpp": 17, "tests/loop_test.cpp": 64, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
 # Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
 STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.cpp")
-# Those that can't: the pictures have a clock of their own under the sources, and the checked ones other flags.
-WHOLE = {"tests/shots_test.cpp", "tests/random_test.cpp"}
-# Seconds until a test that is still running counts as stuck. The longest takes about 20.
+# Those that look at what is drawn, which has the time on it: tests/fixed_clock.cpp stops the clock under the sources.
+FIXED_CLOCK = {"tests/shots_test.cpp", "tests/motion_test.cpp", "tests/clicks_test.cpp"}
+# What goes in front of the tests that draw the same made-up things.
+SCENE = {"tests/shots_test.cpp", "tests/motion_test.cpp"}
+# Seconds until a test that is still running counts as stuck. The longest takes about a minute.
 PATIENCE = 180
 # Bad indexes and arithmetic stop these at once.
 CHECKED = {"tests/random_test.cpp"}
+# What is compiled ahead has neither that clock nor those checks.
+WHOLE = FIXED_CLOCK | CHECKED
 CHECKS = ["-fsanitize=undefined", "-fno-sanitize=vptr,function,alignment", "-fsanitize-trap=undefined",
           "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"]
 
@@ -307,7 +312,8 @@ def test_text(test):
     text = read(test)
     if "CHECK(" in text and "#define CHECK" not in text:
         text = read("tests/check.cpp") + text
-    return f"// @source {test}\n{text}"
+    scene = f"// @source tests/scene.cpp\n{read('tests/scene.cpp')}" if test in SCENE else ""
+    return f"{scene}// @source {test}\n{text}"
 
 
 def sources_for(test, last, stage=None):
@@ -316,7 +322,7 @@ def sources_for(test, last, stage=None):
     sources = sources[: sources.index(last) + 1]
     if stage:
         return f"namespace {{\n{joined(sources[sources.index(stage) + 1:], testing=True)}{test_text(test)}"
-    if test == "tests/shots_test.cpp":
+    if test in FIXED_CLOCK:
         sources.insert(sources.index("src/prelude/includes.cpp") + 1, "tests/fixed_clock.cpp")
     return f"{joined(sources, testing=True)}{test_text(test)}"
 

@@ -17,7 +17,7 @@ class FormView : ToolPart {
         return 6.0f * std::exp(-el * 7.0f) * std::sin(el * 38.0f);
     }
 
-    // It scrolls to keep the caret in view.
+    // It scrolls to keep the caret in view: at once for what is typed, and gliding when the keys come, go, or leap to an end.
     void DrawField(IslandUI::Ui& ui, int id, D2D1_RECT_F box, float px, const wchar_t* hint, double now, bool live) {
         TextField& field = *g_form.Text(id);
         const bool typing = live && IslandKeys::active && g_form.focus == id;
@@ -43,7 +43,7 @@ class FormView : ToolPart {
         float left = box.left + kLinePad;
         // A click lands where it was made, before the line scrolls under it.
         if (typing && g_form.clickFraction >= 0.0f) {
-            const float x = box.left + g_form.clickFraction * (box.right - box.left) - left + field.scroll;
+            const float x = box.left + g_form.clickFraction * (box.right - box.left) - left + fieldScroll_;
             BOOL trailing = FALSE, inside = FALSE;
             DWRITE_HIT_TEST_METRICS m{};
             size_t pos = 0;
@@ -60,7 +60,8 @@ class FormView : ToolPart {
             field.scroll = 0.0f;   // left alone, it shows its beginning
         }
         field.scroll = std::clamp(field.scroll, 0.0f, std::max(0.0f, width - inner));
-        left -= field.scroll;
+        const float scroll = GlideTo(field, typing);
+        left -= scroll;
         if (typing) g_form.clickFraction = -1.0f;
 
         const float cy = (box.top + box.bottom) * 0.5f, half = px * 0.64f, textTop = box.top + kit_.CapsOf(ui, px, DWRITE_FONT_WEIGHT_SEMI_BOLD).shift;
@@ -77,7 +78,7 @@ class FormView : ToolPart {
         if (layout) {
             // It fades out at the end where there is more. The fade grows with what is cut off, so it never pops in.
             const float from = box.left + kLinePad - 2.0f, to = box.right - kLinePad + 2.0f, long_ = to - from;
-            const float before = std::clamp(2.0f * field.scroll, 0.0f, kFade) / long_, after = std::clamp(2.0f * (width - inner - field.scroll), 0.0f, kFade) / long_;
+            const float before = std::clamp(2.0f * scroll, 0.0f, kFade) / long_, after = std::clamp(2.0f * (width - inner - scroll), 0.0f, kFade) / long_;
             const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary), none = IslandUI::White(0.0f);
             const D2D1_GRADIENT_STOP stops[] = {{0.0f, before > 0.0f ? none : ink}, {before, ink}, {1.0f - after, ink}, {1.0f, after > 0.0f ? none : ink}};
             ID2D1Brush* b = core_.AcquireBrush(ink);
@@ -101,6 +102,18 @@ class FormView : ToolPart {
         }
         if (typing) KeepAnimatingGently();
     }
+
+    // Where the field shows its text from.
+    float GlideTo(TextField& field, bool typing) {
+        const bool turned = std::exchange(fieldTyping_, typing) != typing, leapt = std::exchange(field.leapt, false);
+        const bool typed = std::exchange(fieldText_, field.text) != field.text;
+        fieldGlides_ = !typed && (fieldGlides_ || turned || leapt);
+        if (!fieldGlides_) fieldScroll_ = field.scroll;
+        fieldScroll_.To(field.scroll, Springs::kSlide, 0.05f);
+        fieldGlides_ = fieldScroll_.Moving();
+        return fieldScroll_;
+    }
+    Animated fieldScroll_;   // on its way to the field's own
 
     // A cross to leave the form, its name to type where a page has its title, and a check mark that finishes it.
     void FormHeader(IslandUI::Ui& ui, const wchar_t* hint, double now, bool live, bool changing = false) {
@@ -346,11 +359,16 @@ class FormView : ToolPart {
         kit_.PillButton(ui, ToolHit::kMonthToday, kLastRow.Left(62.0f), L"Today", SystemColor::kOrange, live);
 
         const int first = FirstWeekday(*CurrentSettings());
+        const bool starts = std::exchange(monthFirstDay_, first) != first;   // on another day of the week
+        std::vector<GlidingText> weekdays;
         for (int i = 0; i < 7; ++i) {
             const int weekday = (first + i) % 7;
-            kit_.Label(ui, WeekdayInitial(weekday), kWeekdayPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Cell(kMonth.Top(16.0f), 7, 1, i),
-                       IsWeekend(weekday) ? SystemColor::kSecondaryLabel : IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
+            weekdays.push_back(InMonth(weekday, WeekdayInitial(weekday), Cell(kMonth.Top(16.0f), 7, 1, i).Center(), kWeekdayPx,
+                                       IsWeekend(weekday) ? SystemColor::kSecondaryLabel : IslandUI::White(1.0f)));
         }
+        weekdays_.Step(std::move(weekdays), starts);
+        weekdays_.Draw(core_.target_.Get(), [&](const GlidingText& text, D2D1_POINT_2F at, float, float alpha) { DrawInMonth(ui, text, at, alpha); });
+        monthDays_.Step(DaysOf(at), starts);
         // The next month comes in from the right, the previous one from the left.
         const int month = at.wYear * 12 + at.wMonth;
         const bool here = monthSeen_.Here();
@@ -365,40 +383,69 @@ class FormView : ToolPart {
         KeepAnimating();
         const SYSTEMTIME before = monthPrev_;
         const ToolKit::Swap::Look out = monthSwap_.Out(g_frame.now), in = monthSwap_.In(g_frame.now);
-        DrawFaded(core_, out.alpha, Shift(out.dx), [&] { DrawMonth(ui, before, false); });
+        DrawFaded(core_, out.alpha, Shift(out.dx), [&] {
+            for (const GlidingText& day : DaysOf(before)) DrawDay(ui, before, day, day.at, 1.0f, false);
+        });
         DrawFaded(core_, in.alpha, Shift(in.dx), [&] { DrawMonth(ui, at, live); });
     }
-    // Its weeks take the same room, however many there are.
-    void DrawMonth(IslandUI::Ui& ui, const SYSTEMTIME& at, bool live) {
+    static constexpr float kColumn = kMonth.W() / 7.0f;
+    // One that changes ends as the week starts on another day fades there.
+    static GlidingText InMonth(int key, std::wstring text, D2D1_POINT_2F at, float px, const D2D1_COLOR_F& ink, bool ticks = false) {
+        return {.key = key, .text = std::move(text), .at = at, .px = px, .ink = ink, .ticks = ticks, .longest = {3.0f * kColumn, kIslandHeight}, .aside = kColumn};
+    }
+    void DrawInMonth(IslandUI::Ui& ui, const GlidingText& text, D2D1_POINT_2F at, float alpha) {
+        kit_.Label(ui, text.text, text.px, text.weight, Around(at, 0.5f * kColumn, kDayRound), SystemColor::A(text.ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER, text.ticks);
+    }
+    // The weeks take the same room, however many there are.
+    static Box CellOf(const SYSTEMTIME& month, int day) {
+        const int weeks = WeeksOf(month), lead = DaysBeforeMonth(month.wYear, month.wMonth, FirstWeekday(*CurrentSettings()));
+        const float half = 0.5f * (kLastWeek - kFirstWeek) / static_cast<float>(weeks - 1);
+        return Cell(Box{kMonth.left, kFirstWeek - half, kMonth.right, kLastWeek + half}, 7, weeks, lead + day - 1);
+    }
+    // By their number.
+    std::vector<GlidingText> DaysOf(const SYSTEMTIME& at) const {
         const SYSTEMTIME today = Today();
         const int first = FirstWeekday(*CurrentSettings());
         const int lead = DaysBeforeMonth(at.wYear, at.wMonth, first);
         const int days = GetDaysInMonth(at.wYear, at.wMonth);
-        const int weeks = WeeksOf(at);
-        const float half = 0.5f * (kLastWeek - kFirstWeek) / static_cast<float>(weeks - 1);
-        const Box month{kMonth.left, kFirstWeek - half, kMonth.right, kLastWeek + half};
-        SYSTEMTIME day = at;
+        std::vector<GlidingText> out;
         for (int d = 1; d <= days; ++d) {
-            day.wDay = static_cast<WORD>(d);
-            const int id = ToolHit::kDayFirst + d;
-            const Box box = Cell(month, 7, weeks, lead + d - 1);
-            const bool past = EarlierDay(day, today), isToday = SameDay(day, today), chosen = SameDay(day, g_form.day);
-            if (chosen) core_.FillCircle(box.Center(), kDayRound, SystemColor::kOrange);
-            else if (!past && kit_.Hover(id) > 0.003f) core_.FillCircle(box.Center(), kDayRound, IslandUI::White(Fill::kLit * kit_.Hover(id)));
-            if (d == at.wDay && g_form.pickingByKeys) kit_.KeysHere(ToolHit::kDayFirst, Around(box.Center(), kDayRound), kDayRound, live);
-            const D2D1_COLOR_F ink = chosen    ? IslandUI::Black(Ink::kOnTint)
-                                     : past    ? SystemColor::kFaintLabel
-                                     : isToday ? SystemColor::kOrange
+            const SYSTEMTIME day = DayOf(at, d);
+            const D2D1_COLOR_F ink = SameDay(day, g_form.day) ? IslandUI::Black(Ink::kOnTint)
+                                     : EarlierDay(day, today) ? SystemColor::kFaintLabel
+                                     : SameDay(day, today)    ? SystemColor::kOrange
                                      : IsWeekend((first + lead + d - 1) % 7) ? SystemColor::kSecondaryLabel
-                                               : IslandUI::White(Ink::kPrimary);
-            kit_.Label(ui, std::to_wstring(d), kMonthDayPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, ink, DWRITE_TEXT_ALIGNMENT_CENTER, true);
-            if (live && !past) core_.AddHit(HitKind::Tool, id, box);
+                                                              : IslandUI::White(Ink::kPrimary);
+            out.push_back(InMonth(d, std::to_wstring(d), CellOf(at, d).Center(), kMonthDayPx, ink, true));
         }
+        return out;
+    }
+    static SYSTEMTIME DayOf(SYSTEMTIME month, int day) {
+        month.wDay = static_cast<WORD>(day);
+        return month;
+    }
+    void DrawMonth(IslandUI::Ui& ui, const SYSTEMTIME& at, bool live) {
+        monthDays_.Draw(core_.target_.Get(), [&](const GlidingText& day, D2D1_POINT_2F place, float, float alpha) { DrawDay(ui, at, day, place, alpha, live); });
+        if (!live) return;
+        const SYSTEMTIME today = Today();
+        for (int d = 1; d <= GetDaysInMonth(at.wYear, at.wMonth); ++d) {
+            if (!EarlierDay(DayOf(at, d), today)) core_.AddHit(HitKind::Tool, ToolHit::kDayFirst + d, CellOf(at, d));
+        }
+    }
+    void DrawDay(IslandUI::Ui& ui, const SYSTEMTIME& month, const GlidingText& text, D2D1_POINT_2F at, float alpha, bool live) {
+        const SYSTEMTIME day = DayOf(month, text.key);
+        const float over = kit_.Hover(ToolHit::kDayFirst + text.key);
+        if (SameDay(day, g_form.day)) core_.FillCircle(at, kDayRound, SystemColor::A(SystemColor::kOrange, alpha));
+        else if (!EarlierDay(day, Today()) && over > 0.003f) core_.FillCircle(at, kDayRound, IslandUI::White(Fill::kLit * over * alpha));
+        if (text.key == month.wDay && g_form.pickingByKeys) kit_.KeysHere(ToolHit::kDayFirst, Around(at, kDayRound), kDayRound, live);
+        DrawInMonth(ui, text, at, alpha);
     }
 
    private:
     RenderCore::LinearGradientSlot fieldFade_;
     Animated caretSeen_;
+    bool fieldGlides_ = false, fieldTyping_ = false;
+    std::wstring fieldText_;
     std::array<Place, 6> places_;   // of the hours, the minutes, and the seconds
     std::array<Animated, 4> focus_;   // the orange behind the one the keys go to: left, top, right, and bottom
     Animated focusOn_;
@@ -408,6 +455,8 @@ class FormView : ToolPart {
     int monthShown_ = 0;
     ToolKit::Swap monthSwap_;
     Presence monthSeen_;
+    int monthFirstDay_ = 0;
+    GlidingTexts weekdays_, monthDays_;
 };
 
 }
