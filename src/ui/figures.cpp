@@ -201,8 +201,14 @@ struct Decimals {
         const float left = 1.0f - std::min(1.0f, place_.ComingFor() / kCounts);
         return Counted(L"0" + std::wstring(1, L'.') + std::wstring(after_.size() - 1, L'0'), L"0" + after_, 1.0f - left * left).substr(1);
     }
-    const std::wstring& Before() const { return before_; }
     const UnitPlace& Place() const { return place_; }
+    // While they are on their own: draw(text, place, alpha) for the old ones and the new.
+    template <class Text>
+    void Draw(const Text& draw) const {
+        if (!apart_) return;
+        draw(before_, place_.Before(), place_.Goes());
+        draw(Now(), place_.At(), place_.Comes());
+    }
     // `sec` from the change on.
     template <class Width>
     float LengthAt(float sec, float whole, const Width& width) const {
@@ -216,6 +222,33 @@ struct Decimals {
     UnitPlace place_;
     std::wstring before_, after_;
     bool fresh_ = false, apart_ = false;
+};
+
+// A page's large number on its way to another, and the place of the unit or sign after it. `width(text)`: how wide
+// digits are in its font.
+struct LargeNumber {
+    UnitPlace unit;
+    Decimals decimals;
+    // Another number is next. `sameUnit`: with the same unit after it.
+    void Changes(bool sameUnit = false) { unit.Changes(sameUnit), decimals.Changes(); }
+
+    // The number `mix` of the way there, without its sign. Empty if either isn't a number.
+    template <class Width>
+    static std::wstring On(const std::wstring& from, const std::wstring& to, float mix, const Width& width) {
+        const bool longer = width(to.substr(0, NumberEnd(to))) > width(from.substr(0, NumberEnd(from))) + 1.0f;
+        return Counted(from, to, Change::MovedAt(WaitsForUnit(mix, longer, Change::kSec)));
+    }
+    // `counts`: the number is on its way. `end`: where the unit belongs. `put`: the unit is there at once, at this place.
+    // While the decimals are on their own, returns the whole number that far, which is what to draw beside them.
+    template <class Width>
+    std::wstring Step(const std::wstring& from, const std::wstring& to, float mix, bool counts, float end, std::optional<float> put, const Width& width) {
+        const std::wstring wholeFrom = Decimals::Whole(from), wholeTo = Decimals::Whole(to);
+        const auto wholeAt = [&](float sec) { return On(wholeFrom, wholeTo, mix + sec / Change::kSec, width); };
+        if (decimals.Step(from, to, counts, width, wholeAt)) unit.Step(end, [&](float sec) { return decimals.LengthAt(sec, width(wholeAt(sec)), width); });
+        else if (put) unit.Put(*put);
+        else unit.Step(end, [&](float sec) { return counts ? width(On(from, to, mix + sec / Change::kSec, width)) : end; });
+        return decimals.Apart() ? wholeAt(0.0f) : std::wstring();
+    }
 };
 
 // 0..1. The first and the last stay at the ends.

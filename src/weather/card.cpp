@@ -49,8 +49,7 @@ struct Chrome {
     GraphShape graph;             // out: what it looks like now
     std::wstring figureFrom, figure;   // the same for the large number
     HourFigures hoursFrom, hoursNow;   // and for the hours'
-    UnitPlace* unit = nullptr;      // of the sign or unit after the large number
-    Decimals* decimals = nullptr;   // of the large number
+    LargeNumber* number = nullptr;  // what moves in the large one
     std::array<Animated, 6>* hourEnds = nullptr;   // how far right of its column's middle each hour's number ends
     std::array<Animated, 6>* hourBars = nullptr;   // 0..1
     const std::array<RollingText, 6>* hourTimes = nullptr;
@@ -164,13 +163,6 @@ class CardPainter {
         });
     }
 
-    // On a change of mode or unit, a number counts to the next one in its place. Without one there, or without motion, it fades.
-    bool Counts(const std::wstring& to, float moved) {
-        c_.figure = numberChanges_ && !ReduceMotion() ? Counted(c_.figureFrom, to, moved) : std::wstring();
-        if (!c_.figure.empty()) return true;
-        c_.figure = to;
-        return false;
-    }
     float LengthOf(const std::wstring& text) {
         const size_t end = NumberEnd(text);
         return WidthOf(ui_, end ? text.substr(0, end) : text, kFigurePx, kBold, true);
@@ -180,20 +172,16 @@ class CardPainter {
         const float length = LengthOf(goal);
         const std::wstring& from = c_.figureFrom;
         numberChanges_ = changing_ || (c_.recounts && from != goal);
-        const bool longer = length > LengthOf(from) + 1.0f;
-        const auto movedAt = [&](float mix) { return Change::MovedAt(WaitsForUnit(mix, longer, Change::kSec)); };
-        valueCounts_ = Counts(goal, movedAt(c_.countMix));
         const auto width = [&](const std::wstring& text) { return WidthOf(ui_, text, kFigurePx, kBold, true); };
-        const std::wstring wholeFrom = Decimals::Whole(from), wholeTo = Decimals::Whole(goal);
-        const bool wider = width(wholeTo) > width(wholeFrom) + 1.0f;
-        const auto wholeAt = [&](float sec) { return Counted(wholeFrom, wholeTo, Change::MovedAt(WaitsForUnit(c_.countMix + sec / Change::kSec, wider, Change::kSec))); };
-        if (c_.decimals->Step(from, goal, valueCounts_, width, wholeAt)) {
-            valueCounts_ = true;
-            c_.figure = wholeAt(0.0f) + c_.decimals->Now();
-            c_.unit->Step(length, [&](float sec) { return c_.decimals->LengthAt(sec, width(wholeAt(sec)), width); });
-        } else if (numberChanges_ && !valueCounts_) c_.unit->Put(length);
-        else c_.unit->Step(length, [&](float sec) { return valueCounts_ ? LengthOf(Counted(c_.figureFrom, goal, movedAt(c_.countMix + sec / Change::kSec))) : length; });
-        glides_ = valueCounts_ || (!numberChanges_ && c_.unit->Comes() < 1.0f);
+        // On a change of mode or unit, the number counts to the next one in its place. Without one there, or without
+        // motion, it fades.
+        c_.figure = numberChanges_ && !ReduceMotion() ? LargeNumber::On(from, goal, c_.countMix, width) : std::wstring();
+        valueCounts_ = !c_.figure.empty();
+        if (!valueCounts_) c_.figure = goal;
+        const std::optional<float> put = numberChanges_ && !valueCounts_ ? std::optional(length) : std::nullopt;
+        const std::wstring whole = c_.number->Step(from, goal, c_.countMix, valueCounts_, length, put, width);
+        if (c_.number->decimals.Apart()) valueCounts_ = true, c_.figure = whole + c_.number->decimals.Now();
+        glides_ = valueCounts_ || (!numberChanges_ && c_.number->unit.Comes() < 1.0f);
     }
 
     // The name and the large value at the left, and what goes with them under the switch.
@@ -205,8 +193,9 @@ class CardPainter {
         const size_t end = NumberEnd(value);
         const std::wstring sign = end ? value.substr(end) : std::wstring();
         const bool unitStays = which == c_.mode && !c_.leaves;
-        const float unitAlpha = !glides_ ? alpha : unitStays ? c_.unit->Comes() : c_.unit->Goes(), start = left_ - S(2);
-        const float unit = unitStays ? c_.unit->At() : c_.unit->Before();
+        const UnitPlace& place = c_.number->unit;
+        const float unitAlpha = !glides_ ? alpha : unitStays ? place.Comes() : place.Goes(), start = left_ - S(2);
+        const float unit = unitStays ? place.At() : place.Before();
         const auto figure = [&](const std::wstring& text, float at, float a) {
             Text(ui_, text, kFigurePx, kBold, D2D1::RectF(at, top_ + S(6), right_, top_ + S(80)), White(a), DWRITE_TEXT_ALIGNMENT_LEADING,
                  DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);   // digits of one width, so it doesn't wobble as it counts
@@ -217,16 +206,12 @@ class CardPainter {
             if (which == c_.mode) {
                 // On its way, a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
                 // narrower then, so it stays clear of the unit.
-                const bool apart = c_.decimals->Apart();
-                const std::wstring digits = apart ? Decimals::Whole(c_.figure) : c_.figure.substr(0, NumberEnd(c_.figure));
-                const float width = LengthOf(digits), clear = c_.unit->Comes() > 0.0f ? unit : c_.unit->Goes() > 0.0f ? c_.unit->Before() : width, room = width < clear * 1.2f ? clear : width;
+                const Decimals& decimals = c_.number->decimals;
+                const std::wstring digits = decimals.Apart() ? Decimals::Whole(c_.figure) : c_.figure.substr(0, NumberEnd(c_.figure));
+                const float width = LengthOf(digits), clear = place.Comes() > 0.0f ? unit : place.Goes() > 0.0f ? place.Before() : width, room = width < clear * 1.2f ? clear : width;
                 const Transformed fits(ui_.rt, D2D1::Matrix3x2F::Scale(std::min(1.0f, room / std::max(width, 1.0f)), 1.0f, {start, 0.0f}));
                 figure(digits, start, 1.0f);
-                if (apart) {
-                    const UnitPlace& place = c_.decimals->Place();
-                    figure(c_.decimals->Before(), start + place.Before(), place.Goes());
-                    figure(c_.decimals->Now(), start + place.At(), place.Comes());
-                }
+                decimals.Draw([&](const std::wstring& text, float at, float a) { figure(text, start + at, a); });
             }
             if (!sign.empty()) figure(sign, start + unit, unitAlpha);
         }

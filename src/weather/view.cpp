@@ -231,8 +231,7 @@ class View {
     GraphShape wxGraph_, wxGraphFrom_;   // as drawn last, and when the mode changed
     std::wstring wxFigure_, wxFigureFrom_;
     HourFigures wxHours_, wxHoursFrom_;
-    UnitPlace wxUnit_;
-    Decimals wxDecimals_;
+    LargeNumber wxNumber_;
     std::array<Animated, 6> wxHourEnds_, wxHourBars_;
     std::array<RollingText, 6> wxHourTimes_;
     EventSpot wxEventAt_;
@@ -248,7 +247,7 @@ class View {
         wxCountAt_ = now;
         wxFigureFrom_ = wxFigure_;
         wxHoursFrom_ = wxHours_;
-        if (unit) wxUnit_.Changes(), wxDecimals_.Changes();
+        if (unit) wxNumber_.Changes();
     }
 
     void Draw(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now, float scale) {
@@ -294,8 +293,7 @@ class View {
         chrome.turn = wxTurn_;
         chrome.figureFrom = wxFigureFrom_;
         chrome.hoursFrom = wxHoursFrom_;
-        chrome.unit = &wxUnit_;
-        chrome.decimals = &wxDecimals_;
+        chrome.number = &wxNumber_;
         chrome.hourEnds = &wxHourEnds_;
         chrome.hourBars = &wxHourBars_;
         for (size_t i = 0; i < std::min(view.hours.size(), wxHourTimes_.size()); ++i) wxHourTimes_[i].Step(view.hours[i].time, TimeStyle(settings));
@@ -321,11 +319,10 @@ class View {
         if (read < 1.0f) {
             KeepAnimating();
             Chrome old = chrome;   // with copies of what moves, which is only to move once in a frame
-            UnitPlace unit = wxUnit_;
-            Decimals decimals = wxDecimals_;
+            LargeNumber number = wxNumber_;
             std::array<Animated, 6> hourEnds = wxHourEnds_, hourBars = wxHourBars_;
             EventSpot eventAt = wxEventAt_;
-            old.unit = &unit, old.decimals = &decimals, old.hourEnds = &hourEnds, old.hourBars = &hourBars, old.eventAt = &eventAt;
+            old.number = &number, old.hourEnds = &hourEnds, old.hourBars = &hourBars, old.eventAt = &eventAt;
             Card from = wxCardFrom_;
             old.leaves = wxRecounts_ && wxMode_ > 0;
             if (wxCounts_) ShareNumbers(from, view, SpringCurve(MotionSince(wxReadAt_, now), Change::kSpring));

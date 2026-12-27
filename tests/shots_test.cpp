@@ -248,7 +248,7 @@ void DecimalsComeSmoothly() {
         float seen = to == 2 ? 1.0f : 0.0f, part = 0.0f;
         for (int i = 0; i < 45; ++i) {
             Shot(nullptr, Open(), std::nullopt, 1);
-            const FigureUI::Decimals& d = g_renderer->weather_.wxDecimals_;
+            const FigureUI::Decimals& d = g_renderer->weather_.wxNumber_.decimals;
             const float now = to == 2 ? (d.Apart() ? d.Place().Goes() : 0.0f) : d.Place().Comes();
             good = good && std::fabs(now - seen) < 0.35f;                     // no digit pops up or away
             seen = now;
@@ -285,7 +285,7 @@ void NoNumberRunsIntoTheUnitBefore() {
     Shot(nullptr, Open());
     for (int to = 1; to <= 6; ++to) {
         Weather::mode = to;
-        follow("weather", to - 1, to, g_renderer->weather_.wxUnit_, g_renderer->weather_.wxFigure_);
+        follow("weather", to - 1, to, g_renderer->weather_.wxNumber_.unit, g_renderer->weather_.wxFigure_);
         Shot(nullptr, Open());
     }
     Weather::mode = 0;
@@ -294,7 +294,7 @@ void NoNumberRunsIntoTheUnitBefore() {
     Shot(nullptr, Open());
     for (int to = 2; to <= 6; ++to) {
         System::shown = to;
-        follow("system", to - 1, to, g_renderer->system_.unitAt_, g_renderer->system_.figure_);
+        follow("system", to - 1, to, g_renderer->system_.number_.unit, g_renderer->system_.figure_);
         Shot(nullptr, Open());
     }
     System::shown = 0;

@@ -243,26 +243,26 @@ void AUnitStaysInItsPlace() {
     for (const auto& [from, to] : {std::pair{6, 5}, {5, 6}, {6, 2}, {4, 2}, {6, 4}}) {
         Weather::mode = from;
         for (int i = 0; i < 90; ++i) frame();
-        const float was = view.wxUnit_.At();
+        const float was = view.wxNumber_.unit.At();
         Weather::mode = to;
         int moved = 0, over = 0, late = 0;
         frame();
-        const float place = view.wxUnit_.At();
+        const float place = view.wxNumber_.unit.At();
         for (int i = 1; i < 120; ++i) {
             frame();
-            const FigureUI::UnitPlace& unit = view.wxUnit_;
+            const FigureUI::UnitPlace& unit = view.wxNumber_.unit;
             moved += unit.At() != place || (place < was && unit.Before() != was);
             over += unit.Comes() > 0.02f && place < was && length() > place + 2.0f;
             over += unit.Comes() > 0.02f && place > was && length() < 0.8f * place;   // nor before the number is about there
             late += i > 100 && unit.Comes() < 1.0f;
         }
-        CHECK(!moved && !over && !late && std::fabs(place - length()) < 0.1f && view.wxUnit_.Goes() == 0.0f);
+        CHECK(!moved && !over && !late && std::fabs(place - length()) < 0.1f && view.wxNumber_.unit.Goes() == 0.0f);
         // Another mode before it has come up: what isn't to be seen yet doesn't flash.
         Weather::mode = from;
         for (int i = 0; i < 6; ++i) frame();
         Weather::mode = to;
         frame();
-        CHECK(view.wxUnit_.Goes() < 0.2f);
+        CHECK(view.wxNumber_.unit.Goes() < 0.2f);
     }
     Weather::mode = 0;
 }

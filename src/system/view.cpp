@@ -380,8 +380,7 @@ class View {
         return out;
     }
 
-    FigureUI::UnitPlace unitAt_;
-    FigureUI::Decimals decimals_;
+    FigureUI::LargeNumber number_;
     std::wstring figure_, figureFrom_;  // as drawn last, and when it changed
 
    private:
@@ -461,27 +460,20 @@ class View {
         const auto signOf = [](const std::wstring& text) { return text.substr(FigureUI::NumberEnd(text)); };
         const auto width = [&](const std::wstring& text) { return IslandUI::WidthOf(ui, text, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true); };
         const std::wstring last = goal.substr(0, FigureUI::NumberEnd(goal)), sign = signOf(goal);
-        const bool longer = o.old && width(last) > width(figureFrom_.substr(0, FigureUI::NumberEnd(figureFrom_))) + 1.0f;
-        const auto movedAt = [&](float mix) { return FigureUI::Change::MovedAt(FigureUI::WaitsForUnit(mix, longer, FigureUI::Change::kSec)); };
         std::wstring counted;   // on its way, if it counts
-        if (o.old && !o.still) counted = FigureUI::Counted(figureFrom_, goal, movedAt(o.mix));
+        if (o.old && !o.still) counted = FigureUI::LargeNumber::On(figureFrom_, goal, o.mix, width);
         else if (!o.old && o.grown < 1.0f && o.s.value != goal) counted = FigureUI::Counted(o.s.value, goal, o.grown);
+        if (std::exchange(unitTurns_, false) && o.old) number_.Changes(sign == signOf(o.old->large) && o.s.unit == o.old->unit);
+        // The unit is there at once without motion, and while nothing changes.
+        std::optional<float> put;
+        if (o.still) put = width(last);
+        else if (!o.old && number_.unit.Comes() >= 1.0f) put = width(counted.empty() ? last : counted);
+        const std::wstring whole = number_.Step(figureFrom_, goal, o.mix, o.old && !counted.empty(), width(last), put, width);
         // Decimals that only one of the two has come and go on their own.
-        const std::wstring wholeFrom = FigureUI::Decimals::Whole(figureFrom_), wholeTo = FigureUI::Decimals::Whole(goal);
-        const bool wider = o.old && width(wholeTo) > width(wholeFrom) + 1.0f;
-        const auto wholeAt = [&](float sec) { return FigureUI::Counted(wholeFrom, wholeTo, FigureUI::Change::MovedAt(FigureUI::WaitsForUnit(o.mix + sec / FigureUI::Change::kSec, wider, FigureUI::Change::kSec))); };
-        if (unitTurns_ && o.old) decimals_.Changes();
-        const bool apart = decimals_.Step(figureFrom_, goal, o.old && !counted.empty(), width, wholeAt);
-        if (apart) counted = wholeAt(0.0f);
+        const bool apart = number_.decimals.Apart();
+        if (apart) counted = whole;
         const std::wstring digits = counted.empty() ? last : counted;
-        figure_ = digits + (apart ? decimals_.Now() : L"") + sign;
-
-        const float length = width(digits);
-        if (std::exchange(unitTurns_, false) && o.old) unitAt_.Changes(sign == signOf(o.old->large) && o.s.unit == o.old->unit);
-        if (o.still) unitAt_.Put(width(last));
-        else if (apart) unitAt_.Step(width(last), [&](float sec) { return decimals_.LengthAt(sec, width(wholeAt(sec)), width); });
-        else if (o.old || unitAt_.Comes() < 1.0f) unitAt_.Step(width(last), [&](float sec) { return counted.empty() ? length : width(FigureUI::Counted(figureFrom_, goal, movedAt(o.mix + sec / FigureUI::Change::kSec))); });
-        else unitAt_.Put(length);
+        figure_ = digits + (apart ? number_.decimals.Now() : L"") + sign;
 
         const float unitY = IslandUI::BaselineFromMiddle(ui, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, kFigureUnitPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         const auto large = [&](const std::wstring& text, float x, float alpha) {
@@ -497,19 +489,17 @@ class View {
             }
             return 4.0f + IslandUI::WidthOf(ui, text, kFigureUnitPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
         };
-        const float at = unitAt_.At(), comes = o.still ? o.arriving : unitAt_.Comes(), goes = o.still ? o.leaving : unitAt_.Goes();
+        const FigureUI::UnitPlace& place = number_.unit;
+        const float at = place.At(), comes = o.still ? o.arriving : place.Comes(), goes = o.still ? o.leaving : place.Goes();
         float end = 0.0f;
         At({std::lerp(o.cell.left, kLeft - 2.0f, o.grown), std::lerp(o.cell.top + kValueAt, 79.0f, o.grown)}, std::lerp(20.0f / kFigurePx, 1.0f, o.grown), [&] {
             const bool swaps = o.old && counted.empty();
             if (swaps) large(o.old->large, 0.0f, o.leaving);
             large(digits, 0.0f, swaps ? o.arriving : 1.0f);
-            if (apart) {
-                large(decimals_.Before(), decimals_.Place().Before(), decimals_.Place().Goes());
-                large(decimals_.Now(), decimals_.Place().At(), decimals_.Place().Comes());
-            }
+            number_.decimals.Draw(large);
             if (o.old) {
-                large(signOf(o.old->large), unitAt_.Before(), goes);
-                unit(o.old->unit, unitAt_.Before(), goes);
+                large(signOf(o.old->large), place.Before(), goes);
+                unit(o.old->unit, place.Before(), goes);
             }
             // Among the others, it can have another sign than here.
             const std::wstring small = signOf(o.s.value);
