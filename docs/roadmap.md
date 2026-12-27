@@ -4,10 +4,6 @@ Ideas for future versions.
 
 ## Planned
 
-### Fixes
-
-- **Hover only what is under the mouse**: a fix for the collapsed pill also gaining its hover effect while the mouse is only over an alert or a notification. They should be separate objects.
-
 ### Alerts
 
 - **Separate battery alerts from other status alerts**: comes before the new alerts below, which would otherwise look and act like battery alerts.

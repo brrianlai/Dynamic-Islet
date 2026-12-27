@@ -22663,8 +22663,11 @@ class Renderer : public RenderCore {
 		BeginPicture(at, now);
 		media_.StepClock(settings);
 		cover_.StepAccent(state);
-		const float hoverScale = settings.expandOnHover && (hover || pinned) ? 1.025f : 1.0f;
-		DrawPills(state, settings, primary, secondary, at, hoverSpring_.To(hoverScale, Springs::kLift, 0.0005f), now);
+		// Each pill lifts on its own, under the pointer.
+		const float lifted = settings.expandOnHover ? 1.025f : 1.0f;
+		const float mainScale = hoverSpring_.To(pinned || (hover && !besidePointed_) ? lifted : 1.0f, Springs::kLift, 0.0005f);
+		const float sideScale = sideSpring_.To(hover && besidePointed_ ? lifted : 1.0f, Springs::kLift, 0.0005f);
+		DrawPills(state, settings, primary, secondary, at, mainScale, sideScale, now);
 		return EndPicture() && Present(at, full, now);
 	}
 
@@ -22675,6 +22678,7 @@ class Renderer : public RenderCore {
 	float tabsAhead_ = 0.0f;   // how far down the tabs still have to go, in client px
 	float drop_ = 0.0f;   // how far down it is pushed when something arrives (IslandSprings)
 	SidePill livePill_;       // also while it is hidden (IslandSprings)
+	bool besidePointed_ = false;   // the pointer is on the small pill, not the main one
 
    private:
 	// In the window's px.
@@ -22724,7 +22728,7 @@ class Renderer : public RenderCore {
 		const bool moving = std::fabs(wider) > 0.01f || std::fabs(taller) > 0.01f;
 		const bool settled = std::exchange(sizeWasMoving_, moving) && !moving;
 		const bool forced = g_repaintAll.exchange(false);
-		islandResizing_ = moving || hoverSpring_.velocity != 0.0f;
+		islandResizing_ = moving || hoverSpring_.velocity != 0.0f || sideSpring_.velocity != 0.0f;
 		// Over a full-screen app, Windows takes the picture another way. It resizes only for a moment.
 		const bool overFullScreen = moving && g_store.view.isFullscreen.load(std::memory_order_relaxed);
 		return !stageValid_ || at.resized || at.moved || now - lastFullPaint_ > 1.0 || forced || changed || settled || overFullScreen;
@@ -22760,7 +22764,7 @@ class Renderer : public RenderCore {
 	}
 
 	void DrawPills(const AppState& state, const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary,
-				   const Placed& at, float scale, double now) {
+				   const Placed& at, float scale, float sideScale, double now) {
 		const bool toolBeside = secondary && secondary->kind == IslandKind::ToolLive;
 		const bool travels = StepTimeTrip(state, settings, primary, secondary, at);
 		if (at.width < 2.0f || at.height < 2.0f) {
@@ -22777,7 +22781,7 @@ class Renderer : public RenderCore {
 				const Fade fade(*this, alpha);
 				const float middle = at.restTop + 0.5f * primary.height;   // of both, or the small one is level with its end
 				const TextCache::Ahead rest(primary.height < IslandSprings::kClosedMost * SizeScale(settings) || (at.pair->main.top + at.pair->main.bottom) * 0.5f == side.Center().y ? TextCache::Resting::Way{middle - side.Center().y} : TextCache::Resting::Way{at.restTop - at.top});
-				if (alpha > 0.004f) DrawPill(state, settings, *secondary, side, scale, now, false);
+				if (alpha > 0.004f) DrawPill(state, settings, *secondary, side, sideScale, now, false);
 			}
 			DrawMain(state, settings, primary, at, at.pair->main, scale, now);
 		} else {
@@ -22974,6 +22978,7 @@ class Renderer : public RenderCore {
 	void DrawBatteryHandover(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius);
 	Animated idleMix_{0.0f, kForever};           // 1 = the clock strip (music idle)
 	Animated hoverSpring_{1.0f, kForever};  // as drawn
+	Animated sideSpring_{1.0f, kForever};   // the same for the small pill
 	Animated     artOuterAlpha_ = 1.0f; // eased opacity
 	float        sidePresent_ = 1.0f;   // how far the small pill has come out
 	bool         islandHiding_ = false; // target size is 0: hidden, or on its way to another place
@@ -25730,6 +25735,7 @@ class IslandLoop {
 		StepOpen(scene);
 		StepNewTrack(scene);
 		SizeUp(scene);
+		StepPointedPill(scene);
 		if (scene.pushed && scene.main.height > 0.0f) Bounce();   // not on its way out of sight
 		return scene;
 	}
@@ -25893,6 +25899,12 @@ class IslandLoop {
 		NeedAudio(settings_->media && state_->media->playing.reported && (waves(scene.main) || (scene.beside && waves(*scene.beside))));
 	}
 
+	// Which of two pills the pointer is on, or was on last: only that one lifts.
+	void StepPointedPill(Scene& scene) {
+		const bool beside = scene.beside && (pointerOver_ ? g_onIsland.IsBeside(static_cast<float>(cursor_.x - stageLeft_)) : besidePointed_);
+		scene.moved |= std::exchange(besidePointed_, beside) != beside;
+	}
+
 	// Where the pill is on screen, from the same layout Render() uses. (The window is a big fixed stage.) The pointer
 	// may be on it now without having moved.
 	void FindPill() {
@@ -25954,6 +25966,7 @@ class IslandLoop {
 		const Motion before = std::exchange(g_animating, Motion::None);   // whatever still moves says so again
 		const D2D1_SIZE_F size = springs_.Size();
 		renderer_->livePill_ = springs_.LivePill();
+		renderer_->besidePointed_ = besidePointed_;
 		renderer_->scaling_ = springs_.Scale();
 		renderer_->drop_ = springs_.Drop() * springs_.Scale().now;
 		if (!renderer_->Render(*state_, *settings_, scene.main, springs_.Beside(), springs_.Side(), size.width, size.height,
@@ -26026,7 +26039,7 @@ class IslandLoop {
 	LONG makesWay_ = 0;   // how far down it is for the Snipping Tool's bar
 	bool leaving_ = false;   // for another place: it shrinks away on this one first
 	POINT cursor_ = {};
-	bool pointerOver_ = false, pointerMoved_ = false;
+	bool pointerOver_ = false, pointerMoved_ = false, besidePointed_ = false;
 	bool rangUnseen_ = false;   // a timer or reminder went off while the display was off
 	RECT pillRect_ = {}, restRect_ = {};   // where the pill is, and where it will be once it has settled
 	Showing showing_ = Showing::Yes;

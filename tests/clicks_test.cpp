@@ -2007,6 +2007,34 @@ struct FrameChange {
         return static_cast<float>(changed / 1000.0);
     }
 };
+// The timer's pill stays beside an alert. Only the one the pointer is on lifts.
+void OnlyThePillUnderThePointerLifts() {
+    AppState state;
+    Reducer::Apply(state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .title = L"Alex", .body = L"See you at six?"}}}, g_testNow);
+    Tools::StartTimer(Tools::ToolMs(60000), L"");
+    state.tools = StateStore::app.tools;
+    const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
+    const Activity note = ActivityForKind(IslandKind::Notification, c), timer = ActivityForKind(IslandKind::ToolLive, c, true);
+    FrameChange change;
+    const auto draw = [&](bool hover, bool beside) {
+        g_testRenderer->besidePointed_ = beside;
+        for (int i = 0; i < 60; ++i) {
+            g_testNow += 0.02;
+            g_testRenderer->Render(state, g_testSettings, note, timer, 1.0f, note.width, note.height, hover, false, g_testNow);
+        }
+    };
+    const auto zooms = [&](float main, float side) {
+        return std::fabs(g_testRenderer->mainLook_.zoom - main) < 0.002f && std::fabs(g_testRenderer->sideLook_.zoom - side) < 0.002f;
+    };
+    draw(false, false);
+    CHECK(zooms(1.0f, 1.0f));
+    draw(true, false);
+    CHECK(zooms(1.025f, 1.0f));
+    draw(true, true);
+    CHECK(zooms(1.0f, 1.025f));
+    draw(false, false);
+    Tools::ResetTimer();
+}
 // Another message from the same app takes the place of the one that is up. The old words fade out before the new ones come.
 void AnotherMessageFadesIn() {
     AppState state;
@@ -3405,6 +3433,7 @@ void TheRest() {
     TheRainOnThePillLeavesQuietly();
     AlertsFadeInAndOut();
     AnotherMessageFadesIn();
+    OnlyThePillUnderThePointerLifts();
     AnAlertMeetsAHalfOpenIsland();
 }
 // The mouse's back button leaves a page the way its arrow does. Elsewhere, and under an alert, it does nothing.

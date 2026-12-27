@@ -463,6 +463,7 @@ class IslandLoop {
         StepOpen(scene);
         StepNewTrack(scene);
         SizeUp(scene);
+        StepPointedPill(scene);
         if (scene.pushed && scene.main.height > 0.0f) Bounce();   // not on its way out of sight
         return scene;
     }
@@ -626,6 +627,12 @@ class IslandLoop {
         NeedAudio(settings_->media && state_->media->playing.reported && (waves(scene.main) || (scene.beside && waves(*scene.beside))));
     }
 
+    // Which of two pills the pointer is on, or was on last: only that one lifts.
+    void StepPointedPill(Scene& scene) {
+        const bool beside = scene.beside && (pointerOver_ ? g_onIsland.IsBeside(static_cast<float>(cursor_.x - stageLeft_)) : besidePointed_);
+        scene.moved |= std::exchange(besidePointed_, beside) != beside;
+    }
+
     // Where the pill is on screen, from the same layout Render() uses. (The window is a big fixed stage.) The pointer
     // may be on it now without having moved.
     void FindPill() {
@@ -687,6 +694,7 @@ class IslandLoop {
         const Motion before = std::exchange(g_animating, Motion::None);   // whatever still moves says so again
         const D2D1_SIZE_F size = springs_.Size();
         renderer_->livePill_ = springs_.LivePill();
+        renderer_->besidePointed_ = besidePointed_;
         renderer_->scaling_ = springs_.Scale();
         renderer_->drop_ = springs_.Drop() * springs_.Scale().now;
         if (!renderer_->Render(*state_, *settings_, scene.main, springs_.Beside(), springs_.Side(), size.width, size.height,
@@ -759,7 +767,7 @@ class IslandLoop {
     LONG makesWay_ = 0;   // how far down it is for the Snipping Tool's bar
     bool leaving_ = false;   // for another place: it shrinks away on this one first
     POINT cursor_ = {};
-    bool pointerOver_ = false, pointerMoved_ = false;
+    bool pointerOver_ = false, pointerMoved_ = false, besidePointed_ = false;
     bool rangUnseen_ = false;   // a timer or reminder went off while the display was off
     RECT pillRect_ = {}, restRect_ = {};   // where the pill is, and where it will be once it has settled
     Showing showing_ = Showing::Yes;
