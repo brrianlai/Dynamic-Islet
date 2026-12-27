@@ -105,4 +105,4 @@ For how it all fits together, see the [architecture guide](docs/architecture.md)
 
 ## License
 
-Dynamic Islet is available under the [MIT license](LICENSE). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft).
+Dynamic Islet is available under the [MIT license](license). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft).

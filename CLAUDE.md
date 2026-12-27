@@ -62,4 +62,4 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 ## Readmes
 
 - `mod/readme.md` is what Windhawk shows: full `raw.githubusercontent.com` image links and no HTML comments. A new picture shows only once it is on `main`.
-- `README.md` is for GitHub, where relative links are fine.
+- `readme.md` is for GitHub, where relative links are fine.
