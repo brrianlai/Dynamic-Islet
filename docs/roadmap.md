@@ -29,14 +29,11 @@ Ideas for future versions.
 
 ## Ideas
 
+- **Acrylic border**: the faint border as a blurred edge instead of a plain one, after [the acrylic](plans/light-mode.md#acrylic).
 - **Night light**: a button that opens its page in Windows' settings, since Windows has no supported way for apps to switch it.
 - **Lock and sleep** buttons.
 
-Both need a new layout first, since quick toggles and the control center are full.
-
-### Look
-
-- **Acrylic border**: the faint border as a blurred edge instead of a plain one, after [the acrylic](plans/light-mode.md#acrylic).
+The last two need a new layout first, since quick toggles and the control center are full.
 
 ## Code cleanup
 
