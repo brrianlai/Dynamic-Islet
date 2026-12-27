@@ -69,6 +69,7 @@ src/platform/files.cpp
 src/platform/apps.cpp
 src/platform/monitors.cpp
 src/platform/last_input.cpp
+src/input/island_keys.cpp
 src/platform/foreground.cpp
 src/platform/power.cpp
 generated/read_settings.cpp
@@ -145,7 +146,6 @@ src/core/effects.cpp
 src/alerts/battery_bluetooth.cpp
 src/alerts/usb.cpp
 src/alerts/airplane.cpp
-src/input/island_keys.cpp
 src/tools/forms.cpp
 src/menus/clock_menu.cpp
 src/devices/view.cpp

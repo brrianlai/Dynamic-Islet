@@ -153,3 +153,21 @@ void StartBrowsing(int by) {
     g_store.keys.browsing = IslandKeys::active.Value();
     if (g_store.keys.browsing) StepKeyFocus(by);
 }
+// The shortcut opens the island with the keyboard on it, and closes it again. Nothing happens while the island is out of
+// sight, or has an alert or its menu up.
+void OpenOrCloseWithKeys() {
+    IslandStore::View& view = g_store.view;
+    if (IslandKeys::active) {
+        view.clickExpanded = false;
+        IslandKeys::Release();
+        return;
+    }
+    if (view.manuallyHidden || (view.isFullscreen && !view.fullscreenOverrideVisible) || g_onIsland.Covered() || g_menu.Open()) return;
+    g_store.keys.held = g_store.keys.volume = false;
+    g_store.keys.on = Spot{};   // Tab begins at the first button
+    IslandKeys::Take();
+    g_store.keys.browsing = IslandKeys::active.Value();
+    if (!g_store.keys.browsing) return;
+    view.clickExpanded = true;   // for when pointing doesn't expand it
+    Tools::g_ui.holdClosed = false;
+}

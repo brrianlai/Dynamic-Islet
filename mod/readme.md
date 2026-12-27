@@ -34,7 +34,7 @@ Requires Windows 11.
 
 ### Keyboard navigation
 
-Click the expanded island first, then use these keys:
+Click the expanded island first, or set a shortcut in the settings to expand it, then use these keys:
 
 | Key                   | What it does                                        |
 | :-------------------- | :-------------------------------------------------- |

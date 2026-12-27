@@ -582,6 +582,11 @@ void TabTakesTheKeyboardAfterAClick() {
     CHECK(look() && s_browsing);
     SendMessageTimeoutW(g_hwnd, WM_KEYDOWN, VK_ESCAPE, 0, SMTO_NORMAL, 3000, nullptr);
     CHECK(Within(3.0, [&] { return !look(); }) && !s_browsing && !s_ready);
+    // The expand shortcut opens it with the pointer away, and closes it again.
+    SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_OPEN_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
+    CHECK(Within(3.0, look) && s_browsing);
+    SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_OPEN_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
+    CHECK(Within(3.0, [&] { return !look(); }) && !s_browsing);
     OnWindow([] { g_pretendPointer.reset(), IslandKeys::pretend = false; });
 }
 
@@ -742,6 +747,37 @@ void AnAlertComesUpOverAFullScreenApp() {
     UnhookWinEvent(watch);
     Change([](Settings& s) { s.batteryAlerts = false; });
     g_pretendFront = nullptr;
+}
+
+// Over a full-screen app, the keyboard going to the island and back leaves it as the hide/show shortcut left it.
+void ClosingWithTheShortcutStaysOverAFullScreenApp() {
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
+    const auto press = [](int id) { SendMessageTimeoutW(g_hwnd, WM_HOTKEY, id, 0, SMTO_NORMAL, 3000, nullptr); };
+    press(ID_HIDE_SHOW_HOTKEY);
+    CHECK(Within(3.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
+    OnWindow([] { IslandKeys::pretend = true; });
+    press(ID_OPEN_HOTKEY);
+    static HWND s_game;
+    s_game = game.window;
+    OnWindow([] { IslandKeys::previous = s_game; });
+    g_pretendFront = g_hwnd.load();   // as Windows has it while the island has the keyboard
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    Sleep(500);
+    CHECK(g_store.view.isFullscreen.load() && g_store.view.fullscreenOverrideVisible.load());
+    press(ID_OPEN_HOTKEY);
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    Sleep(500);
+    CHECK(g_store.view.fullscreenOverrideVisible.load() && IsWindowVisible(g_hwnd));
+    OnWindow([] { IslandKeys::pretend = false; });
+    g_pretendFront = nullptr;
+    LookAgain(kFrontWindow);
 }
 
 // Windows turns Do Not Disturb on for a full-screen app, before the island has noticed that app or just after. Its alert doesn't show
@@ -1825,7 +1861,7 @@ int main() {
     // Each in a run of its own (see PARTS in build.py), since they mostly wait.
     constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
                                     HiddenItSleepsAndATimerStillRings, [] { ShowLyricsKeepsItOpenForAWhile(true); }, TwoQuickChangesAreTwoFrames,
-                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, ASnipIsNoNewsOfDoNotDisturb, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
+                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, ClosingWithTheShortcutStaysOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, ASnipIsNoNewsOfDoNotDisturb, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
                                     ALongTitleScrollsGently, ALongLyricLineSlidesGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
                                     AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
                                     WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,

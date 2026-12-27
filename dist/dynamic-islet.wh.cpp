@@ -49,7 +49,7 @@ Requires Windows 11.
 
 ### Keyboard navigation
 
-Click the expanded island first, then use these keys:
+Click the expanded island first, or set a shortcut in the settings to expand it, then use these keys:
 
 | Key                   | What it does                                        |
 | :-------------------- | :-------------------------------------------------- |
@@ -292,6 +292,19 @@ To block both connections, turn on **Block network access** under **Privacy**.
   - HotkeyKey: D
     $name: Hide/show shortcut key
     $description: For example, D for Ctrl + Alt + D. It can be A-Z, 0-9, Space, or F1-F12. Windows already uses Win + Alt + D.
+  - OpenHotkey: "off"
+    $name: Expand/collapse shortcut
+    $description: Press these together with the shortcut key below. The island then takes the keyboard.
+    $options:
+      - "off": "Off"
+      - ctrl_alt: Ctrl + Alt + key
+      - ctrl_shift: Ctrl + Shift + key
+      - alt_shift: Alt + Shift + key
+      - win_alt: Win + Alt + key
+      - ctrl_alt_shift: Ctrl + Alt + Shift + key
+  - OpenHotkeyKey: I
+    $name: Expand/collapse shortcut key
+    $description: It can be A-Z, 0-9, Space, or F1-F12.
   $name: Behavior
 - Tabs:
   - Order: clock, media, calendar, weather, toggles, control, system
@@ -2719,6 +2732,7 @@ constexpr UINT WM_APP_APPLY_HOTKEY = WM_APP + 0x447;
 constexpr int ID_HIDE_SHOW_HOTKEY = 1;
 constexpr int ID_ESCAPE_HOTKEY = 2;
 constexpr int ID_TAB_HOTKEY = 3, ID_TAB_BACK_HOTKEY = 4, ID_PAGE_UP_HOTKEY = 5, ID_PAGE_DOWN_HOTKEY = 6, ID_SPACE_HOTKEY = 7;
+constexpr int ID_OPEN_HOTKEY = 8;
 constexpr float kRenderPadX = 28.0f;
 constexpr float kRenderPadY = 22.0f;
 
@@ -3307,6 +3321,7 @@ struct SettingValues {
 	float idleOpacity = 0.5f;   // Behavior.DimOpacity
 	int idleHideSec = 0;   // Behavior.HideWhenIdle
 	int hideShowModifiers = 0;   // Behavior.Hotkey
+	int openModifiers = 0;   // Behavior.OpenHotkey
 	int rememberTabMin = 2;   // Tabs.Remember
 	bool quickToggles = true;   // Tabs.Toggles
 	bool controlCenter = true;   // Tabs.Control
@@ -4258,6 +4273,7 @@ struct Settings : SettingValues {
 	std::vector<int> weatherPages{0, 1, 2, 3, 4, 5, 6};          // picked in the right-click menu, as in Weather::mode
 	std::vector<int> systemPages{0, 1, 2, 3, 4, 5};             // the same for System's stats
 	UINT hideShowVk = 'D';               // Behavior.HotkeyKey
+	UINT openVk = 'I';                   // Behavior.OpenHotkeyKey
 	std::vector<ZoneChoice> zones;       // Clock.OtherZones
 	std::wstring showOn;                 // picked in the right-click menu, over targetMonitor: see PickedOver
 	SettingValues own;                   // as they are in Windhawk. The menu can pick over some, and those above are what counts
@@ -7684,6 +7700,45 @@ double SecondsSinceInput() {
 	double seconds = std::max(0, static_cast<int>(GetTickCount() - last)) / 1000.0;   // the tick count starts over after 49 days
 	return seconds;
 }
+// @source src/input/island_keys.cpp
+// The island only takes the keyboard while one of its text fields is typed in, or Tab goes through its buttons. Its
+// window then becomes the active one, and hands the keyboard back afterward.
+namespace IslandKeys {
+Drawn<bool> active{false};
+HWND previous = nullptr;
+
+// Only works right after a click on the island: Windows lets the app that was just clicked come to the front.
+void Take() {
+	HWND hwnd = g_hwnd;
+	if (active || !hwnd) return;
+	HWND front = GetForegroundWindow();
+	SetForegroundWindow(hwnd);
+	SetFocus(hwnd);
+	active = GetForegroundWindow() == hwnd;
+	if (active) previous = front;
+	else Wh_Log(L"Windows kept the keyboard with another window");
+}
+// The user went to another window: nothing to hand back.
+void Lost() {
+	active = false;
+	previous = nullptr;
+	g_store.keys.browsing = false;
+}
+// Back to typing after the island's menu, which had the keyboard for a moment.
+void Resume(HWND before) {
+	SetForegroundWindow(g_hwnd);
+	SetFocus(g_hwnd);
+	active = GetForegroundWindow() == g_hwnd;
+	previous = active ? before : nullptr;
+}
+void Release() {
+	g_store.keys.browsing = false;
+	if (!active) return;
+	active = false;
+	HWND back = std::exchange(previous, nullptr);
+	if (back && IsWindow(back) && GetForegroundWindow() == g_hwnd) SetForegroundWindow(back);
+}
+}
 // @source src/platform/foreground.cpp
 // What is in front, and whether the island makes way for it.
 
@@ -7691,9 +7746,15 @@ HWND FrontWindow() {
 	return GetForegroundWindow();
 }
 
+// The app in front. The island taking the keyboard doesn't change which one that is: the one the keys came from.
+HWND AppInFront(HWND island) {
+	const HWND front = FrontWindow();
+	return front == island && IslandKeys::previous ? IslandKeys::previous : front;
+}
+
 // Whether it covers the whole screen that the island is on.
 bool IsForegroundFullscreen(HWND island) {
-	const HWND front = FrontWindow();
+	const HWND front = AppInFront(island);
 	if (!front || front == island || front == GetDesktopWindow() || front == GetShellWindow() || !IsWindowVisible(front)) return false;
 	RECT area = {};
 	if (!GetClientRect(front, &area)) return false;
@@ -7745,7 +7806,7 @@ bool IsForegroundAppHidden(HWND island) {
 	static std::wstring path;
 	const auto settings = CurrentSettings();
 	if (settings->hiddenApps.empty()) return false;
-	const HWND front = FrontWindow();
+	const HWND front = AppInFront(island);
 	const DWORD process = ProcessOf(front);
 	if (front == island || !process || process == GetCurrentProcessId()) return false;
 	if (std::exchange(last, front) != front || std::exchange(lastProcess, process) != process) path = ProgramPath(process);
@@ -7793,6 +7854,7 @@ void ReadSettingValues(const Source& from, SettingValues& s) {
 	s.idleOpacity = Among<float>(from.Text(L"Behavior.DimOpacity"), {}, 0.5f, 0.2f, 0.8f);
 	s.idleHideSec = Among<int>(from.Text(L"Behavior.HideWhenIdle"), {}, 0, 0, 3600);
 	s.hideShowModifiers = Among<int>(from.Text(L"Behavior.Hotkey"), {{L"off", 0}, {L"ctrl_alt", MOD_CONTROL|MOD_ALT}, {L"ctrl_shift", MOD_CONTROL|MOD_SHIFT}, {L"alt_shift", MOD_ALT|MOD_SHIFT}, {L"win_alt", MOD_WIN|MOD_ALT}, {L"ctrl_alt_shift", MOD_CONTROL|MOD_ALT|MOD_SHIFT}}, 0);
+	s.openModifiers = Among<int>(from.Text(L"Behavior.OpenHotkey"), {{L"off", 0}, {L"ctrl_alt", MOD_CONTROL|MOD_ALT}, {L"ctrl_shift", MOD_CONTROL|MOD_SHIFT}, {L"alt_shift", MOD_ALT|MOD_SHIFT}, {L"win_alt", MOD_WIN|MOD_ALT}, {L"ctrl_alt_shift", MOD_CONTROL|MOD_ALT|MOD_SHIFT}}, 0);
 	s.rememberTabMin = Among<int>(from.Text(L"Tabs.Remember"), {{L"always", -1}}, 2, 0, 1440);
 	s.quickToggles = from.Number(L"Tabs.Toggles") != 0;
 	s.controlCenter = from.Number(L"Tabs.Control") != 0;
@@ -8226,6 +8288,8 @@ Settings ReadSettings() {
 	read.fontFamily = TrimmedSetting(read.fontFamily);
 	if (read.hideShowModifiers) read.hideShowModifiers |= MOD_NOREPEAT;
 	read.hideShowVk = HotkeyKey(GetStringSettingCopy(L"Behavior.HotkeyKey"), 'D');
+	if (read.openModifiers) read.openModifiers |= MOD_NOREPEAT;
+	read.openVk = HotkeyKey(GetStringSettingCopy(L"Behavior.OpenHotkeyKey"), 'I');
 	read.tabOrder = ParseTabOrder(GetStringSettingCopy(L"Tabs.Order"));
 	read.weatherPages = ReadPages(kWeatherPages, GetStringSettingCopy(L"Weather.Tabs"));   // it was a setting once, and Windhawk keeps its value
 	read.systemPages = ReadPages(kSystemPages);
@@ -8252,7 +8316,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
 	g_notificationsWake.Set();
 	Lyrics::g_lyricsWake.Set();
 	// Posted: a hot key can only be changed on its window's thread.
-	if (g_hwnd && changed(&Settings::hideShowModifiers, &Settings::hideShowVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
+	if (g_hwnd && changed(&Settings::hideShowModifiers, &Settings::hideShowVk, &Settings::openModifiers, &Settings::openVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
 }
 
 // At the start, before there is a window, and on Windhawk's thread after each change.
@@ -19643,45 +19707,6 @@ Task<> Follow(HKEY root = HKEY_LOCAL_MACHINE, std::wstring path = kRadios) {
 	}
 }
 }
-// @source src/input/island_keys.cpp
-// The island only takes the keyboard while one of its text fields is typed in, or Tab goes through its buttons. Its
-// window then becomes the active one, and hands the keyboard back afterward.
-namespace IslandKeys {
-Drawn<bool> active{false};
-HWND previous = nullptr;
-
-// Only works right after a click on the island: Windows lets the app that was just clicked come to the front.
-void Take() {
-	HWND hwnd = g_hwnd;
-	if (active || !hwnd) return;
-	HWND front = GetForegroundWindow();
-	SetForegroundWindow(hwnd);
-	SetFocus(hwnd);
-	active = GetForegroundWindow() == hwnd;
-	if (active) previous = front;
-	else Wh_Log(L"Windows kept the keyboard with another window");
-}
-// The user went to another window: nothing to hand back.
-void Lost() {
-	active = false;
-	previous = nullptr;
-	g_store.keys.browsing = false;
-}
-// Back to typing after the island's menu, which had the keyboard for a moment.
-void Resume(HWND before) {
-	SetForegroundWindow(g_hwnd);
-	SetFocus(g_hwnd);
-	active = GetForegroundWindow() == g_hwnd;
-	previous = active ? before : nullptr;
-}
-void Release() {
-	g_store.keys.browsing = false;
-	if (!active) return;
-	active = false;
-	HWND back = std::exchange(previous, nullptr);
-	if (back && IsWindow(back) && GetForegroundWindow() == g_hwnd) SetForegroundWindow(back);
-}
-}
 // @source src/tools/forms.cpp
 // Keyboard
 //
@@ -24657,16 +24682,23 @@ void OpenMenu(POINT at, std::function<MenuItems()> build, std::function<void()> 
 	else if (closed) closed();
 }
 // @source src/window/hide_show.cpp
-// The shortcut that hides the island and brings it back. Window thread only: a hot key belongs to its window's thread.
+// The island's global shortcuts: hide and show, and expand and collapse. Window thread only: a hot key belongs to its
+// window's thread.
 
-// Again after each change of the settings, so the old one is always let go of first.
-void ApplyHideShowHotkey() {
+bool RegisterShortcut(int id, UINT modifiers, UINT key) {
+	UnregisterHotKey(g_hwnd, id);
+	if (!modifiers) return false;
+	const bool registered = RegisterHotKey(g_hwnd, id, modifiers, key);
+	if (!registered) Wh_Log(L"Failed to register shortcut %d (error %lu).", id, GetLastError());
+	return registered;
+}
+
+// Again after each change of the settings, so the old ones are always let go of first.
+void ApplyShortcuts() {
 	if (!g_hwnd) return;
-	if (std::exchange(g_hotkeyRegistered, false)) UnregisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY);
-	if (const auto settings = CurrentSettings(); settings->hideShowModifiers != 0) {
-		g_hotkeyRegistered = RegisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY, settings->hideShowModifiers, settings->hideShowVk);
-		if (!g_hotkeyRegistered) Wh_Log(L"Failed to register hide/show hotkey (error %lu).", GetLastError());
-	}
+	const auto settings = CurrentSettings();
+	g_hotkeyRegistered = RegisterShortcut(ID_HIDE_SHOW_HOTKEY, settings->hideShowModifiers, settings->hideShowVk);
+	RegisterShortcut(ID_OPEN_HOTKEY, settings->openModifiers, settings->openVk);
 	// Without the shortcut, there would be no way back.
 	if (!g_hotkeyRegistered && std::exchange(g_store.view.manuallyHidden, false)) PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
 }
@@ -25239,6 +25271,24 @@ void StartBrowsing(int by) {
 	g_store.keys.browsing = IslandKeys::active.Value();
 	if (g_store.keys.browsing) StepKeyFocus(by);
 }
+// The shortcut opens the island with the keyboard on it, and closes it again. Nothing happens while the island is out of
+// sight, or has an alert or its menu up.
+void OpenOrCloseWithKeys() {
+	IslandStore::View& view = g_store.view;
+	if (IslandKeys::active) {
+		view.clickExpanded = false;
+		IslandKeys::Release();
+		return;
+	}
+	if (view.manuallyHidden || (view.isFullscreen && !view.fullscreenOverrideVisible) || g_onIsland.Covered() || g_menu.Open()) return;
+	g_store.keys.held = g_store.keys.volume = false;
+	g_store.keys.on = Spot{};   // Tab begins at the first button
+	IslandKeys::Take();
+	g_store.keys.browsing = IslandKeys::active.Value();
+	if (!g_store.keys.browsing) return;
+	view.clickExpanded = true;   // for when pointing doesn't expand it
+	Tools::g_ui.holdClosed = false;
+}
 // @source src/window/window_proc.cpp
 // Which message goes where.
 
@@ -25348,11 +25398,12 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			RequestFrame();
 			if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);
 			else if (wParam == ID_HIDE_SHOW_HOTKEY) HideOrShow();
+			else if (wParam == ID_OPEN_HOTKEY) OpenOrCloseWithKeys();
 			else if (wParam == ID_TAB_HOTKEY || wParam == ID_TAB_BACK_HOTKEY) StartBrowsing(wParam == ID_TAB_HOTKEY ? 1 : -1);
 			else if (wParam == ID_PAGE_UP_HOTKEY || wParam == ID_PAGE_DOWN_HOTKEY) StepIdleTab(wParam == ID_PAGE_DOWN_HOTKEY ? 1 : -1);
 			else if (wParam == ID_SPACE_HOTKEY) PlayPauseWithKeys(settings);
 			return 0;
-		case WM_APP_APPLY_HOTKEY: ApplyHideShowHotkey(); return 0;
+		case WM_APP_APPLY_HOTKEY: ApplyShortcuts(); return 0;
 
 		case WM_APP_OTHER_KEY:
 			if (!IslandKeys::active) g_store.keys.ready = false, RequestFrame();
@@ -26188,7 +26239,7 @@ DWORD WINAPI RenderThreadProc(void*) {
 	g_store.view.pinnedExpanded.store(Wh_GetIntValue(kPinnedKey, 0) != 0);
 	LoadLastTab(*CurrentSettings());
 	Alerts::LoadPause();
-	ApplyHideShowHotkey();
+	ApplyShortcuts();
 	ReadReduceMotion();
 
 	// Without an ordinary window, Windows 11 slows the process down, and the animations with it.

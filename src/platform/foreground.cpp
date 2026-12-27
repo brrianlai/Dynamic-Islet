@@ -10,9 +10,15 @@ HWND FrontWindow() {
     return GetForegroundWindow();
 }
 
+// The app in front. The island taking the keyboard doesn't change which one that is: the one the keys came from.
+HWND AppInFront(HWND island) {
+    const HWND front = FrontWindow();
+    return front == island && IslandKeys::previous ? IslandKeys::previous : front;
+}
+
 // Whether it covers the whole screen that the island is on.
 bool IsForegroundFullscreen(HWND island) {
-    const HWND front = FrontWindow();
+    const HWND front = AppInFront(island);
     if (!front || front == island || front == GetDesktopWindow() || front == GetShellWindow() || !IsWindowVisible(front)) return false;
     RECT area = {};
     if (!GetClientRect(front, &area)) return false;
@@ -64,7 +70,7 @@ bool IsForegroundAppHidden(HWND island) {
     static std::wstring path;
     const auto settings = CurrentSettings();
     if (settings->hiddenApps.empty()) return false;
-    const HWND front = FrontWindow();
+    const HWND front = AppInFront(island);
     const DWORD process = ProcessOf(front);
     if (front == island || !process || process == GetCurrentProcessId()) return false;
     if (std::exchange(last, front) != front || std::exchange(lastProcess, process) != process) path = ProgramPath(process);

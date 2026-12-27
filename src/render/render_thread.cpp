@@ -34,7 +34,7 @@ DWORD WINAPI RenderThreadProc(void*) {
     g_store.view.pinnedExpanded.store(Wh_GetIntValue(kPinnedKey, 0) != 0);
     LoadLastTab(*CurrentSettings());
     Alerts::LoadPause();
-    ApplyHideShowHotkey();
+    ApplyShortcuts();
     ReadReduceMotion();
 
     // Without an ordinary window, Windows 11 slows the process down, and the animations with it.

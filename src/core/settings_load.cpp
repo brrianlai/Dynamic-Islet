@@ -135,6 +135,8 @@ Settings ReadSettings() {
     read.fontFamily = TrimmedSetting(read.fontFamily);
     if (read.hideShowModifiers) read.hideShowModifiers |= MOD_NOREPEAT;
     read.hideShowVk = HotkeyKey(GetStringSettingCopy(L"Behavior.HotkeyKey"), 'D');
+    if (read.openModifiers) read.openModifiers |= MOD_NOREPEAT;
+    read.openVk = HotkeyKey(GetStringSettingCopy(L"Behavior.OpenHotkeyKey"), 'I');
     read.tabOrder = ParseTabOrder(GetStringSettingCopy(L"Tabs.Order"));
     read.weatherPages = ReadPages(kWeatherPages, GetStringSettingCopy(L"Weather.Tabs"));   // it was a setting once, and Windhawk keeps its value
     read.systemPages = ReadPages(kSystemPages);
@@ -161,7 +163,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
     g_notificationsWake.Set();
     Lyrics::g_lyricsWake.Set();
     // Posted: a hot key can only be changed on its window's thread.
-    if (g_hwnd && changed(&Settings::hideShowModifiers, &Settings::hideShowVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
+    if (g_hwnd && changed(&Settings::hideShowModifiers, &Settings::hideShowVk, &Settings::openModifiers, &Settings::openVk)) PostMessageW(g_hwnd, WM_APP_APPLY_HOTKEY, 0, 0);
 }
 
 // At the start, before there is a window, and on Windhawk's thread after each change.

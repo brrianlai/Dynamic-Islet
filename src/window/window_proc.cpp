@@ -106,11 +106,12 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             RequestFrame();
             if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);
             else if (wParam == ID_HIDE_SHOW_HOTKEY) HideOrShow();
+            else if (wParam == ID_OPEN_HOTKEY) OpenOrCloseWithKeys();
             else if (wParam == ID_TAB_HOTKEY || wParam == ID_TAB_BACK_HOTKEY) StartBrowsing(wParam == ID_TAB_HOTKEY ? 1 : -1);
             else if (wParam == ID_PAGE_UP_HOTKEY || wParam == ID_PAGE_DOWN_HOTKEY) StepIdleTab(wParam == ID_PAGE_DOWN_HOTKEY ? 1 : -1);
             else if (wParam == ID_SPACE_HOTKEY) PlayPauseWithKeys(settings);
             return 0;
-        case WM_APP_APPLY_HOTKEY: ApplyHideShowHotkey(); return 0;
+        case WM_APP_APPLY_HOTKEY: ApplyShortcuts(); return 0;
 
         case WM_APP_OTHER_KEY:
             if (!IslandKeys::active) g_store.keys.ready = false, RequestFrame();

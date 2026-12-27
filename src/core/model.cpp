@@ -65,6 +65,7 @@ struct Settings : SettingValues {
     std::vector<int> weatherPages{0, 1, 2, 3, 4, 5, 6};          // picked in the right-click menu, as in Weather::mode
     std::vector<int> systemPages{0, 1, 2, 3, 4, 5};             // the same for System's stats
     UINT hideShowVk = 'D';               // Behavior.HotkeyKey
+    UINT openVk = 'I';                   // Behavior.OpenHotkeyKey
     std::vector<ZoneChoice> zones;       // Clock.OtherZones
     std::wstring showOn;                 // picked in the right-click menu, over targetMonitor: see PickedOver
     SettingValues own;                   // as they are in Windhawk. The menu can pick over some, and those above are what counts

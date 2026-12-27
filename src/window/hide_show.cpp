@@ -1,13 +1,20 @@
-// The shortcut that hides the island and brings it back. Window thread only: a hot key belongs to its window's thread.
+// The island's global shortcuts: hide and show, and expand and collapse. Window thread only: a hot key belongs to its
+// window's thread.
 
-// Again after each change of the settings, so the old one is always let go of first.
-void ApplyHideShowHotkey() {
+bool RegisterShortcut(int id, UINT modifiers, UINT key) {
+    UnregisterHotKey(g_hwnd, id);
+    if (!modifiers) return false;
+    const bool registered = RegisterHotKey(g_hwnd, id, modifiers, key);
+    if (!registered) Wh_Log(L"Failed to register shortcut %d (error %lu).", id, GetLastError());
+    return registered;
+}
+
+// Again after each change of the settings, so the old ones are always let go of first.
+void ApplyShortcuts() {
     if (!g_hwnd) return;
-    if (std::exchange(g_hotkeyRegistered, false)) UnregisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY);
-    if (const auto settings = CurrentSettings(); settings->hideShowModifiers != 0) {
-        g_hotkeyRegistered = RegisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY, settings->hideShowModifiers, settings->hideShowVk);
-        if (!g_hotkeyRegistered) Wh_Log(L"Failed to register hide/show hotkey (error %lu).", GetLastError());
-    }
+    const auto settings = CurrentSettings();
+    g_hotkeyRegistered = RegisterShortcut(ID_HIDE_SHOW_HOTKEY, settings->hideShowModifiers, settings->hideShowVk);
+    RegisterShortcut(ID_OPEN_HOTKEY, settings->openModifiers, settings->openVk);
     // Without the shortcut, there would be no way back.
     if (!g_hotkeyRegistered && std::exchange(g_store.view.manuallyHidden, false)) PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
 }

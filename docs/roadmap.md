@@ -21,7 +21,6 @@ Ideas for future versions.
 ### Other
 
 - **Microphone and camera in use**: a small dot while an app uses either one, and which app it is.
-- **Keyboard shortcut to expand the island**, so it can be used without the mouse.
 
 ## Ideas
 

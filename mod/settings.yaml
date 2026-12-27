@@ -119,6 +119,19 @@
   - HotkeyKey: D                  #> by hand
     $name: Hide/show shortcut key
     $description: For example, D for Ctrl + Alt + D. It can be A-Z, 0-9, Space, or F1-F12. Windows already uses Win + Alt + D.
+  - OpenHotkey: "off"             #> openModifiers off=0 ctrl_alt=MOD_CONTROL|MOD_ALT ctrl_shift=MOD_CONTROL|MOD_SHIFT alt_shift=MOD_ALT|MOD_SHIFT win_alt=MOD_WIN|MOD_ALT ctrl_alt_shift=MOD_CONTROL|MOD_ALT|MOD_SHIFT
+    $name: Expand/collapse shortcut
+    $description: Press these together with the shortcut key below. The island then takes the keyboard.
+    $options:
+      - "off": "Off"
+      - ctrl_alt: Ctrl + Alt + key
+      - ctrl_shift: Ctrl + Shift + key
+      - alt_shift: Alt + Shift + key
+      - win_alt: Win + Alt + key
+      - ctrl_alt_shift: Ctrl + Alt + Shift + key
+  - OpenHotkeyKey: I              #> by hand
+    $name: Expand/collapse shortcut key
+    $description: It can be A-Z, 0-9, Space, or F1-F12.
   $name: Behavior
 - Tabs:
   - Order: clock, media, calendar, weather, toggles, control, system  #> by hand
