@@ -992,20 +992,23 @@ void OnThreeScreens(const Spot3& first) {
     CHECK(RestsAt(first));
 }
 // From each of the six to each of the others.
-void EveryPositionOnScreen(int screen) {
-    Spot3 at{screen, Position::TopCenter};
+template <int kScreen, size_t kFrom, size_t kTo>
+void EveryPositionOnScreen() {
+    Spot3 at{kScreen, Position::TopCenter};
     OnThreeScreens(at);
-    for (size_t i = 0; i < std::size(kPositions); ++i) {
+    for (size_t i = kFrom; i < kTo; ++i) {
         for (size_t j = 0; j < i; ++j) {
             for (const Position next : {kPositions[j], kPositions[i]}) {
                 if (next == at.position) continue;
-                const Spot3 to{screen, next};
+                const Spot3 to{kScreen, next};
                 CHECK(ShrinksAndGrows(at, to));
                 at = to;
             }
         }
     }
 }
+template <int kScreen> void TheFirstPositionsOnScreen() { EveryPositionOnScreen<kScreen, 0, 5>(); }
+template <int kScreen> void TheLastPositionOnScreen() { EveryPositionOnScreen<kScreen, 5, std::size(kPositions)>(); }
 // Another screen and another position at once.
 void PositionsAcrossScreens() {
     Spot3 at{1, Position::BottomLeft, 0, 0};
@@ -1017,35 +1020,34 @@ void PositionsAcrossScreens() {
     }
 }
 // Only moved a little it glides, at its full size: no jump, and no going past.
+template <Position kPosition>
 void AnOffsetGlides() {
-    for (const Position position : kPositions) {
-        Spot3 at{2, position};
-        OnThreeScreens(at);
-        const float rest = LookAtPill().W();
-        for (const POINT by : {POINT{60, 0}, POINT{60, 90}, POINT{-40, 10}, POINT{0, 0}}) {
-            const Spot3 to{2, position, by.x, by.y};
-            const float way = std::hypot(static_cast<float>(to.x - at.x), static_cast<float>(to.y - at.y));
-            PillSeen last = LookAtPill();
-            PutAt(to);
-            float furthest = 0.0f, narrowest = rest, back = 0.0f, left = way;
-            int steps = 0;
-            for (const double until = NowSeconds() + 3.0; NowSeconds() < until; Sleep(1)) {
-                const PillSeen now = LookAtPill();
-                if (now.frame == last.frame) continue;
-                const float step = std::hypot(now.at.left - last.at.left, now.at.top - last.at.top), togo = AwayFrom(to, now);
-                const auto frames = static_cast<float>(now.frame - last.frame);
-                furthest = std::max(furthest, step / frames);
-                narrowest = std::min(narrowest, now.W());
-                back = std::max(back, togo - left);
-                left = togo, last = now, steps += step > 0.5f;
-                if (togo < 0.6f) break;
-            }
-            const bool well = steps >= 6 && furthest < 0.45f * way && narrowest > rest - 2.0f && back < 1.5f;
-            if (!well) std::printf("    position %d by %d, %d: %d steps, %.1f of %.1f px at once, %.1f back, %.0f wide of %.0f\n", static_cast<int>(position), to.x, to.y, steps,
-                                   furthest, way, back, narrowest, rest);
-            CHECK(well && RestsAt(to, rest));
-            at = to;
+    Spot3 at{2, kPosition};
+    OnThreeScreens(at);
+    const float rest = LookAtPill().W();
+    for (const POINT by : {POINT{60, 0}, POINT{60, 90}, POINT{-40, 10}, POINT{0, 0}}) {
+        const Spot3 to{2, kPosition, by.x, by.y};
+        const float way = std::hypot(static_cast<float>(to.x - at.x), static_cast<float>(to.y - at.y));
+        PillSeen last = LookAtPill();
+        PutAt(to);
+        float furthest = 0.0f, narrowest = rest, back = 0.0f, left = way;
+        int steps = 0;
+        for (const double until = NowSeconds() + 3.0; NowSeconds() < until; Sleep(1)) {
+            const PillSeen now = LookAtPill();
+            if (now.frame == last.frame) continue;
+            const float step = std::hypot(now.at.left - last.at.left, now.at.top - last.at.top), togo = AwayFrom(to, now);
+            const auto frames = static_cast<float>(now.frame - last.frame);
+            furthest = std::max(furthest, step / frames);
+            narrowest = std::min(narrowest, now.W());
+            back = std::max(back, togo - left);
+            left = togo, last = now, steps += step > 0.5f;
+            if (togo < 0.6f) break;
         }
+        const bool well = steps >= 6 && furthest < 0.45f * way && narrowest > rest - 2.0f && back < 1.5f;
+        if (!well) std::printf("    position %d by %d, %d: %d steps, %.1f of %.1f px at once, %.1f back, %.0f wide of %.0f\n", static_cast<int>(kPosition), to.x, to.y, steps,
+                               furthest, way, back, narrowest, rest);
+        CHECK(well && RestsAt(to, rest));
+        at = to;
     }
 }
 // Changed back on the way, it grows again where it is, and changed twice it goes to the last one.
@@ -1116,22 +1118,34 @@ void PositionsChangeWhateverItShows() {
     CHECK(astray < 8.0f && RestsAt(to));
 }
 // The Snipping Tool's bar is at the top, in the middle, while it records. There the island glides to below it, and back when it is gone.
-void ItMakesWayForTheRecordingBar() {
+// Both tests of it start from this: the island at home, and the bar's window somewhere in front.
+struct RecordingBar {
     Spot3 home{2, Position::TopCenter};
-    OnThreeScreens(home);
-    const float rest = LookAtPill().W();
-    const RECT work = g_pretendScreens[1].work;
-    const LONG middle = (work.left + work.right) / 2;
-    const RECT there{middle - 166, work.top, middle + 167, work.top + 89};
-    const AnotherAppsWindow bar(there);
-    CHECK(bar.window && Within(4.0, [&] { return !InFrontOfTheIsland(bar.window); }) && RestsAt(home));   // any other window it only comes in front of
-    ClipUi::g_pretendTool = bar.window;
-    const auto put = [&](LONG x, LONG y, LONG height = 89) { SetWindowPos(bar.window, HWND_TOPMOST, x, y, 333, height, SWP_NOACTIVATE); };
-    const auto styled = [&](LONG more) { SetWindowLongW(bar.window, GWL_EXSTYLE, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | more); };
+    float rest = 0.0f;   // the pill's width
+    RECT work{}, there{};
     Spot3 below = home;
-    below.y = 89 + 4 - 8 - static_cast<int>(kRenderPadY);
+    std::optional<AnotherAppsWindow> bar;
+
+    RecordingBar() {
+        OnThreeScreens(home);
+        rest = LookAtPill().W();
+        work = g_pretendScreens[1].work;
+        const LONG middle = (work.left + work.right) / 2;
+        there = {middle - 166, work.top, middle + 167, work.top + 89};
+        below.y = 89 + 4 - 8 - static_cast<int>(kRenderPadY);
+        bar.emplace(there);
+        CHECK(bar->window && Within(4.0, [&] { return !InFrontOfTheIsland(bar->window); }) && RestsAt(home));   // any other window it only comes in front of
+        ClipUi::g_pretendTool = bar->window;
+    }
+    ~RecordingBar() {
+        TerminateProcess(bar->process.hProcess, 0);
+        CHECK(RestsAt({2, Position::TopCenter}));
+        ClipUi::g_pretendTool = nullptr;
+    }
+    void Put(LONG x, LONG y, LONG height = 89) const { SetWindowPos(bar->window, HWND_TOPMOST, x, y, 333, height, SWP_NOACTIVATE); }
+    void Style(LONG more) const { SetWindowLongW(bar->window, GWL_EXSTYLE, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | more); }
     // It is never hidden, and never jumps, on its way there and back.
-    const auto glides = [&](const Spot3& to) {
+    bool Glides(const Spot3& to) const {
         PillSeen last = LookAtPill();
         const float way = AwayFrom(to, last);
         float most = 0.0f, narrowest = rest;
@@ -1146,43 +1160,55 @@ void ItMakesWayForTheRecordingBar() {
         const bool well = way > 20.0f && most < 0.45f * way && narrowest > rest - 2.0f;
         if (!well) std::printf("    %.1f px at once, of %.1f; %.0f wide\n", most, way, narrowest);
         return well && RestsAt(to, rest);
-    };
-    put(there.left, there.top);
-    CHECK(glides(below) && InFrontOfTheIsland(bar.window));
+    }
+};
+void ItMakesWayForTheRecordingBar() {
+    const RecordingBar beside;
+    const auto& [home, rest, work, there, below, bar] = beside;
+    beside.Put(there.left, there.top);
+    CHECK(beside.Glides(below) && InFrontOfTheIsland(beside.bar->window));
     Sleep(2500);
-    CHECK(RestsAt(below) && InFrontOfTheIsland(bar.window));   // it looks again, and stays
+    CHECK(RestsAt(below) && InFrontOfTheIsland(beside.bar->window));   // it looks again, and stays
     Pin(true);
     CHECK(Within(3.0, [] { return LookAtPill().H() > 150.0f; }) && RestsAt(below));
     Pin(false);
     CHECK(Within(3.0, [] { return LookAtPill().H() < 90.0f; }) && RestsAt(below));
     // Dragged away, it goes back at once.
     const double from = NowSeconds();
-    put(work.left - 400, work.bottom - 200);
+    beside.Put(work.left - 400, work.bottom - 200);
     CHECK(Within(0.8, [&] { return AwayFrom(home, LookAtPill()) < 2.0f; }) && NowSeconds() - from < 0.8);
-    put(there.left, there.top);
-    CHECK(glides(below));
-    ShowWindow(bar.window, SW_HIDE);   // the recording is over
-    CHECK(glides(home));
-    ShowWindow(bar.window, SW_SHOWNOACTIVATE);
-    CHECK(glides(below));
+    beside.Put(there.left, there.top);
+    CHECK(beside.Glides(below));
+    ShowWindow(beside.bar->window, SW_HIDE);   // the recording is over
+    CHECK(beside.Glides(home));
+    ShowWindow(beside.bar->window, SW_SHOWNOACTIVATE);
+    CHECK(beside.Glides(below));
+}
+// And only there.
+void ElsewhereItStaysBehindTheRecordingBar() {
+    const RecordingBar beside;
+    const auto& [homeThere, rest, work, there, below, bar] = beside;
+    Spot3 home = homeThere;
+    beside.Put(there.left, there.top);
+    CHECK(beside.Glides(below));
     // In any other place, it stays where it is, and behind the bar.
     for (const Position position : kPositions) {
         if (position == Position::TopCenter) continue;
         const Spot3 to{2, position};
         CHECK(ShrinksAndGrows(position == Position::TopLeft ? below : home, to));
         const D2D1_RECT_F pill = LookAtPill().at;
-        put(static_cast<LONG>((pill.left + pill.right) * 0.5f) - 166, static_cast<LONG>(pill.top) - 20);
+        beside.Put(static_cast<LONG>((pill.left + pill.right) * 0.5f) - 166, static_cast<LONG>(pill.top) - 20);
         Sleep(2300);
-        CHECK(RestsAt(to) && InFrontOfTheIsland(bar.window));
+        CHECK(RestsAt(to) && InFrontOfTheIsland(beside.bar->window));
         // Another window makes it rise: still behind the bar.
         static RECT s_pill;
         s_pill = {static_cast<LONG>(pill.left), static_cast<LONG>(pill.top), static_cast<LONG>(pill.right), static_cast<LONG>(pill.bottom)};
         OnWindow([] { RaiseIsland(g_hwnd, s_pill); });
-        CHECK(InFrontOfTheIsland(bar.window) && (GetWindowLongW(g_hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST));
+        CHECK(InFrontOfTheIsland(beside.bar->window) && (GetWindowLongW(g_hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST));
         home = to;
     }
     // Back in the middle while the bar is there, it grows right below it. An offset counts too: below the bar there is nothing to make way for.
-    put(there.left, there.top);
+    beside.Put(there.left, there.top);
     const Spot3 center{2, Position::TopCenter};
     CHECK(ShrinksAndGrows(home, below, center));
     CHECK(RestsAt(below));
@@ -1193,17 +1219,14 @@ void ItMakesWayForTheRecordingBar() {
     PutAt(center);
     CHECK(RestsAt(below));
     // What covers the screen, and the frame that lets clicks through, are not the bar.
-    put(there.left, there.top, GetSystemMetrics(SM_CYSCREEN) / 2);
+    beside.Put(there.left, there.top, GetSystemMetrics(SM_CYSCREEN) / 2);
     CHECK(RestsAt(center));
-    put(there.left, there.top);
+    beside.Put(there.left, there.top);
     CHECK(RestsAt(below));
-    styled(WS_EX_TRANSPARENT);
+    beside.Style(WS_EX_TRANSPARENT);
     CHECK(RestsAt(center));
-    styled(0);
+    beside.Style(0);
     CHECK(RestsAt(below));
-    TerminateProcess(bar.process.hProcess, 0);
-    CHECK(RestsAt(center));
-    ClipUi::g_pretendTool = nullptr;
 }
 // Hidden for a full-screen app, it comes back on a screen where there is none.
 void ItComesBackOnAFreeScreen() {
@@ -1771,7 +1794,9 @@ int main() {
                                     ALongTitleScrollsGently, ALongLyricLineSlidesGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
                                     AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
                                     WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,
-                                    [] { EveryPositionOnScreen(1); }, [] { EveryPositionOnScreen(2); }, [] { EveryPositionOnScreen(3); }, PositionsAcrossScreens, AnOffsetGlides, APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, PositionsChangeWhateverItShows,
+                                    TheFirstPositionsOnScreen<1>, TheLastPositionOnScreen<1>, TheFirstPositionsOnScreen<2>, TheLastPositionOnScreen<2>, TheFirstPositionsOnScreen<3>, TheLastPositionOnScreen<3>, PositionsAcrossScreens,
+                                    AnOffsetGlides<Position::TopCenter>, AnOffsetGlides<Position::TopLeft>, AnOffsetGlides<Position::TopRight>, AnOffsetGlides<Position::BottomCenter>, AnOffsetGlides<Position::BottomLeft>, AnOffsetGlides<Position::BottomRight>,
+                                    APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, ElsewhereItStaysBehindTheRecordingBar, PositionsChangeWhateverItShows,
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway};
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
