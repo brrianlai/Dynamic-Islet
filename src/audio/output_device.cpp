@@ -63,7 +63,7 @@ void WatchOutputVolume(IMMDevice* device) {
 
 void SetOutputMute(bool muted) {
     g_audioWork.Post([muted] {
-        if (ComPtr<IAudioEndpointVolume> volume = VolumeOf(eRender)) volume->SetMute(muted, nullptr);
+        if (g_outputVolume) g_outputVolume->SetMute(muted, nullptr);
     });
 }
 
@@ -77,7 +77,7 @@ void SetOutputVolume(float level) {
         g_outputLevelPosted = false;
         const float want = g_outputLevelWanted.exchange(-1.0f);
         if (want < 0.0f) return;
-        if (ComPtr<IAudioEndpointVolume> volume = VolumeOf(eRender)) volume->SetMasterVolumeLevelScalar(want, nullptr);
+        if (g_outputVolume) g_outputVolume->SetMasterVolumeLevelScalar(want, nullptr);
     });
 }
 

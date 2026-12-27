@@ -1,7 +1,6 @@
 #include <windows.h>
 #include <winioctl.h>
 #include <unknwn.h>
-#include <dwmapi.h>
 #include <shellapi.h>
 #include <ole2.h>
 #include <shlobj.h>
@@ -22,7 +21,6 @@
 #include <objbase.h>
 #include <wrl/client.h>
 #include <winhttp.h>
-#include <appmodel.h>
 #include <propsys.h>
 #include <pdh.h>
 #include <pdhmsg.h>

@@ -110,14 +110,13 @@ class PointerInput {
     };
 
     static Drag DragOf(const HitRegion& hit) {
-        switch (hit.kind) {
-            case HitKind::Volume: return hit.index == 0 ? Drag::Volume : Drag::No;   // the other one is the room beside it
-            case HitKind::Scrubber: return Drag::Scrubber;
-            case HitKind::Tool: return hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
-            case HitKind::Toggle:
-                return hit.index == Devices::ToggleHit::kVolume ? Drag::Volume : hit.index == Devices::ToggleHit::kBrightness ? Drag::Brightness : Drag::No;
-            default: return Drag::No;
+        switch (SliderOf(hit.kind, hit.index)) {
+            case Slider::Volume: return Drag::Volume;
+            case Slider::Brightness: return Drag::Brightness;
+            case Slider::None: break;
         }
+        if (hit.kind == HitKind::Scrubber) return Drag::Scrubber;
+        return hit.kind == HitKind::Tool && hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
     }
     static bool Same(const HitRegion& a, const HitRegion& b) { return a.kind == b.kind && a.index == b.index; }
 
@@ -268,7 +267,7 @@ void OpenMenuAt(HWND hwnd, int x, int y, const Settings& settings) {
     const HitRegion hit = HitAt(x, y);
     POINT at = {x, y};
     ClientToScreen(hwnd, &at);
-    if ((hit.kind == HitKind::Transport && hit.index == kSpeaker) || hit.kind == HitKind::Volume) {
+    if (IsSpeaker(hit.kind, hit.index) || hit.kind == HitKind::Volume) {
         g_store.pointer.volumeHoldUntil = kForever;
         ShowAudioOutputPopup(at, [] { g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec; });
     } else {

@@ -127,20 +127,18 @@ def pick(text, testing):
     return re.sub(r"^ *// @(end )?testing\n", "", text, flags=re.M)
 
 
-def stitch(markers=True, sources=None, testing=False):
-    return header() + joined(sources or manifest(), markers, testing)
+def stitch(testing=False):
+    return header() + joined(manifest(), testing)
 
 
-def joined(sources, markers=True, testing=False):
+def joined(sources, testing=False):
     """The sources one after the other, without the mod's header."""
     parts = []
     for rel in sources:
         text = pick(read(rel), testing)
         if not text.strip():
             continue
-        if markers:
-            parts.append(f"// @source {rel}\n")
-        parts.append(text)
+        parts.append(f"// @source {rel}\n{text}")
     return "".join(parts)
 
 
@@ -261,7 +259,7 @@ TESTS = {
     "tests/motion_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/shots_test.cpp": 8, "tests/motion_test.cpp": 17, "tests/loop_test.cpp": 64, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+PARTS = {"tests/shots_test.cpp": 8, "tests/motion_test.cpp": 17, "tests/loop_test.cpp": 65, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
 # Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
 STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.cpp")
 # Those that look at what is drawn, which has the time on it: tests/fixed_clock.cpp stops the clock under the sources.
@@ -310,10 +308,11 @@ def stage_for(test):
 def test_text(test):
     """The test, with CHECK in front of it unless it has one of its own."""
     text = read(test)
+    files = ["tests/scene.cpp"] if test in SCENE else []
     if "CHECK(" in text and "#define CHECK" not in text:
-        text = read("tests/check.cpp") + text
-    scene = f"// @source tests/scene.cpp\n{read('tests/scene.cpp')}" if test in SCENE else ""
-    return f"{scene}// @source {test}\n{text}"
+        files.append("tests/check.cpp")
+    # With #line, a failed check and the compiler name the line in the test's own file.
+    return "".join(f'#line 1 "{file}"\n{read(file)}' for file in [*files, test])
 
 
 def sources_for(test, last, stage=None):

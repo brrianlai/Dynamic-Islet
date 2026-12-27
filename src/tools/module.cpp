@@ -47,6 +47,7 @@ const struct ControlTab : TabProvider {
         c.renderer.tools_.DrawControlCenter(c.state, rect, c.settings, c.now);
     }
     bool HidesDots() const override { return g_ui.page != ToolPage::kGrid; }
+    void GoBack() const override { Tools::GoBack(); }
 } g_controlTab;
 
 }

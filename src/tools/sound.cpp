@@ -3,6 +3,9 @@
 // Windows' PlaySound has no volume, so below 100% the sound file is read, made quieter, and played from memory.
 namespace Tools {
 
+// A sound file can be large, and a stop must not overtake the sound it is for. Nothing else holds up an alarm here.
+WorkQueue g_soundWork;
+
 // In place. False if it isn't plain PCM or float audio, or is cut short.
 bool ScaleWav(std::vector<uint8_t>& wav, float gain) {
     auto u16 = [&](size_t at) { return static_cast<uint32_t>(wav[at] | (wav[at + 1] << 8)); };
@@ -74,7 +77,7 @@ std::wstring WindowsSound(const std::wstring& name) {
 
 // The sound chosen in the settings: one of Windows', or the one Windows itself has set for alarms or reminders
 // (Settings > System > Sound > More sound settings > Sounds), or else its default notification sound. Silent when
-// turned off, or during Do Not Disturb when asked to be.
+// turned off, or during Do Not Disturb when asked to be. On g_soundWork only.
 void PlayToolSound(const Settings& settings, bool timer) {
     if (!settings.toolSound || settings.toolVolume <= 0) return;
     if (settings.notificationRespectDnD && g_isDnDActive.load()) return;

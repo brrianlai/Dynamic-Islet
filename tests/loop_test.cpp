@@ -55,6 +55,17 @@ void AStillIslandDrawsNothing() {
     Pin(false);
     CHECK(Settles());
 }
+// What is read there asks for no frame unless it is news. The tab looks again all the same, and does nothing in between.
+void TheTogglesLookAgain() {
+    OnWindow([] { GoToTab(Tab::Toggles); });
+    Pin(true);
+    Sleep(4000);   // the page dots go
+    CHECK(Settles());
+    CHECK(Frames(7.0) >= 2);   // the minute may change, which is one
+    CHECK(g_last <= 6);
+    Pin(false);
+    CHECK(Settles());
+}
 void APausedPlayerDrawsNothing() {
     Pin(true);
     Media::Polled poll;
@@ -1798,7 +1809,7 @@ int main() {
                                     AnOffsetGlides<Position::TopCenter>, AnOffsetGlides<Position::TopLeft>, AnOffsetGlides<Position::TopRight>, AnOffsetGlides<Position::BottomCenter>, AnOffsetGlides<Position::BottomLeft>, AnOffsetGlides<Position::BottomRight>,
                                     APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, ElsewhereItStaysBehindTheRecordingBar, PositionsChangeWhateverItShows,
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
-                                    [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway};
+                                    [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain};
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();
     }

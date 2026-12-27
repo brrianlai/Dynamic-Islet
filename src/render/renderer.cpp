@@ -206,7 +206,7 @@ class Renderer : public RenderCore {
     // While the key is held, it jumps. `resting`, `scale`: the pill, as DrawPill gets them.
     void DrawKeyLight(const Settings& settings, const Box& resting, float scale) {
         std::optional<Outline> at = frameKeys_;
-        const bool form = IslandKeys::active && Tools::OnToolForm() && CurrentTab(settings) == Tab::Control;   // a form sets it itself
+        const bool form = IslandKeys::active && Tools::FormInSight(settings);   // a form sets it itself
         if (!form) {
             const HitRegion* region = RegionOf(frameHits_, g_store.keys.browsing ? g_store.keys.on.Value() : Spot{});
             at = region ? std::optional(Outline{region->outline, region->radius, region->page}) : std::nullopt;

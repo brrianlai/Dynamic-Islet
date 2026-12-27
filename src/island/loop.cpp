@@ -111,7 +111,8 @@ class IslandLoop {
 
     // The input thread listens for the media keys only while there is a player.
     void NotePlayer() {
-        if (std::exchange(hasPlayer_, state_->media->available) != state_->media->available) NotifyInputThreadSettingChanged();
+        const bool has = Media::HasPlayer(*state_, *settings_);
+        if (std::exchange(hasPlayer_, has) != has) NotifyInputThreadSettingChanged();
     }
 
     // What rests behind a full-screen app starts again when that is over.
@@ -548,7 +549,7 @@ class IslandLoop {
     // The keyboard goes back as soon as the island isn't open on the form any more. An alert only covers the form:
     // given back meanwhile, the next letters would end up in another app.
     void StepKeyboard() {
-        if (IslandKeys::active && !g_store.keys.browsing && !(Tools::OnToolForm() && CurrentTab(*settings_) == Tab::Control)) IslandKeys::Release();
+        if (IslandKeys::active && !g_store.keys.browsing && !Tools::FormInSight(*settings_)) IslandKeys::Release();
     }
 
     // Everything the pointer sets off follows the decided hover, so it all starts together. Sets clickExpanded and what

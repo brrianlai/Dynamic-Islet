@@ -172,6 +172,7 @@ src/menus/test_menu.cpp
 src/input/input_thread.cpp
 src/menus/menu_window.cpp
 src/window/hide_show.cpp
+src/input/sliders.cpp
 src/input/pointer.cpp
 src/input/wheel.cpp
 src/input/browse.cpp

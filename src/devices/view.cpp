@@ -9,8 +9,11 @@ class View {
     void Draw(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
         if (rect.right - rect.left <= 1.0f || rect.bottom - rect.top <= 1.0f) return;
         const double again = LookAgainAt(state);
-        if (now - g_toggles.refreshedAt.load() > 2.0 || (again > 0.0 && now >= again)) RefreshQuickToggles();
-        else if (again > 0.0) DrawAgainAt(again);
+        if (now >= g_toggles.askedAt + kRefreshSec || (again > 0.0 && now >= again)) RefreshQuickToggles();
+        // What was read asks for a frame only if it is news, and the next look comes with a frame.
+        const double next = g_toggles.askedAt + kRefreshSec;
+        DrawAgainAt(next > now ? next : now + kRefreshSec);   // still at the last one
+        if (again > now) DrawAgainAt(again);
         if (!seen_.Here(1.0)) Brightness::Refresh();
 
         const RenderCore::CardSpace card(core_.target_.Get(), rect);

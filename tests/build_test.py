@@ -55,6 +55,14 @@ class Stages(unittest.TestCase):
                 self.assertEqual(ahead + build.sources_for(test, last, stage).removeprefix("namespace {\n"), build.sources_for(test, last), test)
 
 
+class Lines(unittest.TestCase):
+    def test_every_line_of_a_test_keeps_its_number(self):
+        for test in build.TESTS:
+            for part in build.test_text(test).split('#line 1 "')[1:]:
+                file, text = part.split('"\n', 1)
+                self.assertEqual(text, build.read(file), test)
+
+
 class Arguments(unittest.TestCase):
     def test_what_does_not_go_together_writes_nothing(self):
         for line in ("--quick", "--x86", "--fuzz 0", "--test --shots", "--verify --check", "--install --verify", "--install --testing --check", "--test menu --quick"):

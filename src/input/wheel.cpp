@@ -52,9 +52,10 @@ void NoteTabWheel(int x, int y) {
 
 // Over the player's speaker or slider or the one among the toggles, and the brightness above that.
 bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
-    const bool bright = hit.kind == HitKind::Toggle && hit.index == Devices::ToggleHit::kBrightness;
-    const bool volume = hit.kind == HitKind::Volume || (hit.kind == HitKind::Transport && hit.index == kSpeaker) ||
-                        (hit.kind == HitKind::Toggle && (hit.index == Devices::ToggleHit::kVolume || hit.index == Devices::ToggleHit::kMute));
+    const Slider slider = SliderOf(hit.kind, hit.index);
+    const bool bright = slider == Slider::Brightness;
+    const bool volume = slider == Slider::Volume || hit.kind == HitKind::Volume || IsSpeaker(hit.kind, hit.index) ||
+                        (hit.kind == HitKind::Toggle && hit.index == Devices::ToggleHit::kMute);
     if ((!bright && !volume) || WheelIsForTheTabs(x, y)) return false;
     const auto state = CurrentState();
     if (bright) {
@@ -95,7 +96,7 @@ void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings)
     const int step = steps.Take(delta, at);
     if (step == 0) return;
     if (g_onIsland.Covered()) return;
-    const bool form = Tools::OnToolForm() && CurrentTab(settings) == Tab::Control;   // Tab through the buttons has the keyboard too
+    const bool form = Tools::FormInSight(settings);   // Tab through the buttons has the keyboard too
     const bool number = form && Tools::g_form.Number(tool);
     if (tool >= 0 && CurrentTab(settings) == Tab::Control && Tools::g_ui.page == Tools::ToolPage::kDatePicker) {
         Tools::MovePickerMonth(-step);

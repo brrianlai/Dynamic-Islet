@@ -9,7 +9,7 @@ inline double Deg(double r) { return r * 180.0 / kPi; }
 struct Sun {
     double elevation = 0.0;   // degrees above the horizon (no refraction correction)
     bool morning = true;      // before solar noon
-    double sunriseUtcMin = -1, sunsetUtcMin = -1, noonUtcMin = -1;  // minutes after 00:00 UTC that day; -1: none
+    double sunriseUtcMin = -1, noonUtcMin = -1;  // minutes after 00:00 UTC that day; -1: none
 };
 
 // NOAA's simplified equations. `unixUtc`: seconds since 1970, UTC.
@@ -47,7 +47,6 @@ inline Sun SolarPosition(double lat, double lon, double unixUtc) {
     if (cosHa >= -1 && cosHa <= 1) {
         const double haRise = Deg(std::acos(cosHa));
         s.sunriseUtcMin = s.noonUtcMin - 4.0 * haRise;
-        s.sunsetUtcMin = s.noonUtcMin + 4.0 * haRise;
     }
     return s;
 }

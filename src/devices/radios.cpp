@@ -5,8 +5,9 @@
 // seconds while it's open.
 namespace Devices {
 
+constexpr double kRefreshSec = 2.0;
 struct QuickToggles {
-    std::atomic<double> refreshedAt{-100.0};
+    double askedAt = -100.0;    // the window thread only
     std::atomic<bool> refreshing{false};
     double btReadAt = -100.0;   // the queue only
 } g_toggles;
@@ -52,7 +53,7 @@ Task<> ReadAll() {
         static bool logged = false;   // it is read every few seconds
         if (!std::exchange(logged, true)) Wh_Log(L"The radios can't be read; Wi-Fi and Bluetooth show as not there.");
     }
-    if (ComPtr<IAudioEndpointVolume> v = VolumeOf(eCapture)) {
+    if (ComPtr<IAudioEndpointVolume> v = MicrophoneVolume()) {
         BOOL m = FALSE;
         if (SUCCEEDED(v->GetMute(&m))) read.micMuted = m ? 1 : 0;
     }
@@ -91,7 +92,6 @@ Task<> ReadAll() {
     read.outputs = ListAudioDevices(eRender);
     read.inputs = ListAudioDevices(eCapture);
     PostEvent(std::move(read));
-    g_toggles.refreshedAt = NowSeconds();
 }
 
 Task<> SetRadio(RadioKind kind, bool on) {
@@ -116,6 +116,7 @@ Task<> SetRadio(RadioKind kind, bool on) {
 
 void RefreshQuickToggles() {
     if (g_toggles.refreshing.exchange(true)) return;
+    g_toggles.askedAt = NowSeconds();
     g_toggleWork.Post([]() -> Task<> {
         const auto done = wil::scope_exit([] { g_toggles.refreshing = false; });
         co_await QuickTogglesImpl::ReadAll();
@@ -132,7 +133,7 @@ void SwitchRadio(bool bluetooth, bool on) {
 }
 void SwitchMicMute(bool muted) {
     g_toggleWork.Post([muted]() -> Task<> {
-        const ComPtr<IAudioEndpointVolume> v = VolumeOf(eCapture);
+        const ComPtr<IAudioEndpointVolume> v = MicrophoneVolume();
         if (!v || FAILED(v->SetMute(muted ? TRUE : FALSE, nullptr))) PostEvent(ToggleRefused{Toggle::Microphone});
         co_await QuickTogglesImpl::ReadAll();
     });

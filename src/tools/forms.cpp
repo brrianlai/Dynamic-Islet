@@ -184,6 +184,8 @@ std::optional<ToolForm> g_draft;   // a new reminder that something else came in
 
 // On a page that is typed in, or the date picker one of them opened.
 bool OnToolForm() { return ToolPage::Depth(g_ui.page) >= 2; }
+// And its tab is the one that shows.
+bool FormInSight(const Settings& settings) { return OnToolForm() && CurrentTab(settings) == Tab::Control; }
 
 void FocusField(int id) {
     if (g_form.focus != id) g_form.Tidy();
@@ -403,7 +405,6 @@ void SwapHalf() {
 
 void RunToolHit(int id, const Settings& settings);
 
-void FormChar(wchar_t c);
 // A whole time at once: "3:30 PM", "17:05". For the timer, "4:05" is minutes and seconds. Anything else changes nothing.
 void PasteTime(const std::wstring& pasted) {
     std::vector<int> numbers;

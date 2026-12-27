@@ -55,7 +55,7 @@ bool KeyPressed(UINT msg, WPARAM key, bool again, const Settings& settings) {
     if (g_onIsland.Covered() && msg != WM_CHAR && key != VK_BACK) return true;
     if (msg != WM_CHAR) g_store.keys.held = again;
     const bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0, shift = GetKeyState(VK_SHIFT) < 0;   // Ctrl with Alt is AltGr, which types characters
-    if (g_store.keys.browsing && !(Tools::OnToolForm() && CurrentTab(settings) == Tab::Control)) {
+    if (g_store.keys.browsing && !Tools::FormInSight(settings)) {
         if (msg != WM_CHAR) BrowseKey(key, ctrl, shift, again, settings);
         return true;
     }

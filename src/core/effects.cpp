@@ -11,8 +11,10 @@ void RunEffect(const Effect& effect) {
         void operator()(const Media::SetShuffle& e) const { Media::SwitchShuffle(e.on); }
         void operator()(const Media::SetRepeat& e) const { Media::SwitchRepeat(e.mode); }
         void operator()(const Media::SeekTo& e) const { Media::MovePlayer(e.position); }
-        void operator()(const Tools::Ring& e) const { Tools::PlayToolSound(*CurrentSettings(), e.timer); }
-        void operator()(const Tools::Hush&) const { Tools::StopToolSound(); }
+        void operator()(const Tools::Ring& e) const {
+            Tools::g_soundWork.Post([settings = CurrentSettings(), timer = e.timer] { Tools::PlayToolSound(*settings, timer); });
+        }
+        void operator()(const Tools::Hush&) const { Tools::g_soundWork.Post(Tools::StopToolSound); }
         void operator()(const Tools::SaveReminders& e) const { Wh_SetStringValue(L"Reminders", Tools::TextOf(e.list).c_str()); }
     } run;
     std::visit(run, effect);

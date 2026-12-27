@@ -664,7 +664,6 @@ To block both connections, turn on **Block network access** under **Privacy**.
 #include <windows.h>
 #include <winioctl.h>
 #include <unknwn.h>
-#include <dwmapi.h>
 #include <shellapi.h>
 #include <ole2.h>
 #include <shlobj.h>
@@ -685,7 +684,6 @@ To block both connections, turn on **Block network access** under **Privacy**.
 #include <objbase.h>
 #include <wrl/client.h>
 #include <winhttp.h>
-#include <appmodel.h>
 #include <propsys.h>
 #include <pdh.h>
 #include <pdhmsg.h>
@@ -1075,7 +1073,7 @@ inline double Deg(double r) { return r * 180.0 / kPi; }
 struct Sun {
 	double elevation = 0.0;   // degrees above the horizon (no refraction correction)
 	bool morning = true;      // before solar noon
-	double sunriseUtcMin = -1, sunsetUtcMin = -1, noonUtcMin = -1;  // minutes after 00:00 UTC that day; -1: none
+	double sunriseUtcMin = -1, noonUtcMin = -1;  // minutes after 00:00 UTC that day; -1: none
 };
 
 // NOAA's simplified equations. `unixUtc`: seconds since 1970, UTC.
@@ -1113,7 +1111,6 @@ inline Sun SolarPosition(double lat, double lon, double unixUtc) {
 	if (cosHa >= -1 && cosHa <= 1) {
 		const double haRise = Deg(std::acos(cosHa));
 		s.sunriseUtcMin = s.noonUtcMin - 4.0 * haRise;
-		s.sunsetUtcMin = s.noonUtcMin + 4.0 * haRise;
 	}
 	return s;
 }
@@ -4497,11 +4494,11 @@ ComPtr<T> Activate(IMMDevice* device, const IID& id) {
 	if (!device || FAILED(device->Activate(id, CLSCTX_ALL, nullptr, reinterpret_cast<void**>(made.GetAddressOf())))) return nullptr;
 	return made;
 }
-// The output (eRender) or the microphone (eCapture) in use.
-ComPtr<IAudioEndpointVolume> VolumeOf(EDataFlow flow) {
+// Of the one in use.
+ComPtr<IAudioEndpointVolume> MicrophoneVolume() {
 	const auto devices = DeviceEnumerator();
 	ComPtr<IMMDevice> device;
-	if (!devices || FAILED(devices->GetDefaultAudioEndpoint(flow, eConsole, &device))) return nullptr;
+	if (!devices || FAILED(devices->GetDefaultAudioEndpoint(eCapture, eConsole, &device))) return nullptr;
 	return Activate<IAudioEndpointVolume>(device.Get(), __uuidof(IAudioEndpointVolume));
 }
 
@@ -6146,6 +6143,7 @@ class TabProvider {
 	virtual MenuItems Menu(const Settings&) const { return {}; }
 	virtual bool HidesDots() const { return false; }   // it is on a page of its own with a way back: the wheel stays there too
 	virtual bool CanGoBack() const { return HidesDots(); }   // on one that Esc and the mouse's back button leave
+	virtual void GoBack() const {}
 };
 std::array<const TabProvider*, kTabCount>& TabProviders() {
 	static std::array<const TabProvider*, kTabCount> all{};
@@ -6722,8 +6720,6 @@ std::wstring FormatIslandTime(const SYSTEMTIME& local, bool followSystem, bool u
 	}
 	return std::wstring(Trimmed(t));
 }
-std::wstring CollapsedTime(const SYSTEMTIME& local, const struct Settings& s);
-std::wstring ExpandedTime(const SYSTEMTIME& local, const struct Settings& s);
 
 // By the rules of the language: a Turkish i keeps its dot.
 std::wstring Capitals(const std::wstring& text) {
@@ -10879,7 +10875,7 @@ void WatchOutputVolume(IMMDevice* device) {
 
 void SetOutputMute(bool muted) {
 	g_audioWork.Post([muted] {
-		if (ComPtr<IAudioEndpointVolume> volume = VolumeOf(eRender)) volume->SetMute(muted, nullptr);
+		if (g_outputVolume) g_outputVolume->SetMute(muted, nullptr);
 	});
 }
 
@@ -10893,7 +10889,7 @@ void SetOutputVolume(float level) {
 		g_outputLevelPosted = false;
 		const float want = g_outputLevelWanted.exchange(-1.0f);
 		if (want < 0.0f) return;
-		if (ComPtr<IAudioEndpointVolume> volume = VolumeOf(eRender)) volume->SetMasterVolumeLevelScalar(want, nullptr);
+		if (g_outputVolume) g_outputVolume->SetMasterVolumeLevelScalar(want, nullptr);
 	});
 }
 
@@ -11056,8 +11052,9 @@ void OpenRelevantApp() {
 // seconds while it's open.
 namespace Devices {
 
+constexpr double kRefreshSec = 2.0;
 struct QuickToggles {
-	std::atomic<double> refreshedAt{-100.0};
+	double askedAt = -100.0;    // the window thread only
 	std::atomic<bool> refreshing{false};
 	double btReadAt = -100.0;   // the queue only
 } g_toggles;
@@ -11103,7 +11100,7 @@ Task<> ReadAll() {
 		static bool logged = false;   // it is read every few seconds
 		if (!std::exchange(logged, true)) Wh_Log(L"The radios can't be read; Wi-Fi and Bluetooth show as not there.");
 	}
-	if (ComPtr<IAudioEndpointVolume> v = VolumeOf(eCapture)) {
+	if (ComPtr<IAudioEndpointVolume> v = MicrophoneVolume()) {
 		BOOL m = FALSE;
 		if (SUCCEEDED(v->GetMute(&m))) read.micMuted = m ? 1 : 0;
 	}
@@ -11142,7 +11139,6 @@ Task<> ReadAll() {
 	read.outputs = ListAudioDevices(eRender);
 	read.inputs = ListAudioDevices(eCapture);
 	PostEvent(std::move(read));
-	g_toggles.refreshedAt = NowSeconds();
 }
 
 Task<> SetRadio(RadioKind kind, bool on) {
@@ -11167,6 +11163,7 @@ Task<> SetRadio(RadioKind kind, bool on) {
 
 void RefreshQuickToggles() {
 	if (g_toggles.refreshing.exchange(true)) return;
+	g_toggles.askedAt = NowSeconds();
 	g_toggleWork.Post([]() -> Task<> {
 		const auto done = wil::scope_exit([] { g_toggles.refreshing = false; });
 		co_await QuickTogglesImpl::ReadAll();
@@ -11183,7 +11180,7 @@ void SwitchRadio(bool bluetooth, bool on) {
 }
 void SwitchMicMute(bool muted) {
 	g_toggleWork.Post([muted]() -> Task<> {
-		const ComPtr<IAudioEndpointVolume> v = VolumeOf(eCapture);
+		const ComPtr<IAudioEndpointVolume> v = MicrophoneVolume();
 		if (!v || FAILED(v->SetMute(muted ? TRUE : FALSE, nullptr))) PostEvent(ToggleRefused{Toggle::Microphone});
 		co_await QuickTogglesImpl::ReadAll();
 	});
@@ -18495,6 +18492,9 @@ class View {
 // Windows' PlaySound has no volume, so below 100% the sound file is read, made quieter, and played from memory.
 namespace Tools {
 
+// A sound file can be large, and a stop must not overtake the sound it is for. Nothing else holds up an alarm here.
+WorkQueue g_soundWork;
+
 // In place. False if it isn't plain PCM or float audio, or is cut short.
 bool ScaleWav(std::vector<uint8_t>& wav, float gain) {
 	auto u16 = [&](size_t at) { return static_cast<uint32_t>(wav[at] | (wav[at + 1] << 8)); };
@@ -18566,7 +18566,7 @@ std::wstring WindowsSound(const std::wstring& name) {
 
 // The sound chosen in the settings: one of Windows', or the one Windows itself has set for alarms or reminders
 // (Settings > System > Sound > More sound settings > Sounds), or else its default notification sound. Silent when
-// turned off, or during Do Not Disturb when asked to be.
+// turned off, or during Do Not Disturb when asked to be. On g_soundWork only.
 void PlayToolSound(const Settings& settings, bool timer) {
 	if (!settings.toolSound || settings.toolVolume <= 0) return;
 	if (settings.notificationRespectDnD && g_isDnDActive.load()) return;
@@ -18969,8 +18969,10 @@ void RunEffect(const Effect& effect) {
 		void operator()(const Media::SetShuffle& e) const { Media::SwitchShuffle(e.on); }
 		void operator()(const Media::SetRepeat& e) const { Media::SwitchRepeat(e.mode); }
 		void operator()(const Media::SeekTo& e) const { Media::MovePlayer(e.position); }
-		void operator()(const Tools::Ring& e) const { Tools::PlayToolSound(*CurrentSettings(), e.timer); }
-		void operator()(const Tools::Hush&) const { Tools::StopToolSound(); }
+		void operator()(const Tools::Ring& e) const {
+			Tools::g_soundWork.Post([settings = CurrentSettings(), timer = e.timer] { Tools::PlayToolSound(*settings, timer); });
+		}
+		void operator()(const Tools::Hush&) const { Tools::g_soundWork.Post(Tools::StopToolSound); }
 		void operator()(const Tools::SaveReminders& e) const { Wh_SetStringValue(L"Reminders", Tools::TextOf(e.list).c_str()); }
 	} run;
 	std::visit(run, effect);
@@ -19474,6 +19476,8 @@ std::optional<ToolForm> g_draft;   // a new reminder that something else came in
 
 // On a page that is typed in, or the date picker one of them opened.
 bool OnToolForm() { return ToolPage::Depth(g_ui.page) >= 2; }
+// And its tab is the one that shows.
+bool FormInSight(const Settings& settings) { return OnToolForm() && CurrentTab(settings) == Tab::Control; }
 
 void FocusField(int id) {
 	if (g_form.focus != id) g_form.Tidy();
@@ -19693,7 +19697,6 @@ void SwapHalf() {
 
 void RunToolHit(int id, const Settings& settings);
 
-void FormChar(wchar_t c);
 // A whole time at once: "3:30 PM", "17:05". For the timer, "4:05" is minutes and seconds. Anything else changes nothing.
 void PasteTime(const std::wstring& pasted) {
 	std::vector<int> numbers;
@@ -20051,8 +20054,11 @@ class View {
 	void Draw(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
 		if (rect.right - rect.left <= 1.0f || rect.bottom - rect.top <= 1.0f) return;
 		const double again = LookAgainAt(state);
-		if (now - g_toggles.refreshedAt.load() > 2.0 || (again > 0.0 && now >= again)) RefreshQuickToggles();
-		else if (again > 0.0) DrawAgainAt(again);
+		if (now >= g_toggles.askedAt + kRefreshSec || (again > 0.0 && now >= again)) RefreshQuickToggles();
+		// What was read asks for a frame only if it is news, and the next look comes with a frame.
+		const double next = g_toggles.askedAt + kRefreshSec;
+		DrawAgainAt(next > now ? next : now + kRefreshSec);   // still at the last one
+		if (again > now) DrawAgainAt(again);
 		if (!seen_.Here(1.0)) Brightness::Refresh();
 
 		const RenderCore::CardSpace card(core_.target_.Get(), rect);
@@ -22431,7 +22437,7 @@ class Renderer : public RenderCore {
 	// While the key is held, it jumps. `resting`, `scale`: the pill, as DrawPill gets them.
 	void DrawKeyLight(const Settings& settings, const Box& resting, float scale) {
 		std::optional<Outline> at = frameKeys_;
-		const bool form = IslandKeys::active && Tools::OnToolForm() && CurrentTab(settings) == Tab::Control;   // a form sets it itself
+		const bool form = IslandKeys::active && Tools::FormInSight(settings);   // a form sets it itself
 		if (!form) {
 			const HitRegion* region = RegionOf(frameHits_, g_store.keys.browsing ? g_store.keys.on.Value() : Spot{});
 			at = region ? std::optional(Outline{region->outline, region->radius, region->page}) : std::nullopt;
@@ -23326,6 +23332,7 @@ const struct SystemTab : TabProvider {
 		return items;
 	}
 	bool CanGoBack() const override { return shown != 0; }
+	void GoBack() const override { shown = 0; }
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		const std::optional<Readings> waiting = BeforeTheFirst(c.state);
 		c.renderer.system_.Draw(waiting ? *waiting : *c.state.system, rect, c.settings, c.now);
@@ -23383,6 +23390,7 @@ const struct ControlTab : TabProvider {
 		c.renderer.tools_.DrawControlCenter(c.state, rect, c.settings, c.now);
 	}
 	bool HidesDots() const override { return g_ui.page != ToolPage::kGrid; }
+	void GoBack() const override { Tools::GoBack(); }
 } g_controlTab;
 
 }
@@ -23586,7 +23594,7 @@ DWORD WINAPI InputThreadProc(void*) {
 	bool quit = false;
 	while (!quit && WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
 		const bool capsWanted = CapsLockWanted();
-		const bool skipsWanted = CurrentSettings()->media && CurrentState()->media->available;   // no player, nothing to slide
+		const bool skipsWanted = Media::HasPlayer(*CurrentState(), *CurrentSettings());   // no player, nothing to slide
 		const bool keysWanted = capsWanted || skipsWanted || g_store.keys.armed;   // armed: any other key ends it
 		if (rawWnd && keysWanted != rawRegistered) {
 			RAWINPUTDEVICE dev = {0x01, 0x06, keysWanted ? DWORD(RIDEV_INPUTSINK) : DWORD(RIDEV_REMOVE),
@@ -24082,6 +24090,17 @@ void HideOrShow() {
 	if (hidden) ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
 	PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
 }
+// @source src/input/sliders.cpp
+// Which control is a slider, for the pointer, the wheel, and the keys.
+enum class Slider { None, Volume, Brightness };
+// The player's volume and the two among the toggles.
+Slider SliderOf(HitKind kind, int index) {
+	if (kind == HitKind::Volume) return index == 0 ? Slider::Volume : Slider::None;   // the other one is the room beside it
+	if (kind != HitKind::Toggle) return Slider::None;
+	return index == Devices::ToggleHit::kVolume ? Slider::Volume : index == Devices::ToggleHit::kBrightness ? Slider::Brightness : Slider::None;
+}
+// The player's, which its volume comes out of.
+bool IsSpeaker(HitKind kind, int index) { return kind == HitKind::Transport && index == kSpeaker; }
 // @source src/input/pointer.cpp
 // What the pointer is on, what it holds, and what a click means.
 
@@ -24195,14 +24214,13 @@ class PointerInput {
 	};
 
 	static Drag DragOf(const HitRegion& hit) {
-		switch (hit.kind) {
-			case HitKind::Volume: return hit.index == 0 ? Drag::Volume : Drag::No;   // the other one is the room beside it
-			case HitKind::Scrubber: return Drag::Scrubber;
-			case HitKind::Tool: return hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
-			case HitKind::Toggle:
-				return hit.index == Devices::ToggleHit::kVolume ? Drag::Volume : hit.index == Devices::ToggleHit::kBrightness ? Drag::Brightness : Drag::No;
-			default: return Drag::No;
+		switch (SliderOf(hit.kind, hit.index)) {
+			case Slider::Volume: return Drag::Volume;
+			case Slider::Brightness: return Drag::Brightness;
+			case Slider::None: break;
 		}
+		if (hit.kind == HitKind::Scrubber) return Drag::Scrubber;
+		return hit.kind == HitKind::Tool && hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
 	}
 	static bool Same(const HitRegion& a, const HitRegion& b) { return a.kind == b.kind && a.index == b.index; }
 
@@ -24353,7 +24371,7 @@ void OpenMenuAt(HWND hwnd, int x, int y, const Settings& settings) {
 	const HitRegion hit = HitAt(x, y);
 	POINT at = {x, y};
 	ClientToScreen(hwnd, &at);
-	if ((hit.kind == HitKind::Transport && hit.index == kSpeaker) || hit.kind == HitKind::Volume) {
+	if (IsSpeaker(hit.kind, hit.index) || hit.kind == HitKind::Volume) {
 		g_store.pointer.volumeHoldUntil = kForever;
 		ShowAudioOutputPopup(at, [] { g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec; });
 	} else {
@@ -24415,9 +24433,10 @@ void NoteTabWheel(int x, int y) {
 
 // Over the player's speaker or slider or the one among the toggles, and the brightness above that.
 bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
-	const bool bright = hit.kind == HitKind::Toggle && hit.index == Devices::ToggleHit::kBrightness;
-	const bool volume = hit.kind == HitKind::Volume || (hit.kind == HitKind::Transport && hit.index == kSpeaker) ||
-						(hit.kind == HitKind::Toggle && (hit.index == Devices::ToggleHit::kVolume || hit.index == Devices::ToggleHit::kMute));
+	const Slider slider = SliderOf(hit.kind, hit.index);
+	const bool bright = slider == Slider::Brightness;
+	const bool volume = slider == Slider::Volume || hit.kind == HitKind::Volume || IsSpeaker(hit.kind, hit.index) ||
+						(hit.kind == HitKind::Toggle && hit.index == Devices::ToggleHit::kMute);
 	if ((!bright && !volume) || WheelIsForTheTabs(x, y)) return false;
 	const auto state = CurrentState();
 	if (bright) {
@@ -24458,7 +24477,7 @@ void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings)
 	const int step = steps.Take(delta, at);
 	if (step == 0) return;
 	if (g_onIsland.Covered()) return;
-	const bool form = Tools::OnToolForm() && CurrentTab(settings) == Tab::Control;   // Tab through the buttons has the keyboard too
+	const bool form = Tools::FormInSight(settings);   // Tab through the buttons has the keyboard too
 	const bool number = form && Tools::g_form.Number(tool);
 	if (tool >= 0 && CurrentTab(settings) == Tab::Control && Tools::g_ui.page == Tools::ToolPage::kDatePicker) {
 		Tools::MovePickerMonth(-step);
@@ -24519,7 +24538,6 @@ auto KeyStopNow(const std::vector<HitRegion>& stops) {
 	const Spot on = g_store.keys.on;
 	return std::ranges::find_if(stops, [&](const HitRegion& r) { return r.kind == on.kind && r.index == on.index; });
 }
-bool IsSpeaker(HitKind kind, int index) { return kind == HitKind::Transport && index == kSpeaker; }
 void PutKeysOn(const HitRegion& to) {
 	if (g_store.keys.volume && !IsSpeaker(to.kind, to.index) && to.kind != HitKind::Volume) {
 		g_store.keys.volume = false;
@@ -24556,9 +24574,10 @@ bool NudgeWithKeys(const Spot& on, int by, bool upright) {
 	const auto state = CurrentState();
 	const bool speaker = upright && IsSpeaker(on.kind, on.index);
 	if (speaker) g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec;   // its slider shows meanwhile
-	if (speaker || on.kind == HitKind::Volume || (on.kind == HitKind::Toggle && on.index == Devices::ToggleHit::kVolume)) {
+	const Slider slider = SliderOf(on.kind, on.index);
+	if (speaker || slider == Slider::Volume) {
 		Send(VolumeDragged{std::clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true});
-	} else if (on.kind == HitKind::Toggle && on.index == Devices::ToggleHit::kBrightness) {
+	} else if (slider == Slider::Brightness) {
 		Send(Devices::BrightnessDragged{std::clamp(state->devices->brightness.Shown() + 5 * by, 0, 100), true});
 	} else if (on.kind == HitKind::Scrubber && state->media->CanSeek()) {
 		Media::SeekTicks(std::clamp<int64_t>(static_cast<int64_t>((ShownPositionSec(*state->media) + 5.0 * by) * kTicksPerSecond), 0, state->media->endTicks));
@@ -24579,11 +24598,9 @@ bool PlayPauseWithKeys(const Settings& settings) {
 // The mouse's back button and Esc leave a page inside a tab. False if it is on none.
 bool LeavePage(const Settings& settings) {
 	if (!g_store.view.open || g_onIsland.Covered()) return false;
-	const Tab tab = CurrentTab(settings);
-	const TabProvider* page = ProviderFor(tab);
+	const TabProvider* page = ProviderFor(CurrentTab(settings));
 	if (!page || !page->CanGoBack()) return false;
-	if (tab == Tab::System) System::shown = 0;
-	else Tools::GoBack();
+	page->GoBack();
 	RequestFrame();
 	return true;
 }
@@ -24689,7 +24706,7 @@ bool KeyPressed(UINT msg, WPARAM key, bool again, const Settings& settings) {
 	if (g_onIsland.Covered() && msg != WM_CHAR && key != VK_BACK) return true;
 	if (msg != WM_CHAR) g_store.keys.held = again;
 	const bool ctrl = GetKeyState(VK_CONTROL) < 0 && GetKeyState(VK_MENU) >= 0, shift = GetKeyState(VK_SHIFT) < 0;   // Ctrl with Alt is AltGr, which types characters
-	if (g_store.keys.browsing && !(Tools::OnToolForm() && CurrentTab(settings) == Tab::Control)) {
+	if (g_store.keys.browsing && !Tools::FormInSight(settings)) {
 		if (msg != WM_CHAR) BrowseKey(key, ctrl, shift, again, settings);
 		return true;
 	}
@@ -24884,7 +24901,8 @@ class IslandLoop {
 
 	// The input thread listens for the media keys only while there is a player.
 	void NotePlayer() {
-		if (std::exchange(hasPlayer_, state_->media->available) != state_->media->available) NotifyInputThreadSettingChanged();
+		const bool has = Media::HasPlayer(*state_, *settings_);
+		if (std::exchange(hasPlayer_, has) != has) NotifyInputThreadSettingChanged();
 	}
 
 	// What rests behind a full-screen app starts again when that is over.
@@ -25315,7 +25333,7 @@ class IslandLoop {
 	// The keyboard goes back as soon as the island isn't open on the form any more. An alert only covers the form:
 	// given back meanwhile, the next letters would end up in another app.
 	void StepKeyboard() {
-		if (IslandKeys::active && !g_store.keys.browsing && !(Tools::OnToolForm() && CurrentTab(*settings_) == Tab::Control)) IslandKeys::Release();
+		if (IslandKeys::active && !g_store.keys.browsing && !Tools::FormInSight(*settings_)) IslandKeys::Release();
 	}
 
 	// Everything the pointer sets off follows the decided hover, so it all starts together. Sets clickExpanded and what
@@ -25674,7 +25692,7 @@ void WhTool_ModUninit() {
 	TerminateProcess(GetCurrentProcess(), 0);
 }
 // @source src/windhawk/tool_mod_entry.cpp
-//////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////
 // Windhawk tool mod implementation for mods which don't need to inject to other
 // processes or hook other functions. Context:
 // https://github.com/ramensoftware/windhawk/wiki/Mods-as-tools:-Running-mods-in-a-dedicated-process

@@ -43,7 +43,6 @@ auto KeyStopNow(const std::vector<HitRegion>& stops) {
     const Spot on = g_store.keys.on;
     return std::ranges::find_if(stops, [&](const HitRegion& r) { return r.kind == on.kind && r.index == on.index; });
 }
-bool IsSpeaker(HitKind kind, int index) { return kind == HitKind::Transport && index == kSpeaker; }
 void PutKeysOn(const HitRegion& to) {
     if (g_store.keys.volume && !IsSpeaker(to.kind, to.index) && to.kind != HitKind::Volume) {
         g_store.keys.volume = false;
@@ -80,9 +79,10 @@ bool NudgeWithKeys(const Spot& on, int by, bool upright) {
     const auto state = CurrentState();
     const bool speaker = upright && IsSpeaker(on.kind, on.index);
     if (speaker) g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec;   // its slider shows meanwhile
-    if (speaker || on.kind == HitKind::Volume || (on.kind == HitKind::Toggle && on.index == Devices::ToggleHit::kVolume)) {
+    const Slider slider = SliderOf(on.kind, on.index);
+    if (speaker || slider == Slider::Volume) {
         Send(VolumeDragged{std::clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true});
-    } else if (on.kind == HitKind::Toggle && on.index == Devices::ToggleHit::kBrightness) {
+    } else if (slider == Slider::Brightness) {
         Send(Devices::BrightnessDragged{std::clamp(state->devices->brightness.Shown() + 5 * by, 0, 100), true});
     } else if (on.kind == HitKind::Scrubber && state->media->CanSeek()) {
         Media::SeekTicks(std::clamp<int64_t>(static_cast<int64_t>((ShownPositionSec(*state->media) + 5.0 * by) * kTicksPerSecond), 0, state->media->endTicks));
@@ -103,11 +103,9 @@ bool PlayPauseWithKeys(const Settings& settings) {
 // The mouse's back button and Esc leave a page inside a tab. False if it is on none.
 bool LeavePage(const Settings& settings) {
     if (!g_store.view.open || g_onIsland.Covered()) return false;
-    const Tab tab = CurrentTab(settings);
-    const TabProvider* page = ProviderFor(tab);
+    const TabProvider* page = ProviderFor(CurrentTab(settings));
     if (!page || !page->CanGoBack()) return false;
-    if (tab == Tab::System) System::shown = 0;
-    else Tools::GoBack();
+    page->GoBack();
     RequestFrame();
     return true;
 }

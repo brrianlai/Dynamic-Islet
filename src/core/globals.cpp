@@ -36,11 +36,11 @@ ComPtr<T> Activate(IMMDevice* device, const IID& id) {
     if (!device || FAILED(device->Activate(id, CLSCTX_ALL, nullptr, reinterpret_cast<void**>(made.GetAddressOf())))) return nullptr;
     return made;
 }
-// The output (eRender) or the microphone (eCapture) in use.
-ComPtr<IAudioEndpointVolume> VolumeOf(EDataFlow flow) {
+// Of the one in use.
+ComPtr<IAudioEndpointVolume> MicrophoneVolume() {
     const auto devices = DeviceEnumerator();
     ComPtr<IMMDevice> device;
-    if (!devices || FAILED(devices->GetDefaultAudioEndpoint(flow, eConsole, &device))) return nullptr;
+    if (!devices || FAILED(devices->GetDefaultAudioEndpoint(eCapture, eConsole, &device))) return nullptr;
     return Activate<IAudioEndpointVolume>(device.Get(), __uuidof(IAudioEndpointVolume));
 }
 

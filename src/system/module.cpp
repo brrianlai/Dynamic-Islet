@@ -20,6 +20,7 @@ const struct SystemTab : TabProvider {
         return items;
     }
     bool CanGoBack() const override { return shown != 0; }
+    void GoBack() const override { shown = 0; }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
         const std::optional<Readings> waiting = BeforeTheFirst(c.state);
         c.renderer.system_.Draw(waiting ? *waiting : *c.state.system, rect, c.settings, c.now);

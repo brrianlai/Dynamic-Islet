@@ -88,8 +88,6 @@ std::wstring FormatIslandTime(const SYSTEMTIME& local, bool followSystem, bool u
     }
     return std::wstring(Trimmed(t));
 }
-std::wstring CollapsedTime(const SYSTEMTIME& local, const struct Settings& s);
-std::wstring ExpandedTime(const SYSTEMTIME& local, const struct Settings& s);
 
 // By the rules of the language: a Turkish i keeps its dot.
 std::wstring Capitals(const std::wstring& text) {
