@@ -70,6 +70,7 @@ struct Settings : SettingValues {
     SettingValues own;                   // as they are in Windhawk. The menu can pick over some, and those above are what counts
     std::vector<std::wstring> hiddenApps;             // Behavior.HiddenApps: names and whole paths, lower case
     std::vector<std::wstring> mediaExpandBlocklist;   // Media.IgnoredApps, lower case
+    std::vector<std::wstring> notificationApps;       // Alerts.NotificationApps, lower case. Empty: every app's show
 };
 
 namespace Weather {

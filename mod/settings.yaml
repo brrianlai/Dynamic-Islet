@@ -381,6 +381,9 @@
   - Notifications: true           #> notificationBanners
     $name: Show Windows notifications
     $description: Needs Settings > Privacy & security > Notifications > "Let apps access your notifications".
+  - NotificationApps: [""]        #> by hand
+    $name: Only show notifications from these apps
+    $description: App names, like Discord or Outlook. Leave empty to show every app's.
   - RespectDnD: true              #> notificationRespectDnD
     $name: Quiet during Do Not Disturb
     $description: Hides notifications and silences reminders and timers.

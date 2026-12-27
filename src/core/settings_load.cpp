@@ -9,9 +9,9 @@ UINT HotkeyKey(const std::wstring& typed, UINT fallback) {
     return fallback;
 }
 
-// Media.IgnoredApps, joined with commas in lower case. "C:\\...\\Firefox.exe" becomes "firefox", which fits the
+// A list of app names, joined with commas in lower case. "C:\\...\\Firefox.exe" becomes "firefox", which fits the
 // player's name and its app id too.
-std::vector<std::wstring> ParseIgnoredApps(const std::wstring& typed) {
+std::vector<std::wstring> ParseAppNames(const std::wstring& typed) {
     std::vector<std::wstring> apps;
     for (const auto part : std::views::split(typed, L',')) {
         std::wstring app = ToLowerCopy(BaseNameFromPath(TrimmedSetting(std::wstring(std::wstring_view(part)))));
@@ -21,10 +21,10 @@ std::vector<std::wstring> ParseIgnoredApps(const std::wstring& typed) {
     return apps;
 }
 
-std::vector<std::wstring> ReadIgnoredApps() {
+std::vector<std::wstring> ReadAppNames(PCWSTR setting) {
     std::wstring all;
-    for (int row = 0; row < 128; ++row) all += GetStringSettingCopy(std::format(L"Media.IgnoredApps[{}]", row).c_str()) + L",";
-    return ParseIgnoredApps(all);
+    for (int row = 0; row < 128; ++row) all += GetStringSettingCopy(std::format(L"{}[{}]", setting, row).c_str()) + L",";
+    return ParseAppNames(all);
 }
 
 // Names and whole paths, in lower case.
@@ -139,7 +139,8 @@ Settings ReadSettings() {
     read.weatherPages = ReadPages(kWeatherPages, GetStringSettingCopy(L"Weather.Tabs"));   // it was a setting once, and Windhawk keeps its value
     read.systemPages = ReadPages(kSystemPages);
     read.zones = FindZones(GetStringSettingCopy(L"Clock.OtherZones"));
-    read.mediaExpandBlocklist = ReadIgnoredApps();
+    read.mediaExpandBlocklist = ReadAppNames(L"Media.IgnoredApps");
+    read.notificationApps = ReadAppNames(L"Alerts.NotificationApps");
     read.hiddenApps = ReadHiddenApps();
     read.showOn = PickedOver::Read(L"ShowOn", read.targetMonitor);
     return read;

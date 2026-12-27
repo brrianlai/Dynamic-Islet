@@ -8,6 +8,7 @@
 - Icons in the right-click menu
 - Start timers and stopwatches by right-clicking their cards
 - New reminder option in the reminders' right-click menu
+- Option to show notifications from chosen apps only
 
 ### Changed
 

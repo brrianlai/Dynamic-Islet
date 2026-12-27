@@ -44,8 +44,8 @@ void SomeAppsHideTheIsland() {
     CHECK(HidesFor(apps, {L"", L"Rainbow Six Siege"}) && !HidesFor(apps, {L"", L"abc player"}) && !HidesFor(apps, {}));   // only its title is known
 }
 void IgnoredAppsAreRead() {
-    CHECK((ParseIgnoredApps(L" Firefox.exe, C:\\Apps\\VLC.exe ,,tiktok, ") == std::vector<std::wstring>{L"firefox", L"vlc", L"tiktok"}));
-    CHECK(ParseIgnoredApps(L"").empty());
+    CHECK((ParseAppNames(L" Firefox.exe, C:\\Apps\\VLC.exe ,,tiktok, ") == std::vector<std::wstring>{L"firefox", L"vlc", L"tiktok"}));
+    CHECK(ParseAppNames(L"").empty());
 }
 // Real programs and windows, on a desktop with none: nothing is found, and nothing breaks.
 void WindowsAreAsked() {

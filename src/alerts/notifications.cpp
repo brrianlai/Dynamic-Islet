@@ -146,6 +146,12 @@ bool FromAConsole(const std::wstring& app) {
     const std::wstring name = ToLowerCopy(app);
     return std::ranges::any_of(std::array{L"powershell", L"pwsh", L"cmd.exe"}, [&](const wchar_t* console) { return name.contains(console); });
 }
+// With a list of apps, only theirs show. A part of the name or of the app's id is enough.
+bool FromAChosenApp(const std::vector<std::wstring>& chosen, const std::wstring& app, const std::wstring& id) {
+    if (chosen.empty()) return true;
+    const std::wstring all = ToLowerCopy(app + L"\n" + id);
+    return std::ranges::any_of(chosen, [&](const std::wstring& name) { return all.contains(name); });
+}
 constexpr const wchar_t* kNoName = L"Notification";   // stands in for an app that doesn't say who it is
 
 // A title that is never empty, and text cut to what there is room for. NotYet if there is nothing to say.
@@ -281,7 +287,7 @@ class NotificationWatch {
         } catch (...) {
             // Some desktop programs have no such information.
         }
-        if (FromAConsole(toast.app)) return Toast::Leave;
+        if (FromAConsole(toast.app) || !FromAChosenApp(CurrentSettings()->notificationApps, toast.app, toast.aumid)) return Toast::Leave;
         if (const auto icon = icons_.find(toast.app); icon != icons_.end()) toast.icon = icon->second;
         const auto notification = from.Notification();
         if (!notification) return Toast::NotYet;

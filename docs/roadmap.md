@@ -11,10 +11,6 @@ Ideas for future versions.
 - **Countdown on the timer's up message**: it should probably start counting down somewhere.
 - **Device battery**: the charge of Bluetooth devices and game controllers when they connect, and an alert when it's low. Not every device reports it.
 
-### Notifications
-
-- **Choose the apps** whose notifications show.
-
 ### Look
 
 - **Light mode and acrylic**: a light version of the island, and a setting for a blurred background in either mode. [The plan](plans/light-mode.md).

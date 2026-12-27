@@ -554,6 +554,9 @@ To block both connections, turn on **Block network access** under **Privacy**.
   - Notifications: true
     $name: Show Windows notifications
     $description: Needs Settings > Privacy & security > Notifications > "Let apps access your notifications".
+  - NotificationApps: [""]
+    $name: Only show notifications from these apps
+    $description: App names, like Discord or Outlook. Leave empty to show every app's.
   - RespectDnD: true
     $name: Quiet during Do Not Disturb
     $description: Hides notifications and silences reminders and timers.
@@ -4260,6 +4263,7 @@ struct Settings : SettingValues {
 	SettingValues own;                   // as they are in Windhawk. The menu can pick over some, and those above are what counts
 	std::vector<std::wstring> hiddenApps;             // Behavior.HiddenApps: names and whole paths, lower case
 	std::vector<std::wstring> mediaExpandBlocklist;   // Media.IgnoredApps, lower case
+	std::vector<std::wstring> notificationApps;       // Alerts.NotificationApps, lower case. Empty: every app's show
 };
 
 namespace Weather {
@@ -8096,9 +8100,9 @@ UINT HotkeyKey(const std::wstring& typed, UINT fallback) {
 	return fallback;
 }
 
-// Media.IgnoredApps, joined with commas in lower case. "C:\\...\\Firefox.exe" becomes "firefox", which fits the
+// A list of app names, joined with commas in lower case. "C:\\...\\Firefox.exe" becomes "firefox", which fits the
 // player's name and its app id too.
-std::vector<std::wstring> ParseIgnoredApps(const std::wstring& typed) {
+std::vector<std::wstring> ParseAppNames(const std::wstring& typed) {
 	std::vector<std::wstring> apps;
 	for (const auto part : std::views::split(typed, L',')) {
 		std::wstring app = ToLowerCopy(BaseNameFromPath(TrimmedSetting(std::wstring(std::wstring_view(part)))));
@@ -8108,10 +8112,10 @@ std::vector<std::wstring> ParseIgnoredApps(const std::wstring& typed) {
 	return apps;
 }
 
-std::vector<std::wstring> ReadIgnoredApps() {
+std::vector<std::wstring> ReadAppNames(PCWSTR setting) {
 	std::wstring all;
-	for (int row = 0; row < 128; ++row) all += GetStringSettingCopy(std::format(L"Media.IgnoredApps[{}]", row).c_str()) + L",";
-	return ParseIgnoredApps(all);
+	for (int row = 0; row < 128; ++row) all += GetStringSettingCopy(std::format(L"{}[{}]", setting, row).c_str()) + L",";
+	return ParseAppNames(all);
 }
 
 // Names and whole paths, in lower case.
@@ -8226,7 +8230,8 @@ Settings ReadSettings() {
 	read.weatherPages = ReadPages(kWeatherPages, GetStringSettingCopy(L"Weather.Tabs"));   // it was a setting once, and Windhawk keeps its value
 	read.systemPages = ReadPages(kSystemPages);
 	read.zones = FindZones(GetStringSettingCopy(L"Clock.OtherZones"));
-	read.mediaExpandBlocklist = ReadIgnoredApps();
+	read.mediaExpandBlocklist = ReadAppNames(L"Media.IgnoredApps");
+	read.notificationApps = ReadAppNames(L"Alerts.NotificationApps");
 	read.hiddenApps = ReadHiddenApps();
 	read.showOn = PickedOver::Read(L"ShowOn", read.targetMonitor);
 	return read;
@@ -9567,6 +9572,12 @@ bool FromAConsole(const std::wstring& app) {
 	const std::wstring name = ToLowerCopy(app);
 	return std::ranges::any_of(std::array{L"powershell", L"pwsh", L"cmd.exe"}, [&](const wchar_t* console) { return name.contains(console); });
 }
+// With a list of apps, only theirs show. A part of the name or of the app's id is enough.
+bool FromAChosenApp(const std::vector<std::wstring>& chosen, const std::wstring& app, const std::wstring& id) {
+	if (chosen.empty()) return true;
+	const std::wstring all = ToLowerCopy(app + L"\n" + id);
+	return std::ranges::any_of(chosen, [&](const std::wstring& name) { return all.contains(name); });
+}
 constexpr const wchar_t* kNoName = L"Notification";   // stands in for an app that doesn't say who it is
 
 // A title that is never empty, and text cut to what there is room for. NotYet if there is nothing to say.
@@ -9702,7 +9713,7 @@ class NotificationWatch {
 		} catch (...) {
 			// Some desktop programs have no such information.
 		}
-		if (FromAConsole(toast.app)) return Toast::Leave;
+		if (FromAConsole(toast.app) || !FromAChosenApp(CurrentSettings()->notificationApps, toast.app, toast.aumid)) return Toast::Leave;
 		if (const auto icon = icons_.find(toast.app); icon != icons_.end()) toast.icon = icon->second;
 		const auto notification = from.Notification();
 		if (!notification) return Toast::NotYet;

@@ -53,6 +53,8 @@ void ANotificationHasTwoLines() {
     CHECK(lines(kNoName, L"", L"A message") == std::wstring(kNoName) + L"|A message");
     CHECK(lines(L"Mail", L"Hello", std::wstring(200, L'x')) == L"Hello|" + std::wstring(120, L'x') + L"...");
     CHECK(FromAConsole(L"Windows PowerShell") && FromAConsole(L"C:\\Windows\\cmd.exe") && !FromAConsole(L"Mail"));
+    CHECK(FromAChosenApp({}, L"Mail", L"") && FromAChosenApp({L"discord"}, L"Discord", L""));
+    CHECK(FromAChosenApp({L"outlook"}, L"Mail", L"Microsoft.OutlookForWindows") && !FromAChosenApp({L"discord"}, L"Mail", L""));
 }
 void LyricsAreLookedUpWhenTheyShow() {
     AppState song;
