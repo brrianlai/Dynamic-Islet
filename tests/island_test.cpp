@@ -104,6 +104,27 @@ void PretendingToBeAwayEndsWithTheNextInput() {
     p.Begin(15.0, 200.0);
     CHECK(Near(p.Seconds(9, 203.0), 18.0) && p.Seconds(10, 204.0) == 0.0);
 }
+// Whatever a step moves is drawn, also by the last one after slow frames, or it would rest a pixel beside its place.
+void EveryMoveIsDrawn() {
+    int moves = 0;
+    for (const float dt : {0.004f, 0.0166f, 0.033f, 0.050f}) {
+        for (int x = -100; x <= 100; x += 7) {
+            IslandSprings s;
+            s.Aim({150.0f, 44.0f}, std::nullopt, 1.0f);
+            for (int i = 0; i < 1000 && s.Step(dt); ++i) {}
+            s.MoveAside({x, 90 - x}, false);
+            for (int i = 0; i < 1000; ++i) {
+                const POINT before = s.Aside();
+                const bool draws = s.Step(dt);
+                if (s.Aside().x == before.x && s.Aside().y == before.y) continue;
+                CHECK(draws);
+                ++moves;
+            }
+            CHECK(s.Aside().x == x && s.Aside().y == 90 - x && !s.Moving() && !s.Step(dt));
+        }
+    }
+    CHECK(moves > 0);
+}
 // A large alert has no room for a second pill. One that is there goes in as the alert opens, and one that isn't never shows:
 // the island doesn't swing to the side and back.
 void ALargeAlertOpensInPlace() {
@@ -256,7 +277,8 @@ void WithAnimationsOffNothingTravels() {
     g_reduceMotion = true;
     IslandSprings s;
     s.Aim({380.0f, 184.0f}, std::nullopt, 1.0f);
-    CHECK(!s.Step(0.006f) && s.Size().width == 380.0f && s.Size().height == 184.0f);
+    CHECK(s.Step(0.006f) && s.Size().width == 380.0f && s.Size().height == 184.0f && !s.Moving());   // there at once, and drawn
+    CHECK(!s.Step(0.006f));
     const Activity timer{.kind = IslandKind::ToolLive, .width = 104.0f, .height = 36.0f};
     s.Aim({150.0f, 44.0f}, timer, 1.0f), s.Step(0.006f);
     s.Aim({150.0f, 44.0f}, timer, 1.0f), s.Step(0.006f);
@@ -422,6 +444,7 @@ int main() {
     AtRestItIsInItsPlace();
     AnArrivalNudgesTheIsland();
     AMoveEndsOnItsLastPixel();
+    EveryMoveIsDrawn();
     TheSmallPillWaitsForTheIslandToClose();
     TheSmallPillGetsNoTallerThanMusic();
     TheSmallPillNeverJumps();

@@ -42,8 +42,9 @@ class IslandSprings {
         }
         out_.target = sideWanted_ ? 1.0f : 0.0f;
     }
-    // True while anything moves.
+    // True while anything moves, and for the step that lands: after a slow frame, that one can still be seen.
     bool Step(float dt) {
+        const bool moved = Moving();
         dt = std::clamp(dt, 0.0f, 0.050f) * MotionSpeed();   // real time: a fast frame must not step the springs further
         if (ReduceMotion()) {
             for (SpringValue* s : {&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centered_, &asideX_, &asideY_}) s->Reset(s->target);
@@ -81,7 +82,7 @@ class IslandSprings {
             side_->width = rest.width + moreW_.value;
             side_->height = rest.height + moreH_.value;
         }
-        return Moving();
+        return moved || Moving();
     }
     // A push of a few pixels when something arrives. `way`: 1 down, -1 up. Pushed again meanwhile, it goes on from
     // where it is.
