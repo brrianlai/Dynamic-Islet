@@ -4,6 +4,12 @@ Ideas for future versions.
 
 ## Planned
 
+### Fixes
+
+- **Expand shortcut over a full-screen app**: after showing the island with the hide/show shortcut, the expand shortcut grows it slightly for about half a second before it opens, and pressing it again hides the island completely instead of only closing it. The tests fake the full-screen app and the keyboard, so reproduce it in real Windows.
+- **Expand shortcut won't collapse after full screen**: after leaving a full-screen app, the shortcut still opens the island but no longer closes it. Seen after using the shortcuts inside the app. It may be because the shortcut closes the island only while the island has the keyboard, or because using the hide/show shortcut inside the app left the island's state out of step. Both are unconfirmed.
+- **Keyboard highlight while the island hides**: it fades on its own instead of shrinking with the island. Each tab page in the tab strip should record where the pill has moved it, so `RideWithPage` can carry the highlight. This also affects the highlight during opening, closing, and tab switches, so run the animation tests and add one for hide, show, hide.
+
 ### Alerts
 
 - **Separate battery alerts from other status alerts**: comes before the new alerts below, which would otherwise look and act like battery alerts.
@@ -21,6 +27,7 @@ Ideas for future versions.
 ### Other
 
 - **Microphone and camera in use**: a small dot while an app uses either one, and which app it is.
+- **Middle-click to play or pause**: on the collapsed island, without opening the player.
 
 ## Ideas
 
