@@ -33,6 +33,7 @@ Changes since the version submitted to the Windhawk mod store ([ramensoftware/wi
 - The right-click menu opens and closes more softly, and its rows fade or roll as they change.
 - The island and its contents grow and shrink together when the size changes.
 - On the timer and stopwatch cards, "Ready", "Running", and "Paused" roll over, as does "Paused" on the timer page.
+- The countdown on a checked-off reminder fades out.
 
 #### Performance
 

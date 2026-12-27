@@ -245,6 +245,12 @@ void TheRemindersMoveEvenly() {
     };
     const auto go = [] { std::erase_if(ToolsNow().reminders, [](const Reminder& r) { return r.tickedAt > 0.0; }); };
     constexpr int kFaded = 22;
+    // Checked off, how long until it is due fades out.
+    const auto tick = [] { ToolsNow().reminders[0].tickedAt = g_now; };
+    const auto untick = [] { ToolsNow().reminders[0].tickedAt = 0.0; };
+    const auto soon = [] { g_ui.page = ToolPage::kReminders, SomeReminders(2), ToolsNow().reminders[0].dueUnix = UnixNowSeconds() + 720; };
+    MovesEvenly({"reminder_checked", {{0, tick}}}, soon);
+    MovesEvenly({"reminder_checked_and_unchecked", {{0, tick}, {8, untick}}}, soon);
     const auto full = holds(kMaxReminders), almost = holds(kMaxReminders - 1);
     MovesEvenly({"reminders_fill_up", {{0, full}}}, almost);
     MovesEvenly({"reminders_fill_up_hovered", {{0, full}}}, [&] { almost(), g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kReminderNew}; });

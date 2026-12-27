@@ -21716,7 +21716,7 @@ class RemindersPage : ToolPart {
 		row.when.Step(when, TimeStyle(settings));
 		kit_.RollLabel(ui, row.when, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
 		const Box aside{words.left, words.top, std::min(words.right, all.right - 6.0f), words.bottom};
-		kit_.Label(ui, wait, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f), SystemColor::A(SystemColor::kOrange, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+		kit_.Label(ui, wait, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f), SystemColor::A(SystemColor::kOrange, alpha * (1.0f - ticked)), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
 	}
 
 	Ticked Ticking(const State& tools, const Reminder& r, Row& row, double now) {
