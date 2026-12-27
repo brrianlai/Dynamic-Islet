@@ -90,7 +90,7 @@ class LiveView : ToolPart {
         const D2D1_COLOR_F tint = SystemColor::kOrange;
         const D2D1_POINT_2F ic = D2D1::Point2F(rect.left + 34.0f, cy);
         core_.FillCircle(ic, 18.0f, SystemColor::A(tint, 0.22f * appear));
-        kit_.Icon(a.timer ? FluentGlyphs::kTimerDone : FluentGlyphs::kReminder, ic,
+        kit_.Icon(a.timer ? FluentGlyphs::kTimer : FluentGlyphs::kReminder, ic,
                   21.0f * (0.6f + 0.4f * SpringCurve(age, Springs::kPop)), SystemColor::A(tint, appear));
 
         const float tx = rect.left + 62.0f;

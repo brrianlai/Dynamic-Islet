@@ -1834,21 +1834,6 @@ inline constexpr const char* kStopwatchPaused =
 	"-7.553 19.212 -7.065 L 18.435 -6.288 C 17.947 -5.799 17.947 -5.008 18.435 -4.52 C 18.923 -4.032 19.714 "
 	"-4.032 20.202 -4.52 Z M 10.2 -1.1 L 13.8 -1.1 C 14.49 -1.1 15.05 -1.66 15.05 -2.35 C 15.05 -3.04 14.49 -3.6 "
 	"13.8 -3.6 L 10.2 -3.6 C 9.51 -3.6 8.95 -3.04 8.95 -2.35 C 8.95 -1.66 9.51 -1.1 10.2 -1.1 Z";
-// clock_alarm_24_filled
-inline constexpr const char* kTimerDone =
-	"M 9.103 -3.476 C 8.371 -2.576 7.253 -2 6 -2 C 3.791 -2 2 -3.791 2 -6 C 2 -7.253 2.576 -8.371 3.476 -9.103 C "
-	"3.167 -10.012 3 -10.987 3 -12 C 3 -14.215 3.8 -16.244 5.128 -17.812 L 3.22 -19.72 C 2.927 -20.013 2.927 "
-	"-20.487 3.22 -20.78 C 3.513 -21.073 3.987 -21.073 4.28 -20.78 L 6.188 -18.872 C 7.756 -20.2 9.785 -21 12 "
-	"-21 C 14.215 -21 16.244 -20.2 17.812 -18.872 L 19.72 -20.78 C 20.013 -21.073 20.487 -21.073 20.78 -20.78 C "
-	"21.073 -20.487 21.073 -20.013 20.78 -19.72 L 18.872 -17.812 C 20.2 -16.244 21 -14.215 21 -12 C 21 -10.987 "
-	"20.832 -10.012 20.524 -9.103 C 21.424 -8.371 22 -7.253 22 -6 C 22 -3.791 20.209 -2 18 -2 C 16.747 -2 15.629 "
-	"-2.576 14.897 -3.476 C 13.988 -3.167 13.013 -3 12 -3 C 10.987 -3 10.012 -3.167 9.103 -3.476 Z M 6 -3.5 C "
-	"6.631 -3.5 7.208 -3.734 7.648 -4.12 C 6.166 -4.94 4.94 -6.166 4.12 -7.648 C 3.734 -7.208 3.5 -6.631 3.5 -6 "
-	"C 3.5 -4.619 4.619 -3.5 6 -3.5 Z M 16.352 -4.12 C 16.792 -3.734 17.369 -3.5 18 -3.5 C 19.381 -3.5 20.5 "
-	"-4.619 20.5 -6 C 20.5 -6.631 20.267 -7.208 19.88 -7.648 C 19.06 -6.166 17.834 -4.94 16.352 -4.12 Z M 11.25 "
-	"-7 C 11.664 -7 12 -7.336 12 -7.75 L 12 -12 L 14.75 -12 C 15.164 -12 15.5 -12.336 15.5 -12.75 C 15.5 -13.164 "
-	"15.164 -13.5 14.75 -13.5 L 11.25 -13.5 C 10.836 -13.5 10.5 -13.164 10.5 -12.75 L 10.5 -7.75 C 10.5 -7.336 "
-	"10.836 -7 11.25 -7 Z";
 // flag_24_filled
 inline constexpr const char* kFlag =
 	"M 3 -3.748 C 3 -3.334 3.336 -2.998 3.75 -2.998 L 20.254 -2.998 C 20.872 -2.998 21.225 -3.704 20.854 -4.198 "
@@ -2154,7 +2139,6 @@ struct Fit { float x = 12.0f, y = 12.0f, scale = 1.0f; };
 inline Fit FitOf(const char* icon) {
 	if (icon == kStopwatch || icon == kStopwatchSmall || icon == kStopwatchPaused) return {12.1f, 12.6f, 1.0f};
 	if (icon == kReminder) return {12.0f, 11.75f, 1.0f};
-	if (icon == kTimerDone) return {12.0f, 11.6f, 1.0f};
 	if (icon == kCalculator) return {12.0f, 12.0f, 0.96f};
 	if (icon == kChevronLeft) return {12.4f, 12.0f, 1.0f};
 	if (icon == kFlag) return {11.2f, 11.6f, 1.0f};   // its pole stands at the left, and reaches below the cloth
@@ -21231,7 +21215,7 @@ class LiveView : ToolPart {
 		const D2D1_COLOR_F tint = SystemColor::kOrange;
 		const D2D1_POINT_2F ic = D2D1::Point2F(rect.left + 34.0f, cy);
 		core_.FillCircle(ic, 18.0f, SystemColor::A(tint, 0.22f * appear));
-		kit_.Icon(a.timer ? FluentGlyphs::kTimerDone : FluentGlyphs::kReminder, ic,
+		kit_.Icon(a.timer ? FluentGlyphs::kTimer : FluentGlyphs::kReminder, ic,
 				  21.0f * (0.6f + 0.4f * SpringCurve(age, Springs::kPop)), SystemColor::A(tint, appear));
 
 		const float tx = rect.left + 62.0f;
