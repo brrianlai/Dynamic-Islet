@@ -146,8 +146,6 @@ Dynamic Islet doesn't collect telemetry. The island connects to two online servi
 
 To block both connections, turn on **Block network access** under **Privacy**.
 
-## Credits
+## License
 
-- Original mod by Himanshu ([devcode90](https://github.com/devcode90)) and contributors, MIT license.
-- Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons), MIT license, copyright (c) Microsoft Corporation.
-- Weather is from [wttr.in](https://wttr.in), and lyrics are from [LRCLIB](https://lrclib.net).
+Dynamic Islet is available under the [MIT license](https://github.com/brrianlai/Dynamic-Islet/blob/main/license). Based on [Dynamic Island for Windows](https://windhawk.net/mods/dynamic-island-for-windows) (MIT, Himanshu). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft). Weather is from [wttr.in](https://wttr.in), and lyrics are from [LRCLIB](https://lrclib.net).

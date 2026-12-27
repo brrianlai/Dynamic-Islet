@@ -101,11 +101,6 @@ Inside `src/`:
 
 For how it all fits together, see the [architecture guide](docs/architecture.md).
 
-## Credits
-
-- Based on [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) by Himanshu and contributors (MIT license), with a redesigned interface, new animations, and a largely rewritten codebase.
-- Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT license, Microsoft).
-
 ## License
 
-Dynamic Islet is available under the [MIT license](license).
+Dynamic Islet is available under the [MIT license](https://github.com/brrianlai/Dynamic-Islet/blob/main/license). Based on [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) (MIT, Himanshu). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft). Weather is from [wttr.in](https://wttr.in), and lyrics are from [LRCLIB](https://lrclib.net).
