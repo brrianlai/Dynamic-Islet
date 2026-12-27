@@ -1,0 +1,187 @@
+// Timers, the stopwatch, reminders, and the calendar.
+// The round button on a reminder is part of it: going from one to the other leaves the reminder lit.
+void TheRoundButtonKeepsItsReminderLit() {
+    using namespace Tools::ToolHit;
+    AppState state;
+    const Tools::State before = *StateStore::app.tools;   // what Draw shows
+    StateStore::app.tools.Edit().reminders.clear();
+    for (int i = 1; i <= 3; ++i) StateStore::app.tools.Edit().reminders.push_back({.id = i, .dueUnix = UnixNowSeconds() + 7200 * i, .message = L"Water the plants"});
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    const auto staysLit = [&](int row, int button) {
+        auto& hover = g_testRenderer->tools_.kit_.hover_;
+        g_store.pointer.hovered = Spot{HitKind::Tool, row};
+        for (int i = 0; i < 12; ++i) Draw(state, open, std::nullopt);
+        float least = hover[row];
+        for (const int on : {button, row}) {
+            g_store.pointer.hovered = Spot{HitKind::Tool, on};
+            for (int i = 0; i < 8; ++i) Draw(state, open, std::nullopt), least = std::min<float>(least, hover[row]);
+        }
+        g_store.pointer.hovered = Spot{};
+        return least > 0.98f;
+    };
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kReminders;
+    CHECK(staysLit(kReminderFirst, kReminderTick));
+    CHECK(staysLit(kReminderFirst + 1, kReminderTick + 1));
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    GoToTab(Tab::Calendar);
+    CHECK(staysLit(kUpcoming, kReminderTick));
+    StateStore::app.tools.Edit() = before;
+}
+
+// Pulled past an end, the ruler comes back. The time stays at the last minute there is.
+void TheDialHasNoMinutesPastItsEnds() {
+    using Tools::ToolMs;
+    const auto shown = [](int minutes, float at) { return Tools::TimerPage::OnItsWay(ToolMs(minutes * 60000), at, 120.0f).count() / 60000.0; };
+    CHECK(shown(120, 122.4f) == 120.0 && shown(120, 118.0f) == 118.0 && shown(1, 0.0f) == 1.0 && shown(15, 40.2f) == 40.0);
+    CHECK(Tools::TimerPage::OnItsWay(ToolMs(30000), 0.5f, 120.0f) == ToolMs(30000));   // less than a minute is left
+}
+
+// The hours' numbers go on from what was on screen, however fast the modes change, also through one without a number there.
+void TheHoursNumbersDoNotJump() {
+    AppState state;
+    Weather::Snapshot& w = state.weather.Edit();
+    w = {.hasData = true, .windKmph = 24, .humidityPct = 61, .visibilityKm = 10, .uvIndex = 4, .pressureHpa = 1013};
+    w.hourCount = 6;
+    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = 720 + 180 * i, .code = 113, .tempC = 13.0, .chanceRain = 10, .chanceSnow = 0, .precipMm = 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0,
+                                              .uvIndex = i < 3 ? 5.0 : -1.0, .humidityPct = 80.0, .visibilityKm = 9.0, .pressureHpa = 1013.0};
+    Settings settings = g_testSettings;
+    settings.weather = true, settings.weatherPages = {0, 1, 2, 3, 4, 5, 6};
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    GoToTab(Tab::Weather);
+    Weather::View& view = g_testRenderer->weather_;
+    Weather::HourFigures before;
+    float faded = 0.0f, moved = 0.0f;
+    const auto frame = [&] {
+        g_testNow += 1.0 / 144.0;
+        w.lastUpdated = g_testNow;
+        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
+        for (size_t i = 0; i < 6; ++i) {
+            const Weather::HourFigure &now = view.wxHours_[i], &was = before[i];
+            faded = std::max(faded, std::fabs(now.seen - was.seen));
+            const auto value = [](std::wstring s) { std::erase(s, L','); return std::wcstof(s.c_str(), nullptr); };
+            if (now.seen > 0.05f && was.seen > 0.05f) moved = std::max(moved, std::fabs(value(now.digits) - value(was.digits)));
+        }
+        before = view.wxHours_;
+    };
+    Weather::mode = 6;
+    for (int i = 0; i < 90; ++i) frame();
+    faded = moved = 0.0f;
+    for (const int wait : {4, 9, 17, 30}) {
+        for (const int to : {4, 3, 5, 6, 3, 2, 0, 6, 1, 4, 6, 3, 6}) {
+            Weather::mode = to;
+            for (int i = 0; i < wait; ++i) frame();
+        }
+    }
+    CHECK(faded < 0.2f && moved < 110.0f);   // of 1,013
+    Weather::mode = 0;
+    for (int i = 0; i < 90; ++i) frame();
+}
+// A tool's page, like the reminders, has no dots: the wheel stays on it and the arrow leads back.
+void AToolPageKeepsTheWheel() {
+    const std::shared_ptr<const Settings> before = g_publishedSettings;
+    Settings settings = g_testSettings;
+    settings.controlCenter = true;
+    g_publishedSettings = std::make_shared<Settings>(settings);
+    const auto wasOpen = wil::scope_exit([was = std::exchange(g_store.view.open, true)] { g_store.view.open = was; });
+    for (const int page : {Tools::ToolPage::kReminders, Tools::ToolPage::kReminderForm, Tools::ToolPage::kTimer}) {
+        GoToTab(Tab::Control);
+        Tools::g_ui.page = page;
+        StepIdleTab(-1);
+        CHECK(CurrentTab(settings) == Tab::Control);
+    }
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    StepIdleTab(-1);
+    CHECK(CurrentTab(settings) != Tab::Control);
+    // The small timer pill opened the island there by itself: the wheel goes on.
+    GoToTab(Tab::Calendar);
+    VisitTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    StepIdleTab(-1);   // sideways, or a flick
+    CHECK(CurrentTab(settings) == Tab::Control);
+    StepIdleTab(-1, true);
+    CHECK(CurrentTab(settings) != Tab::Control);
+    // Not once something has been done there: then the user has come to stay.
+    GoToTab(Tab::Calendar);
+    VisitTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    g_store.hits.regions = {HitRegion{HitKind::Tool, Tools::ToolHit::kBack, 0, 0, 0, 50, 50}};
+    Click(Tools::ToolHit::kBack);
+    Tools::g_ui.page = Tools::ToolPage::kReminders;
+    StepIdleTab(-1, true);
+    CHECK(CurrentTab(settings) == Tab::Control);
+    SettleClosedTab(settings, 0.0);
+    CHECK(CurrentTab(settings) == Tab::Calendar);
+    g_store.hits.regions.clear();
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    g_publishedSettings = before;
+}
+// A long list on the reminders page keeps the wheel there, not on the calendar.
+void TheWheelLeavesTheCalendar() {
+    Tools::g_ui.reminderScroll.Lay(400.0f, 100.0f);
+    GoToTab(Tab::Control);
+    CHECK(Tools::ListUnder(Tools::ToolHit::kReminderTick) != nullptr);
+    GoToTab(Tab::Calendar);
+    CHECK(Tools::ListUnder(Tools::ToolHit::kReminderTick) == nullptr);
+    Tools::g_ui.reminderScroll = {};
+}
+
+// The wheel reaches all of them.
+void ManyRemindersScroll() {
+    AppState state;
+    const std::vector<Tools::Reminder> kept = ToolsNow().reminders;
+    ToolsNow().reminders.clear();
+    for (int i = 0; i < 12; ++i) ToolsNow().reminders.push_back({i + 1, UnixNowSeconds() + 86400 * (i + 1), L"One"});
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    const auto draw = [&] {
+        state.tools = StateStore::app.tools;
+        for (int i = 0; i < 60; ++i) g_testNow += 0.02, Draw(state, open, std::nullopt);
+    };
+    const auto there = [](int row) {
+        return std::any_of(g_store.hits.regions.begin(), g_store.hits.regions.end(), [&](const HitRegion& r) { return r.kind == HitKind::Tool && r.index == Tools::ToolHit::kReminderFirst + row && !r.outOfSight; });
+    };
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kReminders;
+    draw();
+    CHECK(there(0) && there(1) && there(2) && !there(11));
+    ScrollList* list = Tools::ListUnder(Tools::ToolHit::kReminderFirst);
+    CHECK(list != nullptr);
+    if (list) list->By(10000.0f);
+    draw();
+    CHECK(!there(0) && !there(1) && there(11));
+    ToolsNow().reminders = kept;
+    Tools::g_ui.reminderScroll = {};
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+}
+
+// Dragging the ruler of a running timer changes when it ends, and that must not fade.
+void TheEndMovesWithTheRuler() {
+    AppState state;
+    Tools::StartTimer(Tools::ToolMs(600000), L"");
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    for (int i = 0; i < 20; ++i) Draw(state, open, std::nullopt);
+    auto& note = g_testRenderer->tools_.kit_.swaps_[Tools::kSwapNote];
+    const std::wstring first = note.text;
+    for (const bool held : {true, true, false}) {
+        Tools::g_ui.dial.held = held;
+        Tools::AddTimerTime(std::chrono::minutes(7));
+        Draw(state, open, std::nullopt);
+        CHECK(note.text.starts_with(L"Ends at") && note.text != first && g_testNow - note.at > 0.3);
+    }
+    Tools::ToggleTimer();
+    Draw(state, open, std::nullopt);
+    CHECK(note.text == L"Paused" && g_testNow - note.at < 0.3);
+    Tools::ResetTimer();
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+}
+
+void TheStopwatchHandGoesRoundInAMinute() {
+    const auto hand = [](int ms) { return Tools::LiveView::SecondHand(Tools::ToolMs(ms)); };
+    const bool was = g_reduceMotion.exchange(false);
+    CHECK(hand(0) == 0.0f && std::fabs(hand(15500) - 15.5f / 60.0f) < 1e-5f && std::fabs(hand(90000) - 0.5f) < 1e-5f);
+    g_reduceMotion = true;   // from second to second
+    CHECK(std::fabs(hand(15500) - 0.25f) < 1e-5f);
+    g_reduceMotion = was;
+}

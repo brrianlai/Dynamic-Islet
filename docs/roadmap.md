@@ -46,7 +46,6 @@ One at a time, with nothing that looks or works differently.
 
 - **Split up `src/island/loop.cpp`**: move the monitor and position code into a class of its own, give each way of being hidden in `Hidden()` its own function, and build the facts for `DecideShowing` in one place.
 - **Split up `src/tools/forms.cpp`**: move the click handling, menus, and global hotkeys out, and leave the forms and the date picker.
-- **Split up `tests/clicks_test.cpp`** by theme, still compiled as one program.
 - **Share the counting big number** between the weather and system tabs, which each have their own copy.
 
 ## Once Windhawk 2.0 is stable

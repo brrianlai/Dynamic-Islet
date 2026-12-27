@@ -268,6 +268,10 @@ STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.c
 FIXED_CLOCK = {"tests/shots_test.cpp", "tests/motion_test.cpp", "tests/clicks_test.cpp"}
 # What goes in front of the tests that draw the same made-up things.
 SCENE = {"tests/shots_test.cpp", "tests/motion_test.cpp"}
+# Tests in several files, which are compiled as one with the file they are listed under, in front of it.
+TOGETHER = {"tests/clicks_test.cpp": [f"tests/clicks/{name}.cpp" for name in
+                                      ("common", "pointer", "keyboard", "alerts", "closed_island", "tabs", "tools", "media",
+                                       "weather_system", "menus", "window")]}
 # Seconds until a test that is still running counts as stuck. The longest takes about a minute.
 PATIENCE = 180
 # Bad indexes and arithmetic stop these at once.
@@ -309,10 +313,11 @@ def stage_for(test):
 
 def test_text(test):
     """The test, with CHECK in front of it unless it has one of its own."""
-    text = read(test)
     files = ["tests/scene.cpp"] if test in SCENE else []
+    text = "".join(read(file) for file in [*TOGETHER.get(test, []), test])
     if "CHECK(" in text and "#define CHECK" not in text:
         files.append("tests/check.cpp")
+    files += TOGETHER.get(test, [])
     # With #line, a failed check and the compiler name the line in the test's own file.
     return "".join(f'#line 1 "{file}"\n{read(file)}' for file in [*files, test])
 
