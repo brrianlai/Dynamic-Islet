@@ -5,8 +5,8 @@ jobs:
     name: dist is up to date
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: python build/build.py --verify
@@ -31,11 +31,11 @@ jobs:
       WINDHAWK_SHA256: c1b437e0a4684966aafa19a61f74994d069f72d602df273d7ebf7b6bc0fce4f4
       WINDHAWK_PATH: C:\windhawk
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         id: windhawk
         with:
           path: ${{ env.WINDHAWK_PATH }}
