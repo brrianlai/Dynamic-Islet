@@ -29,8 +29,8 @@
 
 ### Performance
 
-- The system graph is cheaper to draw
-- Text layouts and the first day of the week are looked up less often
+- The system graph is cheaper to draw by reusing its gradient and finding points on its curve in fewer steps
+- Each label looks up its text layout once, and the date picker asks for the first day of the week once, instead of over and over
 
 ### Code, tests, and docs
 
