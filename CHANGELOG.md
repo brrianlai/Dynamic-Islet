@@ -6,7 +6,7 @@ Changes since the version submitted to the Windhawk mod store ([ramensoftware/wi
 
 - **Num Lock alert:** like the one for Caps Lock, with its own setting.
 - **Faint border:** off, 1 px, or 2 px, so the island stands out on dark backgrounds.
-- **More in the right-click menu:** size, position, time format, seconds, units, and which weather and system pages show.
+- **More in the right-click menu:** size, position, faint border, time format, seconds, units, and which weather and system pages show.
 - **Timers and stopwatches:** can be started by right-clicking their cards.
 - **New reminder:** added to the reminders' right-click menu.
 - **Menu icons:** on each page's own actions.

@@ -81,6 +81,7 @@ const Pickable kCollapsedLyrics{L"CollapsedLyrics", [](const SettingValues& s) -
 const Pickable kPosition{L"Position", [](const SettingValues& s) { return static_cast<int>(s.position); }, [](SettingValues& s, int at) { s.position = static_cast<Position>(at); }};
 const Pickable kSize{L"Size", [](const SettingValues& s) { return static_cast<int>(std::lround(100.0f * s.baseSizeScale)); },   // %
                      [](SettingValues& s, int percent) { s.baseSizeScale = static_cast<float>(percent) / 100.0f; }};
+const Pickable kBorder{L"Border", [](const SettingValues& s) { return s.borderPx; }, [](SettingValues& s, int px) { s.borderPx = px; }};
 enum { kFollowWindows, k12Hour, k24Hour };
 const Pickable kTimeFormat{L"TimeFormat", [](const SettingValues& s) -> int { return s.clockFollowSystem ? kFollowWindows : s.use24HourClock ? k24Hour : k12Hour; },
                            [](SettingValues& s, int format) { s.clockFollowSystem = format == kFollowWindows, s.use24HourClock = format == k24Hour; }};
@@ -89,7 +90,7 @@ const Pickable kSeconds{L"ShowSeconds", [](const SettingValues& s) -> int { retu
                         [](SettingValues& s, int where) { s.secondsCollapsed = (where & kCollapsed) != 0, s.secondsExpanded = (where & kClockTab) != 0; }};
 enum { kMetric, kImperial };
 const Pickable kUnits{L"WeatherUnits", [](const SettingValues& s) -> int { return s.weatherFahrenheit ? kImperial : kMetric; }, [](SettingValues& s, int units) { s.weatherFahrenheit = units == kImperial; }};
-const Pickable* const kAll[] = {&kCollapsedLyrics, &kPosition, &kSize, &kTimeFormat, &kSeconds, &kUnits};
+const Pickable* const kAll[] = {&kCollapsedLyrics, &kPosition, &kSize, &kBorder, &kTimeFormat, &kSeconds, &kUnits};
 }
 void PickSetting(const Pickable& what, int value) {
     ChangeSettings([&](Settings& s) { what.set(s, value); });

@@ -51,7 +51,7 @@ void NothingChosenIsTheDefault() {
 // What the right-click menu can pick over is one number for each choice, and only that changes.
 void PicksAreNumbers() {
     for (const auto& [what, values] : {std::pair<const Pickable*, std::vector<int>>{&Picks::kCollapsedLyrics, {0, 1}}, {&Picks::kPosition, {0, 1, 2, 3, 4, 5}}, {&Picks::kSize, {75, 100, 125, 150, 175, 200}},
-                                       {&Picks::kTimeFormat, {0, 1, 2}}, {&Picks::kSeconds, {0, 1, 2, 3}}, {&Picks::kUnits, {0, 1}}}) {
+                                       {&Picks::kTimeFormat, {0, 1, 2}}, {&Picks::kSeconds, {0, 1, 2, 3}}, {&Picks::kUnits, {0, 1}}, {&Picks::kBorder, {0, 1, 2}}}) {
         SettingValues s;
         for (const int value : values) {
             what->set(s, value);

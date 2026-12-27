@@ -112,7 +112,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
     items.push_back({.label = L"Animation speed", .sub = AnimationSpeedItems()});
     items.push_back(EnterIdleItem());
     // @end testing
-    items.push_back({.label = L"Appearance", .sub = {SizeItem(), PositionItem()}});
+    items.push_back({.label = L"Appearance", .sub = {SizeItem(), PositionItem(), BorderItem()}});
     items.push_back({.label = L"Windhawk settings", .run = OpenWindhawk});
     return items;
 }

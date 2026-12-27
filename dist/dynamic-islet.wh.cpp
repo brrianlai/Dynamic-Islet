@@ -8188,6 +8188,7 @@ const Pickable kCollapsedLyrics{L"CollapsedLyrics", [](const SettingValues& s) -
 const Pickable kPosition{L"Position", [](const SettingValues& s) { return static_cast<int>(s.position); }, [](SettingValues& s, int at) { s.position = static_cast<Position>(at); }};
 const Pickable kSize{L"Size", [](const SettingValues& s) { return static_cast<int>(std::lround(100.0f * s.baseSizeScale)); },   // %
 					 [](SettingValues& s, int percent) { s.baseSizeScale = static_cast<float>(percent) / 100.0f; }};
+const Pickable kBorder{L"Border", [](const SettingValues& s) { return s.borderPx; }, [](SettingValues& s, int px) { s.borderPx = px; }};
 enum { kFollowWindows, k12Hour, k24Hour };
 const Pickable kTimeFormat{L"TimeFormat", [](const SettingValues& s) -> int { return s.clockFollowSystem ? kFollowWindows : s.use24HourClock ? k24Hour : k12Hour; },
 						   [](SettingValues& s, int format) { s.clockFollowSystem = format == kFollowWindows, s.use24HourClock = format == k24Hour; }};
@@ -8196,7 +8197,7 @@ const Pickable kSeconds{L"ShowSeconds", [](const SettingValues& s) -> int { retu
 						[](SettingValues& s, int where) { s.secondsCollapsed = (where & kCollapsed) != 0, s.secondsExpanded = (where & kClockTab) != 0; }};
 enum { kMetric, kImperial };
 const Pickable kUnits{L"WeatherUnits", [](const SettingValues& s) -> int { return s.weatherFahrenheit ? kImperial : kMetric; }, [](SettingValues& s, int units) { s.weatherFahrenheit = units == kImperial; }};
-const Pickable* const kAll[] = {&kCollapsedLyrics, &kPosition, &kSize, &kTimeFormat, &kSeconds, &kUnits};
+const Pickable* const kAll[] = {&kCollapsedLyrics, &kPosition, &kSize, &kBorder, &kTimeFormat, &kSeconds, &kUnits};
 }
 void PickSetting(const Pickable& what, int value) {
 	ChangeSettings([&](Settings& s) { what.set(s, value); });
@@ -12107,6 +12108,7 @@ MenuItem PickItem(std::wstring label, const Pickable& what, std::initializer_lis
 MenuItem SizeItem() {
 	return PickItem(L"Size", Picks::kSize, {{L"75%", 75}, {L"100%", 100}, {L"125%", 125}, {L"150%", 150}, {L"175%", 175}, {L"200%", 200}});
 }
+MenuItem BorderItem() { return PickItem(L"Faint border", Picks::kBorder, {{L"Off", 0}, {L"1 px", 1}, {L"2 px", 2}}); }
 MenuItem PositionItem() {
 	const auto at = [](Position p) { return static_cast<int>(p); };
 	return PickItem(L"Position", Picks::kPosition, {{L"Top center", at(Position::TopCenter)}, {L"Top left", at(Position::TopLeft)}, {L"Top right", at(Position::TopRight)},
@@ -12241,7 +12243,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
 		}});
 	}
 	items.push_back(MenuLine());
-	items.push_back({.label = L"Appearance", .sub = {SizeItem(), PositionItem()}});
+	items.push_back({.label = L"Appearance", .sub = {SizeItem(), PositionItem(), BorderItem()}});
 	items.push_back({.label = L"Windhawk settings", .run = OpenWindhawk});
 	return items;
 }
