@@ -340,8 +340,8 @@ class FormView : ToolPart {
     // is orange, and the light is where the keys are.
     static constexpr Box kMonth{kMonthLeft, 48.0f, kPage.right, 164.0f};
     static constexpr float kFirstWeek = 73.0f, kLastWeek = 155.0f, kDayRound = 10.0f;   // the middles of a month's first and last row
-    static int WeeksOf(const SYSTEMTIME& at) {
-        return (DaysBeforeMonth(at.wYear, at.wMonth, FirstWeekday(*CurrentSettings())) + GetDaysInMonth(at.wYear, at.wMonth) + 6) / 7;
+    int WeeksOf(const SYSTEMTIME& at) const {
+        return (DaysBeforeMonth(at.wYear, at.wMonth, monthFirstDay_) + GetDaysInMonth(at.wYear, at.wMonth) + 6) / 7;
     }
     void DrawDatePicker(IslandUI::Ui& ui, bool live) {
         const SYSTEMTIME& at = g_form.picking;
@@ -397,16 +397,15 @@ class FormView : ToolPart {
         kit_.Label(ui, text.text, text.px, text.weight, Around(at, 0.5f * kColumn, kDayRound), SystemColor::A(text.ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER, text.ticks);
     }
     // The weeks take the same room, however many there are.
-    static Box CellOf(const SYSTEMTIME& month, int day) {
-        const int weeks = WeeksOf(month), lead = DaysBeforeMonth(month.wYear, month.wMonth, FirstWeekday(*CurrentSettings()));
+    Box CellOf(const SYSTEMTIME& month, int day) const {
+        const int weeks = WeeksOf(month), lead = DaysBeforeMonth(month.wYear, month.wMonth, monthFirstDay_);
         const float half = 0.5f * (kLastWeek - kFirstWeek) / static_cast<float>(weeks - 1);
         return Cell(Box{kMonth.left, kFirstWeek - half, kMonth.right, kLastWeek + half}, 7, weeks, lead + day - 1);
     }
     // By their number.
     std::vector<GlidingText> DaysOf(const SYSTEMTIME& at) const {
         const SYSTEMTIME today = Today();
-        const int first = FirstWeekday(*CurrentSettings());
-        const int lead = DaysBeforeMonth(at.wYear, at.wMonth, first);
+        const int lead = DaysBeforeMonth(at.wYear, at.wMonth, monthFirstDay_);
         const int days = GetDaysInMonth(at.wYear, at.wMonth);
         std::vector<GlidingText> out;
         for (int d = 1; d <= days; ++d) {
@@ -414,7 +413,7 @@ class FormView : ToolPart {
             const D2D1_COLOR_F ink = SameDay(day, g_form.day) ? IslandUI::Black(Ink::kOnTint)
                                      : EarlierDay(day, today) ? SystemColor::kFaintLabel
                                      : SameDay(day, today)    ? SystemColor::kOrange
-                                     : IsWeekend((first + lead + d - 1) % 7) ? SystemColor::kSecondaryLabel
+                                     : IsWeekend((monthFirstDay_ + lead + d - 1) % 7) ? SystemColor::kSecondaryLabel
                                                               : IslandUI::White(Ink::kPrimary);
             out.push_back(InMonth(d, std::to_wstring(d), CellOf(at, d).Center(), kMonthDayPx, ink, true));
         }
