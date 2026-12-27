@@ -48,6 +48,23 @@ void NothingChosenIsTheDefault() {
     CHECK(s.expandOnHover && s.clockFollowSystem && s.amPmCollapsed && !s.amPmExpanded && !s.secondsCollapsed && s.hideShowModifiers == 0);
 }
 
+// What the right-click menu can pick over is one number for each choice, and only that changes.
+void PicksAreNumbers() {
+    for (const auto& [what, values] : {std::pair<const Pickable*, std::vector<int>>{&Picks::kCollapsedLyrics, {0, 1}}, {&Picks::kPosition, {0, 1, 2, 3, 4, 5}}, {&Picks::kSize, {75, 100, 125, 150, 175, 200}},
+                                       {&Picks::kTimeFormat, {0, 1, 2}}, {&Picks::kSeconds, {0, 1, 2, 3}}, {&Picks::kUnits, {0, 1}}}) {
+        SettingValues s;
+        for (const int value : values) {
+            what->set(s, value);
+            CHECK(what->get(s) == value);
+        }
+    }
+    SettingValues s;
+    Picks::kSeconds.set(s, Picks::kClockTab);
+    CHECK(!s.secondsCollapsed && s.secondsExpanded);
+    Picks::kTimeFormat.set(s, Picks::k24Hour);
+    CHECK(!s.clockFollowSystem && s.use24HourClock);
+}
+
 // It goes over what the weather and the lyrics say themselves, and leaves the rest alone.
 void BlockingTheNetworkTurnsOffWhatNeedsIt() {
     const auto with = [](const wchar_t* block) {
@@ -92,6 +109,7 @@ void TheShortcutsKey() {
 int main() {
     OptionsBecomeValues();
     NothingChosenIsTheDefault();
+    PicksAreNumbers();
     BlockingTheNetworkTurnsOffWhatNeedsIt();
     PlacesHaveTheirZone();
     SeveralZonesAreAList();

@@ -6,6 +6,7 @@ src/prelude/composition_interop.cpp
 src/util/json.cpp
 src/util/dates.cpp
 src/util/words.cpp
+src/core/pages.cpp
 src/util/text.cpp
 src/weather/conditions.cpp
 src/weather/symbols.cpp
@@ -105,6 +106,7 @@ src/media/sleep_timer.cpp
 src/menus/output_item.cpp
 src/lyrics/menu.cpp
 src/media/menu.cpp
+src/menus/pick_items.cpp
 src/menus/popups_and_context_menu.cpp
 src/render/measure.cpp
 src/media/pill.cpp

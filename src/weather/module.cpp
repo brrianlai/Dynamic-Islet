@@ -50,16 +50,9 @@ void Woke() {
 const struct WeatherTab : TabProvider {
     WeatherTab() : TabProvider(Tab::Weather, L"weather") {}
     bool Enabled(const Settings& settings) const override { return settings.weather; }
-    MenuItems Menu(const Settings& settings) const override {
-        MenuItems items;
-        if (settings.weatherTabs.size() > 1) {
-            for (const int i : settings.weatherTabs) {
-                items.push_back({.label = kModeNames[i].label, .run = [i] { mode = i; }, .checked = ShownMode(settings) == i});
-            }
-            items.push_back(MenuLine());
-        }
-        items.push_back({.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh});
-        return items;
+    MenuItems Menu(const Settings&) const override {
+        static const std::vector<int> all = PagesIn(L"", kModeNames);
+        return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(), ShowPagesItem(kWeatherPages, all)};
     }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
         c.renderer.weather_.Draw(c.state, rect, c.settings, c.now, 1.0f);

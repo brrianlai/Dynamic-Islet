@@ -96,17 +96,17 @@ class Renderer : public RenderCore {
     };
     Placed Place(const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary, float sideOut, float mainWidth, float height) const {
         // A pill can never be bigger than the stage it lives in.
-        const float scale = SizeScale(settings), stageWidth = kStageContentWidth * scale;
+        const float scale = DrawnScale(settings), most = scaling_ ? scaling_->most : scale, stageWidth = kStageContentWidth * most;
         Placed at;
         at.mainWidth = std::clamp(mainWidth, 0.0f, stageWidth);
-        at.height = std::min(height, kStageContentHeight * scale);
+        at.height = std::min(height, kStageContentHeight * most);
         at.gap = kPairGap * scale;
         at.sideOut = sideOut;
         at.width = secondary ? std::min(stageWidth, PairWidth(at.mainWidth, secondary->width, sideOut, at.gap)) : at.mainWidth;
-        at.stage = ComputeStageLayout(settings, at.width, at.height);
+        at.stage = ComputeStageLayout(settings, at.width, at.height, most);
         at.left = at.stage.pillLeft;
         at.top = at.stage.pillTop + drop_;
-        at.restTop = ComputeStageLayout(settings, at.width, primary.height).pillTop;
+        at.restTop = ComputeStageLayout(settings, at.width, primary.height, most).pillTop;
         if (secondary) {
             const float rest = secondary->Rest().height, centered = ProviderFor(secondary->kind).place == Place::Beside ? livePill_.centered : 1.0f;
             at.pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, secondary->width, rest, sideOut, at.gap, centered,
@@ -227,13 +227,13 @@ class Renderer : public RenderCore {
         if (at) lightOut_ *= before < 1.0f ? std::clamp((1.0f - shown) / (1.0f - before), 0.0f, 1.0f) : 0.0f;
         else lightOut_ -= Shift(3.0f) * std::max(0.0f, before - shown);
         if (shown <= 0.01f) return;
-        const float out = (KeyLight::kReach + lightOut_) * SizeScale(settings);
+        const float out = (KeyLight::kReach + lightOut_) * DrawnScale(settings);
         const Box box = Box{light_[0], light_[1], light_[2], light_[3]}.Inset(-out, -out);
         // A page or an island on its way out can take it past the island's edge.
         ID2D1Layer* layer = lightPage_.alpha < 0.999f || !mainLook_.vanish.Whole() ? AcquireLayer() : nullptr;
         if (layer) {
             const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
-            const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(pill, PillRadius(pill, SizeScale(settings)));
+            const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(pill, PillRadius(pill, DrawnScale(settings)));
             target_->PushLayer(D2D1::LayerParameters(pill, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
         }
         FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown * lightPage_.alpha * mainLook_.vanish.Alpha()));
@@ -265,7 +265,7 @@ class Renderer : public RenderCore {
         const bool onItsPage = tool != Tools::LiveTool::None && CurrentTab(settings) == Tab::Control &&
                                Tools::g_ui.page == (tool == Tools::LiveTool::Timer ? Tools::ToolPage::kTimer : Tools::ToolPage::kStopwatch) &&
                                ProviderFor(primary.kind).HasTabs() && (!secondary || toolBeside);
-        const float way = tools_.kit_.timeWay_ = timeTrip_.To(at.height / SizeScale(settings), onItsPage);
+        const float way = tools_.kit_.timeWay_ = timeTrip_.To(at.height / DrawnScale(settings), onItsPage);
         bool& travels = tools_.kit_.timeTravels_;
         if (islandHiding_ || (way <= 0.001f && (!secondary || at.sideOut >= 0.999f)) || (timeTrip_.grown && way == 1.0f)) travels = false;
         else if (onItsPage) travels = true;
@@ -273,7 +273,7 @@ class Renderer : public RenderCore {
         return travels;
     }
     void DrawTravelingTime(const AppState& state, const Settings& settings, const Placed& at, float out, float scale) {
-        const float size = SizeScale(settings);
+        const float size = DrawnScale(settings);
         const PairLayout pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, livePill_.width, livePill_.rest, out, at.gap, livePill_.centered,
                                            AtBottom(settings.position), kMaxRadius * size, livePill_.height - livePill_.rest);
         // As DrawPill does: at its own size, about the middle of the pill.

@@ -126,7 +126,7 @@ These can be changed in the mod's settings:
 - **Tabs**: reorder them or turn off unused ones. Reminders don't go off while the control center is off.
 - **Collapsed island**: show or hide the date, weather, battery, seconds, lyrics, and song title.
 - **Music and lyrics**: ignore certain apps, expand the player when the song changes, and adjust lyric timing.
-- **Weather**: set your city, choose actual or "feels like" temperatures, and pick which weather pages to show.
+- **Weather**: set your city and choose actual or "feels like" temperatures.
 - **Timers and reminders**: choose their sounds, volume, and snooze duration.
 - **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.
 - **Appearance**: font, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.

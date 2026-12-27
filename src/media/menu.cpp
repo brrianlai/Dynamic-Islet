@@ -5,11 +5,10 @@ namespace Media {
 
 MenuItems MediaSourceItems() {
     const auto state = CurrentState();
-    MenuItems items = {{.label = L"Auto", .run = [] { LockMediaSource(L""); }, .checked = GetPreferredMediaSource().empty()}};
+    MenuItems items = {MenuChoice(L"Auto", GetPreferredMediaSource().empty(), [] { LockMediaSource(L""); })};
     if (!state->mediaSources->empty()) items.push_back(MenuLine());
     for (const SourceInfo& source : *state->mediaSources) {
-        items.push_back({.label = source.name, .run = [aumid = source.aumid] { LockMediaSource(aumid); },
-                         .checked = source.aumid == state->media->sourceAppUserModelId});
+        items.push_back(MenuChoice(source.name, source.aumid == state->media->sourceAppUserModelId, [aumid = source.aumid] { LockMediaSource(aumid); }));
     }
     return items;
 }
@@ -20,13 +19,13 @@ void SetSleepTimer(int minutes) {   // 0: off
 }
 MenuItems SleepMenuItems() {
     auto in = [](const wchar_t* label, int minutes) { return MenuItem{.label = label, .run = [minutes] { SetSleepTimer(minutes); }}; };
-    return {{.label = L"Off", .run = [] { SetSleepTimer(0); }, .checked = g_sleepAt <= 0.0 && !g_songEnd.On()},
+    return {MenuChoice(L"Off", g_sleepAt <= 0.0 && !g_songEnd.On(), [] { SetSleepTimer(0); }),
             MenuLine(),
             in(L"In 15 minutes", 15), in(L"In 30 minutes", 30), in(L"In 45 minutes", 45), in(L"In 1 hour", 60),
-            {.label = L"When this song ends", .run = [] {
+            MenuChoice(L"When this song ends", g_songEnd.On(), [] {
                 SetSleepTimer(0);
                 g_songEnd.Set(*CurrentState()->media, static_cast<int64_t>(GetTickCount64()));
-            }, .checked = g_songEnd.On()}};
+            })};
 }
 
 void ShowLyrics() {
@@ -37,8 +36,10 @@ void ShowLyrics() {
 // Always on the player's page. MenuUnder says when it is on the others.
 MenuItem CollapsedLyricsItem() {
     const auto settings = CurrentSettings();
-    return {.label = L"Lyrics on collapsed pill", .icon = FluentGlyphs::kLyricsPill, .run = [] { PickCollapsedLyrics(!CurrentSettings()->collapsedLyrics); },
-            .checked = settings->collapsedLyrics, .enabled = !settings->blockNetwork};
+    MenuItem item = MenuChoice(L"Lyrics on collapsed pill", settings->collapsedLyrics, [] { PickSetting(Picks::kCollapsedLyrics, !CurrentSettings()->collapsedLyrics); });
+    item.icon = FluentGlyphs::kLyricsPill;
+    item.enabled = !settings->blockNetwork;
+    return item;
 }
 
 // `open`: the player is there to see, not just the pill.

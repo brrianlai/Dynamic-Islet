@@ -26,7 +26,7 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
     hitsEnabled_ = true;
     const Box resting(rect);
     const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
-    const float size = SizeScale(settings), radius = PillRadius(pill, size);
+    const float size = DrawnScale(settings), radius = PillRadius(pill, size);
     DrawPillSurface(pill, radius, settings);
 
     // At its own size, about the middle of the pill.
@@ -36,7 +36,7 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
 
     PillLook& look = primaryPill ? mainLook_ : sideLook_;
     look.zoom = scale;
-    StepLook(look, state, activity, primaryPill, size, now);
+    StepLook(look, state, activity, primaryPill, SizeScale(settings), now);
     if (primaryPill) look.vanish.Step({content.W() / scale, content.H() / scale}, look.size, islandHiding_, look.wasVisible);
     look.wasVisible = pill.W() > 4.0f && pill.H() > 4.0f;
     if (look.vanish.Whole()) DrawContent(look, context, activity.kind, content, radius / size);

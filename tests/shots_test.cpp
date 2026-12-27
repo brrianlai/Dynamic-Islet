@@ -348,12 +348,12 @@ void TheFullTabs() {
     Reading().city = L"San Francisco International";
     Shot("tab_weather_long_name", Open());
     Reading().city = L"Vancouver";
-    // Picked in the settings: three tabs, in another order, and only one.
-    g_shown.weatherTabs = {2, 0, 3};
+    // Picked in the menu: three tabs, and only one.
+    g_shown.weatherPages = {0, 2, 3};
     Shot("tab_weather_three_tabs", Open());
-    g_shown.weatherTabs = {0};
+    g_shown.weatherPages = {0};
     Shot("tab_weather_one_tab", Open());
-    g_shown.weatherTabs = Settings{}.weatherTabs;
+    g_shown.weatherPages = Settings{}.weatherPages;
     static constexpr const char* kGraphs[] = {"tab_weather_precipitation", "tab_weather_wind", "tab_weather_uv", "tab_weather_humidity", "tab_weather_visibility", "tab_weather_pressure"};
     for (int i = 0; i < 6; ++i) {
         Weather::mode = 1 + i;
@@ -479,6 +479,21 @@ void TheFullTabs() {
     Shot("tab_system_busy", Open());
     g_state.system.Edit().battery = 80;
     Shot("tab_system_busy_battery", Open());
+    // Picked in the menu: fewer of them, and only one.
+    for (const std::vector<int>& pages : {std::vector<int>{0, 1, 2, 3, 4}, {0, 1, 3, 5}, {0, 2, 4}, {1, 5}, {2}}) {
+        g_shown.systemPages = pages;
+        FillTheGraphs(63);
+        Shot(nullptr, Open());
+        Shot(std::format("tab_system_shows_{}", pages.size()).c_str(), Open());
+    }
+    g_shown.systemPages = Settings{}.systemPages;
+    // On its way to a larger size, with everything on it.
+    Activity growing = Open();
+    growing.width *= 1.2f, growing.height *= 1.2f;
+    g_renderer->scaling_ = DrawnSize{1.2f * g_size, 1.4f * g_size};
+    FillTheGraphs(63);
+    Shot("size_grows", growing);
+    g_renderer->scaling_.reset();
     g_state.system.Edit() = {};
 
     AudioState& audio = g_state.audio.Edit();

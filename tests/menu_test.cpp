@@ -35,7 +35,7 @@ void PanelsStayOnTheScreen() {
             const Box all = menu.Reach();
             CHECK(p.box.left >= all.left && p.box.right <= all.right && p.box.top >= all.top && p.box.bottom <= all.bottom);
         }
-        CHECK(menu.Panels()[1].dir == (at.x > 900 ? -1.0f : 1.0f));
+        CHECK(menu.Panels()[1].dir == (at.x > 400 ? -1.0f : 1.0f));   // from the middle, only one of the two would fit at the right
         CHECK(menu.Panels()[1].box.right <= menu.Panels()[0].box.left || menu.Panels()[1].box.left >= menu.Panels()[0].box.right);
     }
 }
@@ -166,9 +166,53 @@ void NewLabelsKeepItOpen() {
     next[3].sub[1].label = L"Changed";
     menu.Refresh(next);
     CHECK(Open(menu) == 2 && menu.ItemsOf({3})[1].label == L"Changed");
-    next.pop_back();
+    next.pop_back();   // no rows come or go, but those that are still there keep up
+    next[0].checked = true;
+    next[3].sub.erase(next[3].sub.begin());
+    next[3].sub[0].enabled = false;
+    next[3].sub[0].label = L"One";
+    menu.PointerMoved(Row(menu, 1, 2), 1.0);
     menu.Refresh(next);
-    CHECK(menu.ItemsOf({}).size() == 6);
+    CHECK(menu.ItemsOf({}).size() == 6 && menu.ItemsOf({})[0].checked && menu.ItemsOf({3}).size() == 3 && menu.Panels()[1].hot == 2);
+    next = Sample();
+    next[3].sub[2] = {.label = L"Deep", .enabled = false};
+    menu.Refresh(next);
+    CHECK(menu.Panels()[1].hot == -1);   // it can't be picked any more
+}
+// A menu is wide enough from the start for a tick that may come, and for what can be picked.
+void WhatIsPickedFits() {
+    const auto width = [](MenuItems items) {
+        Menu menu;
+        menu.Open(std::move(items), {100, 100}, kScreen, 1.0f, Wide);
+        return menu.Panels()[0].box.W();
+    };
+    const std::wstring label(24, L'a');
+    CHECK(width({MenuChoice(label, false, {})}) == width({MenuChoice(label, true, {})}) && width({MenuChoice(label, false, {})}) == width({{.label = label}}) + Menu::kTickW);
+    const MenuItems both = {MenuChoice(L"Off", true, {}), MenuChoice(L"Collapsed island", false, {})};
+    CHECK(width({{.label = label, .detail = L"Off", .sub = both}}) == width({{.label = label, .detail = L"Collapsed island", .sub = both}}));
+    const Menu::Result result = [&] {
+        static Menu menu;
+        menu.Open(both, {100, 100}, kScreen, 1.0f, Wide);
+        return menu.Click(Row(menu, 0, 1));
+    }();
+    CHECK(result.chosen && result.chosen->stays && !result.close);
+}
+// A submenu goes to the side where all that comes after it fits as well.
+void SubmenusLookAhead() {
+    const MenuItems inner = {{.label = L"Size", .sub = {{.label = L"100%"}}}};
+    const MenuItems items = {{.label = L"Alone", .sub = {{.label = L"One"}}}, {.label = L"Appearance", .sub = inner}};
+    const auto opened = [&](float x, int row) {
+        Menu menu;
+        menu.Open(items, {x, 100}, kScreen, 1.0f, Wide);
+        menu.Click(Row(menu, 0, row));
+        if (row == 1) menu.Click(Row(menu, 1, 0));
+        for (const MenuPanel& p : menu.Panels()) CHECK(On(p.box));
+        return menu;
+    };
+    const Menu one = opened(500.0f, 0), two = opened(500.0f, 1);   // 176 wide each: one more fits at the right, but not two
+    CHECK(one.Panels()[1].dir == 1.0f);
+    CHECK(two.Panels()[1].dir == -1.0f && two.Panels()[2].dir == -1.0f && two.Panels()[2].box.right <= two.Panels()[1].box.left);
+    CHECK(opened(100.0f, 1).Panels()[2].dir == 1.0f);
 }
 
 int main() {
@@ -182,6 +226,8 @@ int main() {
     TheKeysGoEverywhere();
     TabGoesThroughAMenu();
     NewLabelsKeepItOpen();
+    WhatIsPickedFits();
+    SubmenusLookAhead();
     if (!g_failures) std::printf("all menu tests passed\n");
     return g_failures ? 1 : 0;
 }

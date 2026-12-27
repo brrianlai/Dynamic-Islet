@@ -21,10 +21,15 @@ struct MenuItem {
     bool enabled = true;
     bool line = false;
     bool stays = false;             // stays open after it, for things pressed several times over
+    bool choice = false;            // it can have a tick, so it has room for one
     bool Usable() const { return enabled && !line; }
 };
 using MenuItems = std::vector<MenuItem>;
 MenuItem MenuLine() { return {.line = true}; }
+// Something to turn on and off, or one of several to choose from. The menu stays open, to show the tick.
+MenuItem MenuChoice(std::wstring label, bool checked, std::function<void()> run) {
+    return {.label = std::move(label), .run = std::move(run), .checked = checked, .stays = true, .choice = true};
+}
 
 // The menu itself, or a submenu beside a row of the one before it.
 struct MenuPanel {
@@ -61,9 +66,12 @@ class Menu {
         const float y = at.y + size.height <= work.bottom ? at.y : at.y - size.height;
         AddPanel({}, Within(Box{x, y, x + size.width, y + size.height}), 1.0f);
     }
-    // New labels and ticks in the same menu. A menu of another shape is left as it was.
-    void Refresh(MenuItems items) {
-        if (SameShape(items_, items)) items_ = std::move(items);
+    // New labels and ticks in the same rows: none come or go while the menu is open.
+    void Refresh(const MenuItems& items) {
+        Renew(items_, items);
+        for (MenuPanel& panel : panels_) {
+            if (panel.hot >= 0 && !ItemsOf(panel.path)[static_cast<size_t>(panel.hot)].Usable()) panel.hot = -1;
+        }
     }
 
     const std::vector<MenuPanel>& Panels() const { return panels_; }
@@ -87,10 +95,7 @@ class Menu {
         return all;
     }
 
-    // In every row of a menu that has a tick, since the tick can move.
-    static float TickRoom(const MenuItems& items) {
-        return std::ranges::any_of(items, &MenuItem::checked) ? kTickW : 0.0f;
-    }
+    static float TickRoom(const MenuItem& item) { return item.choice || item.checked ? kTickW : 0.0f; }
 
     // In every row of a menu that has an icon, so the labels stay on one edge.
     static float IconRoom(const MenuItems& items) {
@@ -220,10 +225,25 @@ class Menu {
 
    private:
     static bool Inside(const Box& b, D2D1_POINT_2F p) { return p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom; }
-    static bool SameShape(const MenuItems& a, const MenuItems& b) {
-        return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const MenuItem& x, const MenuItem& y) {
-            return x.line == y.line && SameShape(x.sub, y.sub);
-        });
+    // If rows would come or go, the ones that are still there are found by their label.
+    static void Renew(MenuItems& items, const MenuItems& now) {
+        const bool same = std::ranges::equal(items, now, {}, &MenuItem::line, &MenuItem::line);
+        for (size_t i = 0; i < items.size(); ++i) {
+            const auto to = same ? now.begin() + static_cast<ptrdiff_t>(i) : std::ranges::find(now, items[i].label, &MenuItem::label);
+            if (items[i].line || to == now.end()) continue;
+            MenuItems sub = std::move(items[i].sub);
+            Renew(sub, to->sub);
+            items[i] = *to;
+            items[i].sub = std::move(sub);
+        }
+    }
+    // Of the longest that it can say there: what can be picked in its submenu.
+    float DetailWidth(const MenuItem& item) const {
+        float w = measure_(item.detail);
+        if (std::ranges::contains(item.sub, item.detail, &MenuItem::label)) {
+            for (const MenuItem& other : item.sub) if (other.choice) w = std::max(w, measure_(other.label));
+        }
+        return w;
     }
     float HeightOf(const MenuItem& item) const { return (item.line ? kLineH : kRowH) * scale_; }
     D2D1_SIZE_F SizeOf(const MenuItems& items) const {
@@ -231,8 +251,8 @@ class Menu {
         for (const MenuItem& item : items) {
             h += HeightOf(item);
             if (item.line) continue;
-            float row = (kTextL + IconRoom(items) + TickRoom(items) + kTextR) * scale_ + measure_(item.label);
-            if (!item.detail.empty()) row += kDetailGap * scale_ + measure_(item.detail);
+            float row = (kTextL + IconRoom(items) + TickRoom(item) + kTextR) * scale_ + measure_(item.label);
+            if (!item.detail.empty()) row += kDetailGap * scale_ + DetailWidth(item);
             if (!item.sub.empty()) row += kChevronW * scale_;
             w = std::max(w, row);
         }
@@ -244,12 +264,21 @@ class Menu {
         const float y = std::max(work_.top - b.top, std::min(0.0f, work_.bottom - b.bottom));
         return b.Moved(x, y);
     }
-    // A submenu: beside its row, on the side its parent went if there is room.
+    // How far the menu and its submenus go, all to one side.
+    float Span(const MenuItems& items) const {
+        float beyond = 0.0f;
+        for (const MenuItem& item : items) if (!item.sub.empty()) beyond = std::max(beyond, kGap * scale_ + Span(item.sub));
+        return SizeOf(items).width + beyond;
+    }
+    // A submenu: beside its row, on the side its parent went if there is room. The other side is better if the submenus
+    // that come after it only fit there.
     MenuPanel Beside(const MenuPanel& parent, int row, const MenuItems& items) const {
         const D2D1_SIZE_F size = SizeOf(items);
         const float gap = kGap * scale_;
-        const bool right = parent.box.right + gap + size.width <= work_.right, left = parent.box.left - gap - size.width >= work_.left;
-        const bool goRight = parent.dir > 0.0f ? right || !left : !left && right;
+        const float span = Span(items);
+        const auto fits = [&](bool right, float width) { return right ? parent.box.right + gap + width <= work_.right : parent.box.left - gap - width >= work_.left; };
+        const bool onward = parent.dir > 0.0f;
+        const bool goRight = fits(onward, span) ? onward : fits(!onward, span) ? !onward : fits(onward, size.width) ? onward : fits(!onward, size.width) ? !onward : true;
         const float x = goRight ? parent.box.right + gap : parent.box.left - gap - size.width;
         const float y = RowBox(parent, row).top - kPadY * scale_;
         MenuPanel panel;

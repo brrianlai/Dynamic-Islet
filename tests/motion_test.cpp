@@ -409,6 +409,34 @@ void TheSystemKeepsUp() {
         g_state.system.Edit() = {};
     });
 }
+// Hidden and shown again from the right-click menu.
+void TheStatsKeepUp() {
+    WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
+        GoToTab(Tab::System);
+        using Stats = std::vector<int>;
+        const auto show = [](Stats to) { return [to] { System::PagesChanged(g_shown.systemPages, to), g_shown.systemPages = to; }; };
+        const auto page = [&](int shown, Stats pages) {
+            return [&, shown, pages] {
+                base();
+                ALaptop();
+                System::shown = shown, g_shown.systemPages = pages;
+                FillTheGraphsOnTheQuarter();
+            };
+        };
+        const Stats every{0, 1, 2, 3, 4, 5};
+        MovesEvenly({"system_hides_graphics", {{3, show({0, 2, 3, 4, 5})}}}, page(0, every));
+        MovesEvenly({"system_shows_graphics", {{3, show(every)}}}, page(0, {0, 2, 3, 4, 5}));
+        MovesEvenly({"system_hides_two", {{3, show({1, 2, 3, 4, 5})}, {10, show({1, 2, 4, 5})}}}, page(0, every));
+        MovesEvenly({"system_hides_and_shows", {{3, show({0, 1, 3})}, {9, show({0, 1, 2, 3})}}}, page(0, {0, 1, 2, 3}));
+        MovesEvenly({"system_three_to_two", {{3, show({0, 4})}}}, page(0, {0, 2, 4}));
+        MovesEvenly({"system_hides_the_open_one", {{3, show({0, 1, 3, 4, 5})}}}, page(3, every));
+        MovesEvenly({"system_only_one_left", {{3, show({2})}}}, page(0, {0, 2}));
+        MovesEvenly({"system_no_longer_the_only_one", {{3, show({0, 2})}}}, page(0, {2}));
+        MovesEvenly({"system_one_left_on_its_page", {{3, show({2})}}}, page(3, {0, 2}));
+        System::shown = 0;
+        g_state.system.Edit() = {};
+    });
+}
 void TheMusicKeepsUp() {
     WhileSettingsChange([](const Settings& kept, const std::function<void()>& base) {
         const auto seconds = [](bool on) { return [on] { g_shown.secondsCollapsed = on; }; };
@@ -461,9 +489,9 @@ void TheWeatherPagesKeepUp() {
         AddForecast();
         GoToTab(Tab::Weather);
         const auto page = [&](std::vector<int> pages, int mode = 0) {
-            return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherTabs = pages, g_state.weather.Edit().lastUpdated = g_now; };
+            return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherPages = pages, g_state.weather.Edit().lastUpdated = g_now; };
         };
-        const auto pages = [](std::vector<int> to) { return [to] { Weather::PagesChanged(g_shown.weatherTabs, to), g_shown.weatherTabs = to; }; };
+        const auto pages = [](std::vector<int> to) { return [to] { Weather::PagesChanged(g_shown.weatherPages, to), g_shown.weatherPages = to; }; };
         const std::vector<int> every{0, 1, 2, 3, 4, 5, 6};
         MovesEvenly({"weather_24_hours", {{3, HoursOnTheClock(true)}}}, page(every));
         MovesEvenly({"weather_24_hours_and_back", {{3, HoursOnTheClock(true)}, {10, HoursOnTheClock(false)}}}, page(every));
@@ -481,9 +509,9 @@ void TheUnitsKeepUp() {
         AddForecast();
         GoToTab(Tab::Weather);
         const auto page = [&](std::vector<int> pages, int mode = 0) {
-            return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherTabs = pages, g_state.weather.Edit().lastUpdated = g_now; };
+            return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherPages = pages, g_state.weather.Edit().lastUpdated = g_now; };
         };
-        const auto pages = [](std::vector<int> to) { return [to] { Weather::PagesChanged(g_shown.weatherTabs, to), g_shown.weatherTabs = to; }; };
+        const auto pages = [](std::vector<int> to) { return [to] { Weather::PagesChanged(g_shown.weatherPages, to), g_shown.weatherPages = to; }; };
         const std::vector<int> every{0, 1, 2, 3, 4, 5, 6};
         const auto units = [](bool imperial) { return [imperial] { g_shown.weatherFahrenheit = imperial; }; };
         for (const auto& [name, mode] : {std::pair{"rain_other_units", 1}, {"wind_other_units", 2}, {"humidity_other_units", 4}, {"visibility_other_units", 5}, {"pressure_other_units", 6}}) {
@@ -574,7 +602,7 @@ int main() {
     // Each group has a run of its own, so they can be checked at the same time (see PARTS in build.py).
     constexpr void (*kParts[])() = {TheSystemMovesEvenly, TheWeatherMovesEvenly, TheTimerAndPickerMoveEvenly, TheFormMovesEvenly, TheRemindersMoveEvenly,
                                     TheClockMovesEvenly, TheVolumeMovesEvenly, TheLyricsMoveEvenly, TheClosedIslandKeepsUp, TheSystemKeepsUp, NothingIsPaintedBlack,
-                                    TheCountPopsIn, TheMusicKeepsUp, TheWeatherPagesKeepUp, TheUnitsKeepUp, TheToolsKeepUp, TheTypingKeepsUp};
+                                    TheCountPopsIn, TheMusicKeepsUp, TheWeatherPagesKeepUp, TheUnitsKeepUp, TheToolsKeepUp, TheTypingKeepsUp, TheStatsKeepUp};
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();

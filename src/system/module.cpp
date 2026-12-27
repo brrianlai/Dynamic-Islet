@@ -8,18 +8,22 @@ std::optional<Readings> BeforeTheFirst(const AppState& state) {
     return waiting;
 }
 
+std::vector<int> StatsNow() {
+    const auto state = CurrentState();
+    const std::optional<Readings> waiting = BeforeTheFirst(*state);
+    return StatsThere(waiting ? *waiting : *state->system);
+}
+
 const struct SystemTab : TabProvider {
     SystemTab() : TabProvider(Tab::System, L"system") {}
     bool Enabled(const Settings& settings) const override { return settings.systemTab; }
     MenuItems Menu(const Settings&) const override {
-        static constexpr const wchar_t* kNames[] = {L"All", L"Processor", L"Graphics", L"Memory", L"Disk", L"Network", L"Battery"};
-        MenuItems items;
-        const auto state = CurrentState();
-        const std::optional<Readings> waiting = BeforeTheFirst(*state);
-        for (int i = 0; i <= StatCount(waiting ? *waiting : *state->system); ++i) items.push_back({.label = kNames[i], .run = [i] { shown = i; }, .checked = shown == i});
-        return items;
+        return {ShowPagesItem(kSystemPages, StatsNow())};
     }
-    bool CanGoBack() const override { return shown != 0; }
+    bool CanGoBack() const override {
+        const std::vector<int> views = ViewsOf(PagesShown(CurrentSettings()->systemPages, StatsNow()));
+        return ShownView(views) != 0 && views.size() > 1;
+    }
     void GoBack() const override { shown = 0; }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
         const std::optional<Readings> waiting = BeforeTheFirst(c.state);

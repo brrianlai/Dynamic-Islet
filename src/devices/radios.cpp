@@ -159,7 +159,7 @@ MenuItems DeviceItems(bool input) {
     MenuItems items;
     for (size_t i = 0; i < names.size(); ++i) {
         const std::wstring& id = devices.list[i].id;
-        items.push_back({.label = names[i], .run = [input, id] { Send(SoundDevicePicked{input, id}); }, .checked = id == inUse});
+        items.push_back(MenuChoice(names[i], id == inUse, [input, id] { Send(SoundDevicePicked{input, id}); }));
     }
     if (items.empty()) items.push_back({.label = input ? L"No microphone" : L"No output", .enabled = false});
     return items;

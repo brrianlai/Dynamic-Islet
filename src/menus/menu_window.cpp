@@ -1,7 +1,7 @@
 // Menu window
 //
 // One window, big enough for every submenu, on the window thread, whose loop calls Frame. Each panel is drawn once and
-// then only moved, scaled, and faded by the compositor.
+// then only moved, scaled, and faded by the compositor. So are the parts of a row that can change while it is open.
 class MenuWindow {
    public:
     bool Open() const { return hwnd_ && !closing_; }   // false as soon as it starts to close
@@ -58,7 +58,7 @@ class MenuWindow {
                                 origin_.x, origin_.y, w, h, g_hwnd, nullptr, wc.hInstance, nullptr);
         if (!hwnd_) return false;
         SetWindowLongPtrW(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-        closing_ = false;
+        closing_ = picked_ = false;
         buttonsDown_ = AnyButton();
         pressed_ = false;
         POINT pointer = at;
@@ -91,6 +91,7 @@ class MenuWindow {
     void CloseNow() {
         Close();
         views_.clear();
+        gone_.clear();
         visuals_.Detach();
         surfaces_ = nullptr;
         ui_.brush.Reset();
@@ -118,8 +119,15 @@ class MenuWindow {
         buttonsDown_ = down;
 
         if (closing_) return;
+        // What was picked may only show in the state a little later.
+        if (picked_ && std::exchange(seenChanges_, g_changes.load(std::memory_order_acquire)) != g_changes.load(std::memory_order_acquire)) Refresh();
         menu_.Step(now);
         Sync();
+        std::erase_if(gone_, [&](const Gone& old) {
+            if (now < old.at) return false;
+            old.from.Children().Remove(old.picture);
+            return true;
+        });
     }
 
     static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -176,25 +184,52 @@ class MenuWindow {
         const std::function<void()> run = result.chosen->run;   // a copy: the item goes when the menu is built again
         if (result.chosen->stays) {
             if (run) run();
-            menu_.Refresh(build_());
-            for (const PanelView& view : views_) Write(view);
+            picked_ = true;
+            Refresh();
         } else {
             Close();
             if (run) run();
         }
     }
 
+    void Refresh() {
+        menu_.Refresh(build_());
+        try {
+            for (PanelView& view : views_) Update(view);
+        } catch (const winrt::hresult_error& e) {
+            Wh_Log(L"The menu can't be updated: %s (0x%08X)", e.message().c_str(), static_cast<uint32_t>(e.code()));
+            Close();
+        }
+    }
+
+    // A text on a row, as large as the row itself.
+    struct Words {
+        std::wstring text;
+        Compose::SpriteVisual picture{nullptr};
+    };
+    struct RowView {
+        Compose::ShapeVisual glow{nullptr};             // none for a rule
+        bool lit = false;
+        Words label, detail;                            // the label with its icon and arrow
+        Compose::SpriteVisual tick{nullptr};            // only where there can be one
+        bool checked = false, enabled = true;
+    };
     struct PanelView {
         int id = 0;
         std::vector<int> path;
         Box box;                                        // on the island menu's window
         float dir = 1.0f;
         Compose::ContainerVisual group{nullptr};        // what moves
-        Compose::CompositionDrawingSurface words{nullptr};
-        std::vector<Compose::ShapeVisual> glow;         // one a row, none for a rule
-        std::vector<bool> lit;
+        std::vector<RowView> rows;
         bool leaving = false;
     };
+    // A text that has given way to another, until it is out of sight.
+    struct Gone {
+        Compose::ContainerVisual from{nullptr};
+        Compose::SpriteVisual picture{nullptr};
+        double at = 0.0;
+    };
+    static constexpr float kInk = 0.95f, kFaint = 0.45f / kInk;   // of a row, and how much is left of it when it is disabled
     static constexpr float kComeScale = 0.94f, kGoScale = 0.98f, kSlide = 8.0f, kPressedGlow = 0.08f / 0.13f;
 
     // With animations off, panels only fade.
@@ -229,12 +264,13 @@ class MenuWindow {
                     view.leaving = panel.leaving;
                     if (view.leaving) Go(view); else Come(view);
                 }
-                for (size_t i = 0; i < view.glow.size(); ++i) {
-                    if (!view.glow[i]) continue;
+                for (size_t i = 0; i < view.rows.size(); ++i) {
+                    RowView& row = view.rows[i];
+                    if (!row.glow) continue;
                     const bool lit = menu_.Lit(panel, static_cast<int>(i)), pressed = pressed_ && static_cast<int>(i) == panel.hot;
-                    if (lit == view.lit[i] && !(lit && pressed_ != wasPressed_)) continue;
-                    view.lit[i] = lit;
-                    Compose::Spring(view.glow[i], L"Opacity", !lit ? 0.0f : pressed ? kPressedGlow : 1.0f, lit ? PointerMotion::kPressIn : Springs::kQuick.response, 1.0f);
+                    if (lit == row.lit && !(lit && pressed_ != wasPressed_)) continue;
+                    row.lit = lit;
+                    Compose::Spring(row.glow, L"Opacity", !lit ? 0.0f : pressed ? kPressedGlow : 1.0f, lit ? PointerMotion::kPressIn : Springs::kQuick.response, 1.0f);
                 }
                 above = view.id;
             }
@@ -273,16 +309,8 @@ class MenuWindow {
         Compose::Compositor& make = Compose::compositor;
         view.group = make.CreateContainerVisual();
         view.group.Size({size.Width, size.Height});
-        auto sheet = [&] {
-            const auto surface = surfaces_.CreateDrawingSurface(size, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-                                                                winrt::Windows::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
-            auto visual = make.CreateSpriteVisual();
-            visual.Size({size.Width, size.Height});
-            visual.Brush(Compose::BrushOf(surface));
-            view.group.Children().InsertAtTop(visual);
-            return surface;
-        };
-        Compose::Paint(sheet(), [&](ID2D1DeviceContext* context) {
+        const MenuItems& items = menu_.ItemsOf(panel.path);
+        view.group.Children().InsertAtTop(Picture({0.0f, 0.0f, size.Width, size.Height}, [&](ID2D1DeviceContext* context, const Box&) {
             const float radius = kRadius * s;
             ComPtr<ID2D1SolidColorBrush> brush;
             context->CreateSolidColorBrush(D2D1::ColorF(0, 0.030f), &brush);
@@ -294,13 +322,15 @@ class MenuWindow {
             context->FillRoundedRectangle(D2D1::RoundedRect(here, radius, radius), brush.Get());
             brush->SetColor(IslandUI::White(0.12f));
             context->DrawRoundedRectangle(D2D1::RoundedRect(here.Inset(0.5f, 0.5f), radius - 0.5f, radius - 0.5f), brush.Get(), 1.0f);
-        });
-        const MenuItems& items = menu_.ItemsOf(panel.path);
+            for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+                if (items[static_cast<size_t>(i)].line) context->FillRectangle(RowIn(panel, i).Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));
+            }
+        }));
         const auto white = make.CreateColorBrush(winrt::Windows::UI::Color{33, 255, 255, 255});
-        view.lit.resize(items.size());
+        view.rows.resize(items.size());
         for (int i = 0; i < static_cast<int>(items.size()); ++i) {
-            view.glow.push_back(nullptr);
-            if (items[static_cast<size_t>(i)].line) continue;
+            const MenuItem& item = items[static_cast<size_t>(i)];
+            if (item.line) continue;
             const Box row = RowIn(panel, i).Inset(Menu::kPadY * s, 0.5f * s);
             auto shape = make.CreateRoundedRectangleGeometry();
             shape.Size({row.W(), row.H()});
@@ -313,10 +343,23 @@ class MenuWindow {
             glow.Shapes().Append(fill);
             glow.Opacity(0.0f);
             view.group.Children().InsertAtTop(glow);
-            view.glow.back() = glow;
+            RowView& parts = view.rows[static_cast<size_t>(i)];
+            parts.glow = glow;
+            const Box all = RowIn(panel, i);
+            parts.label = {item.label, LabelOf(all, item, Menu::IconRoom(items) * s)};
+            view.group.Children().InsertAtTop(parts.label.picture);
+            parts.label.picture.Opacity(item.enabled ? 1.0f : kFaint);
+            if (!item.detail.empty()) {
+                parts.detail = {item.detail, DetailOf(all, item, Menu::IconRoom(items) * s)};
+                view.group.Children().InsertAtTop(parts.detail.picture);
+            }
+            if (Menu::TickRoom(item) > 0.0f) {
+                parts.tick = TickOf(all);
+                view.group.Children().InsertAtTop(parts.tick);
+                parts.tick.Opacity(TickInk(item));
+            }
+            parts.checked = item.checked, parts.enabled = item.enabled;
         }
-        view.words = sheet();
-        Write(view);
 
         const Compose::float3 rest = OffsetOf(view);
         view.group.Opacity(0.0f);
@@ -334,50 +377,99 @@ class MenuWindow {
     }
     Box RowIn(const MenuPanel& panel, int row) const { return menu_.RowBox(panel, row).Moved(Pad() - panel.box.left, Pad() - panel.box.top); }
 
-    // Again when the labels change.
-    void Write(const PanelView& view) {
+    // After a pick: a tick and a disabled row fade, and a text rolls to the next.
+    void Update(PanelView& view) {
         const auto panel = std::ranges::find(menu_.Panels(), view.id, &MenuPanel::id);
         if (panel == menu_.Panels().end()) return;
-        Compose::Paint(view.words, [&](ID2D1DeviceContext* context) {
+        const MenuItems& items = menu_.ItemsOf(view.path);
+        const float iconRoom = Menu::IconRoom(items) * menu_.Scale();
+        for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+            const MenuItem& item = items[static_cast<size_t>(i)];
+            RowView& row = view.rows[static_cast<size_t>(i)];
+            if (item.line) continue;
+            const Box box = RowIn(*panel, i);
+            const float ink = item.enabled ? 1.0f : kFaint;
+            if (row.label.text != item.label) Roll(view, row.label, item.label, LabelOf(box, item, iconRoom), box, ink);
+            else if (row.enabled != item.enabled) Compose::Spring(row.label.picture, L"Opacity", ink, Springs::kChange.response, 1.0f);
+            if (row.detail.text != item.detail) Roll(view, row.detail, item.detail, item.detail.empty() ? nullptr : DetailOf(box, item, iconRoom), box, 1.0f);
+            if (row.tick && (row.checked != item.checked || row.enabled != item.enabled)) Compose::Spring(row.tick, L"Opacity", TickInk(item), Springs::kQuick.response, 1.0f);
+            row.checked = item.checked, row.enabled = item.enabled;
+        }
+    }
+    static float TickInk(const MenuItem& item) { return !item.checked ? 0.0f : item.enabled ? 1.0f : kFaint; }
+    // As TextTurn does it. `picture`: none if there is nothing to say any more.
+    void Roll(const PanelView& view, Words& words, const std::wstring& text, Compose::SpriteVisual picture, const Box& row, float ink) {
+        const float y = std::floor(row.top), reach = Shift(std::min(0.5f * kText, TextTurn::kMost) * menu_.Scale());
+        const auto glide = [](const Compose::SpriteVisual& what, float to) { Compose::Spring(what, L"Offset.Y", to, Springs::kSlide.response, Springs::kSlide.damping); };
+        if (words.picture) {
+            Compose::Fade(words.picture, 0.0f, Fades::kOut, SpeedSet());
+            glide(words.picture, y - reach);
+            gone_.push_back({view.group, words.picture, NowSeconds() + TextTurn::kSec / SpeedSet()});
+        }
+        words = {text, picture};
+        if (!picture) return;
+        view.group.Children().InsertAtTop(picture);
+        picture.Opacity(0.0f);
+        Compose::Fade(picture, ink, Fades::kFollow, SpeedSet());
+        const Compose::float3 rest = picture.Offset();
+        picture.Offset({rest.x, y + reach, 0.0f});
+        glide(picture, y);
+    }
+
+    // Draws into a picture of its own, in place of `where` on the panel. `draw(context, box)`: where that is in the picture.
+    template <class F>
+    Compose::SpriteVisual Picture(const Box& where, F&& draw) {
+        const D2D1_POINT_2F at = {std::floor(where.left), std::floor(where.top)};
+        const winrt::Windows::Foundation::Size size = {std::ceil(where.right) - at.x, std::ceil(where.bottom) - at.y};
+        const auto surface = surfaces_.CreateDrawingSurface(size, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                                                            winrt::Windows::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+        Compose::Paint(surface, [&](ID2D1DeviceContext* context) {
             ui_.brush.Reset();   // it belongs to the last surface
             ui_.brushTarget = nullptr;
             ui_.rt = context;
             context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            const MenuItems& items = menu_.ItemsOf(view.path);
-            const float iconRoom = Menu::IconRoom(items) * menu_.Scale();
-            for (int i = 0; i < static_cast<int>(items.size()); ++i) DrawRow(context, items[static_cast<size_t>(i)], RowIn(*panel, i), iconRoom);
+            draw(context, where.Moved(-at.x, -at.y));
             ui_.rt = nullptr;
         });
+        auto visual = Compose::compositor.CreateSpriteVisual();
+        visual.Size({size.Width, size.Height});
+        visual.Offset({at.x, at.y, 0.0f});
+        visual.Brush(Compose::BrushOf(surface));
+        return visual;
     }
 
-    void DrawRow(ID2D1DeviceContext* context, const MenuItem& item, const Box& row, float iconRoom) {
+    // Where the texts of a row go: between its icon, and its tick and arrow.
+    Box WordsIn(const Box& row, const MenuItem& item, float iconRoom) const {
         const float s = menu_.Scale();
-        if (item.line) {
-            context->FillRectangle(row.Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));
-            return;
-        }
-        const float ink = item.enabled ? 0.95f : 0.45f;
-        Box rest = row.Inset(Menu::kTextL * s, 0.0f);
-        if (iconRoom > 0.0f) {
-            const Box place = rest.Left(iconRoom);
-            rest.left += iconRoom;
-            if (item.icon.path) DrawIcon(context, item.icon, {place.left + Menu::kIconSize * 0.5f * s, place.Center().y + Menu::kIconDrop * s}, Menu::kIconSize * s, ink);
-        }
-        if (item.checked) {
-            const D2D1_POINT_2F c = rest.CutRight(Menu::kTickW * s).Right(12.0f * s).Center();
-            Stroke(context, {{c.x - 5.0f * s, c.y + 0.3f * s}, {c.x - 1.6f * s, c.y + 3.7f * s}, {c.x + 5.0f * s, c.y - 4.0f * s}}, 1.7f * s, ink);
-        }
-        if (!item.sub.empty()) {
-            const D2D1_POINT_2F c = rest.CutRight(Menu::kChevronW * s).Right(8.0f * s).Center();
-            Stroke(context, {{c.x - 1.6f * s, c.y - 4.2f * s}, {c.x + 2.6f * s, c.y}, {c.x - 1.6f * s, c.y + 4.2f * s}}, 1.6f * s, 0.55f);
-        }
-        if (!item.detail.empty()) {
-            // A long detail, like a device's name, fades before it reaches the label.
-            const float room = rest.W() - Menu::kDetailGap * s - IslandUI::WidthOf(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL);
+        return {row.left + Menu::kTextL * s + iconRoom, row.top, row.right - (Menu::kTextR + Menu::TickRoom(item) + (item.sub.empty() ? 0.0f : Menu::kChevronW)) * s, row.bottom};
+    }
+    Compose::SpriteVisual LabelOf(const Box& where, const MenuItem& item, float iconRoom) {
+        return Picture(where, [&](ID2D1DeviceContext* context, const Box& row) {
+            const float s = menu_.Scale();
+            const Box words = WordsIn(row, item, iconRoom);
+            if (item.icon.path) DrawIcon(context, item.icon, {words.left - iconRoom + Menu::kIconSize * 0.5f * s, words.Center().y + Menu::kIconDrop * s}, Menu::kIconSize * s, kInk);
+            if (!item.sub.empty()) {
+                const D2D1_POINT_2F c = {row.right - (Menu::kTextR + 4.0f) * s, row.Center().y};
+                Stroke(context, {{c.x - 1.6f * s, c.y - 4.2f * s}, {c.x + 2.6f * s, c.y}, {c.x - 1.6f * s, c.y + 4.2f * s}}, 1.6f * s, 0.55f);
+            }
+            IslandUI::Text(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL, words, IslandUI::White(kInk));
+        });
+    }
+    // A long one, like a device's name, fades before it reaches the label.
+    Compose::SpriteVisual DetailOf(const Box& where, const MenuItem& item, float iconRoom) {
+        return Picture(where, [&](ID2D1DeviceContext*, const Box& row) {
+            const Box words = WordsIn(row, item, iconRoom);
+            const float room = words.W() - Menu::kDetailGap * menu_.Scale() - IslandUI::WidthOf(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL);
             const float w = std::max(0.0f, std::min(IslandUI::WidthOf(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL), room));
-            IslandUI::Text(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL, rest.CutRight(std::ceil(w) + 1.0f, 8.0f * s), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
-        }
-        IslandUI::Text(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL, rest, IslandUI::White(ink));
+            IslandUI::Text(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL, words.Right(std::ceil(w) + 1.0f), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        });
+    }
+    Compose::SpriteVisual TickOf(const Box& where) {
+        return Picture(where, [&](ID2D1DeviceContext* context, const Box& row) {
+            const float s = menu_.Scale();
+            const D2D1_POINT_2F c = {row.right - (Menu::kTextR + 6.0f) * s, row.Center().y};
+            Stroke(context, {{c.x - 5.0f * s, c.y + 0.3f * s}, {c.x - 1.6f * s, c.y + 3.7f * s}, {c.x + 5.0f * s, c.y - 4.0f * s}}, 1.7f * s, kInk);
+        });
     }
     void DrawIcon(ID2D1DeviceContext* context, const MenuIcon& icon, D2D1_POINT_2F c, float size, float alpha) {
         const SvgPath path = ParseSvgPath(icon.path);
@@ -398,7 +490,12 @@ class MenuWindow {
         if (SUCCEEDED(sink->Close())) context->DrawGeometry(path.Get(), ui_.Color(IslandUI::White(alpha)), width, ui_.Round());
     }
 
+   public:
     Menu menu_;
+    std::vector<PanelView> views_;
+    std::vector<Gone> gone_;
+
+   private:
     std::function<MenuItems()> build_;
     std::function<void()> closed_;
     HWND hwnd_ = nullptr;
@@ -412,7 +509,8 @@ class MenuWindow {
     IslandUI::Ui ui_;
     Compose::Window visuals_;
     Compose::CompositionGraphicsDevice surfaces_{nullptr};
-    std::vector<PanelView> views_;
+    bool picked_ = false;          // something that leaves the menu open
+    uint64_t seenChanges_ = 0;     // of g_changes
 };
 // Window thread only.
 MenuWindow g_menu;

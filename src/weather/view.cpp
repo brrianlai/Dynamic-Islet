@@ -166,8 +166,8 @@ class View {
         v.city = w.city;
         v.temp = Degrees(w, settings.weatherFeelsLike, imperial);
         v.headline = Widen(IslandWeather::Headline(in.condition, in.phase));
-        for (const auto& [name, at] : {std::pair{L"H:", w.maxTempC}, {L"L:", w.minTempC}}) {
-            if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" ") + (name + DegreesFrom(at, imperial));
+        for (const auto& [name, at] : {std::pair{L"High: ", w.maxTempC}, {L"Low: ", w.minTempC}}) {
+            if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" \x00B7 ") + (name + DegreesFrom(at, imperial));
         }
 
         // What each of the other modes is about, as it is now.
@@ -288,7 +288,7 @@ class View {
         }
         Chrome chrome;
         chrome.mode = wxMode_;
-        wxModes_.Step(settings.weatherTabs, chosen);
+        wxModes_.Step(settings.weatherPages, chosen);
         chrome.modes = wxModes_.Look();
         chrome.prevMode = wxPrev_;
         chrome.turn = wxTurn_;
@@ -342,11 +342,11 @@ class View {
         wxHours_ = chrome.hoursNow;
 
         // The switch's segments, with a little slop above and below the capsule.
-        if (!wxCard_.hasData || settings.weatherTabs.size() < 2) return;
+        if (!wxCard_.hasData || settings.weatherPages.size() < 2) return;
         const float right = rect.right - IslandSpacing::kEdge * scale, half = 0.5f * chrome.modes.segment * scale;
         const float middle = rect.top + (IslandSpacing::kEdge - IslandSpacing::kTextLead + kSwitchY) * scale, high = (0.5f * FigureUI::kSwitchHeight + 4.0f) * scale;
         for (const auto& [mode, place, seen] : chrome.modes.segments) {
-            if (!std::ranges::contains(settings.weatherTabs, mode)) continue;   // it is on its way out
+            if (!std::ranges::contains(settings.weatherPages, mode)) continue;   // it is on its way out
             const D2D1_POINT_2F at{right - place * scale, middle};
             core_.AddHit(HitKind::WeatherSegment, mode, D2D1::RectF(at.x - half, at.y - high, at.x + half, at.y + high), 0, RenderCore::Round(at, half - 2.0f * scale));
         }

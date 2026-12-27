@@ -20,14 +20,15 @@ struct PillClientRect {
 };
 PillClientRect g_pillClientRect;
 
-StageLayout ComputeStageLayout(const Settings& settings, float pillW, float pillH) {
+// `scale`: of the island, or the larger one while it changes.
+StageLayout ComputeStageLayout(const Settings& settings, float pillW, float pillH, float scale) {
     StageLayout s;
     pillW = std::max(pillW, 0.0f);
 
     const RECT work = GetAnchorWorkRect();
     const int workW = work.right - work.left;
-    s.width = static_cast<int>(std::ceil(kStageContentWidth * SizeScale(settings) + kRenderPadX * 2.0f));
-    s.height = static_cast<int>(std::ceil(kStageContentHeight * SizeScale(settings) + kRenderPadY * 2.0f));
+    s.width = static_cast<int>(std::ceil(kStageContentWidth * scale + kRenderPadX * 2.0f));
+    s.height = static_cast<int>(std::ceil(kStageContentHeight * scale + kRenderPadY * 2.0f));
 
     // The stage is anchored, and the pill sits inside it at the chosen position.
     if (AtLeft(settings.position)) {

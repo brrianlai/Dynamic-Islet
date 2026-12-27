@@ -16,7 +16,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 | `python build/build.py --readmes` | draws the pictures in `docs/images` again, for the readmes. The animations need ffmpeg. With names, such as `--readmes tabs weather-pages`, only those |
 | `python build/build.py --fuzz 60` | feeds the lyrics and weather parsers made-up input, 60 seconds each |
 
-`mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`. The right-click menu can pick over a few of them (the screen, and lyrics on the collapsed island). `PickedOver` there keeps such a pick until its setting is changed.
+`mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`. The right-click menu can pick over a few of them, such as the screen, the size, and the units. `PickedOver` there keeps such a pick until its setting is changed, and `Settings::own` has what Windhawk itself says. Which weather and system pages show is only in that menu (`PickPages`).
 
 ## One state
 
@@ -90,11 +90,11 @@ The renderer is a few layers, each in its own file in `src/render`:
 
 `src/render/compositor.cpp` puts both windows on `Windows.UI.Composition`. What only moves, scales or fades as a whole is animated by DWM itself, at the screen's rate: the menus, and the island as it dims while nobody is there (`Stage::FadeTo`). A finished picture between two pixels is a little soft, so what has text on it and is meant to be read meanwhile is drawn instead: the push when something arrives is one of the island's own springs. `Compose::Spring` takes the same numbers as the springs in `motion.cpp`; Windows' `Period` is one radian of the swing, so the response is divided by 2π (measured).
 
-The island's size stays with the window thread. Its contents are laid out anew for every size, so an edge moved by DWM would run ahead of what is inside it.
+The island's size stays with the window thread. Its contents are laid out anew for every size, so an edge moved by DWM would run ahead of what is inside it. When the Size setting changes, `IslandSprings::Scale` takes the contents along, and the window stays as large as the larger of the two sizes until they arrive.
 
 ### Menus
 
-`src/menus/menu.cpp` is the menu without any window: the items, where the panels go, the hover delays and the keys. `menu_window.cpp` shows it. `OpenMenu(at, build)` opens one; `build` returns the items, and is asked again after an item marked `stays`. The right-click menu has the open page's own items first, then the ones that are always there (`popups_and_context_menu.cpp`). Only a page's own actions have icons; lists of choices and submenus have none.
+`src/menus/menu.cpp` is the menu without any window: the items, where the panels go, the hover delays and the keys. `menu_window.cpp` shows it. `OpenMenu(at, build)` opens one; `build` returns the items, and is asked again after an item marked `stays`, such as everything with a tick (`MenuChoice`). No rows come or go while a menu is open. The words, the value, and the tick of a row are pictures of their own, so what changes can fade or roll by itself. The right-click menu has the open page's own items first, then the ones that are always there (`popups_and_context_menu.cpp`). Only a page's own actions have icons; lists of choices and submenus have none.
 
 ## Threads
 

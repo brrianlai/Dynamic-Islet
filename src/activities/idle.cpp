@@ -13,7 +13,10 @@ const struct IdleActivity : ActivityProvider {
     bool CrossFades() const override { return true; }
     MenuItems Menu(const Settings& settings) const override {
         MenuItems items = ClockMenuItems(settings);
-        if (settings.weather && settings.weatherInPill) items.insert(items.begin(), {.label = L"Refresh weather", .run = Weather::Refresh});
+        if (settings.weather && settings.weatherInPill) {
+            items.insert(items.begin(), {.label = L"Refresh weather", .run = Weather::Refresh});
+            items.push_back(UnitsItem());
+        }
         return items;
     }
 } g_idleActivity;

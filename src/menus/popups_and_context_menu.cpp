@@ -61,12 +61,15 @@ MenuItem ShowOnItem(const std::vector<NamedScreen>& screens) {
         if (settings->showOn.empty() ? settings->targetMonitor == i + 1 : EqualsNoCase(settings->showOn, screens[static_cast<size_t>(i)].id)) place = i;
     }
     const auto pick = [](const std::wstring& what) { return [what] { PickShowOn(what); }; };
-    MenuItems items = {{.label = L"Primary monitor", .run = pick(ShowOn::kPrimary), .checked = !follows && place < 0},
-                       {.label = L"Follow the mouse", .run = pick(ShowOn::kPointer), .checked = follows}, MenuLine()};
+    MenuItems items = {MenuChoice(L"Primary monitor", !follows && place < 0, pick(ShowOn::kPrimary)),
+                       MenuChoice(L"Follow the mouse", follows, pick(ShowOn::kPointer)), MenuLine()};
     for (int i = 0; i < static_cast<int>(screens.size()); ++i) {
         const auto& [id, name] = screens[static_cast<size_t>(i)];
         const std::wstring number = std::format(L"Display {}", i + 1);
-        items.push_back({.label = name.empty() ? number : name, .detail = name.empty() ? L"" : number, .run = pick(id), .checked = place == i, .enabled = !id.empty()});
+        MenuItem item = MenuChoice(name.empty() ? number : name, place == i, pick(id));
+        if (!name.empty()) item.detail = number;
+        item.enabled = !id.empty();
+        items.push_back(std::move(item));
     }
     const std::wstring now = std::ranges::find_if(items, &MenuItem::checked)->label;
     return {.label = L"Show on", .detail = now, .sub = std::move(items)};
@@ -84,11 +87,11 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
     MenuItems items;
     if (page) items = page();
     if (!items.empty()) items.push_back(MenuLine());
-    items.push_back({.label = L"Keep expanded", .run = [] {
+    items.push_back(MenuChoice(L"Keep expanded", g_store.view.pinnedExpanded.load(), [] {
         const bool pinned = !g_store.view.pinnedExpanded.load();
         g_store.view.pinnedExpanded.store(pinned);
         Wh_SetIntValue(kPinnedKey, pinned ? 1 : 0);
-    }, .checked = g_store.view.pinnedExpanded.load()});
+    }));
     if (g_hotkeyRegistered) {   // without the shortcut there would be no way back
         items.push_back({.label = g_store.view.manuallyHidden ? L"Show island" : L"Hide island", .run = [] {
             if (g_hotkeyRegistered) g_store.view.manuallyHidden = !g_store.view.manuallyHidden;
@@ -109,6 +112,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
     items.push_back({.label = L"Animation speed", .sub = AnimationSpeedItems()});
     items.push_back(EnterIdleItem());
     // @end testing
+    items.push_back({.label = L"Appearance", .sub = {SizeItem(), PositionItem()}});
     items.push_back({.label = L"Windhawk settings", .run = OpenWindhawk});
     return items;
 }

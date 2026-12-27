@@ -808,7 +808,7 @@ void TheHoursNumbersDoNotJump() {
     for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = 720 + 180 * i, .code = 113, .tempC = 13.0, .chanceRain = 10, .chanceSnow = 0, .precipMm = 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0,
                                               .uvIndex = i < 3 ? 5.0 : -1.0, .humidityPct = 80.0, .visibilityKm = 9.0, .pressureHpa = 1013.0};
     Settings settings = g_testSettings;
-    settings.weather = true, settings.weatherTabs = {0, 1, 2, 3, 4, 5, 6};
+    settings.weather = true, settings.weatherPages = {0, 1, 2, 3, 4, 5, 6};
     const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
     GoToTab(Tab::Weather);
     Weather::View& view = g_testRenderer->weather_;
@@ -1035,6 +1035,24 @@ void TheTimeLinesMoveWithTheGraph() {
     if (before.size() != 4 || after.size() != 4) return;
     for (size_t i = 0; i < 4; ++i) CHECK(std::fabs(before[i] - after[i] - width / 60.0f) < 0.01f);
     CHECK(std::fabs(before[1] - before[0] - width / 4.0f) < 0.01f);
+}
+// Wherever a time line falls between two pixels, it is as bright, so it doesn't flicker as it moves.
+void TheTimeLinesDoNotFlicker() {
+    for (const float thick : {0.7f, 0.875f, 1.05f, 1.4f, 2.1f, 3.5f}) {
+        float least = 1e9f, most = 0.0f;
+        for (int step = 0; step < 100; ++step) {
+            const float middle = 200.0f + static_cast<float>(step) / 100.0f;
+            const auto line = System::View::SoftLineAt(middle, thick);
+            float sum = 0.0f, squares = 0.0f, balance = 0.0f;
+            for (int i = 0; i < line.count; ++i) {
+                const float strength = line.strength[static_cast<size_t>(i)];
+                sum += strength, squares += strength * strength, balance += strength * (static_cast<float>(line.first + i) + 0.5f);
+            }
+            CHECK(std::fabs(sum / thick - 1.0f) < 0.01f && std::fabs(balance / sum - middle) < 0.15f);
+            least = std::min(least, squares), most = std::max(most, squares);
+        }
+        CHECK(most < least * 1.02f);
+    }
 }
 // Muting dims the volume slider bit by bit, and once dimmed it rests.
 void MutingFadesTheVolume() {
@@ -2335,7 +2353,7 @@ void TheWeatherGraphBends() {
     w.hasData = true, w.hourCount = 6;
     for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60 * (i + 1), .tempC = 12, .windKmph = 10, .gustKmph = 30, .uvIndex = 1, .humidityPct = 95, .visibilityKm = 2, .pressureHpa = 1000.0 + 5 * i};
     Settings settings = g_testSettings;
-    settings.weather = true, settings.weatherTabs = {0, 1, 2, 3, 4, 5, 6};
+    settings.weather = true, settings.weatherPages = {0, 1, 2, 3, 4, 5, 6};
     const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
     const auto middle = [&](double after) {
         g_testNow += after;
@@ -2378,7 +2396,7 @@ void ThePrecipitationBarsRise() {
     };
     rain(7.6);   // two thirds
     Settings settings = g_testSettings;
-    settings.weather = true, settings.weatherTabs = {0, 1, 2};
+    settings.weather = true, settings.weatherPages = {0, 1, 2};
     const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
     const auto frame = [&] {
         g_testNow += 1.0 / 60.0;
@@ -2420,7 +2438,7 @@ void AUnitStaysInItsPlace() {
     Weather::Snapshot& w = state.weather.Edit();
     w = {.hasData = true, .windKmph = 24, .humidityPct = 61, .visibilityKm = 10, .uvIndex = 4, .pressureHpa = 1013};
     Settings settings = g_testSettings;
-    settings.weather = true, settings.weatherTabs = {0, 1, 2, 3, 4, 5, 6};
+    settings.weather = true, settings.weatherPages = {0, 1, 2, 3, 4, 5, 6};
     const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
     GoToTab(Tab::Weather);
     const auto frame = [&] {
@@ -2513,6 +2531,11 @@ void AStatOpensAndCloses() {
     CHECK(click(1) && System::shown == 1);
     CHECK(click(0) && System::shown == 0);
     CHECK(!click(System::kBack));             // there is no way back from all of them
+    settings.systemPages = {System::kGpu, System::kMem};
+    CHECK(!click(System::kCells) && !click(1) && click(System::kCells + 1) && System::shown == 2 && click(0));
+    settings.systemPages = {System::kMem};    // it has the tab to itself: nothing to go to, and no way back
+    CHECK(!click(3) && !click(System::kBack) && !click(System::kCells + 2));
+    settings.systemPages = {0, 1, 2, 3, 4, 5};
     CHECK(click(System::kCells + 3) && System::shown == 4 && click(System::kBack) && System::shown == 0);
 }
 
@@ -2718,13 +2741,9 @@ void EachPageHasItsOwnMenu() {
         return names;
     };
     GoToTab(Tab::Weather);
-    CHECK((page() == Names{L"Conditions", L"Precipitation", L"Wind", L"UV index", L"Humidity", L"Visibility", L"Pressure", L"", L"Refresh"}));
-    ContextMenuItems(MenuUnder({}, 10, settings))[2].run();
-    CHECK(Weather::mode == 2);
-    CHECK(ContextMenuItems(MenuUnder({}, 10, settings))[2].checked);
-    Weather::mode = 0;
+    CHECK((page() == Names{L"Refresh", L"", L"Units", L"Show pages"}));
     GoToTab(Tab::System);
-    CHECK((page() == Names{L"All", L"Processor", L"Graphics", L"Memory", L"Disk", L"Network"}));   // no battery here
+    CHECK(page() == Names{L"Show pages"});
     GoToTab(Tab::Toggles);
     CHECK((page() == Names{L"Output", L"Microphone"}));
     g_store.tabs.mediaViewActive = true;
@@ -2829,13 +2848,13 @@ void EachPageHasItsOwnMenu() {
 
     // Closed, it is about what the pill shows.
     g_pillClientRect = {0.0f, 0.0f, 200.0f, 44.0f, true};
-    CHECK((page() == Names{L"Refresh weather", L"Timer", L"Stopwatch"}));
+    CHECK((page() == Names{L"Refresh weather", L"Timer", L"Stopwatch", L"", L"Time format", L"Show seconds", L"Units"}));
     auto publish = [&](bool weatherInPill) {
         settings.weatherInPill = weatherInPill;
         g_publishedSettings = std::make_shared<Settings>(settings);
     };
     publish(false);
-    CHECK((page() == Names{L"Timer", L"Stopwatch"}));
+    CHECK((page() == Names{L"Timer", L"Stopwatch", L"", L"Time format", L"Show seconds"}));
     // They open the island on their pages, and it waits for the pointer.
     for (const auto& [at, toolPage] : {std::pair{0, Tools::ToolPage::kTimer}, {1, Tools::ToolPage::kStopwatch}}) {
         GoToTab(Tab::Clock);
@@ -2848,7 +2867,7 @@ void EachPageHasItsOwnMenu() {
     g_store.view.clickExpanded = false;
     settings.controlCenter = false;   // then there are no pages to open
     publish(false);
-    CHECK(page().empty());
+    CHECK((page() == Names{L"Time format", L"Show seconds"}));
     settings.controlCenter = true;
 
     // It stays about the page it was opened on, also when the island closes behind it.
@@ -3079,6 +3098,119 @@ void DismissAlertComesWithAnAlert() {
     CHECK(!offered());
 }
 
+// Settings that can be picked from the menu: the choice that counts is ticked and at the right, and a click changes it.
+void SettingsCanBePicked() {
+    const std::shared_ptr<const Settings> before = g_publishedSettings;
+    g_publishedSettings = std::make_shared<Settings>();
+    const auto ticked = [](const MenuItem& item) {
+        std::wstring all;
+        for (const MenuItem& i : item.sub) if (i.checked) all += i.label;
+        return all;
+    };
+    for (const auto item : {SizeItem, PositionItem, TimeFormatItem, ShowSecondsItem, UnitsItem}) {
+        for (size_t i = 0; i < item().sub.size(); ++i) {
+            const MenuItem choice = item().sub[i];
+            CHECK(choice.stays && choice.enabled);
+            choice.run();
+            CHECK(item().detail == choice.label && ticked(item()) == choice.label);
+        }
+    }
+    CHECK(CurrentSettings()->baseSizeScale == 2.0f && CurrentSettings()->position == Position::BottomRight && CurrentSettings()->use24HourClock);
+    CHECK(CurrentSettings()->secondsCollapsed && CurrentSettings()->secondsExpanded && CurrentSettings()->weatherFahrenheit);
+    CHECK(CurrentSettings()->own.baseSizeScale == 1.0f && !CurrentSettings()->own.weatherFahrenheit);   // Windhawk's own stay as they are
+
+    // Pages are ticked on and off, down to the last one.
+    const auto pages = [] { return ShowPagesItem(kSystemPages, {0, 1, 2, 3, 4}); };   // no battery here
+    CHECK(pages().detail == L"5 of 5" && pages().sub.size() == 5);
+    for (const size_t i : {0, 1, 3, 4}) pages().sub[i].run();
+    CHECK(pages().detail == L"1 of 5" && ticked(pages()) == L"Memory" && !pages().sub[2].enabled && pages().sub[0].enabled);
+    CHECK((CurrentSettings()->systemPages == std::vector<int>{2, 5}));   // the battery stays as it was
+    pages().sub[0].run();
+    CHECK(pages().detail == L"2 of 5" && pages().sub[2].enabled && (CurrentSettings()->systemPages == std::vector<int>{0, 2, 5}));
+    g_publishedSettings = before;
+}
+
+// To another size, the island and what is on it grow and shrink together, in a window that is large enough all the way.
+void TheSizeChangesAsAWhole() {
+    AppState state;
+    Settings settings = g_testSettings;
+    IslandSprings springs;
+    float most = 0.0f, last = 0.0f;
+    int resized = 0, width = 0;
+    bool whole = false;
+    const auto step = [&] {
+        g_testNow += 1.0 / 60.0;
+        const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+        springs.Aim({open.width, open.height}, std::nullopt, SizeScale(settings));
+        const bool moves = springs.Step(1.0f / 60.0f);
+        const auto [now, room] = springs.Scale();
+        g_testRenderer->scaling_ = springs.Scale();
+        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_testNow);
+        CHECK(!whole || std::fabs(springs.Size().width / now - kIslandWidth) < 0.5f);
+        CHECK(room >= std::min(now, SizeScale(settings)));
+        most = std::max(most, std::fabs(now - std::exchange(last, now)));
+        resized += std::exchange(width, g_testRenderer->bitmapWidth_) != g_testRenderer->bitmapWidth_;
+        CHECK(static_cast<float>(g_testRenderer->bitmapWidth_) >= springs.Size().width);
+        return moves;
+    };
+    settings.baseSizeScale = 1.0f;
+    GoToTab(Tab::Clock);
+    step();
+    CHECK(springs.Scale().now == SizeScale(settings));   // it has nothing to grow from
+    while (step()) {}
+    whole = true;
+    for (const float size : {2.0f, 0.75f, 1.0f}) {
+        settings.baseSizeScale = size;
+        most = 0.0f, resized = 0;
+        int frames = 0;
+        while (step() && frames < 300) ++frames;
+        step();
+        CHECK(frames > 5 && frames < 200 && most > 0.0f && most < 0.25f);
+        CHECK(resized == 1 && springs.Scale().now == SizeScale(settings) && springs.Scale().most == SizeScale(settings));
+    }
+    g_reduceMotion = true;
+    settings.baseSizeScale = 1.5f;
+    step();
+    CHECK(springs.Scale().now == SizeScale(settings));
+    g_reduceMotion = false;
+    g_testRenderer->scaling_.reset();
+}
+
+// What was picked shows in the open menu: its tick fades in, the text at the right rolls, and what gave way is gone after that.
+void TheMenuShowsWhatWasPicked() {
+    static int s_picked;
+    s_picked = 0;
+    const auto build = [] {
+        MenuItem item{.label = L"Size", .detail = s_picked ? L"200%" : L"100%"};
+        for (int i = 0; i < 2; ++i) item.sub.push_back(MenuChoice(i ? L"200%" : L"100%", s_picked == i, [i] { s_picked = i; }));
+        item.sub[0].enabled = s_picked == 0;
+        return MenuItems{item};
+    };
+    MenuWindow menu;
+    if (!menu.Prepare(*g_testRenderer, {200, 200}, build, {})) {
+        std::printf("menu test skipped: no compositor\n");
+        ++g_failures;
+        return;
+    }
+    const HWND window = FindWindowW(L"DynamicIslet.Menu", nullptr);
+    const auto click = [&](int level, int row) {
+        RECT box = {};
+        GetWindowRect(window, &box);
+        const D2D1_POINT_2F at = menu.menu_.RowBox(menu.menu_.Panels()[static_cast<size_t>(level)], row).Center();
+        const LPARAM there = MAKELPARAM(static_cast<int>(at.x) - box.left, static_cast<int>(at.y) - box.top);
+        for (const UINT message : {WM_LBUTTONDOWN, WM_LBUTTONUP}) MenuWindow::Proc(window, message, 0, there);
+        menu.Frame(NowSeconds());
+    };
+    click(0, 0);
+    CHECK(menu.views_.size() == 2 && menu.views_[1].rows[0].checked && !menu.views_[1].rows[1].checked && menu.views_[1].rows[1].tick);
+    click(1, 1);
+    CHECK(menu.Open() && s_picked == 1 && menu.views_[1].rows[1].checked && !menu.views_[1].rows[0].checked && !menu.views_[1].rows[0].enabled);
+    CHECK(menu.views_[0].rows[0].detail.text == L"200%" && menu.gone_.size() == 1);
+    menu.Frame(NowSeconds() + 1.0);
+    CHECK(menu.gone_.empty() && menu.Open());
+    menu.CloseNow();
+}
+
 // The island goes back on top when another app's window covers it, and its menu has to stay in front of it then.
 void TheMenuStaysInFrontOfTheIsland() {
     const HWND before = g_hwnd.exchange(g_testWindow);
@@ -3258,6 +3390,7 @@ void TheRest() {
     TheGraphKeepsItsPace();
     TheColorFillsTheOpeningBar();
     TheTimeLinesMoveWithTheGraph();
+    TheTimeLinesDoNotFlicker();
     TheWeatherCounts();
     TheCoverLandsWithTheIsland();
     TheCoverFadesIntoTheClock();
@@ -3788,6 +3921,7 @@ void TheMenusAndTheWindow() {
     ALiveTimerHasItsOwnMenu();
     EachPageHasItsOwnMenu();
     TheScreensAreInTheMenu();
+    SettingsCanBePicked();
     RemindersClearFromTheirMenu();
     IdleCardsStartFromTheirMenu();
     TheEndMovesWithTheRuler();
@@ -3801,6 +3935,8 @@ void TheMenusAndTheWindow() {
     AClickIsForTheAlertItWasPressedOn();
     AnAlertIsFlickedAway();
     TheMenuStaysInFrontOfTheIsland();
+    TheMenuShowsWhatWasPicked();
+    TheSizeChangesAsAWhole();
     TypingGoesOnUnderAnAlert();
     TheMousesBackButtonLeavesAPage();
     TheLightComesAndGoes(), TheLightGoesWithItsPage(), TabGoesThroughTheButtons();

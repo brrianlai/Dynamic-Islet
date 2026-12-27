@@ -245,27 +245,20 @@ class CardPainter {
         }
         const float noteY = NoteY();
         Text(ui_, detail.note, 13, kBold, D2D1::RectF(at + S(10), noteY - S(9), right_, noteY + S(9)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
-        DrawAge(at + S(10), alpha);
+        DrawOverNote(v_.age, at + S(10), alpha);
     }
     // On the large value's baseline.
     float NoteY() const { return top_ + S(43) + BaselineFromMiddle(ui_, kFigurePx, kBold) - BaselineFromMiddle(ui_, 13, kBold); }
-    // "Updated 2h ago", over the note.
-    void DrawAge(float from, float alpha) {
-        Text(ui_, v_.age, 12, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(from, NoteY() - S(27), right_, NoteY() - S(9)), SystemColor::A(SystemColor::kSecondaryLabel, alpha),
-             DWRITE_TEXT_ALIGNMENT_TRAILING);
+    // The quiet line over the note, as on the system pages.
+    void DrawOverNote(const std::wstring& text, float from, float alpha) {
+        Text(ui_, text, 12, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(from, NoteY() - S(27), right_, NoteY() - S(9)), SystemColor::A(SystemColor::kSecondaryLabel, alpha),
+             DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
     }
-    // "Light rain" with its symbol, over the high and low. An old reading has its age instead: that day may be over.
+    // "Light rain" with its symbol, under the high and low. An old reading has its age instead: that day may be over.
     void DrawInWords(float alpha) {
-        const float from = middle_ - S(20);
-        // Without a high and low, the words move down into their place.
-        const bool old = !v_.age.empty();
-        const float y = old || v_.highLow.empty() ? NoteY() : top_ + S(42.5f);
-        const auto line = [&](const std::wstring& text, float x, float middle) {
-            Text(ui_, text, 13, kBold, D2D1::RectF(x, middle - S(8.5f), right_, middle + S(8.5f)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
-        };
-        line(v_.headline, from, y);
-        if (old) DrawAge(middle_ - S(40), alpha);
-        else line(v_.highLow, middle_ - S(40), top_ + S(59.5f));
+        const float from = middle_ - S(20), y = NoteY();
+        Text(ui_, v_.headline, 13, kBold, D2D1::RectF(from, y - S(8.5f), right_, y + S(8.5f)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
+        DrawOverNote(v_.age.empty() ? v_.highLow : v_.age, middle_ - S(40), alpha);
         const float words = std::min(WidthOf(ui_, v_.headline, 13, kBold), right_ - from), box = S(22);
         const int symbol = SymbolFor(v_.look);
         const float width = symbol >= 0 ? SymbolSize(symbol, box).width : box * 0.8f;

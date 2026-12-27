@@ -37,6 +37,7 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <numbers>
 #include <cstdint>
 #include <cwchar>
 #include <cstring>

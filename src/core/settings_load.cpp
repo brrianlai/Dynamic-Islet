@@ -70,11 +70,52 @@ void PickShowOn(const std::wstring& picked) {
     RequestFrame();
 }
 
-void PickCollapsedLyrics(bool shown) {
-    ChangeSettings([&](Settings& s) { s.collapsedLyrics = shown; });
-    Wh_SetStringValue(L"CollapsedLyrics", PickedOver::Stored(CurrentSettings()->collapsedLyricsSet, shown ? L"1" : L"0").c_str());
-    Lyrics::g_lyricsWake.Set();
+// The other settings that the menu can pick over, each as a number there.
+struct Pickable {
+    PCWSTR stored;   // the name that a pick is kept under
+    int (*get)(const SettingValues&);
+    void (*set)(SettingValues&, int);
+};
+namespace Picks {
+const Pickable kCollapsedLyrics{L"CollapsedLyrics", [](const SettingValues& s) -> int { return s.collapsedLyrics; }, [](SettingValues& s, int on) { s.collapsedLyrics = on != 0; }};
+const Pickable kPosition{L"Position", [](const SettingValues& s) { return static_cast<int>(s.position); }, [](SettingValues& s, int at) { s.position = static_cast<Position>(at); }};
+const Pickable kSize{L"Size", [](const SettingValues& s) { return static_cast<int>(std::lround(100.0f * s.baseSizeScale)); },   // %
+                     [](SettingValues& s, int percent) { s.baseSizeScale = static_cast<float>(percent) / 100.0f; }};
+enum { kFollowWindows, k12Hour, k24Hour };
+const Pickable kTimeFormat{L"TimeFormat", [](const SettingValues& s) -> int { return s.clockFollowSystem ? kFollowWindows : s.use24HourClock ? k24Hour : k12Hour; },
+                           [](SettingValues& s, int format) { s.clockFollowSystem = format == kFollowWindows, s.use24HourClock = format == k24Hour; }};
+enum { kNowhere, kCollapsed, kClockTab, kBoth };
+const Pickable kSeconds{L"ShowSeconds", [](const SettingValues& s) -> int { return (s.secondsCollapsed ? kCollapsed : 0) + (s.secondsExpanded ? kClockTab : 0); },
+                        [](SettingValues& s, int where) { s.secondsCollapsed = (where & kCollapsed) != 0, s.secondsExpanded = (where & kClockTab) != 0; }};
+enum { kMetric, kImperial };
+const Pickable kUnits{L"WeatherUnits", [](const SettingValues& s) -> int { return s.weatherFahrenheit ? kImperial : kMetric; }, [](SettingValues& s, int units) { s.weatherFahrenheit = units == kImperial; }};
+const Pickable* const kAll[] = {&kCollapsedLyrics, &kPosition, &kSize, &kTimeFormat, &kSeconds, &kUnits};
+}
+void PickSetting(const Pickable& what, int value) {
+    ChangeSettings([&](Settings& s) { what.set(s, value); });
+    Wh_SetStringValue(what.stored, PickedOver::Stored(what.get(CurrentSettings()->own), std::to_wstring(value)).c_str());
+    if (&what == &Picks::kCollapsedLyrics) Lyrics::g_lyricsWake.Set();   // it may have to look them up
     RequestFrame();
+}
+
+// Which pages of a tab show. There is no setting for it in Windhawk.
+struct PageList {
+    PCWSTR stored;
+    std::vector<int> Settings::*pages;
+    std::span<const PageName> names;
+};
+const PageList kWeatherPages{L"WeatherPages", &Settings::weatherPages, Weather::kModeNames};
+const PageList kSystemPages{L"SystemPages", &Settings::systemPages, System::kStatNames};
+void PickPages(const PageList& list, const std::vector<int>& pages) {
+    ChangeSettings([&](Settings& s) { s.*list.pages = pages; });
+    Wh_SetStringValue(list.stored, TextOfPages(pages, list.names).c_str());
+    RequestFrame();
+}
+// `before`: what counts until something has been picked.
+std::vector<int> ReadPages(const PageList& list, const std::wstring& before = {}) {
+    wchar_t stored[256] = {};
+    Wh_GetStringValue(list.stored, stored, std::size(stored));
+    return PagesIn(*stored ? stored : before, list.names);
 }
 
 // As if weather and lyrics were turned off. HttpRequest asks for nothing then either.
@@ -85,14 +126,17 @@ void ApplyNetworkBlock(Settings& settings) {
 Settings ReadSettings() {
     Settings read;
     ReadSettingValues(WindhawkSettings{}, read);
-    read.collapsedLyricsSet = read.collapsedLyrics;
-    if (const std::wstring picked = PickedOver::Read(L"CollapsedLyrics", read.collapsedLyricsSet); !picked.empty()) read.collapsedLyrics = picked == L"1";
+    read.own = read;
+    for (const Pickable* what : Picks::kAll) {
+        if (const std::wstring picked = PickedOver::Read(what->stored, what->get(read.own)); !picked.empty()) what->set(read, _wtoi(picked.c_str()));
+    }
     ApplyNetworkBlock(read);   // after what the menu picked, so that it can't turn the network back on
     read.fontFamily = TrimmedSetting(read.fontFamily);
     if (read.hideShowModifiers) read.hideShowModifiers |= MOD_NOREPEAT;
     read.hideShowVk = HotkeyKey(GetStringSettingCopy(L"Behavior.HotkeyKey"), 'D');
     read.tabOrder = ParseTabOrder(GetStringSettingCopy(L"Tabs.Order"));
-    read.weatherTabs = Weather::ParseTabs(GetStringSettingCopy(L"Weather.Tabs"));
+    read.weatherPages = ReadPages(kWeatherPages, GetStringSettingCopy(L"Weather.Tabs"));   // it was a setting once, and Windhawk keeps its value
+    read.systemPages = ReadPages(kSystemPages);
     read.zones = FindZones(GetStringSettingCopy(L"Clock.OtherZones"));
     read.mediaExpandBlocklist = ReadIgnoredApps();
     read.hiddenApps = ReadHiddenApps();

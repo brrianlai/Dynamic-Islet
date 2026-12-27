@@ -326,10 +326,10 @@ void Want(double now) {
     }
 }
 
-// "0", "0.4", "124": a disk's rate in MB/s.
+// "0.0", "0.4", "124": a disk's rate in MB/s.
 std::wstring FormatMegabytes(double bytesPerSec) {
     const double mb = bytesPerSec / 1e6;
-    return std::format(L"{:.{}f}", mb, mb >= 0.05 && mb < 9.95 ? 1 : 0);
+    return std::format(L"{:.{}f}", mb, mb < 9.95 ? 1 : 0);
 }
 
 // "1.2 Mbps", "26 Mbps": a network rate, from bytes per second.

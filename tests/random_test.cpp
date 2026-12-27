@@ -205,7 +205,8 @@ void ASetting() {
         if (Chance(20)) s.dateFormat = OneOfThese<std::wstring>({L"", L"dddd", L"''''d", std::wstring(200, L'd')});
         if (Chance(20)) s.targetMonitor = Any(-1, 3), s.showOn = OneOfThese<std::wstring>({L"", L"primary", L"follow", L"pretend 1", L"gone"});
         if (Chance(20)) s.zones = Chance(50) ? std::vector<ZoneChoice>{} : FindZones(L"Tokyo, London, New York");
-        if (Chance(20)) s.weatherTabs = OneOfThese<std::vector<int>>({{0}, {6, 2}, {0, 1, 2, 3, 4, 5, 6}});
+        if (Chance(20)) s.weatherPages = OneOfThese<std::vector<int>>({{0}, {2, 6}, {0, 1, 2, 3, 4, 5, 6}});
+        if (Chance(20)) s.systemPages = OneOfThese<std::vector<int>>({{1}, {5}, {0, 4}, {0, 2, 3, 5}, {0, 1, 2, 3, 4, 5}});
         if (Chance(20)) std::swap(s.tabOrder[static_cast<size_t>(Any(0, kTabCount - 1))], s.tabOrder[static_cast<size_t>(Any(0, kTabCount - 1))]);
         if (Chance(20)) s.offsetX = Any(-3000, 3000), s.offsetY = Any(-3000, 3000);
         if (Chance(20)) s.offsetX = s.offsetY = 0;

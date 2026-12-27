@@ -179,24 +179,30 @@ void TabsKeepTheOrderAskedFor() {
     CHECK((TabList(s) == std::vector<Tab>{Tab::Clock, Tab::Calendar}));
 }
 
-// The ones left out don't show. Nothing it knows: all of them.
-void WeatherTabsAreTheOnesAskedFor() {
-    CHECK((Weather::ParseTabs(L"Wind, uv index; nonsense conditions wind") == std::vector<int>{2, 3, 0}));
-    CHECK((Weather::ParseTabs(L"") == std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+// Hidden pages don't show. Nothing it knows: all of them. The order is always the same.
+void PagesCanBeHidden() {
+    CHECK((PagesIn(L"Wind, uv index; nonsense conditions wind", Weather::kModeNames) == std::vector<int>{0, 2, 3}));
+    CHECK((PagesIn(L"", Weather::kModeNames) == std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+    CHECK(TextOfPages({0, 2, 3}, Weather::kModeNames) == L"conditions, wind, uv" && (PagesIn(L"conditions, wind, uv", Weather::kModeNames) == std::vector<int>{0, 2, 3}));
     Settings s;
-    s.weatherTabs = {2, 0};
-    Weather::mode = 0;
-    CHECK(Weather::ShownMode(s) == 0);
-    Weather::mode = 5;                       // taken off the list while it was open
+    s.weatherPages = {0, 2};
+    Weather::mode = 2;
     CHECK(Weather::ShownMode(s) == 2);
-    const auto after = [](int shown, std::vector<int> pages) { Weather::mode = shown, Weather::PagesChanged({3, 0, 5, 2}, pages); return Weather::mode.Value(); };
-    CHECK(after(5, {3, 0, 2}) == 0 && after(5, {3, 2}) == 3 && after(3, {0, 5, 2}) == 0);   // the one before it, or the first
+    Weather::mode = 5;                       // hidden while it was open
+    CHECK(Weather::ShownMode(s) == 0);
+    const auto after = [](int shown, std::vector<int> pages) { Weather::mode = shown, Weather::PagesChanged({0, 2, 3, 5}, pages); return Weather::mode.Value(); };
+    CHECK(after(5, {0, 2, 3}) == 3 && after(5, {0, 2}) == 2 && after(0, {2, 3, 5}) == 2);   // the one before it, or the first
     CHECK(after(5, {2, 5}) == 5 && after(1, {0}) == 1);   // still there, or never was
-    const MenuItems menu = ProviderFor(Tab::Weather)->Menu(s);
-    CHECK(menu.size() == 4 && menu[0].label == L"Wind" && menu[0].checked && menu[1].label == L"Conditions");
-    s.weatherTabs = {1};
-    CHECK(ProviderFor(Tab::Weather)->Menu(s).size() == 1);   // nothing to choose from
     Weather::mode = 0;
+
+    // The system's, with the page of all of them first. A single one has only its own.
+    using System::kBattery, System::kCpu, System::kGpu;
+    CHECK((System::ViewsOf({kCpu, kGpu}) == std::vector<int>{0, 1, 2}) && (System::ViewsOf({kGpu}) == std::vector<int>{2}));
+    const std::vector<int> desktop{0, 1, 2, 3, 4};
+    CHECK((PagesShown({kCpu, kBattery}, desktop) == std::vector<int>{kCpu}) && PagesShown({kBattery}, desktop) == desktop);
+    const auto then = [](int shown, std::vector<int> pages) { System::shown = shown, System::PagesChanged({0, 1, 2, 3, 4, 5}, pages); return System::shown.Value(); };
+    CHECK(then(3, {0, 1, 3}) == 2 && then(1, {1, 2}) == 0 && then(2, {1, 2}) == 2 && then(0, {4}) == 5 && then(0, {1, 2}) == 0);
+    System::shown = 0;
 }
 
 void AClickIsForThePillItLandsOn() {
@@ -224,7 +230,7 @@ void SmallNewsLeavesAnOpenIslandAlone() {
 int main() {
     SmallNewsLeavesAnOpenIslandAlone();
     AClickIsForThePillItLandsOn();
-    WeatherTabsAreTheOnesAskedFor();
+    PagesCanBeHidden();
     EveryKindIsRegisteredOnce();
     TheMostPressingComesFirst();
     AlertsWaitWhileTyping();

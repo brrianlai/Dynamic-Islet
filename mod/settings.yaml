@@ -278,9 +278,6 @@
     $options:
       - actual: Actual
       - feels: Feels like
-  - Tabs: conditions, precipitation, wind, uv, humidity, visibility, pressure  #> by hand
-    $name: Weather pages
-    $description: First to last. Any left out don't show.
   $name: Weather
 - Timers:
   - SnoozeMin: '5'                #> snoozeMin 1..120

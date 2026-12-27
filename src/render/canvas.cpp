@@ -288,10 +288,13 @@ class Canvas : public GpuSurface, public Fonts {
         }
     }
 
+    std::optional<DrawnSize> scaling_;   // from IslandSprings. Without it, the island is as large as it is set to be
+    float DrawnScale(const Settings& settings) const { return scaling_ ? scaling_->now : SizeScale(settings); }
+
     void DrawPillSurface(D2D1_RECT_F rect, float radius, const Settings& settings) {
         // One soft shadow a little below the island.
         if (rect.right - rect.left > 4.0f && rect.bottom - rect.top > 4.0f) {
-            shadow_.Draw(target_.Get(), rect, radius, std::min(SizeScale(settings), 1.5f));
+            shadow_.Draw(target_.Get(), rect, radius, std::min(DrawnScale(settings), 1.5f));
         }
 
         if (ID2D1SolidColorBrush* fillBrush = AcquireBrush(SystemColor::kBackground)) {

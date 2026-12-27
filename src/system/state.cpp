@@ -24,8 +24,26 @@ struct Readings {
 // Without a battery, there is one less.
 constexpr int StatCount(const Readings& r) { return r.battery >= 0 ? kStats : kStats - 1; }
 
+constexpr PageName kStatNames[kStats] = {{L"processor", L"Processor"}, {L"graphics", L"Graphics"}, {L"memory", L"Memory"},
+                                         {L"disk", L"Disk"}, {L"network", L"Network"}, {L"battery", L"Battery"}};
+std::vector<int> StatsThere(const Readings& r) {
+    std::vector<int> all(static_cast<size_t>(StatCount(r)));
+    std::ranges::generate(all, [i = 0]() mutable { return i++; });
+    return all;
+}
+
 // 0 all of them, then one each, in the order above.
 Drawn<int> shown{0};
+
+// What there is to go to: all of them, and each one. A single one has only its own page.
+std::vector<int> ViewsOf(const std::vector<int>& stats) {
+    std::vector<int> views;
+    if (stats.size() != 1) views.push_back(0);
+    for (const int stat : stats) views.push_back(stat + 1);
+    return views;
+}
+int ShownView(const std::vector<int>& views) { return std::ranges::contains(views, shown.Value()) ? shown.Value() : views.front(); }
+void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) { shown = PageAfter(shown, ViewsOf(before), ViewsOf(now)); }
 
 struct Sampled { Readings readings; };
 using Event = std::variant<Sampled>;

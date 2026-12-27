@@ -141,7 +141,7 @@ These can be changed in the mod's settings:
 - **Tabs**: reorder them or turn off unused ones. Reminders don't go off while the control center is off.
 - **Collapsed island**: show or hide the date, weather, battery, seconds, lyrics, and song title.
 - **Music and lyrics**: ignore certain apps, expand the player when the song changes, and adjust lyric timing.
-- **Weather**: set your city, choose actual or "feels like" temperatures, and pick which weather pages to show.
+- **Weather**: set your city and choose actual or "feels like" temperatures.
 - **Timers and reminders**: choose their sounds, volume, and snooze duration.
 - **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.
 - **Appearance**: font, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
@@ -451,9 +451,6 @@ To block both connections, turn on **Block network access** under **Privacy**.
     $options:
       - actual: Actual
       - feels: Feels like
-  - Tabs: conditions, precipitation, wind, uv, humidity, visibility, pressure
-    $name: Weather pages
-    $description: First to last. Any left out don't show.
   $name: Weather
 - Timers:
   - SnoozeMin: '5'
@@ -700,6 +697,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <numbers>
 #include <cstdint>
 #include <cwchar>
 #include <cstring>
@@ -1033,6 +1031,42 @@ std::vector<std::wstring> WordsIn(std::wstring_view text) {
 	}
 	if (words.back().empty()) words.pop_back();
 	return words;
+}
+// @source src/core/pages.cpp
+// The pages of a tab that can be hidden from the right-click menu: the weather's, and the system's.
+struct PageName { const wchar_t *stored, *label; };   // as Windhawk keeps it, and in the menu
+
+// "wind, conditions" -> those two, first to last. All of them when it names none.
+std::vector<int> PagesIn(std::wstring_view text, std::span<const PageName> names) {
+	const std::vector<std::wstring> words = WordsIn(text);
+	std::vector<int> all, named;
+	for (int i = 0; i < static_cast<int>(names.size()); ++i) {
+		all.push_back(i);
+		if (std::ranges::contains(words, names[static_cast<size_t>(i)].stored)) named.push_back(i);
+	}
+	return named.empty() ? all : named;
+}
+std::wstring TextOfPages(const std::vector<int>& pages, std::span<const PageName> names) {
+	std::wstring text;
+	for (const int page : pages) text += (text.empty() ? L"" : L", ") + std::wstring(names[static_cast<size_t>(page)].stored);
+	return text;
+}
+
+// The chosen ones among those there are now, or all of these if that leaves none.
+std::vector<int> PagesShown(const std::vector<int>& chosen, const std::vector<int>& there) {
+	std::vector<int> shown;
+	std::ranges::copy_if(there, std::back_inserter(shown), [&](int page) { return std::ranges::contains(chosen, page); });
+	return shown.empty() ? there : shown;
+}
+
+// When the page that shows is hidden, the one before it takes over, or the first if there is none.
+int PageAfter(int page, const std::vector<int>& before, const std::vector<int>& now) {
+	auto at = std::ranges::find(before, page);
+	if (at == before.end() || std::ranges::contains(now, page)) return page;
+	while (at != before.begin()) {
+		if (std::ranges::contains(now, *--at)) return *at;
+	}
+	return now.front();
 }
 // @source src/util/text.cpp
 std::wstring ToLowerCopy(std::wstring text) {
@@ -3850,8 +3884,26 @@ struct Readings {
 // Without a battery, there is one less.
 constexpr int StatCount(const Readings& r) { return r.battery >= 0 ? kStats : kStats - 1; }
 
+constexpr PageName kStatNames[kStats] = {{L"processor", L"Processor"}, {L"graphics", L"Graphics"}, {L"memory", L"Memory"},
+										 {L"disk", L"Disk"}, {L"network", L"Network"}, {L"battery", L"Battery"}};
+std::vector<int> StatsThere(const Readings& r) {
+	std::vector<int> all(static_cast<size_t>(StatCount(r)));
+	std::ranges::generate(all, [i = 0]() mutable { return i++; });
+	return all;
+}
+
 // 0 all of them, then one each, in the order above.
 Drawn<int> shown{0};
+
+// What there is to go to: all of them, and each one. A single one has only its own page.
+std::vector<int> ViewsOf(const std::vector<int>& stats) {
+	std::vector<int> views;
+	if (stats.size() != 1) views.push_back(0);
+	for (const int stat : stats) views.push_back(stat + 1);
+	return views;
+}
+int ShownView(const std::vector<int>& views) { return std::ranges::contains(views, shown.Value()) ? shown.Value() : views.front(); }
+void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) { shown = PageAfter(shown, ViewsOf(before), ViewsOf(now)); }
 
 struct Sampled { Readings readings; };
 using Event = std::variant<Sampled>;
@@ -4118,34 +4170,10 @@ int RetryMs(size_t failures, bool awake) {
 // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs.
 constexpr int kModes = 7;
 Drawn<int> mode{0};
-struct ModeName { const wchar_t *setting, *label; };   // as Weather.Tabs spells it, and in the menu
-constexpr ModeName kModeNames[kModes] = {{L"conditions", L"Conditions"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
+constexpr PageName kModeNames[kModes] = {{L"conditions", L"Conditions"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
 										 {L"uv", L"UV index"}, {L"humidity", L"Humidity"}, {L"visibility", L"Visibility"}, {L"pressure", L"Pressure"}};
 
-// "wind, conditions" -> those two, in that order. All of them when it names none.
-std::vector<int> ParseTabs(std::wstring_view text) {
-	std::vector<int> tabs;
-	for (const std::wstring& word : WordsIn(text)) {
-		for (int i = 0; i < kModes; ++i) {
-			if (word == kModeNames[i].setting && !std::ranges::contains(tabs, i)) tabs.push_back(i);
-		}
-	}
-	if (tabs.empty()) for (int i = 0; i < kModes; ++i) tabs.push_back(i);
-	return tabs;
-}
-
-// When the page that shows is taken off the list, the one before it takes over, or the first if there is none.
-void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) {
-	auto at = std::ranges::find(before, mode.Value());
-	if (at == before.end() || std::ranges::contains(now, *at)) return;
-	while (at != before.begin()) {
-		if (std::ranges::contains(now, *--at)) {
-			mode = *at;
-			return;
-		}
-	}
-	mode = now.front();
-}
+void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) { mode = PageAfter(mode, before, now); }
 
 // module.cpp
 void Start();
@@ -4220,11 +4248,12 @@ struct ZoneChoice {
 // here.
 struct Settings : SettingValues {
 	std::array<int, kTabCount> tabOrder{0, 1, 2, 3, 4, 6, 5};   // Tabs.Order, as Tab values
-	std::vector<int> weatherTabs{0, 1, 2, 3, 4, 5, 6};          // Weather.Tabs, as in Weather::mode
+	std::vector<int> weatherPages{0, 1, 2, 3, 4, 5, 6};          // picked in the right-click menu, as in Weather::mode
+	std::vector<int> systemPages{0, 1, 2, 3, 4, 5};             // the same for System's stats
 	UINT hideShowVk = 'D';               // Behavior.HotkeyKey
 	std::vector<ZoneChoice> zones;       // Clock.OtherZones
 	std::wstring showOn;                 // picked in the right-click menu, over targetMonitor: see PickedOver
-	bool collapsedLyricsSet = true;      // Lyrics.InPill itself. The menu can pick over it, so collapsedLyrics is what counts
+	SettingValues own;                   // as they are in Windhawk. The menu can pick over some, and those above are what counts
 	std::vector<std::wstring> hiddenApps;             // Behavior.HiddenApps: names and whole paths, lower case
 	std::vector<std::wstring> mediaExpandBlocklist;   // Media.IgnoredApps, lower case
 };
@@ -4232,9 +4261,9 @@ struct Settings : SettingValues {
 namespace Weather {
 // The first, when the one that was on isn't on the list: see PagesChanged.
 int ShownMode(const Settings& settings) {
-	const std::vector<int>& tabs = settings.weatherTabs;
+	const std::vector<int>& pages = settings.weatherPages;
 	const int at = mode;
-	return std::ranges::contains(tabs, at) ? at : tabs.front();
+	return std::ranges::contains(pages, at) ? at : pages.front();
 }
 }
 
@@ -4580,10 +4609,15 @@ struct MenuItem {
 	bool enabled = true;
 	bool line = false;
 	bool stays = false;             // stays open after it, for things pressed several times over
+	bool choice = false;            // it can have a tick, so it has room for one
 	bool Usable() const { return enabled && !line; }
 };
 using MenuItems = std::vector<MenuItem>;
 MenuItem MenuLine() { return {.line = true}; }
+// Something to turn on and off, or one of several to choose from. The menu stays open, to show the tick.
+MenuItem MenuChoice(std::wstring label, bool checked, std::function<void()> run) {
+	return {.label = std::move(label), .run = std::move(run), .checked = checked, .stays = true, .choice = true};
+}
 
 // The menu itself, or a submenu beside a row of the one before it.
 struct MenuPanel {
@@ -4620,9 +4654,12 @@ class Menu {
 		const float y = at.y + size.height <= work.bottom ? at.y : at.y - size.height;
 		AddPanel({}, Within(Box{x, y, x + size.width, y + size.height}), 1.0f);
 	}
-	// New labels and ticks in the same menu. A menu of another shape is left as it was.
-	void Refresh(MenuItems items) {
-		if (SameShape(items_, items)) items_ = std::move(items);
+	// New labels and ticks in the same rows: none come or go while the menu is open.
+	void Refresh(const MenuItems& items) {
+		Renew(items_, items);
+		for (MenuPanel& panel : panels_) {
+			if (panel.hot >= 0 && !ItemsOf(panel.path)[static_cast<size_t>(panel.hot)].Usable()) panel.hot = -1;
+		}
 	}
 
 	const std::vector<MenuPanel>& Panels() const { return panels_; }
@@ -4646,10 +4683,7 @@ class Menu {
 		return all;
 	}
 
-	// In every row of a menu that has a tick, since the tick can move.
-	static float TickRoom(const MenuItems& items) {
-		return std::ranges::any_of(items, &MenuItem::checked) ? kTickW : 0.0f;
-	}
+	static float TickRoom(const MenuItem& item) { return item.choice || item.checked ? kTickW : 0.0f; }
 
 	// In every row of a menu that has an icon, so the labels stay on one edge.
 	static float IconRoom(const MenuItems& items) {
@@ -4779,10 +4813,25 @@ class Menu {
 
    private:
 	static bool Inside(const Box& b, D2D1_POINT_2F p) { return p.x >= b.left && p.x < b.right && p.y >= b.top && p.y < b.bottom; }
-	static bool SameShape(const MenuItems& a, const MenuItems& b) {
-		return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const MenuItem& x, const MenuItem& y) {
-			return x.line == y.line && SameShape(x.sub, y.sub);
-		});
+	// If rows would come or go, the ones that are still there are found by their label.
+	static void Renew(MenuItems& items, const MenuItems& now) {
+		const bool same = std::ranges::equal(items, now, {}, &MenuItem::line, &MenuItem::line);
+		for (size_t i = 0; i < items.size(); ++i) {
+			const auto to = same ? now.begin() + static_cast<ptrdiff_t>(i) : std::ranges::find(now, items[i].label, &MenuItem::label);
+			if (items[i].line || to == now.end()) continue;
+			MenuItems sub = std::move(items[i].sub);
+			Renew(sub, to->sub);
+			items[i] = *to;
+			items[i].sub = std::move(sub);
+		}
+	}
+	// Of the longest that it can say there: what can be picked in its submenu.
+	float DetailWidth(const MenuItem& item) const {
+		float w = measure_(item.detail);
+		if (std::ranges::contains(item.sub, item.detail, &MenuItem::label)) {
+			for (const MenuItem& other : item.sub) if (other.choice) w = std::max(w, measure_(other.label));
+		}
+		return w;
 	}
 	float HeightOf(const MenuItem& item) const { return (item.line ? kLineH : kRowH) * scale_; }
 	D2D1_SIZE_F SizeOf(const MenuItems& items) const {
@@ -4790,8 +4839,8 @@ class Menu {
 		for (const MenuItem& item : items) {
 			h += HeightOf(item);
 			if (item.line) continue;
-			float row = (kTextL + IconRoom(items) + TickRoom(items) + kTextR) * scale_ + measure_(item.label);
-			if (!item.detail.empty()) row += kDetailGap * scale_ + measure_(item.detail);
+			float row = (kTextL + IconRoom(items) + TickRoom(item) + kTextR) * scale_ + measure_(item.label);
+			if (!item.detail.empty()) row += kDetailGap * scale_ + DetailWidth(item);
 			if (!item.sub.empty()) row += kChevronW * scale_;
 			w = std::max(w, row);
 		}
@@ -4803,12 +4852,21 @@ class Menu {
 		const float y = std::max(work_.top - b.top, std::min(0.0f, work_.bottom - b.bottom));
 		return b.Moved(x, y);
 	}
-	// A submenu: beside its row, on the side its parent went if there is room.
+	// How far the menu and its submenus go, all to one side.
+	float Span(const MenuItems& items) const {
+		float beyond = 0.0f;
+		for (const MenuItem& item : items) if (!item.sub.empty()) beyond = std::max(beyond, kGap * scale_ + Span(item.sub));
+		return SizeOf(items).width + beyond;
+	}
+	// A submenu: beside its row, on the side its parent went if there is room. The other side is better if the submenus
+	// that come after it only fit there.
 	MenuPanel Beside(const MenuPanel& parent, int row, const MenuItems& items) const {
 		const D2D1_SIZE_F size = SizeOf(items);
 		const float gap = kGap * scale_;
-		const bool right = parent.box.right + gap + size.width <= work_.right, left = parent.box.left - gap - size.width >= work_.left;
-		const bool goRight = parent.dir > 0.0f ? right || !left : !left && right;
+		const float span = Span(items);
+		const auto fits = [&](bool right, float width) { return right ? parent.box.right + gap + width <= work_.right : parent.box.left - gap - width >= work_.left; };
+		const bool onward = parent.dir > 0.0f;
+		const bool goRight = fits(onward, span) ? onward : fits(!onward, span) ? !onward : fits(onward, size.width) ? onward : fits(!onward, size.width) ? !onward : true;
 		const float x = goRight ? parent.box.right + gap : parent.box.left - gap - size.width;
 		const float y = RowBox(parent, row).top - kPadY * scale_;
 		MenuPanel panel;
@@ -6754,18 +6812,27 @@ Showing DecideShowing(const ScreenFacts& f) {
 // that stays put .. 1 in its middle.
 struct SidePill { float width = 0.0f, height = 0.0f, rest = 0.0f, centered = 0.0f; };
 
+// How large everything is drawn, as in SizeScale. `most`: the larger of two sizes on the way from one to the other, which
+// the window has to hold.
+struct DrawnSize { float now = 1.0f, most = 1.0f; };
+
 // The size of the island and the small pill beside it. Growing bounces a little; shrinking doesn't, so the pill never
 // dips below its resting size.
 class IslandSprings {
    public:
 	static constexpr float kClosedMost = 76.0f;   // px. From this height on, the island opens
 	void Aim(D2D1_SIZE_F main, const std::optional<Activity>& side, float scale) {
+		if (!std::exchange(sized_, true)) {   // nothing to grow from
+			scale_.Reset(scale * kIslandWidth);
+			most_ = scale, sideMost_ = kPillHeight * scale;
+		}
+		if (std::exchange(goal_, scale) != scale) most_ = std::max(most_, scale);
+		scale_.target = scale * kIslandWidth;
 		width_.target = main.width;
 		height_.target = main.height;
 		// The small pill waits until the main one is nearly closed before it comes out again, and goes at once when it
 		// opens.
 		opening_ = main.height >= kClosedMost * scale;
-		sideMost_ = kPillHeight * scale;
 		const bool wasWanted = std::exchange(sideWanted_, side && !opening_ && height_.value < kClosedMost * scale);
 		if (side && ProviderFor(side->kind).place == Place::Beside) {
 			sideWidth_ = side->width;
@@ -6778,7 +6845,7 @@ class IslandSprings {
 			}
 		}
 		// In the middle beside a taller alert, else at the end that stays put.
-		centered_.target = !opening_ && main.height > sideMost_ + 0.5f ? 1.0f : 0.0f;
+		centered_.target = !opening_ && main.height > kPillHeight * scale + 0.5f ? 1.0f : 0.0f;
 		if (sideWanted_) {
 			// It turns into the next thing from the size it has.
 			if (side_ && out_.value > 0.0f) {
@@ -6799,9 +6866,9 @@ class IslandSprings {
 		const bool moved = Moving();
 		dt = std::clamp(dt, 0.0f, 0.050f) * MotionSpeed();   // real time: a fast frame must not step the springs further
 		if (ReduceMotion()) {
-			for (SpringValue* s : {&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centered_, &asideX_, &asideY_}) s->Reset(s->target);
+			for (SpringValue* s : {&width_, &height_, &scale_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centered_, &asideX_, &asideY_}) s->Reset(s->target);
 		}
-		for (SpringValue* s : {&width_, &height_}) {
+		for (SpringValue* s : {&width_, &height_, &scale_}) {
 			const bool growing = s->target > s->value;
 			s->StepSpring(dt, growing ? Springs::kGrow.response : Springs::kShrink.response, growing ? Springs::kGrow.damping : Springs::kShrink.damping);
 			if (s->value < 0.0f) s->value = s->velocity = 0.0f;
@@ -6821,8 +6888,10 @@ class IslandSprings {
 			out_.Reset(0.0f);
 			side_.reset();
 		}
-		for (SpringValue* s : {&width_, &height_, &moreW_, &moreH_, &drop_, &behind_, &asideX_, &asideY_}) Land(*s, 0.01f);
+		for (SpringValue* s : {&width_, &height_, &scale_, &moreW_, &moreH_, &drop_, &behind_, &asideX_, &asideY_}) Land(*s, 0.01f);
 		Land(centered_, 0.001f);
+		if (scale_.value == scale_.target) most_ = goal_;
+		sideMost_ = kPillHeight * Scale().now;
 		if (side_) {
 			D2D1_SIZE_F rest = side_->Rest();
 			if (ProviderFor(side_->kind).place == Place::Beside) {
@@ -6854,13 +6923,16 @@ class IslandSprings {
 		width_.Reset(0.0f);
 		height_.Reset(0.0f);
 		out_.Reset(0.0f);
+		sized_ = false;
 	}
 	bool Moving() const {
 		const auto moves = [](const SpringValue* s) { return s->value != s->target || s->velocity != 0.0f; };
-		return std::ranges::any_of(std::initializer_list<const SpringValue*>{&width_, &height_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centered_, &asideX_, &asideY_}, moves);
+		return std::ranges::any_of(std::initializer_list<const SpringValue*>{&width_, &height_, &scale_, &out_, &moreW_, &moreH_, &drop_, &behind_, &centered_, &asideX_, &asideY_}, moves);
 	}
 	bool Gone() const { return width_.value < 0.5f && height_.value < 0.5f && std::fabs(width_.velocity) < 0.5f && std::fabs(height_.velocity) < 0.5f; }
 	D2D1_SIZE_F Size() const { return {width_.value, height_.value}; }
+	// Of what is on it, which grows and shrinks along with it.
+	DrawnSize Scale() const { return {scale_.value == scale_.target ? goal_ : scale_.value / kIslandWidth, most_}; }
 	float Drop() const { return drop_.value; }                        // how far down the push has it
 	float Side() const { return out_.value; }                         // how far the small pill is out, 0..1
 	const std::optional<Activity>& Beside() const { return side_; }   // kept while it leaves
@@ -6876,6 +6948,9 @@ class IslandSprings {
 		if (std::fabs(s.velocity) <= by && std::fabs(s.target - s.value) <= by) s.Reset(s.target);
 	}
 	SpringValue width_, height_, out_, drop_, asideX_, asideY_;
+	SpringValue scale_;           // as the width of the open island
+	float goal_ = 1.0f, most_ = 1.0f;
+	bool sized_ = false;          // it has had a size since it bloomed
 	SpringValue moreW_, moreH_;   // how much larger the small pill still is than what it shows now
 	bool opening_ = false;
 	std::optional<Activity> side_;
@@ -8074,11 +8149,52 @@ void PickShowOn(const std::wstring& picked) {
 	RequestFrame();
 }
 
-void PickCollapsedLyrics(bool shown) {
-	ChangeSettings([&](Settings& s) { s.collapsedLyrics = shown; });
-	Wh_SetStringValue(L"CollapsedLyrics", PickedOver::Stored(CurrentSettings()->collapsedLyricsSet, shown ? L"1" : L"0").c_str());
-	Lyrics::g_lyricsWake.Set();
+// The other settings that the menu can pick over, each as a number there.
+struct Pickable {
+	PCWSTR stored;   // the name that a pick is kept under
+	int (*get)(const SettingValues&);
+	void (*set)(SettingValues&, int);
+};
+namespace Picks {
+const Pickable kCollapsedLyrics{L"CollapsedLyrics", [](const SettingValues& s) -> int { return s.collapsedLyrics; }, [](SettingValues& s, int on) { s.collapsedLyrics = on != 0; }};
+const Pickable kPosition{L"Position", [](const SettingValues& s) { return static_cast<int>(s.position); }, [](SettingValues& s, int at) { s.position = static_cast<Position>(at); }};
+const Pickable kSize{L"Size", [](const SettingValues& s) { return static_cast<int>(std::lround(100.0f * s.baseSizeScale)); },   // %
+					 [](SettingValues& s, int percent) { s.baseSizeScale = static_cast<float>(percent) / 100.0f; }};
+enum { kFollowWindows, k12Hour, k24Hour };
+const Pickable kTimeFormat{L"TimeFormat", [](const SettingValues& s) -> int { return s.clockFollowSystem ? kFollowWindows : s.use24HourClock ? k24Hour : k12Hour; },
+						   [](SettingValues& s, int format) { s.clockFollowSystem = format == kFollowWindows, s.use24HourClock = format == k24Hour; }};
+enum { kNowhere, kCollapsed, kClockTab, kBoth };
+const Pickable kSeconds{L"ShowSeconds", [](const SettingValues& s) -> int { return (s.secondsCollapsed ? kCollapsed : 0) + (s.secondsExpanded ? kClockTab : 0); },
+						[](SettingValues& s, int where) { s.secondsCollapsed = (where & kCollapsed) != 0, s.secondsExpanded = (where & kClockTab) != 0; }};
+enum { kMetric, kImperial };
+const Pickable kUnits{L"WeatherUnits", [](const SettingValues& s) -> int { return s.weatherFahrenheit ? kImperial : kMetric; }, [](SettingValues& s, int units) { s.weatherFahrenheit = units == kImperial; }};
+const Pickable* const kAll[] = {&kCollapsedLyrics, &kPosition, &kSize, &kTimeFormat, &kSeconds, &kUnits};
+}
+void PickSetting(const Pickable& what, int value) {
+	ChangeSettings([&](Settings& s) { what.set(s, value); });
+	Wh_SetStringValue(what.stored, PickedOver::Stored(what.get(CurrentSettings()->own), std::to_wstring(value)).c_str());
+	if (&what == &Picks::kCollapsedLyrics) Lyrics::g_lyricsWake.Set();   // it may have to look them up
 	RequestFrame();
+}
+
+// Which pages of a tab show. There is no setting for it in Windhawk.
+struct PageList {
+	PCWSTR stored;
+	std::vector<int> Settings::*pages;
+	std::span<const PageName> names;
+};
+const PageList kWeatherPages{L"WeatherPages", &Settings::weatherPages, Weather::kModeNames};
+const PageList kSystemPages{L"SystemPages", &Settings::systemPages, System::kStatNames};
+void PickPages(const PageList& list, const std::vector<int>& pages) {
+	ChangeSettings([&](Settings& s) { s.*list.pages = pages; });
+	Wh_SetStringValue(list.stored, TextOfPages(pages, list.names).c_str());
+	RequestFrame();
+}
+// `before`: what counts until something has been picked.
+std::vector<int> ReadPages(const PageList& list, const std::wstring& before = {}) {
+	wchar_t stored[256] = {};
+	Wh_GetStringValue(list.stored, stored, std::size(stored));
+	return PagesIn(*stored ? stored : before, list.names);
 }
 
 // As if weather and lyrics were turned off. HttpRequest asks for nothing then either.
@@ -8089,14 +8205,17 @@ void ApplyNetworkBlock(Settings& settings) {
 Settings ReadSettings() {
 	Settings read;
 	ReadSettingValues(WindhawkSettings{}, read);
-	read.collapsedLyricsSet = read.collapsedLyrics;
-	if (const std::wstring picked = PickedOver::Read(L"CollapsedLyrics", read.collapsedLyricsSet); !picked.empty()) read.collapsedLyrics = picked == L"1";
+	read.own = read;
+	for (const Pickable* what : Picks::kAll) {
+		if (const std::wstring picked = PickedOver::Read(what->stored, what->get(read.own)); !picked.empty()) what->set(read, _wtoi(picked.c_str()));
+	}
 	ApplyNetworkBlock(read);   // after what the menu picked, so that it can't turn the network back on
 	read.fontFamily = TrimmedSetting(read.fontFamily);
 	if (read.hideShowModifiers) read.hideShowModifiers |= MOD_NOREPEAT;
 	read.hideShowVk = HotkeyKey(GetStringSettingCopy(L"Behavior.HotkeyKey"), 'D');
 	read.tabOrder = ParseTabOrder(GetStringSettingCopy(L"Tabs.Order"));
-	read.weatherTabs = Weather::ParseTabs(GetStringSettingCopy(L"Weather.Tabs"));
+	read.weatherPages = ReadPages(kWeatherPages, GetStringSettingCopy(L"Weather.Tabs"));   // it was a setting once, and Windhawk keeps its value
+	read.systemPages = ReadPages(kSystemPages);
 	read.zones = FindZones(GetStringSettingCopy(L"Clock.OtherZones"));
 	read.mediaExpandBlocklist = ReadIgnoredApps();
 	read.hiddenApps = ReadHiddenApps();
@@ -8258,14 +8377,15 @@ struct PillClientRect {
 };
 PillClientRect g_pillClientRect;
 
-StageLayout ComputeStageLayout(const Settings& settings, float pillW, float pillH) {
+// `scale`: of the island, or the larger one while it changes.
+StageLayout ComputeStageLayout(const Settings& settings, float pillW, float pillH, float scale) {
 	StageLayout s;
 	pillW = std::max(pillW, 0.0f);
 
 	const RECT work = GetAnchorWorkRect();
 	const int workW = work.right - work.left;
-	s.width = static_cast<int>(std::ceil(kStageContentWidth * SizeScale(settings) + kRenderPadX * 2.0f));
-	s.height = static_cast<int>(std::ceil(kStageContentHeight * SizeScale(settings) + kRenderPadY * 2.0f));
+	s.width = static_cast<int>(std::ceil(kStageContentWidth * scale + kRenderPadX * 2.0f));
+	s.height = static_cast<int>(std::ceil(kStageContentHeight * scale + kRenderPadY * 2.0f));
 
 	// The stage is anchored, and the pill sits inside it at the chosen position.
 	if (AtLeft(settings.position)) {
@@ -11651,7 +11771,7 @@ MenuItems DeviceItems(bool input) {
 	MenuItems items;
 	for (size_t i = 0; i < names.size(); ++i) {
 		const std::wstring& id = devices.list[i].id;
-		items.push_back({.label = names[i], .run = [input, id] { Send(SoundDevicePicked{input, id}); }, .checked = id == inUse});
+		items.push_back(MenuChoice(names[i], id == inUse, [input, id] { Send(SoundDevicePicked{input, id}); }));
 	}
 	if (items.empty()) items.push_back({.label = input ? L"No microphone" : L"No output", .enabled = false});
 	return items;
@@ -11873,11 +11993,10 @@ namespace Media {
 
 MenuItems MediaSourceItems() {
 	const auto state = CurrentState();
-	MenuItems items = {{.label = L"Auto", .run = [] { LockMediaSource(L""); }, .checked = GetPreferredMediaSource().empty()}};
+	MenuItems items = {MenuChoice(L"Auto", GetPreferredMediaSource().empty(), [] { LockMediaSource(L""); })};
 	if (!state->mediaSources->empty()) items.push_back(MenuLine());
 	for (const SourceInfo& source : *state->mediaSources) {
-		items.push_back({.label = source.name, .run = [aumid = source.aumid] { LockMediaSource(aumid); },
-						 .checked = source.aumid == state->media->sourceAppUserModelId});
+		items.push_back(MenuChoice(source.name, source.aumid == state->media->sourceAppUserModelId, [aumid = source.aumid] { LockMediaSource(aumid); }));
 	}
 	return items;
 }
@@ -11888,13 +12007,13 @@ void SetSleepTimer(int minutes) {   // 0: off
 }
 MenuItems SleepMenuItems() {
 	auto in = [](const wchar_t* label, int minutes) { return MenuItem{.label = label, .run = [minutes] { SetSleepTimer(minutes); }}; };
-	return {{.label = L"Off", .run = [] { SetSleepTimer(0); }, .checked = g_sleepAt <= 0.0 && !g_songEnd.On()},
+	return {MenuChoice(L"Off", g_sleepAt <= 0.0 && !g_songEnd.On(), [] { SetSleepTimer(0); }),
 			MenuLine(),
 			in(L"In 15 minutes", 15), in(L"In 30 minutes", 30), in(L"In 45 minutes", 45), in(L"In 1 hour", 60),
-			{.label = L"When this song ends", .run = [] {
+			MenuChoice(L"When this song ends", g_songEnd.On(), [] {
 				SetSleepTimer(0);
 				g_songEnd.Set(*CurrentState()->media, static_cast<int64_t>(GetTickCount64()));
-			}, .checked = g_songEnd.On()}};
+			})};
 }
 
 void ShowLyrics() {
@@ -11905,8 +12024,10 @@ void ShowLyrics() {
 // Always on the player's page. MenuUnder says when it is on the others.
 MenuItem CollapsedLyricsItem() {
 	const auto settings = CurrentSettings();
-	return {.label = L"Lyrics on collapsed pill", .icon = FluentGlyphs::kLyricsPill, .run = [] { PickCollapsedLyrics(!CurrentSettings()->collapsedLyrics); },
-			.checked = settings->collapsedLyrics, .enabled = !settings->blockNetwork};
+	MenuItem item = MenuChoice(L"Lyrics on collapsed pill", settings->collapsedLyrics, [] { PickSetting(Picks::kCollapsedLyrics, !CurrentSettings()->collapsedLyrics); });
+	item.icon = FluentGlyphs::kLyricsPill;
+	item.enabled = !settings->blockNetwork;
+	return item;
 }
 
 // `open`: the player is there to see, not just the pill.
@@ -11930,6 +12051,51 @@ MenuItems MediaMenuItems(bool open) {
 	return items;
 }
 
+}
+// @source src/menus/pick_items.cpp
+// Settings that can be picked in the right-click menu too, each with what is picked at its right.
+MenuItem PickItem(std::wstring label, const Pickable& what, std::initializer_list<std::pair<const wchar_t*, int>> choices) {
+	const int now = what.get(*CurrentSettings());
+	MenuItem item{.label = std::move(label)};
+	for (const auto& [name, value] : choices) {
+		item.sub.push_back(MenuChoice(name, value == now, [&what, value] { PickSetting(what, value); }));
+		if (value == now) item.detail = name;
+	}
+	return item;
+}
+MenuItem SizeItem() {
+	return PickItem(L"Size", Picks::kSize, {{L"75%", 75}, {L"100%", 100}, {L"125%", 125}, {L"150%", 150}, {L"175%", 175}, {L"200%", 200}});
+}
+MenuItem PositionItem() {
+	const auto at = [](Position p) { return static_cast<int>(p); };
+	return PickItem(L"Position", Picks::kPosition, {{L"Top center", at(Position::TopCenter)}, {L"Top left", at(Position::TopLeft)}, {L"Top right", at(Position::TopRight)},
+												   {L"Bottom center", at(Position::BottomCenter)}, {L"Bottom left", at(Position::BottomLeft)}, {L"Bottom right", at(Position::BottomRight)}});
+}
+MenuItem TimeFormatItem() {
+	return PickItem(L"Time format", Picks::kTimeFormat, {{L"Follow Windows", Picks::kFollowWindows}, {L"12-hour", Picks::k12Hour}, {L"24-hour", Picks::k24Hour}});
+}
+MenuItem ShowSecondsItem() {
+	return PickItem(L"Show seconds", Picks::kSeconds, {{L"Off", Picks::kNowhere}, {L"Collapsed island", Picks::kCollapsed}, {L"Clock tab", Picks::kClockTab}, {L"Both", Picks::kBoth}});
+}
+MenuItem UnitsItem() { return PickItem(L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
+
+// `there`: the ones there are now. The last one that shows can't be hidden.
+MenuItem ShowPagesItem(const PageList& list, const std::vector<int>& there) {
+	const std::vector<int>& chosen = (*CurrentSettings()).*list.pages;
+	const std::vector<int> shown = PagesShown(chosen, there);
+	MenuItem item{.label = L"Show pages", .detail = std::format(L"{} of {}", shown.size(), there.size())};
+	for (const int page : there) {
+		const bool shows = std::ranges::contains(shown, page);
+		std::vector<int> next;   // those that aren't there now stay as they were chosen
+		for (int i = 0; i < static_cast<int>(list.names.size()); ++i) {
+			const bool now = std::ranges::contains(std::ranges::contains(there, i) ? shown : chosen, i);
+			if (now != (i == page)) next.push_back(i);
+		}
+		MenuItem choice = MenuChoice(list.names[static_cast<size_t>(page)].label, shows, [&list, next] { PickPages(list, next); });
+		choice.enabled = !shows || shown.size() > 1;
+		item.sub.push_back(std::move(choice));
+	}
+	return item;
 }
 // @source src/menus/popups_and_context_menu.cpp
 void ShowAudioOutputPopup(POINT at, std::function<void()> closed) {
@@ -11995,12 +12161,15 @@ MenuItem ShowOnItem(const std::vector<NamedScreen>& screens) {
 		if (settings->showOn.empty() ? settings->targetMonitor == i + 1 : EqualsNoCase(settings->showOn, screens[static_cast<size_t>(i)].id)) place = i;
 	}
 	const auto pick = [](const std::wstring& what) { return [what] { PickShowOn(what); }; };
-	MenuItems items = {{.label = L"Primary monitor", .run = pick(ShowOn::kPrimary), .checked = !follows && place < 0},
-					   {.label = L"Follow the mouse", .run = pick(ShowOn::kPointer), .checked = follows}, MenuLine()};
+	MenuItems items = {MenuChoice(L"Primary monitor", !follows && place < 0, pick(ShowOn::kPrimary)),
+					   MenuChoice(L"Follow the mouse", follows, pick(ShowOn::kPointer)), MenuLine()};
 	for (int i = 0; i < static_cast<int>(screens.size()); ++i) {
 		const auto& [id, name] = screens[static_cast<size_t>(i)];
 		const std::wstring number = std::format(L"Display {}", i + 1);
-		items.push_back({.label = name.empty() ? number : name, .detail = name.empty() ? L"" : number, .run = pick(id), .checked = place == i, .enabled = !id.empty()});
+		MenuItem item = MenuChoice(name.empty() ? number : name, place == i, pick(id));
+		if (!name.empty()) item.detail = number;
+		item.enabled = !id.empty();
+		items.push_back(std::move(item));
 	}
 	const std::wstring now = std::ranges::find_if(items, &MenuItem::checked)->label;
 	return {.label = L"Show on", .detail = now, .sub = std::move(items)};
@@ -12012,11 +12181,11 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
 	MenuItems items;
 	if (page) items = page();
 	if (!items.empty()) items.push_back(MenuLine());
-	items.push_back({.label = L"Keep expanded", .run = [] {
+	items.push_back(MenuChoice(L"Keep expanded", g_store.view.pinnedExpanded.load(), [] {
 		const bool pinned = !g_store.view.pinnedExpanded.load();
 		g_store.view.pinnedExpanded.store(pinned);
 		Wh_SetIntValue(kPinnedKey, pinned ? 1 : 0);
-	}, .checked = g_store.view.pinnedExpanded.load()});
+	}));
 	if (g_hotkeyRegistered) {   // without the shortcut there would be no way back
 		items.push_back({.label = g_store.view.manuallyHidden ? L"Show island" : L"Hide island", .run = [] {
 			if (g_hotkeyRegistered) g_store.view.manuallyHidden = !g_store.view.manuallyHidden;
@@ -12031,6 +12200,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
 		}});
 	}
 	items.push_back(MenuLine());
+	items.push_back({.label = L"Appearance", .sub = {SizeItem(), PositionItem()}});
 	items.push_back({.label = L"Windhawk settings", .run = OpenWindhawk});
 	return items;
 }
@@ -12459,6 +12629,16 @@ void Spring(const CompositionObject& object, const wchar_t* property, float3 to,
 	object.StartAnimation(property, spring);
 }
 
+// From its current opacity, along the same curves as FadeIn and FadeOut.
+void Fade(const Visual& visual, float to, FadeTime time, float speed) {
+	const auto lasts = [speed](float sec) { return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<float>(sec / speed)); };
+	const auto fade = compositor.CreateScalarKeyFrameAnimation();
+	fade.InsertKeyFrame(1.0f, to, compositor.CreateCubicBezierEasingFunction({1.0f / 3.0f, 0.0f}, {2.0f / 3.0f, 1.0f}));
+	fade.Duration(lasts(time.sec));
+	fade.DelayTime(lasts(time.after));
+	visual.StartAnimation(L"Opacity", fade);
+}
+
 // A window whose content is a tree of visuals.
 struct Window {
 	Desktop::DesktopWindowTarget target{nullptr};
@@ -12524,15 +12704,12 @@ struct Stage : Window {
 		picture.Brush(BrushOf(surface));
 		return true;
 	}
-	// All of it, from its current opacity, along the same curve as SmoothStep01.
+	// All of it.
 	void FadeTo(float to, FadeTime time) {
 		if (std::exchange(opacity, to) == to || !picture) return;
 		picture.StopAnimation(L"Opacity");
 		if (time.sec <= 0.0f) return picture.Opacity(to);
-		const auto fade = compositor.CreateScalarKeyFrameAnimation();
-		fade.InsertKeyFrame(1.0f, to, compositor.CreateCubicBezierEasingFunction({1.0f / 3.0f, 0.0f}, {2.0f / 3.0f, 1.0f}));
-		fade.Duration(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<float>(time.sec / MotionSpeed())));
-		picture.StartAnimation(L"Opacity", fade);
+		Fade(picture, to, time, MotionSpeed());
 	}
 	void Size(int w, int h) { picture.Size({static_cast<float>(w), static_cast<float>(h)}); }
 	void Detach() {
@@ -13125,10 +13302,13 @@ class Canvas : public GpuSurface, public Fonts {
 		}
 	}
 
+	std::optional<DrawnSize> scaling_;   // from IslandSprings. Without it, the island is as large as it is set to be
+	float DrawnScale(const Settings& settings) const { return scaling_ ? scaling_->now : SizeScale(settings); }
+
 	void DrawPillSurface(D2D1_RECT_F rect, float radius, const Settings& settings) {
 		// One soft shadow a little below the island.
 		if (rect.right - rect.left > 4.0f && rect.bottom - rect.top > 4.0f) {
-			shadow_.Draw(target_.Get(), rect, radius, std::min(SizeScale(settings), 1.5f));
+			shadow_.Draw(target_.Get(), rect, radius, std::min(DrawnScale(settings), 1.5f));
 		}
 
 		if (ID2D1SolidColorBrush* fillBrush = AcquireBrush(SystemColor::kBackground)) {
@@ -15139,27 +15319,20 @@ class CardPainter {
 		}
 		const float noteY = NoteY();
 		Text(ui_, detail.note, 13, kBold, D2D1::RectF(at + S(10), noteY - S(9), right_, noteY + S(9)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
-		DrawAge(at + S(10), alpha);
+		DrawOverNote(v_.age, at + S(10), alpha);
 	}
 	// On the large value's baseline.
 	float NoteY() const { return top_ + S(43) + BaselineFromMiddle(ui_, kFigurePx, kBold) - BaselineFromMiddle(ui_, 13, kBold); }
-	// "Updated 2h ago", over the note.
-	void DrawAge(float from, float alpha) {
-		Text(ui_, v_.age, 12, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(from, NoteY() - S(27), right_, NoteY() - S(9)), SystemColor::A(SystemColor::kSecondaryLabel, alpha),
-			 DWRITE_TEXT_ALIGNMENT_TRAILING);
+	// The quiet line over the note, as on the system pages.
+	void DrawOverNote(const std::wstring& text, float from, float alpha) {
+		Text(ui_, text, 12, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(from, NoteY() - S(27), right_, NoteY() - S(9)), SystemColor::A(SystemColor::kSecondaryLabel, alpha),
+			 DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 	}
-	// "Light rain" with its symbol, over the high and low. An old reading has its age instead: that day may be over.
+	// "Light rain" with its symbol, under the high and low. An old reading has its age instead: that day may be over.
 	void DrawInWords(float alpha) {
-		const float from = middle_ - S(20);
-		// Without a high and low, the words move down into their place.
-		const bool old = !v_.age.empty();
-		const float y = old || v_.highLow.empty() ? NoteY() : top_ + S(42.5f);
-		const auto line = [&](const std::wstring& text, float x, float middle) {
-			Text(ui_, text, 13, kBold, D2D1::RectF(x, middle - S(8.5f), right_, middle + S(8.5f)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
-		};
-		line(v_.headline, from, y);
-		if (old) DrawAge(middle_ - S(40), alpha);
-		else line(v_.highLow, middle_ - S(40), top_ + S(59.5f));
+		const float from = middle_ - S(20), y = NoteY();
+		Text(ui_, v_.headline, 13, kBold, D2D1::RectF(from, y - S(8.5f), right_, y + S(8.5f)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
+		DrawOverNote(v_.age.empty() ? v_.highLow : v_.age, middle_ - S(40), alpha);
 		const float words = std::min(WidthOf(ui_, v_.headline, 13, kBold), right_ - from), box = S(22);
 		const int symbol = SymbolFor(v_.look);
 		const float width = symbol >= 0 ? SymbolSize(symbol, box).width : box * 0.8f;
@@ -15522,8 +15695,8 @@ class View {
 		v.city = w.city;
 		v.temp = Degrees(w, settings.weatherFeelsLike, imperial);
 		v.headline = Widen(IslandWeather::Headline(in.condition, in.phase));
-		for (const auto& [name, at] : {std::pair{L"H:", w.maxTempC}, {L"L:", w.minTempC}}) {
-			if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" ") + (name + DegreesFrom(at, imperial));
+		for (const auto& [name, at] : {std::pair{L"High: ", w.maxTempC}, {L"Low: ", w.minTempC}}) {
+			if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" \x00B7 ") + (name + DegreesFrom(at, imperial));
 		}
 
 		// What each of the other modes is about, as it is now.
@@ -15644,7 +15817,7 @@ class View {
 		}
 		Chrome chrome;
 		chrome.mode = wxMode_;
-		wxModes_.Step(settings.weatherTabs, chosen);
+		wxModes_.Step(settings.weatherPages, chosen);
 		chrome.modes = wxModes_.Look();
 		chrome.prevMode = wxPrev_;
 		chrome.turn = wxTurn_;
@@ -15698,11 +15871,11 @@ class View {
 		wxHours_ = chrome.hoursNow;
 
 		// The switch's segments, with a little slop above and below the capsule.
-		if (!wxCard_.hasData || settings.weatherTabs.size() < 2) return;
+		if (!wxCard_.hasData || settings.weatherPages.size() < 2) return;
 		const float right = rect.right - IslandSpacing::kEdge * scale, half = 0.5f * chrome.modes.segment * scale;
 		const float middle = rect.top + (IslandSpacing::kEdge - IslandSpacing::kTextLead + kSwitchY) * scale, high = (0.5f * FigureUI::kSwitchHeight + 4.0f) * scale;
 		for (const auto& [mode, place, seen] : chrome.modes.segments) {
-			if (!std::ranges::contains(settings.weatherTabs, mode)) continue;   // it is on its way out
+			if (!std::ranges::contains(settings.weatherPages, mode)) continue;   // it is on its way out
 			const D2D1_POINT_2F at{right - place * scale, middle};
 			core_.AddHit(HitKind::WeatherSegment, mode, D2D1::RectF(at.x - half, at.y - high, at.x + half, at.y + high), 0, RenderCore::Round(at, half - 2.0f * scale));
 		}
@@ -17978,10 +18151,10 @@ void Want(double now) {
 	}
 }
 
-// "0", "0.4", "124": a disk's rate in MB/s.
+// "0.0", "0.4", "124": a disk's rate in MB/s.
 std::wstring FormatMegabytes(double bytesPerSec) {
 	const double mb = bytesPerSec / 1e6;
-	return std::format(L"{:.{}f}", mb, mb >= 0.05 && mb < 9.95 ? 1 : 0);
+	return std::format(L"{:.{}f}", mb, mb < 9.95 ? 1 : 0);
 }
 
 // "1.2 Mbps", "26 Mbps": a network rate, from bytes per second.
@@ -18011,35 +18184,36 @@ class View {
 		const RenderCore::CardSpace card(core_.target_.Get(), rect);
 		IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
 
-		std::array<Stat, kStats> stats = Describe(st);
-		const int count = StatCount(st);
-		const bool six = count == kStats;
-		if (six) battery_ = stats[kBattery], plugged_ = st.plugged;
+		const std::vector<int> shows = PagesShown(settings.systemPages, StatsThere(st)), views = ViewsOf(shows);
+		const bool here = seen_.Here();
+		Arrange(shows, here, now);
+		std::array<Stat, kStats> stats = Describe(st, layout_);
+		if (st.battery >= 0) battery_ = stats[kBattery], plugged_ = st.plugged;
 		else stats[kBattery] = battery_;   // it leaves with its last numbers
 		// The first numbers fade in over dashes, while the bars grow.
 		const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, Fades::kLight.sec);
-		const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}) : stats;
-		const bool here = seen_.Here();
-		Arrange(six, here, now);
-		Choose(shown > count ? 0 : shown.Value(), here, now);
-		std::vector<int> segments(static_cast<size_t>(count) + 1);
-		std::ranges::generate(segments, [i = 0]() mutable { return i++; });
-		switch_.Step(segments, tab_);
+		const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}, layout_) : stats;
+		Choose(ShownView(views), here, now);
+		switch_.Step(views, tab_);
 		const Box title = TitleBox();
 		const float open = std::clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, Springs::kOpen, 0.0005f), 0.0f, 1.0f);
 		const float mix = MixAt(now);
 		if (mix < 1.0f) KeepAnimating();
+		// Closing, the open one keeps it as it was.
+		if (const float back = views.size() > 1 ? 1.0f : 0.0f; open <= 0.0f || !here) back_ = back;
+		else if (tab_ > 0) back_.To(back, Springs::kChange);
 
 		// All of them. The one that is open leaves this page and grows.
 		const float all = 1.0f - SmoothStep01(open * 3.5f);
 		const bool grows = open > 0.0f && !ReduceMotion();
 		if (all > 0.0f) IslandUI::Text(ui, L"System", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, title, IslandUI::White(all));
 		const float told = st.valid ? known : 1.0f, leaving = LayoutLeaving(now), arriving = LayoutArriving(now);
-		const std::array<Stat, kStats> other = leaving > 0.003f ? Describe(WithBattery(st, !six)) : stats;
+		std::array<Stat, kStats> other = leaving > 0.003f ? Describe(st, layoutBefore_) : stats;
+		other[kBattery] = stats[kBattery];
 		for (int i = 0; i < kStats; ++i) {
 			const size_t at = static_cast<size_t>(i);
-			const bool stays = i < count;
-			if (!stays && batterySeen_ <= 0.0f) continue;
+			const bool stays = std::ranges::contains(layout_, i);
+			if (!stays && places_[i].seen <= 0.0f) continue;
 			const Stat& s = stats[at];
 			if (stays) fill_[i].To(st.valid && s.level >= 0.0f ? std::clamp(s.level, 0.0f, 1.0f) : 0.0f, Springs::kLevel);
 			const Box cell = PlaceOf(i);
@@ -18051,42 +18225,46 @@ class View {
 			}
 			if (all > 0.0f && !(grows && i == stat_ - 1)) {
 				const auto draw = [&](const Box& where, float alpha) { DrawCell(ui, s, before[at], told, where, fill_[i], alpha, hover, press); };
-				const auto aside = [&](const Stat& of, bool withBattery, const Box& where, float alpha) {
-					DrawAside(ui, of, where, AsideOf(ui, of, CellOf(i, withBattery)), alpha * Told(told));
+				// `laid`: the cell that it is made to fit.
+				const auto aside = [&](const Stat& of, const Box& laid, const Box& where, float alpha) {
+					DrawAside(ui, of, where, AsideOf(ui, of, laid), alpha * Told(told));
 				};
 				if (ReduceMotion()) {   // the two layouts fade into each other in place
-					for (const auto& [withBattery, of, alpha] : {std::tuple{!six, &other[at], all * leaving}, {six, &s, all * arriving}}) {
-						if (alpha <= 0.003f || (i == kBattery && !withBattery)) continue;
-						const Box where = CellOf(i, withBattery);
+					for (const auto& [layout, of, alpha] : {std::tuple{&layoutBefore_, &std::as_const(other[at]), all * leaving}, {&layout_, &s, all * arriving}}) {
+						if (alpha <= 0.003f || !std::ranges::contains(*layout, i)) continue;
+						const Box where = CellOf(i, *layout);
 						draw(where, alpha);
-						aside(*of, withBattery, where, alpha);
+						aside(*of, where, where, alpha);
 					}
-				} else if (const float alpha = all * (i == kBattery ? BatteryAlpha() : 1.0f); alpha > 0.003f) {
+				} else if (const float alpha = all * CellAlpha(i); alpha > 0.003f) {
 					D2D1_MATRIX_3X2_F space;
 					core_.target_->GetTransform(&space);
 					const TextCache::Ahead rest({(places_[i].top.goal - cell.top) * space._22}, true);
 					draw(cell, alpha);
 					// The line beside the value is shorter where there is less room.
-					const bool same = i == kBattery || (s.aside == other[at].aside && AsideOf(ui, s, CellOf(i, six)).px == AsideOf(ui, s, CellOf(i, !six)).px);
-					if (!same) aside(other[at], !six, cell, alpha * leaving);
-					aside(s, six || i == kBattery, cell, same ? alpha : alpha * arriving);
+					const Box laid = GoalOf(i), was = std::ranges::contains(layoutBefore_, i) ? CellOf(i, layoutBefore_) : laid;
+					const bool same = s.aside == other[at].aside && AsideOf(ui, s, laid).px == AsideOf(ui, s, was).px;
+					if (!same) aside(other[at], was, cell, alpha * leaving);
+					aside(s, laid, cell, same ? alpha : alpha * arriving);
 				}
 			}
 			if (tab_ == 0 && stays) core_.AddHit(HitKind::Stat, kCells + i, cell.Inset(-8.0f, -3.0f), 0, RenderCore::Outline{cell.Inset(-8.0f, -3.0f), 12.0f});
 		}
 		if (open > 0.0f) {
-			const RenderCore::Fade fade(core_, (st.valid ? SmoothStep01(known) : 1.0f) * (stat_ == kBattery + 1 ? std::min<float>(batterySeen_, 1.0f) : 1.0f));
+			const RenderCore::Fade fade(core_, (st.valid ? SmoothStep01(known) : 1.0f) * std::min<float>(places_[stat_ - 1].seen, 1.0f));
 			DrawOne(ui, st, stats, title.W(), open, mix, now);
 		}
 
+		// With only one of them, there is nothing to go back to.
+		const bool goesBack = views.size() > 1;
 		const float hoverBack = PointerMotion::Hover(hover_[kBack], g_store.pointer.Hovered(HitKind::Stat) == kBack);
 		const float pressBack = PointerMotion::Press(press_[kBack], g_store.pointer.Pressed(HitKind::Stat) == kBack);
 		const D2D1_POINT_2F arrow{kLeft + 4.5f, 36.0f};
 		if (const float late = SmoothStep01((open - 0.4f) * 1.8f); late > 0.003f) {
-			const RenderCore::Fade fade(core_, late);
+			const RenderCore::Fade fade(core_, late * std::min<float>(back_, 1.0f));
 			DrawBackArrow(core_, arrow, hoverBack, pressBack);
 		}
-		if (tab_ > 0) core_.AddHit(HitKind::Stat, kBack, D2D1::RectF(arrow.x - 16.0f, 20.0f, title.right, 52.0f), 0, RenderCore::Round(arrow, 13.0f));
+		if (tab_ > 0 && goesBack) core_.AddHit(HitKind::Stat, kBack, D2D1::RectF(arrow.x - 16.0f, 20.0f, title.right, 52.0f), 0, RenderCore::Round(arrow, 13.0f));
 
 		const FigureUI::SwitchLook& look = switch_.Look();
 		constexpr float kMiddle = 36.0f;
@@ -18098,7 +18276,7 @@ class View {
 				else core_.glyphs_.DrawIcon(kIcons[i], at, size, IslandUI::White(ink));
 			});
 		for (const FigureUI::SwitchLook::Segment& one : look.segments) {
-			if (one.key > count) continue;   // on its way out
+			if (!goesBack || !std::ranges::contains(views, one.key)) continue;   // on its way out
 			const D2D1_POINT_2F middle{kRight - one.place, kMiddle};
 			core_.AddHit(HitKind::Stat, one.key, Around(middle, look.segment * 0.5f, FigureUI::kSwitchHeight * 0.5f + 4.0f), 0, RenderCore::Round(middle, look.segment * 0.5f - 2.0f));
 		}
@@ -18123,7 +18301,8 @@ class View {
 
 	// "1.9 / 8 GB", "15.3 / 32 GB".
 	static std::wstring UsedOf(double used, double total) { return std::format(L"{:.1f} / {:.0f} GB", used, total); }
-	static std::array<Stat, kStats> Describe(const Readings& st) {
+	// `layout`: those that show, as in CellOf.
+	static std::array<Stat, kStats> Describe(const Readings& st, const std::vector<int>& layout = {}) {
 		std::array<Stat, kStats> out = {{{L"Processor", SystemColor::kBlue, st.cpu / 100.0f}, {L"Graphics", SystemColor::kPurple, st.gpu / 100.0f},
 										 {L"Memory", SystemColor::kYellow, st.mem / 100.0f}, {L"Disk", SystemColor::kOrange, st.disk / 100.0f},
 										 {L"Network", SystemColor::kCyan, st.net / 100.0f},
@@ -18132,7 +18311,6 @@ class View {
 		for (Stat& s : out) {
 			s.value = s.large = s.level >= 0.0f ? std::format(L"{:.0f}%", s.level * 100.0f) : L"–";
 		}
-		const bool six = StatCount(st) == kStats;
 
 		Stat& cpu = out[kCpu];
 		if (!st.cpuName.empty()) cpu.name = st.cpuName;
@@ -18148,7 +18326,7 @@ class View {
 			if (st.gpuTempC) {
 				const std::wstring warm = std::format(L"{:.0f}°C", *st.gpuTempC);
 				gpu.note += (memory ? L" · " : L"") + warm;
-				if (six) gpu.aside = warm;
+				if (layout.size() == kStats) gpu.aside = warm;   // three beside each other: there is no room for more
 			}
 			if (gpu.aside.empty()) gpu.aside = gpu.note;
 		}
@@ -18195,27 +18373,37 @@ class View {
 	}
 
 	static constexpr float kCellHeight = 48.0f;
-	// Where one of them is among the others. With a battery, there are six, all alike; without, the first two are wider.
-	static Box CellOf(int i, bool six) {
-		const float top = i < (six ? 3 : 2) ? 62.0f : 115.0f;
-		const Box row{kLeft, top, kRight, top + kCellHeight};
-		return six ? Cell(row, 3, 1, i % 3, 18.0f) : i < 2 ? Cell(row, 2, 1, i, 18.0f) : Cell(row, 3, 1, i - 2, 18.0f);
+	// Where one of them is among those in `layout`: in two rows, the first with one less if they can't be equal.
+	static Box CellOf(int stat, const std::vector<int>& layout) {
+		const int count = static_cast<int>(layout.size()), first = std::max(1, count / 2);
+		const int at = static_cast<int>(std::ranges::find(layout, stat) - layout.begin());
+		const bool above = at < first;
+		const float top = above ? 62.0f : 115.0f;
+		return Cell(Box{kLeft, top, kRight, top + kCellHeight}, above ? first : count - first, 1, above ? at : at - first, 18.0f);
 	}
-	Box TitleBox() const { return {kLeft, 26.0f, kRight - switch_.Look().width - 10.0f, 46.0f}; }
+	Box TitleBox() const { return {kLeft, 26.0f, kRight - (switch_.Look().width + 10.0f) * switch_.Look().alpha, 46.0f}; }
 
-	// A battery comes or goes: the others glide to their new places, and it fades. With animations off, all of it fades.
-	void Arrange(bool six, bool here, double now) {
-		if (std::exchange(six_, six) != six) {
+	// One comes or goes: the others glide to their new places, and it fades. With animations off, all of it fades.
+	void Arrange(const std::vector<int>& layout, bool here, double now) {
+		if (layout != layout_) {
+			for (int i = 0; i < kStats; ++i) {
+				const bool passes = std::ranges::contains(layout, i) != std::ranges::contains(layout_, i);
+				places_[i].passes = passes || (places_[i].passes && CellAlpha(i) < 0.999f);
+			}
 			layoutFrom_ = LayoutArriving(now);
+			layoutBefore_ = std::exchange(layout_, layout);
 			layoutAt_ = here ? now : -10.0;
 		}
 		if (LayoutArriving(now) < 1.0f) KeepAnimating();
-		batterySeen_.To(six ? 1.0f : 0.0f, Springs::kChange);
 		for (int i = 0; i < kStats; ++i) {
-			const Box to = CellOf(i, six || i == kBattery);
-			places_[i].left.To(to.left, Springs::kSlide, 0.02f);
-			places_[i].top.To(to.top, Springs::kSlide, 0.02f);
-			places_[i].width.To(to.W(), Springs::kSlide, 0.02f);
+			Place& at = places_[i];
+			const bool shows = std::ranges::contains(layout_, i);
+			const Box to = shows ? CellOf(i, layout_) : GoalOf(i);
+			if (at.seen <= 0.0f) at.left = to.left, at.top = to.top, at.width = to.W();
+			at.left.To(to.left, Springs::kSlide, 0.02f);
+			at.top.To(to.top, Springs::kSlide, 0.02f);
+			at.width.To(to.W(), Springs::kSlide, 0.02f);
+			at.seen.To(shows ? 1.0f : 0.0f, Springs::kChange);
 		}
 	}
 	float LayoutArriving(double now) const { return FadeIn(MotionSince(layoutAt_, now), Fades::kFollow); }
@@ -18224,14 +18412,25 @@ class View {
 		const Place& at = places_[i];
 		return {at.left, at.top, at.left + at.width, at.top + kCellHeight};
 	}
-	// Not over its neighbor while that one is still in its place.
-	float BatteryAlpha() const {
-		constexpr float kClears = 14.0f;
-		return std::clamp<float>(batterySeen_, 0.0f, 1.0f) * SmoothStep01((PlaceOf(kBattery).left - PlaceOf(kNet).right) / kClears);
+	// Where it is going, or was last.
+	Box GoalOf(int i) const {
+		const Place& at = places_[i];
+		return {at.left.goal, at.top.goal, at.left.goal + at.width.goal, at.top.goal + kCellHeight};
 	}
-	static Readings WithBattery(Readings st, bool battery) {
-		st.battery = battery ? 100 : -1;
-		return st;
+	// One that comes or goes isn't over a neighbor that is still in its place, or already there.
+	float CellAlpha(int i) const {
+		const float seen = std::clamp<float>(places_[i].seen, 0.0f, 1.0f);
+		if (!places_[i].passes) return seen;
+		constexpr float kClearsAcross = 14.0f, kClearsDown = 5.0f;
+		const Box cell = PlaceOf(i);
+		float clear = 1.0f;
+		for (const int other : layout_) {
+			if (other == i) continue;
+			const Box to = PlaceOf(other);
+			const float across = std::max(to.left - cell.right, cell.left - to.right), down = std::max(to.top - cell.bottom, cell.top - to.bottom);
+			clear = std::min(clear, SmoothStep01(std::max(across / kClearsAcross, down / kClearsDown)));
+		}
+		return seen * clear;
 	}
 	// How much there is to see of the first numbers.
 	static float Told(float known) { return SmoothStep01(known * 1.6f - 0.6f); }
@@ -18328,6 +18527,28 @@ class View {
 		return out;
 	}
 
+	// A line on the screen's pixels, with soft edges: how strong it is in each column from `first` on. Edges like these,
+	// over 3 pixels or more, keep it as bright between two pixels as on one. A thin sharp line would flicker as it moves.
+	struct SoftLine {
+		static constexpr int kMost = 16;
+		int first = 0, count = 0;
+		std::array<float, kMost> strength{};
+	};
+	// `middle` and `thick` in pixels: it is as strong as a sharp line that thick.
+	static SoftLine SoftLineAt(float middle, float thick) {
+		const float width = std::clamp(2.0f * thick, 3.0f, SoftLine::kMost - 1.0f), half = width * 0.5f;
+		SoftLine out;
+		out.first = static_cast<int>(std::floor(middle - half));
+		out.count = std::min(static_cast<int>(std::ceil(middle + half)) - out.first, SoftLine::kMost);
+		for (int i = 0; i < out.count; ++i) {
+			const float off = static_cast<float>(out.first + i) + 0.5f - middle;
+			if (std::fabs(off) >= half) continue;
+			const float wave = std::cos(std::numbers::pi_v<float> * off / width);
+			out.strength[static_cast<size_t>(i)] = std::min(1.0f, 2.0f * thick / width * wave * wave);
+		}
+		return out;
+	}
+
 	FigureUI::UnitPlace unitAt_;
 	FigureUI::Decimals decimals_;
 	std::wstring figure_, figureFrom_;  // as drawn last, and when it changed
@@ -18375,7 +18596,7 @@ class View {
 		}
 		cellLast_ = std::exchange(cell_, o.cell), levelLast_ = std::exchange(level_, o.fill), drawnFor_ = g_frame.dt;
 		DrawOpenGraph(ui, st, o, now);   // under the text: the time lines reach up behind it
-		DrawName(ui, o, titleRoom - kBackIndent);
+		DrawName(ui, o, titleRoom - kBackIndent * back_);
 		const float unitEnd = DrawFigure(ui, o);
 		if (o.old) DrawNote(ui, o, *o.old, st.plugged, unitEnd, o.leaving);
 		DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
@@ -18386,7 +18607,7 @@ class View {
 	void DrawName(IslandUI::Ui& ui, const Opening& o, float room) {
 		constexpr float kSmallPx = 11.5f, kLargePx = 15.0f;
 		const float px = std::lerp(kSmallPx, kLargePx, o.grown);
-		const D2D1_POINT_2F spot{std::lerp(o.cell.left, kLeft + kBackIndent, o.grown), std::lerp(o.cell.top + kNameAt, 36.0f, o.grown)};
+		const D2D1_POINT_2F spot{std::lerp(o.cell.left, kLeft + kBackIndent * back_, o.grown), std::lerp(o.cell.top + kNameAt, 36.0f, o.grown)};
 		const auto name = [&](const Stat& of, float alpha) {
 			const auto widthAt = [&](float size, float most) { return std::max(1.0f, std::min(most, IslandUI::WidthOf(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD))); };
 			const float small = widthAt(kSmallPx, o.cell.W()), large = widthAt(kLargePx, room), width = std::lerp(small, large, o.grown);
@@ -18518,7 +18739,7 @@ class View {
 			core_.target_->FillRectangle(D2D1::RectF(kLeft, kGraphBottom - 0.35f, kRight, kGraphBottom + 0.35f), b);
 		}
 		if (level > 0.0f) {
-			const Box cell = CellOf(kBattery, true), from{cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar};
+			const Box cell = PlaceOf(kBattery), from{cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar};
 			Level(Between(from, Box{kLeft, kLevelTop, kRight, kLevelBottom}, o.old ? 1.0f : o.grown), (isLevel(o.s) ? o.s : *o.old).color, fill_[kBattery], level * o.seen);
 		}
 
@@ -18537,14 +18758,22 @@ class View {
 	// From the line at the foot of the graph to a little above it, fading on the way up, and toward both ends. They only
 	// touch that line: where the two overlapped, there would be a brighter dot.
 	void DrawTimeLines(const Readings& st, float alpha, double now) {
-		constexpr float kTop = 85.0f, kFoot = kGraphBottom - 0.35f, kEnds = 14.0f;
+		constexpr float kTop = 85.0f, kFoot = kGraphBottom - 0.35f, kEnds = 14.0f, kThick = 0.7f;
 		if (alpha <= 0.003f || st.past.empty()) return;
 		const D2D1_GRADIENT_STOP stops[] = {{0.0f, IslandUI::White(Fill::kTimeLine)}, {1.0f, IslandUI::White(0.0f)}};
 		ID2D1LinearGradientBrush* brush = core_.UseLinearGradient(timeLine_, stops, 2, {0.0f, kFoot}, {0.0f, kTop});
 		if (!brush) return;
+		D2D1_MATRIX_3X2_F place;
+		core_.target_->GetTransform(&place);
+		if (place._11 <= 0.0f) return;
+		const auto columnAt = [&](int pixel) { return (static_cast<float>(pixel) - place._31) / place._11; };
 		for (const float x : TimeLinesAt(now)) {
-			brush->SetOpacity(alpha * std::clamp(std::min(x - kLeft, kRight - x) / kEnds, 0.0f, 1.0f));
-			core_.target_->FillRectangle(D2D1::RectF(x - 0.35f, kTop, x + 0.35f, kFoot), brush);
+			const float seen = alpha * std::clamp(std::min(x - kLeft, kRight - x) / kEnds, 0.0f, 1.0f);
+			const SoftLine line = SoftLineAt(x * place._11 + place._31, kThick * place._11);
+			for (int i = 0; i < line.count; ++i) {
+				brush->SetOpacity(seen * line.strength[static_cast<size_t>(i)]);
+				core_.target_->FillRectangle(D2D1::RectF(columnAt(line.first + i), kTop, columnAt(line.first + i + 1), kFoot), brush);
+			}
 		}
 	}
 
@@ -18558,12 +18787,15 @@ class View {
 	float level_ = 0.0f, fillFrom_ = 0.0f;   // of the bar there
 	Animated open_, netTop_, loaded_;
 	FigureUI::GlidingSwitch switch_;
-	struct Place { Animated left, top, width; };
+	struct Place {
+		Animated left, top, width, seen;
+		bool passes = false;            // it has come or gone, and the others may still make way
+	};
 	Place places_[kStats];
-	bool six_ = false;                  // there is a battery
-	double layoutAt_ = -10.0;           // when it came or went
+	std::vector<int> layout_, layoutBefore_;   // those that show, and showed before one came or went
+	double layoutAt_ = -10.0;           // when it did
 	float layoutFrom_ = 1.0f;           // how much there was to see of the layout before
-	Animated batterySeen_;
+	Animated back_;                     // the arrow, and the room for it
 	Stat battery_;                      // as it was last
 	bool plugged_ = false;
 	bool unitTurns_ = false;   // another one was picked, with a figure and unit of its own
@@ -20161,6 +20393,9 @@ MenuItems ClockMenuItems(const Settings& settings) {
 	MenuItems items = Tools::ToolPageItems(settings);
 	// With no player to right-click, this is the way back from a chosen source that isn't there.
 	if (!Media::GetPreferredMediaSource().empty() || !CurrentState()->mediaSources->empty()) items.push_back({.label = L"Media source", .icon = FluentGlyphs::kSource, .sub = Media::MediaSourceItems()});
+	if (!items.empty()) items.push_back(MenuLine());
+	items.push_back(TimeFormatItem());
+	items.push_back(ShowSecondsItem());
 	return items;
 }
 // @source src/devices/view.cpp
@@ -22448,17 +22683,17 @@ class Renderer : public RenderCore {
 	};
 	Placed Place(const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary, float sideOut, float mainWidth, float height) const {
 		// A pill can never be bigger than the stage it lives in.
-		const float scale = SizeScale(settings), stageWidth = kStageContentWidth * scale;
+		const float scale = DrawnScale(settings), most = scaling_ ? scaling_->most : scale, stageWidth = kStageContentWidth * most;
 		Placed at;
 		at.mainWidth = std::clamp(mainWidth, 0.0f, stageWidth);
-		at.height = std::min(height, kStageContentHeight * scale);
+		at.height = std::min(height, kStageContentHeight * most);
 		at.gap = kPairGap * scale;
 		at.sideOut = sideOut;
 		at.width = secondary ? std::min(stageWidth, PairWidth(at.mainWidth, secondary->width, sideOut, at.gap)) : at.mainWidth;
-		at.stage = ComputeStageLayout(settings, at.width, at.height);
+		at.stage = ComputeStageLayout(settings, at.width, at.height, most);
 		at.left = at.stage.pillLeft;
 		at.top = at.stage.pillTop + drop_;
-		at.restTop = ComputeStageLayout(settings, at.width, primary.height).pillTop;
+		at.restTop = ComputeStageLayout(settings, at.width, primary.height, most).pillTop;
 		if (secondary) {
 			const float rest = secondary->Rest().height, centered = ProviderFor(secondary->kind).place == Place::Beside ? livePill_.centered : 1.0f;
 			at.pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, secondary->width, rest, sideOut, at.gap, centered,
@@ -22579,13 +22814,13 @@ class Renderer : public RenderCore {
 		if (at) lightOut_ *= before < 1.0f ? std::clamp((1.0f - shown) / (1.0f - before), 0.0f, 1.0f) : 0.0f;
 		else lightOut_ -= Shift(3.0f) * std::max(0.0f, before - shown);
 		if (shown <= 0.01f) return;
-		const float out = (KeyLight::kReach + lightOut_) * SizeScale(settings);
+		const float out = (KeyLight::kReach + lightOut_) * DrawnScale(settings);
 		const Box box = Box{light_[0], light_[1], light_[2], light_[3]}.Inset(-out, -out);
 		// A page or an island on its way out can take it past the island's edge.
 		ID2D1Layer* layer = lightPage_.alpha < 0.999f || !mainLook_.vanish.Whole() ? AcquireLayer() : nullptr;
 		if (layer) {
 			const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
-			const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(pill, PillRadius(pill, SizeScale(settings)));
+			const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(pill, PillRadius(pill, DrawnScale(settings)));
 			target_->PushLayer(D2D1::LayerParameters(pill, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
 		}
 		FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown * lightPage_.alpha * mainLook_.vanish.Alpha()));
@@ -22617,7 +22852,7 @@ class Renderer : public RenderCore {
 		const bool onItsPage = tool != Tools::LiveTool::None && CurrentTab(settings) == Tab::Control &&
 							   Tools::g_ui.page == (tool == Tools::LiveTool::Timer ? Tools::ToolPage::kTimer : Tools::ToolPage::kStopwatch) &&
 							   ProviderFor(primary.kind).HasTabs() && (!secondary || toolBeside);
-		const float way = tools_.kit_.timeWay_ = timeTrip_.To(at.height / SizeScale(settings), onItsPage);
+		const float way = tools_.kit_.timeWay_ = timeTrip_.To(at.height / DrawnScale(settings), onItsPage);
 		bool& travels = tools_.kit_.timeTravels_;
 		if (islandHiding_ || (way <= 0.001f && (!secondary || at.sideOut >= 0.999f)) || (timeTrip_.grown && way == 1.0f)) travels = false;
 		else if (onItsPage) travels = true;
@@ -22625,7 +22860,7 @@ class Renderer : public RenderCore {
 		return travels;
 	}
 	void DrawTravelingTime(const AppState& state, const Settings& settings, const Placed& at, float out, float scale) {
-		const float size = SizeScale(settings);
+		const float size = DrawnScale(settings);
 		const PairLayout pair = LayOutPair(at.left, at.top, at.mainWidth, at.height, livePill_.width, livePill_.rest, out, at.gap, livePill_.centered,
 										   AtBottom(settings.position), kMaxRadius * size, livePill_.height - livePill_.rest);
 		// As DrawPill does: at its own size, about the middle of the pill.
@@ -22769,7 +23004,7 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
 	hitsEnabled_ = true;
 	const Box resting(rect);
 	const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
-	const float size = SizeScale(settings), radius = PillRadius(pill, size);
+	const float size = DrawnScale(settings), radius = PillRadius(pill, size);
 	DrawPillSurface(pill, radius, settings);
 
 	// At its own size, about the middle of the pill.
@@ -22779,7 +23014,7 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
 
 	PillLook& look = primaryPill ? mainLook_ : sideLook_;
 	look.zoom = scale;
-	StepLook(look, state, activity, primaryPill, size, now);
+	StepLook(look, state, activity, primaryPill, SizeScale(settings), now);
 	if (primaryPill) look.vanish.Step({content.W() / scale, content.H() / scale}, look.size, islandHiding_, look.wasVisible);
 	look.wasVisible = pill.W() > 4.0f && pill.H() > 4.0f;
 	if (look.vanish.Whole()) DrawContent(look, context, activity.kind, content, radius / size);
@@ -23226,7 +23461,10 @@ const struct IdleActivity : ActivityProvider {
 	bool CrossFades() const override { return true; }
 	MenuItems Menu(const Settings& settings) const override {
 		MenuItems items = ClockMenuItems(settings);
-		if (settings.weather && settings.weatherInPill) items.insert(items.begin(), {.label = L"Refresh weather", .run = Weather::Refresh});
+		if (settings.weather && settings.weatherInPill) {
+			items.insert(items.begin(), {.label = L"Refresh weather", .run = Weather::Refresh});
+			items.push_back(UnitsItem());
+		}
 		return items;
 	}
 } g_idleActivity;
@@ -23441,18 +23679,22 @@ std::optional<Readings> BeforeTheFirst(const AppState& state) {
 	return waiting;
 }
 
+std::vector<int> StatsNow() {
+	const auto state = CurrentState();
+	const std::optional<Readings> waiting = BeforeTheFirst(*state);
+	return StatsThere(waiting ? *waiting : *state->system);
+}
+
 const struct SystemTab : TabProvider {
 	SystemTab() : TabProvider(Tab::System, L"system") {}
 	bool Enabled(const Settings& settings) const override { return settings.systemTab; }
 	MenuItems Menu(const Settings&) const override {
-		static constexpr const wchar_t* kNames[] = {L"All", L"Processor", L"Graphics", L"Memory", L"Disk", L"Network", L"Battery"};
-		MenuItems items;
-		const auto state = CurrentState();
-		const std::optional<Readings> waiting = BeforeTheFirst(*state);
-		for (int i = 0; i <= StatCount(waiting ? *waiting : *state->system); ++i) items.push_back({.label = kNames[i], .run = [i] { shown = i; }, .checked = shown == i});
-		return items;
+		return {ShowPagesItem(kSystemPages, StatsNow())};
 	}
-	bool CanGoBack() const override { return shown != 0; }
+	bool CanGoBack() const override {
+		const std::vector<int> views = ViewsOf(PagesShown(CurrentSettings()->systemPages, StatsNow()));
+		return ShownView(views) != 0 && views.size() > 1;
+	}
 	void GoBack() const override { shown = 0; }
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		const std::optional<Readings> waiting = BeforeTheFirst(c.state);
@@ -23568,16 +23810,9 @@ void Woke() {
 const struct WeatherTab : TabProvider {
 	WeatherTab() : TabProvider(Tab::Weather, L"weather") {}
 	bool Enabled(const Settings& settings) const override { return settings.weather; }
-	MenuItems Menu(const Settings& settings) const override {
-		MenuItems items;
-		if (settings.weatherTabs.size() > 1) {
-			for (const int i : settings.weatherTabs) {
-				items.push_back({.label = kModeNames[i].label, .run = [i] { mode = i; }, .checked = ShownMode(settings) == i});
-			}
-			items.push_back(MenuLine());
-		}
-		items.push_back({.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh});
-		return items;
+	MenuItems Menu(const Settings&) const override {
+		static const std::vector<int> all = PagesIn(L"", kModeNames);
+		return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(), ShowPagesItem(kWeatherPages, all)};
 	}
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		c.renderer.weather_.Draw(c.state, rect, c.settings, c.now, 1.0f);
@@ -23788,7 +24023,7 @@ DWORD WINAPI InputThreadProc(void*) {
 // Menu window
 //
 // One window, big enough for every submenu, on the window thread, whose loop calls Frame. Each panel is drawn once and
-// then only moved, scaled, and faded by the compositor.
+// then only moved, scaled, and faded by the compositor. So are the parts of a row that can change while it is open.
 class MenuWindow {
    public:
 	bool Open() const { return hwnd_ && !closing_; }   // false as soon as it starts to close
@@ -23845,7 +24080,7 @@ class MenuWindow {
 								origin_.x, origin_.y, w, h, g_hwnd, nullptr, wc.hInstance, nullptr);
 		if (!hwnd_) return false;
 		SetWindowLongPtrW(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-		closing_ = false;
+		closing_ = picked_ = false;
 		buttonsDown_ = AnyButton();
 		pressed_ = false;
 		POINT pointer = at;
@@ -23878,6 +24113,7 @@ class MenuWindow {
 	void CloseNow() {
 		Close();
 		views_.clear();
+		gone_.clear();
 		visuals_.Detach();
 		surfaces_ = nullptr;
 		ui_.brush.Reset();
@@ -23905,8 +24141,15 @@ class MenuWindow {
 		buttonsDown_ = down;
 
 		if (closing_) return;
+		// What was picked may only show in the state a little later.
+		if (picked_ && std::exchange(seenChanges_, g_changes.load(std::memory_order_acquire)) != g_changes.load(std::memory_order_acquire)) Refresh();
 		menu_.Step(now);
 		Sync();
+		std::erase_if(gone_, [&](const Gone& old) {
+			if (now < old.at) return false;
+			old.from.Children().Remove(old.picture);
+			return true;
+		});
 	}
 
 	static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -23963,25 +24206,52 @@ class MenuWindow {
 		const std::function<void()> run = result.chosen->run;   // a copy: the item goes when the menu is built again
 		if (result.chosen->stays) {
 			if (run) run();
-			menu_.Refresh(build_());
-			for (const PanelView& view : views_) Write(view);
+			picked_ = true;
+			Refresh();
 		} else {
 			Close();
 			if (run) run();
 		}
 	}
 
+	void Refresh() {
+		menu_.Refresh(build_());
+		try {
+			for (PanelView& view : views_) Update(view);
+		} catch (const winrt::hresult_error& e) {
+			Wh_Log(L"The menu can't be updated: %s (0x%08X)", e.message().c_str(), static_cast<uint32_t>(e.code()));
+			Close();
+		}
+	}
+
+	// A text on a row, as large as the row itself.
+	struct Words {
+		std::wstring text;
+		Compose::SpriteVisual picture{nullptr};
+	};
+	struct RowView {
+		Compose::ShapeVisual glow{nullptr};             // none for a rule
+		bool lit = false;
+		Words label, detail;                            // the label with its icon and arrow
+		Compose::SpriteVisual tick{nullptr};            // only where there can be one
+		bool checked = false, enabled = true;
+	};
 	struct PanelView {
 		int id = 0;
 		std::vector<int> path;
 		Box box;                                        // on the island menu's window
 		float dir = 1.0f;
 		Compose::ContainerVisual group{nullptr};        // what moves
-		Compose::CompositionDrawingSurface words{nullptr};
-		std::vector<Compose::ShapeVisual> glow;         // one a row, none for a rule
-		std::vector<bool> lit;
+		std::vector<RowView> rows;
 		bool leaving = false;
 	};
+	// A text that has given way to another, until it is out of sight.
+	struct Gone {
+		Compose::ContainerVisual from{nullptr};
+		Compose::SpriteVisual picture{nullptr};
+		double at = 0.0;
+	};
+	static constexpr float kInk = 0.95f, kFaint = 0.45f / kInk;   // of a row, and how much is left of it when it is disabled
 	static constexpr float kComeScale = 0.94f, kGoScale = 0.98f, kSlide = 8.0f, kPressedGlow = 0.08f / 0.13f;
 
 	// With animations off, panels only fade.
@@ -24016,12 +24286,13 @@ class MenuWindow {
 					view.leaving = panel.leaving;
 					if (view.leaving) Go(view); else Come(view);
 				}
-				for (size_t i = 0; i < view.glow.size(); ++i) {
-					if (!view.glow[i]) continue;
+				for (size_t i = 0; i < view.rows.size(); ++i) {
+					RowView& row = view.rows[i];
+					if (!row.glow) continue;
 					const bool lit = menu_.Lit(panel, static_cast<int>(i)), pressed = pressed_ && static_cast<int>(i) == panel.hot;
-					if (lit == view.lit[i] && !(lit && pressed_ != wasPressed_)) continue;
-					view.lit[i] = lit;
-					Compose::Spring(view.glow[i], L"Opacity", !lit ? 0.0f : pressed ? kPressedGlow : 1.0f, lit ? PointerMotion::kPressIn : Springs::kQuick.response, 1.0f);
+					if (lit == row.lit && !(lit && pressed_ != wasPressed_)) continue;
+					row.lit = lit;
+					Compose::Spring(row.glow, L"Opacity", !lit ? 0.0f : pressed ? kPressedGlow : 1.0f, lit ? PointerMotion::kPressIn : Springs::kQuick.response, 1.0f);
 				}
 				above = view.id;
 			}
@@ -24060,16 +24331,8 @@ class MenuWindow {
 		Compose::Compositor& make = Compose::compositor;
 		view.group = make.CreateContainerVisual();
 		view.group.Size({size.Width, size.Height});
-		auto sheet = [&] {
-			const auto surface = surfaces_.CreateDrawingSurface(size, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
-																winrt::Windows::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
-			auto visual = make.CreateSpriteVisual();
-			visual.Size({size.Width, size.Height});
-			visual.Brush(Compose::BrushOf(surface));
-			view.group.Children().InsertAtTop(visual);
-			return surface;
-		};
-		Compose::Paint(sheet(), [&](ID2D1DeviceContext* context) {
+		const MenuItems& items = menu_.ItemsOf(panel.path);
+		view.group.Children().InsertAtTop(Picture({0.0f, 0.0f, size.Width, size.Height}, [&](ID2D1DeviceContext* context, const Box&) {
 			const float radius = kRadius * s;
 			ComPtr<ID2D1SolidColorBrush> brush;
 			context->CreateSolidColorBrush(D2D1::ColorF(0, 0.030f), &brush);
@@ -24081,13 +24344,15 @@ class MenuWindow {
 			context->FillRoundedRectangle(D2D1::RoundedRect(here, radius, radius), brush.Get());
 			brush->SetColor(IslandUI::White(0.12f));
 			context->DrawRoundedRectangle(D2D1::RoundedRect(here.Inset(0.5f, 0.5f), radius - 0.5f, radius - 0.5f), brush.Get(), 1.0f);
-		});
-		const MenuItems& items = menu_.ItemsOf(panel.path);
+			for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+				if (items[static_cast<size_t>(i)].line) context->FillRectangle(RowIn(panel, i).Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));
+			}
+		}));
 		const auto white = make.CreateColorBrush(winrt::Windows::UI::Color{33, 255, 255, 255});
-		view.lit.resize(items.size());
+		view.rows.resize(items.size());
 		for (int i = 0; i < static_cast<int>(items.size()); ++i) {
-			view.glow.push_back(nullptr);
-			if (items[static_cast<size_t>(i)].line) continue;
+			const MenuItem& item = items[static_cast<size_t>(i)];
+			if (item.line) continue;
 			const Box row = RowIn(panel, i).Inset(Menu::kPadY * s, 0.5f * s);
 			auto shape = make.CreateRoundedRectangleGeometry();
 			shape.Size({row.W(), row.H()});
@@ -24100,10 +24365,23 @@ class MenuWindow {
 			glow.Shapes().Append(fill);
 			glow.Opacity(0.0f);
 			view.group.Children().InsertAtTop(glow);
-			view.glow.back() = glow;
+			RowView& parts = view.rows[static_cast<size_t>(i)];
+			parts.glow = glow;
+			const Box all = RowIn(panel, i);
+			parts.label = {item.label, LabelOf(all, item, Menu::IconRoom(items) * s)};
+			view.group.Children().InsertAtTop(parts.label.picture);
+			parts.label.picture.Opacity(item.enabled ? 1.0f : kFaint);
+			if (!item.detail.empty()) {
+				parts.detail = {item.detail, DetailOf(all, item, Menu::IconRoom(items) * s)};
+				view.group.Children().InsertAtTop(parts.detail.picture);
+			}
+			if (Menu::TickRoom(item) > 0.0f) {
+				parts.tick = TickOf(all);
+				view.group.Children().InsertAtTop(parts.tick);
+				parts.tick.Opacity(TickInk(item));
+			}
+			parts.checked = item.checked, parts.enabled = item.enabled;
 		}
-		view.words = sheet();
-		Write(view);
 
 		const Compose::float3 rest = OffsetOf(view);
 		view.group.Opacity(0.0f);
@@ -24121,50 +24399,99 @@ class MenuWindow {
 	}
 	Box RowIn(const MenuPanel& panel, int row) const { return menu_.RowBox(panel, row).Moved(Pad() - panel.box.left, Pad() - panel.box.top); }
 
-	// Again when the labels change.
-	void Write(const PanelView& view) {
+	// After a pick: a tick and a disabled row fade, and a text rolls to the next.
+	void Update(PanelView& view) {
 		const auto panel = std::ranges::find(menu_.Panels(), view.id, &MenuPanel::id);
 		if (panel == menu_.Panels().end()) return;
-		Compose::Paint(view.words, [&](ID2D1DeviceContext* context) {
+		const MenuItems& items = menu_.ItemsOf(view.path);
+		const float iconRoom = Menu::IconRoom(items) * menu_.Scale();
+		for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+			const MenuItem& item = items[static_cast<size_t>(i)];
+			RowView& row = view.rows[static_cast<size_t>(i)];
+			if (item.line) continue;
+			const Box box = RowIn(*panel, i);
+			const float ink = item.enabled ? 1.0f : kFaint;
+			if (row.label.text != item.label) Roll(view, row.label, item.label, LabelOf(box, item, iconRoom), box, ink);
+			else if (row.enabled != item.enabled) Compose::Spring(row.label.picture, L"Opacity", ink, Springs::kChange.response, 1.0f);
+			if (row.detail.text != item.detail) Roll(view, row.detail, item.detail, item.detail.empty() ? nullptr : DetailOf(box, item, iconRoom), box, 1.0f);
+			if (row.tick && (row.checked != item.checked || row.enabled != item.enabled)) Compose::Spring(row.tick, L"Opacity", TickInk(item), Springs::kQuick.response, 1.0f);
+			row.checked = item.checked, row.enabled = item.enabled;
+		}
+	}
+	static float TickInk(const MenuItem& item) { return !item.checked ? 0.0f : item.enabled ? 1.0f : kFaint; }
+	// As TextTurn does it. `picture`: none if there is nothing to say any more.
+	void Roll(const PanelView& view, Words& words, const std::wstring& text, Compose::SpriteVisual picture, const Box& row, float ink) {
+		const float y = std::floor(row.top), reach = Shift(std::min(0.5f * kText, TextTurn::kMost) * menu_.Scale());
+		const auto glide = [](const Compose::SpriteVisual& what, float to) { Compose::Spring(what, L"Offset.Y", to, Springs::kSlide.response, Springs::kSlide.damping); };
+		if (words.picture) {
+			Compose::Fade(words.picture, 0.0f, Fades::kOut, SpeedSet());
+			glide(words.picture, y - reach);
+			gone_.push_back({view.group, words.picture, NowSeconds() + TextTurn::kSec / SpeedSet()});
+		}
+		words = {text, picture};
+		if (!picture) return;
+		view.group.Children().InsertAtTop(picture);
+		picture.Opacity(0.0f);
+		Compose::Fade(picture, ink, Fades::kFollow, SpeedSet());
+		const Compose::float3 rest = picture.Offset();
+		picture.Offset({rest.x, y + reach, 0.0f});
+		glide(picture, y);
+	}
+
+	// Draws into a picture of its own, in place of `where` on the panel. `draw(context, box)`: where that is in the picture.
+	template <class F>
+	Compose::SpriteVisual Picture(const Box& where, F&& draw) {
+		const D2D1_POINT_2F at = {std::floor(where.left), std::floor(where.top)};
+		const winrt::Windows::Foundation::Size size = {std::ceil(where.right) - at.x, std::ceil(where.bottom) - at.y};
+		const auto surface = surfaces_.CreateDrawingSurface(size, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
+															winrt::Windows::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+		Compose::Paint(surface, [&](ID2D1DeviceContext* context) {
 			ui_.brush.Reset();   // it belongs to the last surface
 			ui_.brushTarget = nullptr;
 			ui_.rt = context;
 			context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-			const MenuItems& items = menu_.ItemsOf(view.path);
-			const float iconRoom = Menu::IconRoom(items) * menu_.Scale();
-			for (int i = 0; i < static_cast<int>(items.size()); ++i) DrawRow(context, items[static_cast<size_t>(i)], RowIn(*panel, i), iconRoom);
+			draw(context, where.Moved(-at.x, -at.y));
 			ui_.rt = nullptr;
 		});
+		auto visual = Compose::compositor.CreateSpriteVisual();
+		visual.Size({size.Width, size.Height});
+		visual.Offset({at.x, at.y, 0.0f});
+		visual.Brush(Compose::BrushOf(surface));
+		return visual;
 	}
 
-	void DrawRow(ID2D1DeviceContext* context, const MenuItem& item, const Box& row, float iconRoom) {
+	// Where the texts of a row go: between its icon, and its tick and arrow.
+	Box WordsIn(const Box& row, const MenuItem& item, float iconRoom) const {
 		const float s = menu_.Scale();
-		if (item.line) {
-			context->FillRectangle(row.Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));
-			return;
-		}
-		const float ink = item.enabled ? 0.95f : 0.45f;
-		Box rest = row.Inset(Menu::kTextL * s, 0.0f);
-		if (iconRoom > 0.0f) {
-			const Box place = rest.Left(iconRoom);
-			rest.left += iconRoom;
-			if (item.icon.path) DrawIcon(context, item.icon, {place.left + Menu::kIconSize * 0.5f * s, place.Center().y + Menu::kIconDrop * s}, Menu::kIconSize * s, ink);
-		}
-		if (item.checked) {
-			const D2D1_POINT_2F c = rest.CutRight(Menu::kTickW * s).Right(12.0f * s).Center();
-			Stroke(context, {{c.x - 5.0f * s, c.y + 0.3f * s}, {c.x - 1.6f * s, c.y + 3.7f * s}, {c.x + 5.0f * s, c.y - 4.0f * s}}, 1.7f * s, ink);
-		}
-		if (!item.sub.empty()) {
-			const D2D1_POINT_2F c = rest.CutRight(Menu::kChevronW * s).Right(8.0f * s).Center();
-			Stroke(context, {{c.x - 1.6f * s, c.y - 4.2f * s}, {c.x + 2.6f * s, c.y}, {c.x - 1.6f * s, c.y + 4.2f * s}}, 1.6f * s, 0.55f);
-		}
-		if (!item.detail.empty()) {
-			// A long detail, like a device's name, fades before it reaches the label.
-			const float room = rest.W() - Menu::kDetailGap * s - IslandUI::WidthOf(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL);
+		return {row.left + Menu::kTextL * s + iconRoom, row.top, row.right - (Menu::kTextR + Menu::TickRoom(item) + (item.sub.empty() ? 0.0f : Menu::kChevronW)) * s, row.bottom};
+	}
+	Compose::SpriteVisual LabelOf(const Box& where, const MenuItem& item, float iconRoom) {
+		return Picture(where, [&](ID2D1DeviceContext* context, const Box& row) {
+			const float s = menu_.Scale();
+			const Box words = WordsIn(row, item, iconRoom);
+			if (item.icon.path) DrawIcon(context, item.icon, {words.left - iconRoom + Menu::kIconSize * 0.5f * s, words.Center().y + Menu::kIconDrop * s}, Menu::kIconSize * s, kInk);
+			if (!item.sub.empty()) {
+				const D2D1_POINT_2F c = {row.right - (Menu::kTextR + 4.0f) * s, row.Center().y};
+				Stroke(context, {{c.x - 1.6f * s, c.y - 4.2f * s}, {c.x + 2.6f * s, c.y}, {c.x - 1.6f * s, c.y + 4.2f * s}}, 1.6f * s, 0.55f);
+			}
+			IslandUI::Text(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL, words, IslandUI::White(kInk));
+		});
+	}
+	// A long one, like a device's name, fades before it reaches the label.
+	Compose::SpriteVisual DetailOf(const Box& where, const MenuItem& item, float iconRoom) {
+		return Picture(where, [&](ID2D1DeviceContext*, const Box& row) {
+			const Box words = WordsIn(row, item, iconRoom);
+			const float room = words.W() - Menu::kDetailGap * menu_.Scale() - IslandUI::WidthOf(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL);
 			const float w = std::max(0.0f, std::min(IslandUI::WidthOf(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL), room));
-			IslandUI::Text(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL, rest.CutRight(std::ceil(w) + 1.0f, 8.0f * s), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
-		}
-		IslandUI::Text(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL, rest, IslandUI::White(ink));
+			IslandUI::Text(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL, words.Right(std::ceil(w) + 1.0f), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
+		});
+	}
+	Compose::SpriteVisual TickOf(const Box& where) {
+		return Picture(where, [&](ID2D1DeviceContext* context, const Box& row) {
+			const float s = menu_.Scale();
+			const D2D1_POINT_2F c = {row.right - (Menu::kTextR + 6.0f) * s, row.Center().y};
+			Stroke(context, {{c.x - 5.0f * s, c.y + 0.3f * s}, {c.x - 1.6f * s, c.y + 3.7f * s}, {c.x + 5.0f * s, c.y - 4.0f * s}}, 1.7f * s, kInk);
+		});
 	}
 	void DrawIcon(ID2D1DeviceContext* context, const MenuIcon& icon, D2D1_POINT_2F c, float size, float alpha) {
 		const SvgPath path = ParseSvgPath(icon.path);
@@ -24185,7 +24512,12 @@ class MenuWindow {
 		if (SUCCEEDED(sink->Close())) context->DrawGeometry(path.Get(), ui_.Color(IslandUI::White(alpha)), width, ui_.Round());
 	}
 
+   public:
 	Menu menu_;
+	std::vector<PanelView> views_;
+	std::vector<Gone> gone_;
+
+   private:
 	std::function<MenuItems()> build_;
 	std::function<void()> closed_;
 	HWND hwnd_ = nullptr;
@@ -24199,7 +24531,8 @@ class MenuWindow {
 	IslandUI::Ui ui_;
 	Compose::Window visuals_;
 	Compose::CompositionGraphicsDevice surfaces_{nullptr};
-	std::vector<PanelView> views_;
+	bool picked_ = false;          // something that leaves the menu open
+	uint64_t seenChanges_ = 0;     // of g_changes
 };
 // Window thread only.
 MenuWindow g_menu;
@@ -25326,7 +25659,7 @@ class IslandLoop {
 		LONG lower = 0;
 		if (position_ == Position::TopCenter && wanted_->position == position_) {
 			const float scale = SizeScale(*wanted_), width = kIslandWidth * scale, height = kPillHeight * scale;   // as wide as when it is open
-			const StageLayout stage = ComputeStageLayout(*wanted_, width, height);
+			const StageLayout stage = ComputeStageLayout(*wanted_, width, height, scale);
 			const LONG left = stage.origin.x + std::lround(stage.pillLeft), top = stage.origin.y + std::lround(stage.pillTop);
 			found = ClipUi::BarOver({left, top, left + std::lround(width), top + std::lround(height)}, bar);
 			if (found) lower = std::max(0L, bar.bottom + kGap - top);
@@ -25343,7 +25676,10 @@ class IslandLoop {
 		const auto inPlace = [&](const Settings& s) { return s.position == position_ && s.offsetX == aside.x && s.offsetY == aside.y; };
 		const std::shared_ptr<const Settings> before = std::exchange(wanted_, wanted);
 		const bool same = before == wanted;
-		if (before && !same) Weather::PagesChanged(before->weatherTabs, wanted->weatherTabs);
+		if (before && !same) {
+			Weather::PagesChanged(before->weatherPages, wanted->weatherPages);
+			System::PagesChanged(before->systemPages, wanted->systemPages);
+		}
 		if (inPlace(*wanted)) {
 			settings_ = std::move(wanted);
 		} else if (!same || !inPlace(*settings_)) {
@@ -25400,7 +25736,7 @@ class IslandLoop {
 		const bool idle = idleMusic_.Step(media.available, media.playing.reported, minutes, now_);
 		checks_.At(kIdleMusic, idle ? kForever : idleMusic_.DueAt(minutes));
 		Media::g_ui.idle = idle;
-		Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.pinnedExpanded, springs_.Size().height / SizeScale(*settings_), renderer_->idleMix_,
+		Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.pinnedExpanded, springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,
 													 Media::g_ui.idleCollapsed, g_onIsland.Covered());
 	}
 
@@ -25559,8 +25895,8 @@ class IslandLoop {
 	}
 	// With the small one beside it. Empty for a pill that is as good as gone.
 	RECT PillRectFor(const D2D1_SIZE_F& size, const std::optional<Activity>& side, float sideOut) {
-		const float width = side ? PairWidth(size.width, side->width, sideOut, kPairGap * SizeScale(*settings_)) : size.width;
-		const StageLayout stage = ComputeStageLayout(*settings_, width, size.height);
+		const float width = side ? PairWidth(size.width, side->width, sideOut, kPairGap * springs_.Scale().now) : size.width;
+		const StageLayout stage = ComputeStageLayout(*settings_, width, size.height, springs_.Scale().most);
 		stageLeft_ = stage.origin.x;
 		if (size.width <= 1.0f || size.height <= 1.0f) return {};
 		const auto at = [](LONG from, float by) { return from + static_cast<LONG>(std::lround(by)); };
@@ -25612,7 +25948,8 @@ class IslandLoop {
 		const Motion before = std::exchange(g_animating, Motion::None);   // whatever still moves says so again
 		const D2D1_SIZE_F size = springs_.Size();
 		renderer_->livePill_ = springs_.LivePill();
-		renderer_->drop_ = springs_.Drop() * SizeScale(*settings_);
+		renderer_->scaling_ = springs_.Scale();
+		renderer_->drop_ = springs_.Drop() * springs_.Scale().now;
 		if (!renderer_->Render(*state_, *settings_, scene.main, springs_.Beside(), springs_.Side(), size.width, size.height,
 							   scene.hover, scene.pinned, now_)) {
 			g_animating = std::max(g_animating, before);   // nothing was drawn, so nothing has settled

@@ -398,7 +398,7 @@ class IslandLoop {
         LONG lower = 0;
         if (position_ == Position::TopCenter && wanted_->position == position_) {
             const float scale = SizeScale(*wanted_), width = kIslandWidth * scale, height = kPillHeight * scale;   // as wide as when it is open
-            const StageLayout stage = ComputeStageLayout(*wanted_, width, height);
+            const StageLayout stage = ComputeStageLayout(*wanted_, width, height, scale);
             const LONG left = stage.origin.x + std::lround(stage.pillLeft), top = stage.origin.y + std::lround(stage.pillTop);
             found = ClipUi::BarOver({left, top, left + std::lround(width), top + std::lround(height)}, bar);
             if (found) lower = std::max(0L, bar.bottom + kGap - top);
@@ -415,7 +415,10 @@ class IslandLoop {
         const auto inPlace = [&](const Settings& s) { return s.position == position_ && s.offsetX == aside.x && s.offsetY == aside.y; };
         const std::shared_ptr<const Settings> before = std::exchange(wanted_, wanted);
         const bool same = before == wanted;
-        if (before && !same) Weather::PagesChanged(before->weatherTabs, wanted->weatherTabs);
+        if (before && !same) {
+            Weather::PagesChanged(before->weatherPages, wanted->weatherPages);
+            System::PagesChanged(before->systemPages, wanted->systemPages);
+        }
         if (inPlace(*wanted)) {
             settings_ = std::move(wanted);
         } else if (!same || !inPlace(*settings_)) {
@@ -472,7 +475,7 @@ class IslandLoop {
         const bool idle = idleMusic_.Step(media.available, media.playing.reported, minutes, now_);
         checks_.At(kIdleMusic, idle ? kForever : idleMusic_.DueAt(minutes));
         Media::g_ui.idle = idle;
-        Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.pinnedExpanded, springs_.Size().height / SizeScale(*settings_), renderer_->idleMix_,
+        Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.pinnedExpanded, springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,
                                                      Media::g_ui.idleCollapsed, g_onIsland.Covered());
     }
 
@@ -631,8 +634,8 @@ class IslandLoop {
     }
     // With the small one beside it. Empty for a pill that is as good as gone.
     RECT PillRectFor(const D2D1_SIZE_F& size, const std::optional<Activity>& side, float sideOut) {
-        const float width = side ? PairWidth(size.width, side->width, sideOut, kPairGap * SizeScale(*settings_)) : size.width;
-        const StageLayout stage = ComputeStageLayout(*settings_, width, size.height);
+        const float width = side ? PairWidth(size.width, side->width, sideOut, kPairGap * springs_.Scale().now) : size.width;
+        const StageLayout stage = ComputeStageLayout(*settings_, width, size.height, springs_.Scale().most);
         stageLeft_ = stage.origin.x;
         if (size.width <= 1.0f || size.height <= 1.0f) return {};
         const auto at = [](LONG from, float by) { return from + static_cast<LONG>(std::lround(by)); };
@@ -684,7 +687,8 @@ class IslandLoop {
         const Motion before = std::exchange(g_animating, Motion::None);   // whatever still moves says so again
         const D2D1_SIZE_F size = springs_.Size();
         renderer_->livePill_ = springs_.LivePill();
-        renderer_->drop_ = springs_.Drop() * SizeScale(*settings_);
+        renderer_->scaling_ = springs_.Scale();
+        renderer_->drop_ = springs_.Drop() * springs_.Scale().now;
         if (!renderer_->Render(*state_, *settings_, scene.main, springs_.Beside(), springs_.Side(), size.width, size.height,
                                scene.hover, scene.pinned, now_)) {
             g_animating = std::max(g_animating, before);   // nothing was drawn, so nothing has settled

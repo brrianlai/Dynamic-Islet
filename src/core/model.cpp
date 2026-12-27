@@ -62,11 +62,12 @@ struct ZoneChoice {
 // here.
 struct Settings : SettingValues {
     std::array<int, kTabCount> tabOrder{0, 1, 2, 3, 4, 6, 5};   // Tabs.Order, as Tab values
-    std::vector<int> weatherTabs{0, 1, 2, 3, 4, 5, 6};          // Weather.Tabs, as in Weather::mode
+    std::vector<int> weatherPages{0, 1, 2, 3, 4, 5, 6};          // picked in the right-click menu, as in Weather::mode
+    std::vector<int> systemPages{0, 1, 2, 3, 4, 5};             // the same for System's stats
     UINT hideShowVk = 'D';               // Behavior.HotkeyKey
     std::vector<ZoneChoice> zones;       // Clock.OtherZones
     std::wstring showOn;                 // picked in the right-click menu, over targetMonitor: see PickedOver
-    bool collapsedLyricsSet = true;      // Lyrics.InPill itself. The menu can pick over it, so collapsedLyrics is what counts
+    SettingValues own;                   // as they are in Windhawk. The menu can pick over some, and those above are what counts
     std::vector<std::wstring> hiddenApps;             // Behavior.HiddenApps: names and whole paths, lower case
     std::vector<std::wstring> mediaExpandBlocklist;   // Media.IgnoredApps, lower case
 };
@@ -74,9 +75,9 @@ struct Settings : SettingValues {
 namespace Weather {
 // The first, when the one that was on isn't on the list: see PagesChanged.
 int ShownMode(const Settings& settings) {
-    const std::vector<int>& tabs = settings.weatherTabs;
+    const std::vector<int>& pages = settings.weatherPages;
     const int at = mode;
-    return std::ranges::contains(tabs, at) ? at : tabs.front();
+    return std::ranges::contains(pages, at) ? at : pages.front();
 }
 }
 

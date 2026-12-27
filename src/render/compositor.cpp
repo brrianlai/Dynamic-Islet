@@ -56,6 +56,16 @@ void Spring(const CompositionObject& object, const wchar_t* property, float3 to,
     object.StartAnimation(property, spring);
 }
 
+// From its current opacity, along the same curves as FadeIn and FadeOut.
+void Fade(const Visual& visual, float to, FadeTime time, float speed) {
+    const auto lasts = [speed](float sec) { return std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<float>(sec / speed)); };
+    const auto fade = compositor.CreateScalarKeyFrameAnimation();
+    fade.InsertKeyFrame(1.0f, to, compositor.CreateCubicBezierEasingFunction({1.0f / 3.0f, 0.0f}, {2.0f / 3.0f, 1.0f}));
+    fade.Duration(lasts(time.sec));
+    fade.DelayTime(lasts(time.after));
+    visual.StartAnimation(L"Opacity", fade);
+}
+
 // A window whose content is a tree of visuals.
 struct Window {
     Desktop::DesktopWindowTarget target{nullptr};
@@ -121,15 +131,12 @@ struct Stage : Window {
         picture.Brush(BrushOf(surface));
         return true;
     }
-    // All of it, from its current opacity, along the same curve as SmoothStep01.
+    // All of it.
     void FadeTo(float to, FadeTime time) {
         if (std::exchange(opacity, to) == to || !picture) return;
         picture.StopAnimation(L"Opacity");
         if (time.sec <= 0.0f) return picture.Opacity(to);
-        const auto fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.InsertKeyFrame(1.0f, to, compositor.CreateCubicBezierEasingFunction({1.0f / 3.0f, 0.0f}, {2.0f / 3.0f, 1.0f}));
-        fade.Duration(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(std::chrono::duration<float>(time.sec / MotionSpeed())));
-        picture.StartAnimation(L"Opacity", fade);
+        Fade(picture, to, time, MotionSpeed());
     }
     void Size(int w, int h) { picture.Size({static_cast<float>(w), static_cast<float>(h)}); }
     void Detach() {

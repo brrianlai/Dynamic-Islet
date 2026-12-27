@@ -138,34 +138,10 @@ int RetryMs(size_t failures, bool awake) {
 // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs.
 constexpr int kModes = 7;
 Drawn<int> mode{0};
-struct ModeName { const wchar_t *setting, *label; };   // as Weather.Tabs spells it, and in the menu
-constexpr ModeName kModeNames[kModes] = {{L"conditions", L"Conditions"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
+constexpr PageName kModeNames[kModes] = {{L"conditions", L"Conditions"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
                                          {L"uv", L"UV index"}, {L"humidity", L"Humidity"}, {L"visibility", L"Visibility"}, {L"pressure", L"Pressure"}};
 
-// "wind, conditions" -> those two, in that order. All of them when it names none.
-std::vector<int> ParseTabs(std::wstring_view text) {
-    std::vector<int> tabs;
-    for (const std::wstring& word : WordsIn(text)) {
-        for (int i = 0; i < kModes; ++i) {
-            if (word == kModeNames[i].setting && !std::ranges::contains(tabs, i)) tabs.push_back(i);
-        }
-    }
-    if (tabs.empty()) for (int i = 0; i < kModes; ++i) tabs.push_back(i);
-    return tabs;
-}
-
-// When the page that shows is taken off the list, the one before it takes over, or the first if there is none.
-void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) {
-    auto at = std::ranges::find(before, mode.Value());
-    if (at == before.end() || std::ranges::contains(now, *at)) return;
-    while (at != before.begin()) {
-        if (std::ranges::contains(now, *--at)) {
-            mode = *at;
-            return;
-        }
-    }
-    mode = now.front();
-}
+void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) { mode = PageAfter(mode, before, now); }
 
 // module.cpp
 void Start();
