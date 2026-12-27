@@ -54,6 +54,11 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - Update `docs/architecture.md` if the structure changed.
 - Say what was not tested. Anything that needs the real Windhawk is for me to try: list it, and don't claim it works.
 
+## Commits
+
+- Commit one item at a time: each fix, feature, or change gets its own commit, with its tests and docs.
+- Write the message as one short, plain line that says what changes, starting with a verb and ending without a period, such as "Add num lock alert" or "Clear Windows notifications when they're dismissed from the island".
+
 ## Readmes
 
 - `mod/readme.md` is what Windhawk shows: full `raw.githubusercontent.com` image links and no HTML comments. A new picture shows only once it is on `main`.
