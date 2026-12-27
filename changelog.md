@@ -3,45 +3,36 @@
 ### Added
 
 - Num Lock alert
-- Option for border around the island
-- **New settings in the right-click menu:** size, position, border, time format, seconds, units, and which weather and system pages show
-- **Timers and stopwatches:** can be started by right-clicking their cards
-- **New reminder:** added to the reminders' right-click menu
-- **Menu icons:** on each page's own actions
+- Option for a border around the island
+- Size, position, border, time format, seconds, and units in the right-click menu
+- Icons in the right-click menu
+- Start timers and stopwatches by right-clicking their cards
+- New reminder option in the reminders' right-click menu
 
-#### Changed
+### Changed
 
+- Dismissing a notification on the island also removes it from Windows
 - Lyric timing is now set in the right-click menu
+- Weather and system pages are enabled or disabled in the right-click menu instead of the settings
 - Back, Esc, and the mouse's back button return to the tab that a page was opened from
-- Dismissing a notification on the island also removes it from Windows.
-- Weather pages are chosen from the right-click menu instead of the settings. System pages can now be hidden too.
-- New icons for the lyrics button, menu separators, and a finished timer.
 
-#### Fixed
+### Fixed
 
-- **Hovering:** an alert no longer lifts the timer beside it.
-- **Quick toggles:** stay up to date while open.
-- **Alarms:** sounds load off the drawing thread, so nothing holds them up.
-- **Screenshots:** Do Not Disturb alerts are skipped while the Snipping Tool is open.
-- **System graph:** the time lines no longer flicker.
-- **Resting position:** the island can no longer stop a pixel out of place after a slow frame.
-- **Sound menu:** sized to the device in use, and a long name fades out.
-- **Ignored sites:** media keys are no longer listened for when the player is on one.
+- Hovering an alert no longer lifts the timer beside it
+- Quick toggles stay up to date while open
+- Alarm sounds are no longer held up by drawing
+- Do Not Disturb alerts are skipped while the Snipping Tool is open
+- The system graph's time lines no longer flicker
+- The island no longer stops a pixel out of place after a slow frame
+- The right-click menu's size fits the sound device in use
+- Media keys are no longer listened for on ignored sites
 
-#### Animations
+### Performance
 
-- The right-click menu opens and closes more softly, and its rows fade or roll as they change.
-- The island and its contents grow and shrink together when the size changes.
-- On the timer and stopwatch cards, "Ready", "Running", and "Paused" roll over, as does "Paused" on the timer page.
-- The countdown on a checked-off reminder fades out.
+- The system graph is cheaper to draw
+- Text layouts and the first day of the week are looked up less often
 
-#### Performance
+### Code, tests, and docs
 
-- The system graph is cheaper to draw.
-- Text layouts and the first day of the week are looked up less often.
-
-#### Code, tests, and docs
-
-- The weather and system tabs share one counting large number.
-- The click tests are split by theme, and the loop tests run after the others.
-- The roadmap is grouped, with larger plans in their own files.
+- The weather and system tabs share one counting large number
+- The click tests are split by theme, and the loop tests run after the others
