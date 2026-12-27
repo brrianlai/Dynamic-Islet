@@ -1,20 +1,18 @@
-### 0.9.1
+## 0.9.1
 
-Changes since the version submitted to the Windhawk mod store ([ramensoftware/windhawk-mods#9283](https://github.com/ramensoftware/windhawk-mods/pull/9283)).
+### Added
 
-#### Added
-
-- **Num Lock alert:** like the one for Caps Lock, with its own setting.
-- **Faint border:** off, 1 px, or 2 px, so the island stands out on dark backgrounds.
-- **More in the right-click menu:** size, position, faint border, time format, seconds, units, and which weather and system pages show.
-- **Timers and stopwatches:** can be started by right-clicking their cards.
-- **New reminder:** added to the reminders' right-click menu.
-- **Menu icons:** on each page's own actions.
+- Num Lock alert
+- Option for border around the island
+- **New settings in the right-click menu:** size, position, border, time format, seconds, units, and which weather and system pages show
+- **Timers and stopwatches:** can be started by right-clicking their cards
+- **New reminder:** added to the reminders' right-click menu
+- **Menu icons:** on each page's own actions
 
 #### Changed
 
-- Lyric timing is set only in the right-click menu, with one value for speakers and Bluetooth.
-- Back, Esc, and the mouse's back button return to the tab that a page was opened from.
+- Lyric timing is now set in the right-click menu
+- Back, Esc, and the mouse's back button return to the tab that a page was opened from
 - Dismissing a notification on the island also removes it from Windows.
 - Weather pages are chosen from the right-click menu instead of the settings. System pages can now be hidden too.
 - New icons for the lyrics button, menu separators, and a finished timer.
