@@ -2,7 +2,7 @@
 // @id              dynamic-islet
 // @name            Dynamic Islet
 // @description     A Dynamic Island experience for your desktop: music, lyrics, weather, reminders, timers, and alerts, all at the edge of your screen.
-// @version         0.9.0
+// @version         0.9.1
 // @author          Brian
 // @homepage        https://github.com/brrianlai/dynamic-islet
 // @github          https://github.com/brrianlai
