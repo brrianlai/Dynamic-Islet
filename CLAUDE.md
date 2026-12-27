@@ -57,7 +57,9 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 
 ## Commits
 
-- Commit one item at a time: each fix, feature, or change gets its own commit, with its tests and docs.
+- Give each fix or feature its own commit, with its tests, docs, and changelog line.
+- Bundle small changes, such as wording, labels, and changelog edits. Leave them uncommitted until there is enough to group, or I ask, or a push needs them.
+- Unpushed commits may be regrouped or amended to fold in a follow-up. Never rewrite pushed commits.
 - Write the message as one short, plain line that says what changes, starting with a verb and ending without a period, such as "Add num lock alert" or "Clear Windows notifications when they're dismissed from the island".
 
 ## Readmes
