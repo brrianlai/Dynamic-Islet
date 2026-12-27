@@ -9,6 +9,7 @@ Ideas for future versions.
 - **Separate battery alerts from other status alerts**: comes before the new alerts below, which would otherwise look and act like battery alerts.
 - **Num Lock alert**: like the one for Caps Lock, with its own setting.
 - **Focus session alert**: when a focus session starts or ends.
+- **Countdown on the timer's up message**: it should probably start counting down somewhere.
 - **Device battery**: the charge of Bluetooth devices and game controllers when they connect, and an alert when it's low. Not every device reports it.
 
 ### Notifications
@@ -18,10 +19,10 @@ Ideas for future versions.
 
 ### Look
 
-- **Faint border**: off, 1 px, or 2 px, so the island stands out on dark backgrounds.
 - **Light mode and acrylic**: a light version of the island, and a setting for a blurred background in either mode. [The plan](plans/light-mode.md).
 - **Acrylic while dimmed**: Windows' blurred background behind the island while it is dimmed. [The plan](plans/acrylic-while-dimmed.md).
 - **Weather texts that change on their own**: when the units change or a new forecast arrives, only the texts that differ fade, such as "km/h", instead of the whole page.
+- **Redesign the new timer menu**.
 
 ### Other
 
@@ -34,6 +35,10 @@ Ideas for future versions.
 - **Lock and sleep** buttons.
 
 Both need a new layout first, since quick toggles and the control center are full.
+
+### Look
+
+- **Acrylic border**: the faint border as a blurred edge instead of a plain one, after [the acrylic](plans/light-mode.md#acrylic).
 
 ## Code cleanup
 

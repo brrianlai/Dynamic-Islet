@@ -144,7 +144,7 @@ These can be changed in the mod's settings:
 - **Weather**: set your city and choose actual or "feels like" temperatures.
 - **Timers and reminders**: choose their sounds, volume, and snooze duration.
 - **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.
-- **Appearance**: font, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
+- **Appearance**: font, faint border, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
 - **Hiding**: hide the island in full screen, in certain apps, or with a keyboard shortcut.
 - **When idle**: dim the island, hide it, or both, after a period of inactivity.
 
@@ -206,6 +206,13 @@ To block both connections, turn on **Block network access** under **Privacy**.
       - '1.5': 150%
       - '1.75': 175%
       - '2.0': 200%
+  - Border: "off"
+    $name: Faint border
+    $description: Helps the island stand out on dark backgrounds.
+    $options:
+      - "off": "Off"
+      - '1': 1 px
+      - '2': 2 px
   - Font: ""
     $name: Font
     $description: Leave empty for Segoe UI Variable.
@@ -1655,6 +1662,7 @@ namespace Fill {
 	constexpr float kHover = 0.08f;     // on top, while pointed at
 	constexpr float kLit = 0.23f;       // a tile or a day while pointed at
 	constexpr float kLine = 0.196f;     // separators
+	constexpr float kBorder = 0.12f;    // the island's edge and a menu's
 	constexpr float kTimeLine = 0.2f;   // across a graph, at its foot; it fades out upward
 }
 namespace Ink {
@@ -3302,6 +3310,7 @@ struct SettingValues {
 	int offsetX = 0;   // Island.OffsetX
 	int offsetY = 0;   // Island.OffsetY
 	float baseSizeScale = 1.0f;   // Island.Size
+	int borderPx = 0;   // Island.Border
 	std::wstring fontFamily = L"";   // Island.Font
 	int frameRateCap = 0;   // Island.FrameRate
 	float motionSpeed = 1.0f;   // Island.AnimationSpeed
@@ -7778,6 +7787,7 @@ void ReadSettingValues(const Source& from, SettingValues& s) {
 	s.offsetX = from.Number(L"Island.OffsetX");
 	s.offsetY = from.Number(L"Island.OffsetY");
 	s.baseSizeScale = Among<float>(from.Text(L"Island.Size"), {}, 1.0f, 0.75f, 2.0f);
+	s.borderPx = Among<int>(from.Text(L"Island.Border"), {{L"off", 0}}, 0);
 	s.fontFamily = from.Text(L"Island.Font");
 	s.frameRateCap = Among<int>(from.Text(L"Island.FrameRate"), {{L"monitor", 0}}, 0);
 	s.motionSpeed = Among<float>(from.Text(L"Island.AnimationSpeed"), {}, 1.0f, 0.7f, 1.2f);
@@ -13312,6 +13322,16 @@ class Canvas : public GpuSurface, public Fonts {
 	std::optional<DrawnSize> scaling_;   // from IslandSprings. Without it, the island is as large as it is set to be
 	float DrawnScale(const Settings& settings) const { return scaling_ ? scaling_->now : SizeScale(settings); }
 
+	// Once a frame. The border fades as it comes and goes; to another thickness, out as it was and then in.
+	void StepBorder(const Settings& settings) {
+		// In whole pixels, as the screen is scaled, rounded down: 2 px at 125% would be thick as 3.
+		const float wanted = std::floor(static_cast<float>(settings.borderPx) * ScreenScale());
+		if (borderShown_.value <= 0.0f) borderWidth_ = wanted;
+		const float to = borderWidth_ == wanted && wanted > 0.0f ? 1.0f : 0.0f;
+		borderShown_.Ramp(to, (to > borderShown_.value ? Fades::kIn : Fades::kOut).sec);
+		if (borderWidth_ != wanted) KeepAnimating();
+	}
+
 	void DrawPillSurface(D2D1_RECT_F rect, float radius, const Settings& settings) {
 		// One soft shadow a little below the island.
 		if (rect.right - rect.left > 4.0f && rect.bottom - rect.top > 4.0f) {
@@ -13321,8 +13341,16 @@ class Canvas : public GpuSurface, public Fonts {
 		if (ID2D1SolidColorBrush* fillBrush = AcquireBrush(SystemColor::kBackground)) {
 			FillIslandShape(rect, radius, fillBrush);
 		}
+		// Inside the edge, so the island is no larger with it.
+		const float width = borderWidth_, inset = width * 0.5f;
+		if (borderShown_.value > 0.0f && rect.right - rect.left > 4.0f && rect.bottom - rect.top > 4.0f) {
+			const ComPtr<ID2D1Geometry> edge = GetShapeGeometry(D2D1::RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset), radius - inset);
+			if (ID2D1SolidColorBrush* brush = edge ? AcquireBrush(IslandUI::White(Fill::kBorder * borderShown_.value)) : nullptr) target_->DrawGeometry(edge.Get(), brush, width);
+		}
 	}
 
+	Animated borderShown_{0.0f};   // how far it has faded in
+	float borderWidth_ = 0.0f;     // of the one that shows, in screen px
 	IslandUI::Ui islandUi_;
 	// At the island's own scale, for a view that isn't handed the settings.
 	IslandUI::Ui& Kit() {
@@ -22663,6 +22691,7 @@ class Renderer : public RenderCore {
 		BeginPicture(at, now);
 		media_.StepClock(settings);
 		cover_.StepAccent(state);
+		StepBorder(settings);
 		// Each pill lifts on its own, under the pointer.
 		const float lifted = settings.expandOnHover ? 1.025f : 1.0f;
 		const float mainScale = hoverSpring_.To(pinned || (hover && !besidePointed_) ? lifted : 1.0f, Springs::kLift, 0.0005f);
@@ -24353,7 +24382,7 @@ class MenuWindow {
 			}
 			brush->SetColor(IslandUI::Rgb(0x1C1C1E));
 			context->FillRoundedRectangle(D2D1::RoundedRect(here, radius, radius), brush.Get());
-			brush->SetColor(IslandUI::White(0.12f));
+			brush->SetColor(IslandUI::White(Fill::kBorder));
 			context->DrawRoundedRectangle(D2D1::RoundedRect(here.Inset(0.5f, 0.5f), radius - 0.5f, radius - 0.5f), brush.Get(), 1.0f);
 			for (int i = 0; i < static_cast<int>(items.size()); ++i) {
 				if (items[static_cast<size_t>(i)].line) context->FillRectangle(RowIn(panel, i).Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));

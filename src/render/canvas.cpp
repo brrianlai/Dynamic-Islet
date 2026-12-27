@@ -291,6 +291,16 @@ class Canvas : public GpuSurface, public Fonts {
     std::optional<DrawnSize> scaling_;   // from IslandSprings. Without it, the island is as large as it is set to be
     float DrawnScale(const Settings& settings) const { return scaling_ ? scaling_->now : SizeScale(settings); }
 
+    // Once a frame. The border fades as it comes and goes; to another thickness, out as it was and then in.
+    void StepBorder(const Settings& settings) {
+        // In whole pixels, as the screen is scaled, rounded down: 2 px at 125% would be thick as 3.
+        const float wanted = std::floor(static_cast<float>(settings.borderPx) * ScreenScale());
+        if (borderShown_.value <= 0.0f) borderWidth_ = wanted;
+        const float to = borderWidth_ == wanted && wanted > 0.0f ? 1.0f : 0.0f;
+        borderShown_.Ramp(to, (to > borderShown_.value ? Fades::kIn : Fades::kOut).sec);
+        if (borderWidth_ != wanted) KeepAnimating();
+    }
+
     void DrawPillSurface(D2D1_RECT_F rect, float radius, const Settings& settings) {
         // One soft shadow a little below the island.
         if (rect.right - rect.left > 4.0f && rect.bottom - rect.top > 4.0f) {
@@ -300,8 +310,16 @@ class Canvas : public GpuSurface, public Fonts {
         if (ID2D1SolidColorBrush* fillBrush = AcquireBrush(SystemColor::kBackground)) {
             FillIslandShape(rect, radius, fillBrush);
         }
+        // Inside the edge, so the island is no larger with it.
+        const float width = borderWidth_, inset = width * 0.5f;
+        if (borderShown_.value > 0.0f && rect.right - rect.left > 4.0f && rect.bottom - rect.top > 4.0f) {
+            const ComPtr<ID2D1Geometry> edge = GetShapeGeometry(D2D1::RectF(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset), radius - inset);
+            if (ID2D1SolidColorBrush* brush = edge ? AcquireBrush(IslandUI::White(Fill::kBorder * borderShown_.value)) : nullptr) target_->DrawGeometry(edge.Get(), brush, width);
+        }
     }
 
+    Animated borderShown_{0.0f};   // how far it has faded in
+    float borderWidth_ = 0.0f;     // of the one that shows, in screen px
     IslandUI::Ui islandUi_;
     // At the island's own scale, for a view that isn't handed the settings.
     IslandUI::Ui& Kit() {

@@ -2033,6 +2033,22 @@ void OnlyThePillUnderThePointerLifts() {
     draw(true, true);
     CHECK(zooms(1.0f, 1.025f));
     draw(false, false);
+    // The faint border shows on both, and is gone again when it is off.
+    change.Step();
+    g_testSettings.borderPx = 2;
+    draw(false, false);
+    CHECK(change.Step() > 1.0f);
+    // To another thickness, the one that shows fades out first.
+    g_testSettings.borderPx = 1;
+    g_testNow += 0.02;
+    g_testRenderer->Render(state, g_testSettings, note, timer, 1.0f, note.width, note.height, false, false, g_testNow);
+    CHECK(g_testRenderer->borderWidth_ == std::floor(2.0f * ScreenScale()) && g_testRenderer->borderShown_.value < 1.0f);
+    draw(false, false);
+    CHECK(g_testRenderer->borderWidth_ == std::floor(ScreenScale()) && g_testRenderer->borderShown_.value == 1.0f);
+    change.Step();
+    g_testSettings.borderPx = 0;
+    draw(false, false);
+    CHECK(change.Step() > 1.0f && g_testRenderer->borderShown_.value == 0.0f);
     Tools::ResetTimer();
 }
 // Another message from the same app takes the place of the one that is up. The old words fade out before the new ones come.

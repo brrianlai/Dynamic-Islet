@@ -320,7 +320,7 @@ class MenuWindow {
             }
             brush->SetColor(IslandUI::Rgb(0x1C1C1E));
             context->FillRoundedRectangle(D2D1::RoundedRect(here, radius, radius), brush.Get());
-            brush->SetColor(IslandUI::White(0.12f));
+            brush->SetColor(IslandUI::White(Fill::kBorder));
             context->DrawRoundedRectangle(D2D1::RoundedRect(here.Inset(0.5f, 0.5f), radius - 0.5f, radius - 0.5f), brush.Get(), 1.0f);
             for (int i = 0; i < static_cast<int>(items.size()); ++i) {
                 if (items[static_cast<size_t>(i)].line) context->FillRectangle(RowIn(panel, i).Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));

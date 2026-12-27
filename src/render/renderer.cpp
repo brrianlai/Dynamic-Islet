@@ -70,6 +70,7 @@ class Renderer : public RenderCore {
         BeginPicture(at, now);
         media_.StepClock(settings);
         cover_.StepAccent(state);
+        StepBorder(settings);
         // Each pill lifts on its own, under the pointer.
         const float lifted = settings.expandOnHover ? 1.025f : 1.0f;
         const float mainScale = hoverSpring_.To(pinned || (hover && !besidePointed_) ? lifted : 1.0f, Springs::kLift, 0.0005f);
