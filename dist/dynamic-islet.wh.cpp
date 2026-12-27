@@ -140,7 +140,7 @@ These can be changed in the mod's settings:
 - **Position and size**: top or bottom of the screen, centered or in a corner, on any monitor.
 - **Tabs**: reorder them or turn off unused ones. Reminders don't go off while the control center is off.
 - **Collapsed island**: show or hide the date, weather, battery, seconds, lyrics, and song title.
-- **Music and lyrics**: ignore certain apps, expand the player when the song changes, and adjust lyric timing.
+- **Music and lyrics**: ignore certain apps and expand the player when the song changes.
 - **Weather**: set your city and choose actual or "feels like" temperatures.
 - **Timers and reminders**: choose their sounds, volume, and snooze duration.
 - **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.
@@ -422,9 +422,6 @@ To block both connections, turn on **Block network access** under **Privacy**.
   - SingAlong: true
     $name: Show sing-along highlight
     $description: Fills in the current line word by word, when the lyrics have word timing.
-  - OffsetMs: 0
-    $name: Timing offset (ms)
-    $description: Positive shows lyrics earlier, from -3000 to 3000.
   - CacheMB: '25'
     $name: Lyrics cache
     $description: Keeps lyrics on disk so they load instantly. To clear it, right-click the player and choose Lyrics > Clear cache.
@@ -3335,7 +3332,6 @@ struct SettingValues {
 	bool collapsedLyrics = true;   // Lyrics.InPill
 	bool lyricsButton = true;   // Lyrics.Button
 	bool karaokeLyrics = true;   // Lyrics.SingAlong
-	int lyricsOffsetMs = 0;   // Lyrics.OffsetMs
 	int lyricsCacheMaxMB = 25;   // Lyrics.CacheMB
 	bool weather = true;   // Weather.Enabled
 	bool weatherInPill = true;   // Weather.InPill
@@ -6283,36 +6279,35 @@ bool UsesSeekButtons(const Media::State& media) {
 // Lyrics sync offset: positive = EARLIER, negative = LATER. Draw code only reads the atomics.
 namespace Lyrics {
 
-Watched<int> g_lyricsEffectiveOffsetMs{0};
+Watched<int> g_lyricsOffsetMs{0};   // picked in the right-click menu, and kept
 
 constexpr double kLyricsBaseLookaheadSec = 0.49;  // built-in baseline; the user offset is added on top
 constexpr int kLyricsOffsetLimitMs = 3000;
-constexpr const wchar_t* kNudgeKey = L"LyricsNudgeMs";
+constexpr const wchar_t* kOffsetKey = L"LyricsNudgeMs";
 
-// Effective offset = setting + right-click nudge, clamped.
-void PublishLyricsOffset(int settingMs) {
-	g_lyricsEffectiveOffsetMs.store(std::clamp(settingMs + Wh_GetIntValue(kNudgeKey, 0), -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs), std::memory_order_relaxed);
+// It was a setting once, and Windhawk keeps its value: what was typed there is added to the menu's, once.
+void LoadLyricsOffset() {
+	int offset = Wh_GetIntValue(kOffsetKey, 0);
+	if (!Wh_GetIntValue(L"LyricsOffsetMoved", 0)) {
+		offset = std::clamp(offset + Wh_GetIntSetting(L"Lyrics.OffsetMs"), -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs);
+		Wh_SetIntValue(kOffsetKey, offset);
+		Wh_SetIntValue(L"LyricsOffsetMoved", 1);
+	}
+	g_lyricsOffsetMs.store(offset, std::memory_order_relaxed);
 }
 
 // Seconds added to the reported playback position.
 double LyricsLookaheadSec() {
-	return kLyricsBaseLookaheadSec + static_cast<double>(g_lyricsEffectiveOffsetMs.load(std::memory_order_relaxed)) / 1000.0;
+	return kLyricsBaseLookaheadSec + static_cast<double>(g_lyricsOffsetMs.load(std::memory_order_relaxed)) / 1000.0;
 }
 
-// Stored apart from the setting.
-void AdjustLyricsNudge(int deltaMs) {
-	const int setting = CurrentSettings()->lyricsOffsetMs;
-	// Keeps setting + nudge in range, so repeated presses never pile up invisibly.
-	const int nudge = std::clamp(Wh_GetIntValue(kNudgeKey, 0) + deltaMs,
-								 -kLyricsOffsetLimitMs - setting, kLyricsOffsetLimitMs - setting);
-	Wh_SetIntValue(kNudgeKey, nudge);
-	PublishLyricsOffset(setting);
+void SetLyricsOffset(int offsetMs) {
+	offsetMs = std::clamp(offsetMs, -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs);
+	Wh_SetIntValue(kOffsetKey, offsetMs);
+	g_lyricsOffsetMs.store(offsetMs, std::memory_order_relaxed);
 }
-
-void ResetLyricsNudge() {
-	Wh_SetIntValue(kNudgeKey, 0);
-	PublishLyricsOffset(CurrentSettings()->lyricsOffsetMs);
-}
+void AdjustLyricsOffset(int deltaMs) { SetLyricsOffset(g_lyricsOffsetMs.load(std::memory_order_relaxed) + deltaMs); }
+void ResetLyricsOffset() { SetLyricsOffset(0); }
 
 // Where the lyrics are in the song, in ms: the shown position plus the lookahead. That stays on while paused, so
 // pausing never pulls the lyrics back.
@@ -7822,7 +7817,6 @@ void ReadSettingValues(const Source& from, SettingValues& s) {
 	s.collapsedLyrics = from.Number(L"Lyrics.InPill") != 0;
 	s.lyricsButton = from.Number(L"Lyrics.Button") != 0;
 	s.karaokeLyrics = from.Number(L"Lyrics.SingAlong") != 0;
-	s.lyricsOffsetMs = std::clamp(from.Number(L"Lyrics.OffsetMs"), -3000, 3000);
 	s.lyricsCacheMaxMB = Among<int>(from.Text(L"Lyrics.CacheMB"), {}, 25, 0, 1024);
 	s.weather = from.Number(L"Weather.Enabled") != 0;
 	s.weatherInPill = from.Number(L"Weather.InPill") != 0;
@@ -8262,7 +8256,7 @@ void LoadSettings() {
 	Settings next = ReadSettings();
 	if (!g_islandOn) g_screenScale = GetMonitorDpiScale(GetAnchorMonitorFor(next));   // from then on, the loop does it
 	g_motionSpeed = next.motionSpeed;
-	Lyrics::PublishLyricsOffset(next.lyricsOffsetMs);
+	Lyrics::LoadLyricsOffset();
 	g_bannersEnabled = next.notificationBanners;
 	g_respectDnd = next.notificationRespectDnD;
 
@@ -11950,9 +11944,9 @@ bool NoLyricsFor(const AppState& state) { return LookedUp(state) && state.lyrics
 bool NoSyncedLyricsFor(const AppState& state) { return NoLyricsFor(state) || (LookedUp(state) && !state.lyrics->synced); }
 
 MenuItems LyricsMenuItems() {
-	const int offset = g_lyricsEffectiveOffsetMs.load(std::memory_order_relaxed);
+	const int offset = g_lyricsOffsetMs.load(std::memory_order_relaxed);
 	auto nudge = [](const wchar_t* label, int ms) {
-		return MenuItem{.label = label, .run = [ms] { AdjustLyricsNudge(ms); }, .stays = true};
+		return MenuItem{.label = label, .run = [ms] { AdjustLyricsOffset(ms); }, .stays = true};
 	};
 	MenuItems sync = {{.label = L"Offset", .detail = std::format(L"{:+d} ms", offset), .enabled = false},
 					  MenuLine(),
@@ -11960,7 +11954,7 @@ MenuItems LyricsMenuItems() {
 					  MenuLine(),
 					  nudge(L"Later by 10 ms", -10), nudge(L"Later by 50 ms", -50), nudge(L"Later by 250 ms", -250),
 					  MenuLine(),
-					  {.label = L"Reset", .run = ResetLyricsNudge, .stays = true}};
+					  {.label = L"Reset", .run = ResetLyricsOffset, .stays = true}};
 	// The lyrics task keeps these counts; nothing is scanned here.
 	std::wstring cache;
 	if (g_cacheStatus.counted) {

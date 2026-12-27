@@ -1,36 +1,35 @@
 // Lyrics sync offset: positive = EARLIER, negative = LATER. Draw code only reads the atomics.
 namespace Lyrics {
 
-Watched<int> g_lyricsEffectiveOffsetMs{0};
+Watched<int> g_lyricsOffsetMs{0};   // picked in the right-click menu, and kept
 
 constexpr double kLyricsBaseLookaheadSec = 0.49;  // built-in baseline; the user offset is added on top
 constexpr int kLyricsOffsetLimitMs = 3000;
-constexpr const wchar_t* kNudgeKey = L"LyricsNudgeMs";
+constexpr const wchar_t* kOffsetKey = L"LyricsNudgeMs";
 
-// Effective offset = setting + right-click nudge, clamped.
-void PublishLyricsOffset(int settingMs) {
-    g_lyricsEffectiveOffsetMs.store(std::clamp(settingMs + Wh_GetIntValue(kNudgeKey, 0), -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs), std::memory_order_relaxed);
+// It was a setting once, and Windhawk keeps its value: what was typed there is added to the menu's, once.
+void LoadLyricsOffset() {
+    int offset = Wh_GetIntValue(kOffsetKey, 0);
+    if (!Wh_GetIntValue(L"LyricsOffsetMoved", 0)) {
+        offset = std::clamp(offset + Wh_GetIntSetting(L"Lyrics.OffsetMs"), -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs);
+        Wh_SetIntValue(kOffsetKey, offset);
+        Wh_SetIntValue(L"LyricsOffsetMoved", 1);
+    }
+    g_lyricsOffsetMs.store(offset, std::memory_order_relaxed);
 }
 
 // Seconds added to the reported playback position.
 double LyricsLookaheadSec() {
-    return kLyricsBaseLookaheadSec + static_cast<double>(g_lyricsEffectiveOffsetMs.load(std::memory_order_relaxed)) / 1000.0;
+    return kLyricsBaseLookaheadSec + static_cast<double>(g_lyricsOffsetMs.load(std::memory_order_relaxed)) / 1000.0;
 }
 
-// Stored apart from the setting.
-void AdjustLyricsNudge(int deltaMs) {
-    const int setting = CurrentSettings()->lyricsOffsetMs;
-    // Keeps setting + nudge in range, so repeated presses never pile up invisibly.
-    const int nudge = std::clamp(Wh_GetIntValue(kNudgeKey, 0) + deltaMs,
-                                 -kLyricsOffsetLimitMs - setting, kLyricsOffsetLimitMs - setting);
-    Wh_SetIntValue(kNudgeKey, nudge);
-    PublishLyricsOffset(setting);
+void SetLyricsOffset(int offsetMs) {
+    offsetMs = std::clamp(offsetMs, -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs);
+    Wh_SetIntValue(kOffsetKey, offsetMs);
+    g_lyricsOffsetMs.store(offsetMs, std::memory_order_relaxed);
 }
-
-void ResetLyricsNudge() {
-    Wh_SetIntValue(kNudgeKey, 0);
-    PublishLyricsOffset(CurrentSettings()->lyricsOffsetMs);
-}
+void AdjustLyricsOffset(int deltaMs) { SetLyricsOffset(g_lyricsOffsetMs.load(std::memory_order_relaxed) + deltaMs); }
+void ResetLyricsOffset() { SetLyricsOffset(0); }
 
 // Where the lyrics are in the song, in ms: the shown position plus the lookahead. That stays on while paused, so
 // pausing never pulls the lyrics back.

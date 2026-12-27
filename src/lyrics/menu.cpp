@@ -10,9 +10,9 @@ bool NoLyricsFor(const AppState& state) { return LookedUp(state) && state.lyrics
 bool NoSyncedLyricsFor(const AppState& state) { return NoLyricsFor(state) || (LookedUp(state) && !state.lyrics->synced); }
 
 MenuItems LyricsMenuItems() {
-    const int offset = g_lyricsEffectiveOffsetMs.load(std::memory_order_relaxed);
+    const int offset = g_lyricsOffsetMs.load(std::memory_order_relaxed);
     auto nudge = [](const wchar_t* label, int ms) {
-        return MenuItem{.label = label, .run = [ms] { AdjustLyricsNudge(ms); }, .stays = true};
+        return MenuItem{.label = label, .run = [ms] { AdjustLyricsOffset(ms); }, .stays = true};
     };
     MenuItems sync = {{.label = L"Offset", .detail = std::format(L"{:+d} ms", offset), .enabled = false},
                       MenuLine(),
@@ -20,7 +20,7 @@ MenuItems LyricsMenuItems() {
                       MenuLine(),
                       nudge(L"Later by 10 ms", -10), nudge(L"Later by 50 ms", -50), nudge(L"Later by 250 ms", -250),
                       MenuLine(),
-                      {.label = L"Reset", .run = ResetLyricsNudge, .stays = true}};
+                      {.label = L"Reset", .run = ResetLyricsOffset, .stays = true}};
     // The lyrics task keeps these counts; nothing is scanned here.
     std::wstring cache;
     if (g_cacheStatus.counted) {

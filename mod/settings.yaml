@@ -249,9 +249,6 @@
   - SingAlong: true               #> karaokeLyrics
     $name: Show sing-along highlight
     $description: Fills in the current line word by word, when the lyrics have word timing.
-  - OffsetMs: 0                   #> lyricsOffsetMs -3000..3000
-    $name: Timing offset (ms)
-    $description: Positive shows lyrics earlier, from -3000 to 3000.
   - CacheMB: '25'                 #> lyricsCacheMaxMB 0..1024
     $name: Lyrics cache
     $description: Keeps lyrics on disk so they load instantly. To clear it, right-click the player and choose Lyrics > Clear cache.

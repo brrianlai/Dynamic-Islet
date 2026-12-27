@@ -19,12 +19,12 @@ void OptionsBecomeValues() {
                                   {L"Tabs.Remember", L"always"}, {L"Behavior.Hotkey", L"win_alt"}, {L"Behavior.Expand", L"click"},
                                   {L"Clock.Format", L"24h"}, {L"Clock.ShowSeconds", L"both"}, {L"Clock.AmPm", L"off"},
                                   {L"Clock.FirstDayOfWeek", L"sunday"}, {L"Media.TimeDisplay", L"total"}, {L"Weather.Units", L"imperial"},
-                                  {L"Media.AutoExpand", L"1"}, {L"Lyrics.OffsetMs", L"-9000"}, {L"Timers.SoundVolume", L"300"}});
+                                  {L"Media.AutoExpand", L"1"}, {L"Timers.SoundVolume", L"300"}});
     CHECK(s.position == Position::BottomRight && s.targetMonitor == -1 && s.baseSizeScale == 1.25f && s.motionSpeed == 0.7f);
     CHECK(s.rememberTabMin == -1 && s.hideShowModifiers == (MOD_WIN | MOD_ALT) && !s.expandOnHover);
     CHECK(!s.clockFollowSystem && s.use24HourClock && s.secondsCollapsed && s.secondsExpanded && !s.amPmCollapsed && !s.amPmExpanded);
     CHECK(s.firstDayOfWeek == 0 && s.showTotalTime && s.weatherFahrenheit && s.mediaAutoExpand);
-    CHECK(s.lyricsOffsetMs == -3000 && s.toolVolume == 100);
+    CHECK(s.toolVolume == 100);
 }
 // A list with nothing chosen, or with something that is no longer an option, falls back to the default.
 void NothingChosenIsTheDefault() {
