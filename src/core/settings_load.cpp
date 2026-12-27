@@ -168,7 +168,7 @@ void LoadSettings() {
     Settings next = ReadSettings();
     if (!g_islandOn) g_screenScale = GetMonitorDpiScale(GetAnchorMonitorFor(next));   // from then on, the loop does it
     g_motionSpeed = next.motionSpeed;
-    Lyrics::PublishLyricsOffsets(next.lyricsOffsetMs);
+    Lyrics::PublishLyricsOffset(next.lyricsOffsetMs);
     g_bannersEnabled = next.notificationBanners;
     g_respectDnd = next.notificationRespectDnD;
 

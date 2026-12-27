@@ -10,13 +10,11 @@ bool NoLyricsFor(const AppState& state) { return LookedUp(state) && state.lyrics
 bool NoSyncedLyricsFor(const AppState& state) { return NoLyricsFor(state) || (LookedUp(state) && !state.lyrics->synced); }
 
 MenuItems LyricsMenuItems() {
-    // For whichever output profile is active right now.
-    const bool bt = g_defaultOutputIsBluetooth.load(std::memory_order_relaxed);
-    const int offset = (bt ? g_lyricsEffectiveOffsetBtMs : g_lyricsEffectiveOffsetMs).load(std::memory_order_relaxed);
+    const int offset = g_lyricsEffectiveOffsetMs.load(std::memory_order_relaxed);
     auto nudge = [](const wchar_t* label, int ms) {
         return MenuItem{.label = label, .run = [ms] { AdjustLyricsNudge(ms); }, .stays = true};
     };
-    MenuItems sync = {{.label = bt ? L"Bluetooth" : L"Speakers", .detail = std::format(L"{:+d} ms", offset), .enabled = false},
+    MenuItems sync = {{.label = L"Offset", .detail = std::format(L"{:+d} ms", offset), .enabled = false},
                       MenuLine(),
                       nudge(L"Earlier by 10 ms", 10), nudge(L"Earlier by 50 ms", 50), nudge(L"Earlier by 250 ms", 250),
                       MenuLine(),

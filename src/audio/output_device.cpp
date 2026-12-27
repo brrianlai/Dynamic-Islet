@@ -1,6 +1,6 @@
 // The default output
 //
-// Its volume, whether it is a Bluetooth one (its lyrics have an offset of their own), and the other outputs. Windows
+// Its volume, and the other outputs. Windows
 // says when any of that changes. Asking takes some milliseconds, so it happens on g_audioWork.
 void FollowOutput(bool announce);
 
@@ -81,41 +81,6 @@ void SetOutputVolume(float level) {
     });
 }
 
-// Names that start with "BTH" (BTHENUM, BTHHFENUM, BTHLEENUM) are Bluetooth.
-void UpdateDefaultOutputBluetoothFlag(IMMDevice* device) {
-    static constexpr PROPERTYKEY kPkeyEnumeratorName = {kFriendlyName.fmtid, 24};   // PKEY_Device_EnumeratorName
-
-    bool isBluetooth = false;
-    bool readFailed = false;
-    if (device) {
-        readFailed = true;
-        ComPtr<IPropertyStore> store;
-        if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &store)) && store) {
-            unique_prop value;
-            if (SUCCEEDED(store->GetValue(kPkeyEnumeratorName, &value))) {
-                readFailed = false;
-                isBluetooth = value.vt == VT_LPWSTR && value.pwszVal &&
-                              _wcsnicmp(value.pwszVal, L"BTH", 3) == 0;
-            }
-        }
-    }
-
-    if (readFailed) {
-        static bool s_loggedReadFailure = false;
-        if (!s_loggedReadFailure) {
-            s_loggedReadFailure = true;
-            Wh_Log(L"Lyrics sync: could not read the output's enumerator name; treating it as non-Bluetooth.");
-        }
-    }
-
-    static bool s_logged = false;
-    const bool changed = g_defaultOutputIsBluetooth.exchange(isBluetooth, std::memory_order_relaxed) != isBluetooth;
-    if (changed || !s_logged) {
-        s_logged = true;
-        Wh_Log(L"Lyrics sync: default audio output is %s.", isBluetooth ? L"Bluetooth" : L"not Bluetooth");
-    }
-}
-
 void BindOutputDevice() {
     if (!g_deviceNotifyClient) g_deviceNotifyClient = winrt::make_self<DeviceNotifyClient>();
     if (!g_deviceEnumerator) {
@@ -126,7 +91,6 @@ void BindOutputDevice() {
 
     ComPtr<IMMDevice> device;
     g_deviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-    UpdateDefaultOutputBluetoothFlag(device.Get());
     WatchOutputVolume(device.Get());
     g_outputFound = device != nullptr;
 }

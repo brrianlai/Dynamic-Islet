@@ -5023,8 +5023,6 @@ WorkQueue g_audioWork;
 
 Signal g_notificationsWake;   // Windows has a new one, or the setting changed
 
-Watched<bool> g_defaultOutputIsBluetooth{false};  // set by output_device.cpp
-
 // Only while a waveform is on screen; the capture thread sleeps otherwise.
 std::atomic<bool> g_audioCaptureNeeded = false;
 wil::unique_handle g_audioWake{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
@@ -6285,46 +6283,35 @@ bool UsesSeekButtons(const Media::State& media) {
 // Lyrics sync offset: positive = EARLIER, negative = LATER. Draw code only reads the atomics.
 namespace Lyrics {
 
-Watched<int> g_lyricsEffectiveOffsetMs{0};        // speakers / wired
-Watched<int> g_lyricsEffectiveOffsetBtMs{0};      // Bluetooth
+Watched<int> g_lyricsEffectiveOffsetMs{0};
 
 constexpr double kLyricsBaseLookaheadSec = 0.49;  // built-in baseline; the user offset is added on top
 constexpr int kLyricsOffsetLimitMs = 3000;
-constexpr const wchar_t* NudgeKey(bool bluetooth) { return bluetooth ? L"LyricsNudgeBtMs" : L"LyricsNudgeMs"; }
+constexpr const wchar_t* kNudgeKey = L"LyricsNudgeMs";
 
-// Effective offset = setting + right-click nudge, clamped. Speakers and Bluetooth each have a nudge of their own.
-void PublishLyricsOffsets(int settingMs) {
-	const auto publish = [settingMs](Watched<int>& to, const wchar_t* nudge) {
-		to.store(std::clamp(settingMs + Wh_GetIntValue(nudge, 0), -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs), std::memory_order_relaxed);
-	};
-	publish(g_lyricsEffectiveOffsetMs, NudgeKey(false));
-	publish(g_lyricsEffectiveOffsetBtMs, NudgeKey(true));
+// Effective offset = setting + right-click nudge, clamped.
+void PublishLyricsOffset(int settingMs) {
+	g_lyricsEffectiveOffsetMs.store(std::clamp(settingMs + Wh_GetIntValue(kNudgeKey, 0), -kLyricsOffsetLimitMs, kLyricsOffsetLimitMs), std::memory_order_relaxed);
 }
 
 // Seconds added to the reported playback position.
 double LyricsLookaheadSec() {
-	const int offsetMs = g_defaultOutputIsBluetooth.load(std::memory_order_relaxed)
-							 ? g_lyricsEffectiveOffsetBtMs.load(std::memory_order_relaxed)
-							 : g_lyricsEffectiveOffsetMs.load(std::memory_order_relaxed);
-	return kLyricsBaseLookaheadSec + static_cast<double>(offsetMs) / 1000.0;
+	return kLyricsBaseLookaheadSec + static_cast<double>(g_lyricsEffectiveOffsetMs.load(std::memory_order_relaxed)) / 1000.0;
 }
 
-// For the profile that is active right now (Bluetooth or speakers). Stored apart from the setting.
+// Stored apart from the setting.
 void AdjustLyricsNudge(int deltaMs) {
-	const bool bt = g_defaultOutputIsBluetooth.load(std::memory_order_relaxed);
-	const wchar_t* key = NudgeKey(bt);
 	const int setting = CurrentSettings()->lyricsOffsetMs;
 	// Keeps setting + nudge in range, so repeated presses never pile up invisibly.
-	const int nudge = std::clamp(Wh_GetIntValue(key, 0) + deltaMs,
-							   -kLyricsOffsetLimitMs - setting, kLyricsOffsetLimitMs - setting);
-	Wh_SetIntValue(key, nudge);
-	PublishLyricsOffsets(setting);
+	const int nudge = std::clamp(Wh_GetIntValue(kNudgeKey, 0) + deltaMs,
+								 -kLyricsOffsetLimitMs - setting, kLyricsOffsetLimitMs - setting);
+	Wh_SetIntValue(kNudgeKey, nudge);
+	PublishLyricsOffset(setting);
 }
 
 void ResetLyricsNudge() {
-	const bool bt = g_defaultOutputIsBluetooth.load(std::memory_order_relaxed);
-	Wh_SetIntValue(NudgeKey(bt), 0);
-	PublishLyricsOffsets(CurrentSettings()->lyricsOffsetMs);
+	Wh_SetIntValue(kNudgeKey, 0);
+	PublishLyricsOffset(CurrentSettings()->lyricsOffsetMs);
 }
 
 // Where the lyrics are in the song, in ms: the shown position plus the lookahead. That stays on while paused, so
@@ -8275,7 +8262,7 @@ void LoadSettings() {
 	Settings next = ReadSettings();
 	if (!g_islandOn) g_screenScale = GetMonitorDpiScale(GetAnchorMonitorFor(next));   // from then on, the loop does it
 	g_motionSpeed = next.motionSpeed;
-	Lyrics::PublishLyricsOffsets(next.lyricsOffsetMs);
+	Lyrics::PublishLyricsOffset(next.lyricsOffsetMs);
 	g_bannersEnabled = next.notificationBanners;
 	g_respectDnd = next.notificationRespectDnD;
 
@@ -11419,7 +11406,7 @@ bool SetDefaultSoundDevice(const std::wstring& id) {
 // @source src/audio/output_device.cpp
 // The default output
 //
-// Its volume, whether it is a Bluetooth one (its lyrics have an offset of their own), and the other outputs. Windows
+// Its volume, and the other outputs. Windows
 // says when any of that changes. Asking takes some milliseconds, so it happens on g_audioWork.
 void FollowOutput(bool announce);
 
@@ -11500,41 +11487,6 @@ void SetOutputVolume(float level) {
 	});
 }
 
-// Names that start with "BTH" (BTHENUM, BTHHFENUM, BTHLEENUM) are Bluetooth.
-void UpdateDefaultOutputBluetoothFlag(IMMDevice* device) {
-	static constexpr PROPERTYKEY kPkeyEnumeratorName = {kFriendlyName.fmtid, 24};   // PKEY_Device_EnumeratorName
-
-	bool isBluetooth = false;
-	bool readFailed = false;
-	if (device) {
-		readFailed = true;
-		ComPtr<IPropertyStore> store;
-		if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &store)) && store) {
-			unique_prop value;
-			if (SUCCEEDED(store->GetValue(kPkeyEnumeratorName, &value))) {
-				readFailed = false;
-				isBluetooth = value.vt == VT_LPWSTR && value.pwszVal &&
-							  _wcsnicmp(value.pwszVal, L"BTH", 3) == 0;
-			}
-		}
-	}
-
-	if (readFailed) {
-		static bool s_loggedReadFailure = false;
-		if (!s_loggedReadFailure) {
-			s_loggedReadFailure = true;
-			Wh_Log(L"Lyrics sync: could not read the output's enumerator name; treating it as non-Bluetooth.");
-		}
-	}
-
-	static bool s_logged = false;
-	const bool changed = g_defaultOutputIsBluetooth.exchange(isBluetooth, std::memory_order_relaxed) != isBluetooth;
-	if (changed || !s_logged) {
-		s_logged = true;
-		Wh_Log(L"Lyrics sync: default audio output is %s.", isBluetooth ? L"Bluetooth" : L"not Bluetooth");
-	}
-}
-
 void BindOutputDevice() {
 	if (!g_deviceNotifyClient) g_deviceNotifyClient = winrt::make_self<DeviceNotifyClient>();
 	if (!g_deviceEnumerator) {
@@ -11545,7 +11497,6 @@ void BindOutputDevice() {
 
 	ComPtr<IMMDevice> device;
 	g_deviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-	UpdateDefaultOutputBluetoothFlag(device.Get());
 	WatchOutputVolume(device.Get());
 	g_outputFound = device != nullptr;
 }
@@ -11999,13 +11950,11 @@ bool NoLyricsFor(const AppState& state) { return LookedUp(state) && state.lyrics
 bool NoSyncedLyricsFor(const AppState& state) { return NoLyricsFor(state) || (LookedUp(state) && !state.lyrics->synced); }
 
 MenuItems LyricsMenuItems() {
-	// For whichever output profile is active right now.
-	const bool bt = g_defaultOutputIsBluetooth.load(std::memory_order_relaxed);
-	const int offset = (bt ? g_lyricsEffectiveOffsetBtMs : g_lyricsEffectiveOffsetMs).load(std::memory_order_relaxed);
+	const int offset = g_lyricsEffectiveOffsetMs.load(std::memory_order_relaxed);
 	auto nudge = [](const wchar_t* label, int ms) {
 		return MenuItem{.label = label, .run = [ms] { AdjustLyricsNudge(ms); }, .stays = true};
 	};
-	MenuItems sync = {{.label = bt ? L"Bluetooth" : L"Speakers", .detail = std::format(L"{:+d} ms", offset), .enabled = false},
+	MenuItems sync = {{.label = L"Offset", .detail = std::format(L"{:+d} ms", offset), .enabled = false},
 					  MenuLine(),
 					  nudge(L"Earlier by 10 ms", 10), nudge(L"Earlier by 50 ms", 50), nudge(L"Earlier by 250 ms", 250),
 					  MenuLine(),

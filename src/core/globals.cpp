@@ -53,8 +53,6 @@ WorkQueue g_audioWork;
 
 Signal g_notificationsWake;   // Windows has a new one, or the setting changed
 
-Watched<bool> g_defaultOutputIsBluetooth{false};  // set by output_device.cpp
-
 // Only while a waveform is on screen; the capture thread sleeps otherwise.
 std::atomic<bool> g_audioCaptureNeeded = false;
 wil::unique_handle g_audioWake{CreateEventW(nullptr, FALSE, FALSE, nullptr)};

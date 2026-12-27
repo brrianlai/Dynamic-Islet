@@ -13,6 +13,7 @@ Changes since the version submitted to the Windhawk mod store ([ramensoftware/wi
 
 #### Changed
 
+- Lyric timing has one adjustment in the right-click menu, instead of separate ones for speakers and Bluetooth.
 - Back, Esc, and the mouse's back button return to the tab that a page was opened from.
 - Dismissing a notification on the island also removes it from Windows.
 - Weather pages are chosen from the right-click menu instead of the settings. System pages can now be hidden too.
