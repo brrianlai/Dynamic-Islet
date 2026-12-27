@@ -25,7 +25,7 @@
 - The system graph's time lines no longer flicker
 - The island no longer stops a pixel out of place after a slow frame
 - The right-click menu's size fits the sound device in use
-- Media keys are no longer listened for on ignored sites
+- On ignored sites, media keys are no longer listened for
 
 ### Performance
 
