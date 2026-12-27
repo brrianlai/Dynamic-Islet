@@ -7,7 +7,6 @@ Ideas for future versions.
 ### Alerts
 
 - **Separate battery alerts from other status alerts**: comes before the new alerts below, which would otherwise look and act like battery alerts.
-- **Num Lock alert**: like the one for Caps Lock, with its own setting.
 - **Focus session alert**: when a focus session starts or ends.
 - **Countdown on the timer's up message**: it should probably start counting down somewhere.
 - **Device battery**: the charge of Bluetooth devices and game controllers when they connect, and an alert when it's low. Not every device reports it.

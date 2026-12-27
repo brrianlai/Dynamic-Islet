@@ -141,7 +141,7 @@ void Moves(const char* name, const Activity& from, const Activity& to, std::opti
 void ThePills() {
     Shot("pill_clock", IslandKind::Idle);
     GoToTab(Tab::Clock);
-    Shot("pill_caps_lock", IslandKind::CapsLock);
+    Shot("pill_caps_lock", IslandKind::LockKey);
     Shot("pill_output", IslandKind::Output);
     Shot("pill_status", IslandKind::Status);
     Shot("pill_notification", IslandKind::Notification);
@@ -173,8 +173,13 @@ void TheAlerts() {
     status("alert_bluetooth_long", Alerts::StatusKind::Bluetooth, L"Connected", L"Somebody's Wireless Noise Canceling Headphones");
     g_state.alerts.Edit().output.name = L"Wireless Gaming Headset (Surround Sound Receiver)";
     Shot("alert_output_long", IslandKind::Output);
-    g_state.alerts.Edit().capsLock.capsOn = false;
-    Shot("alert_caps_lock_off", IslandKind::CapsLock);
+    g_state.alerts.Edit().lockKey.on = false;
+    Shot("alert_caps_lock_off", IslandKind::LockKey);
+    for (const bool on : {true, false}) {
+        g_state.alerts.Edit().lockKey.key = Alerts::LockKey::Num, g_state.alerts.Edit().lockKey.on = on;
+        Shot(on ? "alert_num_lock" : "alert_num_lock_off", IslandKind::LockKey);
+    }
+    g_state.alerts.Edit().lockKey.key = Alerts::LockKey::Caps;
     const Alerts::NotificationSnapshot before = g_state.alerts.Edit().notification;
     g_state.alerts.Edit().notification.count = 3;
     g_state.alerts.Edit().notification.title = L"A subject that goes on for longer than there is room";
@@ -1629,7 +1634,7 @@ void FilmAlerts() {
     film.Roll(SizeOf(IslandKind::Idle), 26);
     status(Alerts::StatusKind::Usb, L"Connected", L"Samsung T7", 0);
     film.Roll(SizeOf(IslandKind::Status), 74);
-    comes(IslandKind::CapsLock);
+    comes(IslandKind::LockKey);
     film.Roll(SizeOf(IslandKind::Idle), 24);
 }
 void FilmTheWeather() {

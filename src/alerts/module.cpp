@@ -24,17 +24,19 @@ class PassingAlert : public ActivityProvider {
     static bool Up(const Alert& alert, double now) { return alert.active && now < alert.expiresAt; }
 };
 
-const struct CapsLockActivity : PassingAlert {
-    CapsLockActivity() : PassingAlert(IslandKind::CapsLock, 70) {}
+const struct LockKeyActivity : PassingAlert {
+    LockKeyActivity() : PassingAlert(IslandKind::LockKey, 70) {}
     bool Showing(const AppState& state, const Settings& settings, double now) const override {
-        return settings.capsLock && !InTheWay() && Up(state.alerts->capsLock, now);
+        const bool wanted = state.alerts->lockKey.key == LockKey::Caps ? settings.capsLock : settings.numLock;
+        return wanted && !InTheWay() && Up(state.alerts->lockKey, now);
     }
     D2D1_SIZE_F Size(const PillContext&, bool) const override { return {180.0f, kPillHeight}; }
-    void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawCapsLock(c.state, rect); }
-    bool Pops(const AppState& state) const override { return state.alerts->capsLock.capsOn; }   // only when it turns on
-    bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->capsLock, now); }
-    void Dismiss() const override { Send(QuickDismissed{.capsLock = true}); }
-} g_capsLockActivity;
+    void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawLockKey(c.state, rect); }
+    double Item(const AppState& state) const override { return static_cast<double>(state.alerts->lockKey.key); }
+    bool Pops(const AppState& state) const override { return state.alerts->lockKey.on; }   // only when it turns on
+    bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->lockKey, now); }
+    void Dismiss() const override { Send(QuickDismissed{.lockKey = true}); }
+} g_lockKeyActivity;
 
 const struct OutputActivity : PassingAlert {
     OutputActivity() : PassingAlert(IslandKind::Output, 60) {}

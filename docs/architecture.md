@@ -39,7 +39,7 @@ A feature lives in one folder and one namespace:
 
 | Module | What it is |
 |---|---|
-| `alerts` | notifications, battery, Bluetooth, USB, Caps Lock, Do Not Disturb, airplane mode, output changes, and pausing all of these |
+| `alerts` | notifications, battery, Bluetooth, USB, Caps Lock, Num Lock, Do Not Disturb, airplane mode, output changes, and pausing all of these |
 | `clock` | the Clock and Calendar tabs. The calendar asks the renderer for the next reminders, which `tools` draws |
 | `devices` | the quick toggles and the brightness |
 | `lyrics` | looking them up, keeping them, timing and drawing them |

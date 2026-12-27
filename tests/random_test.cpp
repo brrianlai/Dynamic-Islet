@@ -130,7 +130,7 @@ void AnAlert() {
     const int which = Any(0, 8);
     Say(std::format("alert {}", which));
     switch (which) {
-        case 0: PostEvent(Alerts::CapsLockPressed{Chance(50)}); break;
+        case 0: PostEvent(Alerts::LockKeyPressed{Chance(50), Chance(50) ? Alerts::LockKey::Num : Alerts::LockKey::Caps}); break;
         case 1: PostEvent(Alerts::OutputChanged{Words()}); break;
         case 2: PostEvent(Alerts::StatusRaised{OneOfThese({BatteryLow, LowPower, Charging, Charged, Bluetooth, Usb, DoNotDisturb, Airplane}), Words(), Words(), OneOfThese({-1, 0, 7, 100}), Chance(50)}); break;
         case 3: {
@@ -195,7 +195,7 @@ void ASetting() {
         Settings& s = *next;
         for (bool* on : {&s.expandOnHover, &s.clockFollowSystem, &s.use24HourClock, &s.amPmCollapsed, &s.amPmExpanded, &s.secondsCollapsed, &s.secondsExpanded, &s.mediaPillClock, &s.pillDateWhite, &s.dateFirst,
                          &s.media, &s.mediaAutoExpand, &s.keepPillTitle, &s.showTotalTime, &s.collapsedLyrics, &s.lyricsButton, &s.karaokeLyrics, &s.weather, &s.weatherInPill, &s.weatherRainNote,
-                         &s.weatherFahrenheit, &s.weatherFeelsLike, &s.quickToggles, &s.controlCenter, &s.systemTab, &s.capsLock, &s.outputPill, &s.alertsInFullscreen}) if (Chance(12)) *on = !*on;
+                         &s.weatherFahrenheit, &s.weatherFeelsLike, &s.quickToggles, &s.controlCenter, &s.systemTab, &s.capsLock, &s.numLock, &s.outputPill, &s.alertsInFullscreen}) if (Chance(12)) *on = !*on;
         if (Chance(30)) s.position = OneOfThese({Position::TopCenter, Position::TopLeft, Position::TopRight, Position::BottomCenter, Position::BottomLeft, Position::BottomRight});
         if (Chance(20)) s.baseSizeScale = OneOfThese({0.75f, 1.0f, 2.0f});
         if (Chance(20)) s.fontFamily = OneOfThese<std::wstring>({L"", L"Georgia", L"No such font"});

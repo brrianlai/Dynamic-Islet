@@ -393,6 +393,8 @@
     $description: Only reminders, timers, and battery alerts.
   - CapsLock: true                #> capsLock
     $name: Show Caps Lock
+  - NumLock: true                 #> numLock
+    $name: Show Num Lock
   - DoNotDisturb: true            #> dndAlerts
     $name: Show Do Not Disturb
   - AirplaneMode: true            #> airplaneAlerts

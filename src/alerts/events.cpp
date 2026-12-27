@@ -75,7 +75,7 @@ void LetCoveredWait(Alerts::State& alerts, double now) {
         if (until > 0.0) alert.expiresAt = std::max(alert.expiresAt, until + kReturnSeconds);
         until = alert.expiresAt;
     };
-    next(alerts.capsLock);
+    next(alerts.lockKey);
     next(alerts.output);
     next(alerts.status);
     next(alerts.notification);
@@ -156,7 +156,7 @@ Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
     Alerts::State& alerts = app.alerts.Edit();
     double left = 0.0;   // what is under it no longer waits for this long
     const auto putAway = [&](bool it, auto& alert) { if (it && std::exchange(alert.active, false)) left = std::max(left, alert.expiresAt - now); };
-    putAway(e.capsLock, alerts.capsLock);
+    putAway(e.lockKey, alerts.lockKey);
     putAway(e.output, alerts.output);
     putAway(e.status, alerts.status);
     bool more = false;
@@ -172,11 +172,11 @@ Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
     return {.changed = true, .wake = more ? Wake::Pop : Wake::None};
 }
 
-bool QuickIsUp(const Alerts::State& alerts) { return alerts.capsLock.active || alerts.output.active || (alerts.status.active && !IsLow(alerts.status.kind)); }
+bool QuickIsUp(const Alerts::State& alerts) { return alerts.lockKey.active || alerts.output.active || (alerts.status.active && !IsLow(alerts.status.kind)); }
 Outcome Apply(AppState& app, Alerts::QuickPassed&&, double) {
     if (!QuickIsUp(*app.alerts)) return {};
     Alerts::State& alerts = app.alerts.Edit();
-    alerts.capsLock.active = alerts.output.active = false;
+    alerts.lockKey.active = alerts.output.active = false;
     if (!IsLow(alerts.status.kind)) alerts.status.active = false;
     return {.changed = true};
 }
@@ -195,7 +195,7 @@ Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
     alerts.toasts.clear();
     alerts.notification = {};
     alerts.lowBattery.reset();
-    alerts.capsLock.active = alerts.output.active = alerts.status.active = false;
+    alerts.lockKey.active = alerts.output.active = alerts.status.active = false;
     return out;
 }
 
@@ -205,20 +205,23 @@ Outcome Apply(AppState& app, Alerts::AlertsPaused&& e, double now) {
     return {.changed = true};
 }
 
-Outcome Apply(AppState& app, Alerts::CapsLockPressed&& e, double now) {
+Outcome Apply(AppState& app, Alerts::LockKeyPressed&& e, double now) {
     if (Paused(app, now)) return {};
     Alerts::State& alerts = app.alerts.Edit();
-    Alerts::CapsLockSnapshot& caps = alerts.capsLock;
-    // Already showing (rapid presses): only its state changes.
-    const bool fresh = !caps.active || now >= caps.expiresAt;
-    caps.active = true;
-    caps.capsOn = e.on;
-    if (fresh) caps.shownAt = now;
-    caps.changedAt = now;
-    caps.expiresAt = now + alerts.times.quick;
+    Alerts::LockKeySnapshot& lock = alerts.lockKey;
+    // Already showing (rapid presses of the same key): only its state changes.
+    // The other key takes the place as a new alert, but the island has nothing to push for: it is there already.
+    const bool up = lock.active && now < lock.expiresAt;
+    const bool fresh = !up || lock.key != e.key;
+    lock.active = true;
+    lock.on = e.on;
+    lock.key = e.key;
+    if (fresh) lock.shownAt = now;
+    lock.changedAt = now;
+    lock.expiresAt = now + alerts.times.quick;
     alerts.output.active = false;   // both only confirm what was just done: the latest wins
     LetCoveredWait(alerts, now);
-    return {.changed = true, .wake = !fresh ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
+    return {.changed = true, .wake = up ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
 }
 
 Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
@@ -227,7 +230,7 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
     Alerts::OutputSnapshot& output = alerts.output;
     if (output.active && output.name == e.name) return {};
     output = {.active = true, .name = std::move(e.name), .changedAt = now, .expiresAt = now + alerts.times.quick};
-    alerts.capsLock.active = false;
+    alerts.lockKey.active = false;
     LetCoveredWait(alerts, now);
     return {.changed = true, .wake = Wake::Pop};
 }
@@ -248,7 +251,7 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
         return {.changed = true};
     }
     // Low power mode that comes on with a low battery changes the alert that is already up. A mode that is turned back
-    // only changes its "On" to "Off", as with Caps Lock.
+    // only changes its "On" to "Off", as with the lock keys.
     const bool same = alerts.status.active && now < alerts.status.expiresAt &&
                       ((IsLow(alerts.status.kind) && IsLow(e.kind)) || (IsMode(e.kind) && alerts.status.kind == e.kind));
     alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
@@ -287,7 +290,7 @@ Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double) {
 bool ExpireAlerts(AppState& app, double now) {
     const auto over = [now](const auto& alert) { return alert.active && now >= alert.expiresAt; };
     const Alerts::State& up = *app.alerts;
-    if (!over(up.notification) && !over(up.capsLock) && !over(up.output) && !over(up.status)) return false;
+    if (!over(up.notification) && !over(up.lockKey) && !over(up.output) && !over(up.status)) return false;
     Alerts::State& alerts = app.alerts.Edit();
     if (alerts.yields && (over(alerts.notification) || over(alerts.status))) {
         if (over(alerts.notification)) alerts.notification = {};
@@ -296,7 +299,7 @@ bool ExpireAlerts(AppState& app, double now) {
         alerts.yields = false;
     }
     if (over(alerts.notification)) AdvanceToast(alerts, now);
-    if (over(alerts.capsLock)) alerts.capsLock.active = false;
+    if (over(alerts.lockKey)) alerts.lockKey.active = false;
     if (over(alerts.output)) alerts.output.active = false;
     if (over(alerts.status)) alerts.status.active = false;
     return true;
@@ -306,7 +309,7 @@ double NextAlertExpiry(const AppState& app) {
     const Alerts::State& up = *app.alerts;
     double next = kForever;
     const auto look = [&next](const auto& alert) { if (alert.active) next = std::min(next, alert.expiresAt); };
-    look(up.notification), look(up.capsLock), look(up.output), look(up.status);
+    look(up.notification), look(up.lockKey), look(up.output), look(up.status);
     return next;
 }
 

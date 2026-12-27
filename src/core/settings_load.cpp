@@ -155,7 +155,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
     // Turned off, the last reading stays, to fade out with.
     if (now.weather && changed(&Settings::weather, &Settings::weatherCity)) Weather::SettingsChanged();
     if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
-    if (changed(&Settings::capsLock, &Settings::media)) NotifyInputThreadSettingChanged();
+    if (changed(&Settings::capsLock, &Settings::numLock, &Settings::media)) NotifyInputThreadSettingChanged();
     g_notificationsWake.Set();
     Lyrics::g_lyricsWake.Set();
     // Posted: a hot key can only be changed on its window's thread.

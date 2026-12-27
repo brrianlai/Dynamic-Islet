@@ -9,8 +9,8 @@ constexpr double kNow = 100.0;
 // Everything at once.
 AppState Busy() {
     AppState s;
-    s.alerts.Edit().capsLock.active = s.alerts.Edit().output.active = s.alerts.Edit().status.active = s.alerts.Edit().notification.active = true;
-    s.alerts.Edit().capsLock.expiresAt = s.alerts.Edit().output.expiresAt = s.alerts.Edit().status.expiresAt = s.alerts.Edit().notification.expiresAt = kNow + 1.0;
+    s.alerts.Edit().lockKey.active = s.alerts.Edit().output.active = s.alerts.Edit().status.active = s.alerts.Edit().notification.active = true;
+    s.alerts.Edit().lockKey.expiresAt = s.alerts.Edit().output.expiresAt = s.alerts.Edit().status.expiresAt = s.alerts.Edit().notification.expiresAt = kNow + 1.0;
     s.media.Edit().available = true;
     s.media.Edit().title = L"Song";
     return s;
@@ -39,10 +39,10 @@ void TheMostPressingComesFirst() {
     ToolsNow().alerts.push_back({.timer = true});
     Tools::StartTimer(std::chrono::minutes(5), L"");
     CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow) ==
-           Kinds{IslandKind::ToolAlert, IslandKind::CapsLock, IslandKind::ToolLive, IslandKind::Media}));
+           Kinds{IslandKind::ToolAlert, IslandKind::LockKey, IslandKind::ToolLive, IslandKind::Media}));
     ToolsNow().alerts.clear();
     // An alert only takes the place of the music. The timer stays where it was, and is there when the music comes back.
-    CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow) == Kinds{IslandKind::CapsLock, IslandKind::ToolLive, IslandKind::Media}));
+    CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow) == Kinds{IslandKind::LockKey, IslandKind::ToolLive, IslandKind::Media}));
     CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow + 2.0) == Kinds{IslandKind::Media, IslandKind::ToolLive}));
     CHECK((ChooseActivities(WithTools(), AllOn(), kNow) == Kinds{IslandKind::Idle, IslandKind::ToolLive}));
     Tools::ResetTimer();
@@ -83,10 +83,10 @@ void FewShowInFullScreen() {
         CHECK(first(on) == IslandKind::Media);                // nor does the notification show
     }
     g_store.view.fullscreenOverrideVisible = true;            // brought up with the shortcut, it shows them all
-    CHECK(first(on) == IslandKind::CapsLock);
+    CHECK(first(on) == IslandKind::LockKey);
     g_store.view.fullscreenOverrideVisible = false;
     g_store.view.isFullscreen = false;
-    CHECK(first(on) == IslandKind::CapsLock);
+    CHECK(first(on) == IslandKind::LockKey);
     for (const bool wanted : {true, false}) {
         on.alertsInFullscreen = wanted;
         CHECK(ProviderFor(IslandKind::ToolAlert).OverFullScreen(on) == wanted);
@@ -219,7 +219,7 @@ void AClickIsForThePillItLandsOn() {
 void SmallNewsLeavesAnOpenIslandAlone() {
     AppState s = Busy();
     s.alerts.Edit().status.active = s.alerts.Edit().notification.active = false;
-    CHECK(ChooseActivities(s, AllOn(), kNow).front() == IslandKind::CapsLock);
+    CHECK(ChooseActivities(s, AllOn(), kNow).front() == IslandKind::LockKey);
     g_store.view.open = true;
     CHECK((ChooseActivities(s, AllOn(), kNow) == Kinds{IslandKind::Media}));
     s.alerts.Edit().notification.active = true;

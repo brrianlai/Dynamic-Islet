@@ -56,10 +56,10 @@ void AnAlertIsFlickedAway() {
         CHECK(g_onIsland.kinds.front() == IslandKind::Status);
         drag(0, away);
         CHECK(!StateStore::app.alerts->status.active);
-        Send(Alerts::CapsLockPressed{true});
+        Send(Alerts::LockKeyPressed{true});
         ShowNow(settings);
         drag(0, away);
-        CHECK(!StateStore::app.alerts->capsLock.active);
+        CHECK(!StateStore::app.alerts->lockKey.active);
     }
     // With the pointer held on it, the island stays on its screen, also when it follows the pointer.
     g_followed = reinterpret_cast<HMONITOR>(0x123);
@@ -142,6 +142,20 @@ void LowPowerModeAndALowBatteryAreOneAlert() {
     ApplyEvents();
 }
 
+// With Windows' animations off, a lock key's icon still fills and empties, but stays where it is.
+void ALockKeyStaysPutWithAnimationsOff() {
+    for (const bool reduced : {false, true}) {
+        g_reduceMotion = reduced;
+        AppState state;
+        const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
+        state.alerts.Edit().lockKey = {true, false, g_testNow, g_testNow, 1e9, Alerts::LockKey::Num};
+        Draw(state, ActivityForKind(IslandKind::LockKey, c), {});
+        state.alerts.Edit().lockKey.on = true;
+        Draw(state, ActivityForKind(IslandKind::LockKey, c), {});
+        CHECK((g_testRenderer->alerts_.lockKeys_[1].hop == 0.0f) == reduced);
+    }
+    g_reduceMotion = false;
+}
 void UsbDevicesHaveOnePill() {
     CHECK(Alerts::UsbWatch::Say({L"Card Reader"}) == L"Card Reader");
     CHECK(Alerts::UsbWatch::Say({L"Headset", L"Headset"}) == L"Headset");   // several parts, one thing
@@ -207,7 +221,7 @@ void AnotherMessageFadesIn() {
 void AnAlertMeetsAHalfOpenIsland() {
     AppState state;
     const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
-    const Activity open = ActivityForKind(IslandKind::Idle, c, false, true), closed = ActivityForKind(IslandKind::Idle, c), caps = ActivityForKind(IslandKind::CapsLock, c);
+    const Activity open = ActivityForKind(IslandKind::Idle, c, false, true), closed = ActivityForKind(IslandKind::Idle, c), caps = ActivityForKind(IslandKind::LockKey, c);
     GoToTab(Tab::Clock);
     FrameChange change;
     const auto frame = [&](const Activity& what, float width, float height) {
@@ -217,7 +231,7 @@ void AnAlertMeetsAHalfOpenIsland() {
     };
     for (int i = 0; i < 60; ++i) frame(open, open.width, open.height);
     for (int i = 0; i < 4; ++i) frame(closed, 300.0f, 140.0f);
-    Reducer::Apply(state, Alerts::CapsLockPressed{true}, g_testNow);
+    Reducer::Apply(state, Alerts::LockKeyPressed{true}, g_testNow);
     CHECK(frame(caps, 300.0f, 140.0f) < 60.0f && g_testRenderer->mainLook_.prevSize.height > 100.0f);
 }
 // The battery stays on the right while its alert comes and goes, also when that turns round on the way.
@@ -314,7 +328,7 @@ void AlertsHandOverSmoothly(int part) {   // a quarter of them
     static const Kind kinds[] = {
         {"timer", [](AppState& s) { tool(s, true); }},
         {"reminder", [](AppState& s) { tool(s, false); }},
-        {"caps", [](AppState& s) { Reducer::Apply(s, CapsLockPressed{true}, g_testNow); }},
+        {"caps", [](AppState& s) { Reducer::Apply(s, LockKeyPressed{true}, g_testNow); }},
         {"output", [](AppState& s) { Reducer::Apply(s, OutputChanged{L"Living room speakers"}, g_testNow); }},
         {"battery", [](AppState& s) { status(s, StatusKind::BatteryLow, L"Low battery", L"20% left", 20); }},
         {"charging", [](AppState& s) { status(s, StatusKind::Charging, L"Charging", L"64%", 64); }},
@@ -359,7 +373,7 @@ void AlertsHandOverSmoothly(int part) {   // a quarter of them
         second.raise(state);
         play(0.6, "comes");
         // Whatever is up is answered or has had its time.
-        state.alerts.Edit().capsLock.expiresAt = state.alerts.Edit().output.expiresAt = state.alerts.Edit().status.expiresAt = state.alerts.Edit().notification.expiresAt = g_testNow;
+        state.alerts.Edit().lockKey.expiresAt = state.alerts.Edit().output.expiresAt = state.alerts.Edit().status.expiresAt = state.alerts.Edit().notification.expiresAt = g_testNow;
         if (!state.tools->alerts.empty() && (&second < &kinds[2])) state.tools.Edit().alerts.pop_front(), state.tools.Edit().alertShownAt = g_testNow;
         play(0.6, "goes");
     };

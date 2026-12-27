@@ -19,8 +19,10 @@ MenuItems TestAlertItems() {
             raise();
         }, .enabled = on});
     };
-    add(L"Caps Lock on", settings->capsLock, [] { PostEvent(Alerts::CapsLockPressed{true}); });
-    add(L"Caps Lock off", settings->capsLock, [] { PostEvent(Alerts::CapsLockPressed{false}); });
+    add(L"Caps Lock on", settings->capsLock, [] { PostEvent(Alerts::LockKeyPressed{true}); });
+    add(L"Caps Lock off", settings->capsLock, [] { PostEvent(Alerts::LockKeyPressed{false}); });
+    add(L"Num Lock on", settings->numLock, [] { PostEvent(Alerts::LockKeyPressed{true, Alerts::LockKey::Num}); });
+    add(L"Num Lock off", settings->numLock, [] { PostEvent(Alerts::LockKeyPressed{false, Alerts::LockKey::Num}); });
     add(L"Do Not Disturb on", settings->dndAlerts, [] { Alerts::ShowMode(StatusKind::DoNotDisturb, true); });
     add(L"Do Not Disturb off", settings->dndAlerts, [] { Alerts::ShowMode(StatusKind::DoNotDisturb, false); });
     add(L"Airplane mode on", settings->airplaneAlerts, [] { Alerts::ShowMode(StatusKind::Airplane, true); });

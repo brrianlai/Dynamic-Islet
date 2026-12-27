@@ -37,7 +37,7 @@ enum class IslandKind {
     Idle,
     Media,
     Notification,
-    CapsLock,
+    LockKey,
     Output,     // the default output changed
     Status,     // battery, Bluetooth, USB, and modes
     ToolAlert,  // a reminder that is due, or a timer that finished: waits for a tap

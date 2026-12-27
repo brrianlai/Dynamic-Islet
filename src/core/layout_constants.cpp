@@ -2,7 +2,7 @@ namespace {
 
 constexpr wchar_t kWindowClass[] = L"DynamicIslet.Island";
 // The window's own messages. The numbers only have to differ from anybody else's.
-constexpr UINT WM_APP_NEW_EVENT = WM_APP + 0x443, WM_APP_CAPSLOCK = WM_APP + 0x444, WM_APP_OTHER_KEY = WM_APP + 0x445;
+constexpr UINT WM_APP_NEW_EVENT = WM_APP + 0x443, WM_APP_LOCKKEY = WM_APP + 0x444, WM_APP_OTHER_KEY = WM_APP + 0x445;
 constexpr UINT WM_APP_STATE_EVENTS = WM_APP + 0x449;
 // A hot key can only be changed on its window's thread. LoadSettings runs on Windhawk's settings thread, so it posts
 // hot key changes across.

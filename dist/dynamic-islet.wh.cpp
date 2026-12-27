@@ -123,7 +123,7 @@ Monitor CPU, GPU, memory, disk, network, and battery usage.
 - **Reminders and timers**: these stay on screen until answered.
 - **Battery**: low, charging, fully charged, and low power mode.
 - **Devices**: a new audio output, or a Bluetooth or USB device connecting.
-- **Caps Lock, Do Not Disturb, and airplane mode alerts**
+- **Caps Lock, Num Lock, Do Not Disturb, and airplane mode alerts**
 
 ![Alerts arriving one after another](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/alerts.webp)
 
@@ -566,6 +566,8 @@ To block both connections, turn on **Block network access** under **Privacy**.
     $description: Only reminders, timers, and battery alerts.
   - CapsLock: true
     $name: Show Caps Lock
+  - NumLock: true
+    $name: Show Num Lock
   - DoNotDisturb: true
     $name: Show Do Not Disturb
   - AirplaneMode: true
@@ -627,8 +629,8 @@ To block both connections, turn on **Block network access** under **Privacy**.
 // Hooks and input.
 //   WH_MOUSE_LL, only while the pointer is over the expanded island: forwards the wheel, because some mouse drivers send
 //     it to the focused window instead.
-//   Raw Input for Caps Lock (while Show Caps Lock is on) and Previous/Next (while the media player is on, for the way a
-//     new song slides). The Caps Lock state shown comes from GetKeyState. After a click on the open island, any other key
+//   Raw Input for the lock keys (while either alert is on) and Previous/Next (while the media player is on, for the way a
+//     new song slides). The state shown comes from GetKeyState. After a click on the open island, any other key
 //     says that somebody types elsewhere, and Tab, Space, and Page Up and Down are no longer the island's. Which key it was
 //     is neither kept nor passed on.
 //   GetLastInputInfo, for Dim when idle and Hide when idle: when a key or the mouse was last used, not which or where.
@@ -2726,7 +2728,7 @@ namespace {
 
 constexpr wchar_t kWindowClass[] = L"DynamicIslet.Island";
 // The window's own messages. The numbers only have to differ from anybody else's.
-constexpr UINT WM_APP_NEW_EVENT = WM_APP + 0x443, WM_APP_CAPSLOCK = WM_APP + 0x444, WM_APP_OTHER_KEY = WM_APP + 0x445;
+constexpr UINT WM_APP_NEW_EVENT = WM_APP + 0x443, WM_APP_LOCKKEY = WM_APP + 0x444, WM_APP_OTHER_KEY = WM_APP + 0x445;
 constexpr UINT WM_APP_STATE_EVENTS = WM_APP + 0x449;
 // A hot key can only be changed on its window's thread. LoadSettings runs on Windhawk's settings thread, so it posts
 // hot key changes across.
@@ -3367,6 +3369,7 @@ struct SettingValues {
 	bool notificationRespectDnD = true;   // Alerts.RespectDnD
 	bool alertsInFullscreen = true;   // Alerts.InFullscreen
 	bool capsLock = true;   // Alerts.CapsLock
+	bool numLock = true;   // Alerts.NumLock
 	bool dndAlerts = true;   // Alerts.DoNotDisturb
 	bool airplaneAlerts = true;   // Alerts.AirplaneMode
 	bool outputPill = true;   // Alerts.OutputChange
@@ -3803,12 +3806,14 @@ struct StatusSnapshot {
 
 inline std::wstring BatteryTitle(int percent) { return std::format(L"{}% Battery", percent); }
 
-struct CapsLockSnapshot {
+enum class LockKey : uint8_t { Caps, Num };
+struct LockKeySnapshot {
 	bool active = false;
-	bool capsOn = false;
+	bool on = false;
 	double shownAt = 0.0;     // drives the pop-in, once
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
+	LockKey key = LockKey::Caps;
 };
 
 // The low battery alert's beat, `age` seconds after it came up. Only as many beats as fit before the alert goes.
@@ -3839,7 +3844,7 @@ struct Times {
 struct State {
 	Times times;
 	NotificationSnapshot notification;
-	CapsLockSnapshot capsLock;
+	LockKeySnapshot lockKey;
 	OutputSnapshot output;
 	StatusSnapshot status;
 	std::deque<NotificationSnapshot> toasts;
@@ -3855,7 +3860,7 @@ struct State {
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
 struct NotificationIconFound { std::wstring app; PixelsRef icon; };
 struct NotificationDismissed {};   // by the person, as when flicked away or clicked
-struct QuickDismissed { bool capsLock = false, output = false, status = false; };   // which of these was dismissed
+struct QuickDismissed { bool lockKey = false, output = false, status = false; };   // which of these was dismissed
 struct QuickPassed {};              // the island is open: what only confirms something isn't shown any more
 struct AlertsHeld { bool held = false; };   // the island has opened, or closed again
 struct AlertPointed { bool on = false, yields = false; };     // the pointer has come onto the alert, or left it
@@ -3864,7 +3869,7 @@ struct AlertsDismissed {};          // the one that is up, and the notifications
 
 struct AlertsPaused { double until = 0.0; };   // in NowSeconds. 0: not paused
 
-struct CapsLockPressed { bool on = false; };
+struct LockKeyPressed { bool on = false; LockKey key = LockKey::Caps; };
 struct OutputChanged { std::wstring name; };
 struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; bool on = false; };
 struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
@@ -3873,7 +3878,7 @@ struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
 struct RemoveFromWindows { std::vector<uint32_t> ids; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }
 // @source src/system/state.cpp
@@ -4242,7 +4247,7 @@ enum class IslandKind {
 	Idle,
 	Media,
 	Notification,
-	CapsLock,
+	LockKey,
 	Output,     // the default output changed
 	Status,     // battery, Bluetooth, USB, and modes
 	ToolAlert,  // a reminder that is due, or a timer that finished: waits for a tap
@@ -5385,7 +5390,7 @@ void LetCoveredWait(Alerts::State& alerts, double now) {
 		if (until > 0.0) alert.expiresAt = std::max(alert.expiresAt, until + kReturnSeconds);
 		until = alert.expiresAt;
 	};
-	next(alerts.capsLock);
+	next(alerts.lockKey);
 	next(alerts.output);
 	next(alerts.status);
 	next(alerts.notification);
@@ -5466,7 +5471,7 @@ Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
 	Alerts::State& alerts = app.alerts.Edit();
 	double left = 0.0;   // what is under it no longer waits for this long
 	const auto putAway = [&](bool it, auto& alert) { if (it && std::exchange(alert.active, false)) left = std::max(left, alert.expiresAt - now); };
-	putAway(e.capsLock, alerts.capsLock);
+	putAway(e.lockKey, alerts.lockKey);
 	putAway(e.output, alerts.output);
 	putAway(e.status, alerts.status);
 	bool more = false;
@@ -5482,11 +5487,11 @@ Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
 	return {.changed = true, .wake = more ? Wake::Pop : Wake::None};
 }
 
-bool QuickIsUp(const Alerts::State& alerts) { return alerts.capsLock.active || alerts.output.active || (alerts.status.active && !IsLow(alerts.status.kind)); }
+bool QuickIsUp(const Alerts::State& alerts) { return alerts.lockKey.active || alerts.output.active || (alerts.status.active && !IsLow(alerts.status.kind)); }
 Outcome Apply(AppState& app, Alerts::QuickPassed&&, double) {
 	if (!QuickIsUp(*app.alerts)) return {};
 	Alerts::State& alerts = app.alerts.Edit();
-	alerts.capsLock.active = alerts.output.active = false;
+	alerts.lockKey.active = alerts.output.active = false;
 	if (!IsLow(alerts.status.kind)) alerts.status.active = false;
 	return {.changed = true};
 }
@@ -5505,7 +5510,7 @@ Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
 	alerts.toasts.clear();
 	alerts.notification = {};
 	alerts.lowBattery.reset();
-	alerts.capsLock.active = alerts.output.active = alerts.status.active = false;
+	alerts.lockKey.active = alerts.output.active = alerts.status.active = false;
 	return out;
 }
 
@@ -5515,20 +5520,23 @@ Outcome Apply(AppState& app, Alerts::AlertsPaused&& e, double now) {
 	return {.changed = true};
 }
 
-Outcome Apply(AppState& app, Alerts::CapsLockPressed&& e, double now) {
+Outcome Apply(AppState& app, Alerts::LockKeyPressed&& e, double now) {
 	if (Paused(app, now)) return {};
 	Alerts::State& alerts = app.alerts.Edit();
-	Alerts::CapsLockSnapshot& caps = alerts.capsLock;
-	// Already showing (rapid presses): only its state changes.
-	const bool fresh = !caps.active || now >= caps.expiresAt;
-	caps.active = true;
-	caps.capsOn = e.on;
-	if (fresh) caps.shownAt = now;
-	caps.changedAt = now;
-	caps.expiresAt = now + alerts.times.quick;
+	Alerts::LockKeySnapshot& lock = alerts.lockKey;
+	// Already showing (rapid presses of the same key): only its state changes.
+	// The other key takes the place as a new alert, but the island has nothing to push for: it is there already.
+	const bool up = lock.active && now < lock.expiresAt;
+	const bool fresh = !up || lock.key != e.key;
+	lock.active = true;
+	lock.on = e.on;
+	lock.key = e.key;
+	if (fresh) lock.shownAt = now;
+	lock.changedAt = now;
+	lock.expiresAt = now + alerts.times.quick;
 	alerts.output.active = false;   // both only confirm what was just done: the latest wins
 	LetCoveredWait(alerts, now);
-	return {.changed = true, .wake = !fresh ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
+	return {.changed = true, .wake = up ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
 }
 
 Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
@@ -5537,7 +5545,7 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
 	Alerts::OutputSnapshot& output = alerts.output;
 	if (output.active && output.name == e.name) return {};
 	output = {.active = true, .name = std::move(e.name), .changedAt = now, .expiresAt = now + alerts.times.quick};
-	alerts.capsLock.active = false;
+	alerts.lockKey.active = false;
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = Wake::Pop};
 }
@@ -5558,7 +5566,7 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
 		return {.changed = true};
 	}
 	// Low power mode that comes on with a low battery changes the alert that is already up. A mode that is turned back
-	// only changes its "On" to "Off", as with Caps Lock.
+	// only changes its "On" to "Off", as with the lock keys.
 	const bool same = alerts.status.active && now < alerts.status.expiresAt &&
 					  ((IsLow(alerts.status.kind) && IsLow(e.kind)) || (IsMode(e.kind) && alerts.status.kind == e.kind));
 	alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
@@ -5597,7 +5605,7 @@ Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double) {
 bool ExpireAlerts(AppState& app, double now) {
 	const auto over = [now](const auto& alert) { return alert.active && now >= alert.expiresAt; };
 	const Alerts::State& up = *app.alerts;
-	if (!over(up.notification) && !over(up.capsLock) && !over(up.output) && !over(up.status)) return false;
+	if (!over(up.notification) && !over(up.lockKey) && !over(up.output) && !over(up.status)) return false;
 	Alerts::State& alerts = app.alerts.Edit();
 	if (alerts.yields && (over(alerts.notification) || over(alerts.status))) {
 		if (over(alerts.notification)) alerts.notification = {};
@@ -5606,7 +5614,7 @@ bool ExpireAlerts(AppState& app, double now) {
 		alerts.yields = false;
 	}
 	if (over(alerts.notification)) AdvanceToast(alerts, now);
-	if (over(alerts.capsLock)) alerts.capsLock.active = false;
+	if (over(alerts.lockKey)) alerts.lockKey.active = false;
 	if (over(alerts.output)) alerts.output.active = false;
 	if (over(alerts.status)) alerts.status.active = false;
 	return true;
@@ -5616,7 +5624,7 @@ double NextAlertExpiry(const AppState& app) {
 	const Alerts::State& up = *app.alerts;
 	double next = kForever;
 	const auto look = [&next](const auto& alert) { if (alert.active) next = std::min(next, alert.expiresAt); };
-	look(up.notification), look(up.capsLock), look(up.output), look(up.status);
+	look(up.notification), look(up.lockKey), look(up.output), look(up.status);
 	return next;
 }
 
@@ -7859,6 +7867,7 @@ void ReadSettingValues(const Source& from, SettingValues& s) {
 	s.notificationRespectDnD = from.Number(L"Alerts.RespectDnD") != 0;
 	s.alertsInFullscreen = from.Number(L"Alerts.InFullscreen") != 0;
 	s.capsLock = from.Number(L"Alerts.CapsLock") != 0;
+	s.numLock = from.Number(L"Alerts.NumLock") != 0;
 	s.dndAlerts = from.Number(L"Alerts.DoNotDisturb") != 0;
 	s.airplaneAlerts = from.Number(L"Alerts.AirplaneMode") != 0;
 	s.outputPill = from.Number(L"Alerts.OutputChange") != 0;
@@ -8266,7 +8275,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
 	// Turned off, the last reading stays, to fade out with.
 	if (now.weather && changed(&Settings::weather, &Settings::weatherCity)) Weather::SettingsChanged();
 	if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
-	if (changed(&Settings::capsLock, &Settings::media)) NotifyInputThreadSettingChanged();
+	if (changed(&Settings::capsLock, &Settings::numLock, &Settings::media)) NotifyInputThreadSettingChanged();
 	g_notificationsWake.Set();
 	Lyrics::g_lyricsWake.Set();
 	// Posted: a hot key can only be changed on its window's thread.
@@ -17674,7 +17683,7 @@ class View {
 		void To(bool turned, double shownAt) {
 			if (std::exchange(shownAt_, shownAt) != shownAt) way_ = turned ? 0.0f : 1.0f;
 			on = std::clamp(way_.To(turned ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
-			hop = std::clamp(-0.45f * way_.velocity, -4.0f, 4.0f);
+			hop = ReduceMotion() ? 0.0f : std::clamp(-0.45f * way_.velocity, -4.0f, 4.0f);
 		}
 
 	   private:
@@ -17694,33 +17703,78 @@ class View {
 
 	// Fluent keyboard_shift_uppercase's arrow, in the icon's 24-unit grid, y up.
 	static constexpr const char* kSvgCapsArrow = "M 13.321 -2.603 C 12.623 -1.799 11.375 -1.799 10.677 -2.603 L 2.432 -12.107 C 1.449 -13.24 2.253 -15.004 3.753 -15.004 L 6.999 -15.004 L 6.999 -17.251 C 6.999 -18.217 7.783 -19.001 8.749 -19.001 L 15.249 -19.001 C 16.216 -19.001 16.999 -18.217 16.999 -17.251 L 16.999 -15.004 L 20.244 -15.004 C 21.744 -15.004 22.549 -13.24 21.566 -12.107 L 13.321 -2.603 Z";
-	// Caps Lock: the key pops in, lifts (on) or drops (off), and fills or empties. The status word follows.
-	void DrawCapsLock(const AppState& state, D2D1_RECT_F rect) {
+	// The Num Lock key, in a 24-unit grid, y up: the key itself, and the # that is cut out of it.
+	static constexpr const char* kSvgNumKey =
+		"M 6.25 -3 C 4.455 -3 3 -4.455 3 -6.25 L 3 -17.75 C 3 -19.545 4.455 -21 6.25 -21 L 17.75 -21 C 19.545 -21 21 "
+		"-19.545 21 -17.75 L 21 -6.25 C 21 -4.455 19.545 -3 17.75 -3 L 6.25 -3 Z";
+	static constexpr const char* kSvgNumSign =
+		"M 13.436 -11 L 13.036 -13 L 10.565 -13 L 10.965 -11 L 13.436 -11 Z M 10.898 -7.515 C 11.304 -7.596 11.567 "
+		"-7.991 11.486 -8.397 L 11.265 -9.5 L 13.736 -9.5 L 14.015 -8.103 C 14.097 -7.697 14.492 -7.433 14.898 -7.515 "
+		"C 15.304 -7.596 15.567 -7.991 15.486 -8.397 L 15.265 -9.5 L 16.25 -9.5 C 16.664 -9.5 17 -9.836 17 -10.25 C "
+		"17 -10.664 16.664 -11 16.25 -11 L 14.965 -11 L 14.565 -13 L 15.75 -13 C 16.164 -13 16.5 -13.336 16.5 -13.75 "
+		"C 16.5 -14.164 16.164 -14.5 15.75 -14.5 L 14.265 -14.5 L 13.986 -15.898 C 13.904 -16.304 13.509 -16.567 "
+		"13.103 -16.486 C 12.697 -16.404 12.434 -16.009 12.515 -15.603 L 12.735 -14.5 L 10.265 -14.5 L 9.986 -15.898 "
+		"C 9.904 -16.304 9.509 -16.567 9.103 -16.486 C 8.697 -16.404 8.433 -16.009 8.515 -15.603 L 8.735 -14.5 L 7.75 "
+		"-14.5 C 7.336 -14.5 7 -14.164 7 -13.75 C 7 -13.336 7.336 -13 7.75 -13 L 9.036 -13 L 9.436 -11 L 8.25 -11 C "
+		"7.836 -11 7.5 -10.664 7.5 -10.25 C 7.5 -9.836 7.836 -9.5 8.25 -9.5 L 9.736 -9.5 L 10.015 -8.103 C 10.097 "
+		"-7.697 10.492 -7.433 10.898 -7.515 Z";
+	// Caps Lock and Num Lock: the key pops in, lifts (on) or drops (off), and fills or empties. The status word follows.
+	void DrawLockKey(const AppState& state, D2D1_RECT_F rect) {
 		if (TooSmall(rect)) return;
-		const Entrance in(state.alerts->capsLock.shownAt);
-		caps_.To(state.alerts->capsLock.capsOn, state.alerts->capsLock.shownAt);
-		const float fill = caps_.on, hop = caps_.hop, g = 18.0f * in.pop, gx = rect.left + 24.0f, gy = (rect.top + rect.bottom) * 0.5f;
-		const D2D1_COLOR_F ink = IslandUI::White(caps_.Ink() * in.icon);
-		{
-			// An arrow over a bar; only the arrow hops. Built once in unit space and placed with a transform.
-			if (!capsArrow_) capsArrow_ = core_.glyphs_.BuildSvgGlyph(kSvgCapsArrow, 0.96f / 21.10f, 0.0f);
-			if (capsArrow_ && g > 0.01f) {
-				const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, -0.12f) * D2D1::Matrix3x2F::Scale(g, g) * D2D1::Matrix3x2F::Translation(gx, gy + hop));
-				if (ID2D1SolidColorBrush* b = core_.AcquireBrush(core_.WithAlpha(ink, ink.a * fill))) {
-					core_.target_->FillGeometry(capsArrow_.Get(), b);
-				}
-				if (ID2D1SolidColorBrush* b = core_.AcquireBrush(ink)) {
-					core_.target_->DrawGeometry(capsArrow_.Get(), b, 1.6f / g);
-				}
-			}
-			const D2D1_RECT_F bar = D2D1::RectF(gx - 0.22f * g, gy + 0.36f * g, gx + 0.22f * g, gy + 0.50f * g);
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(ink)) {
-				core_.target_->FillRoundedRectangle(D2D1::RoundedRect(bar, 1.0f, 1.0f), b);
-			}
-		}
+		const LockKeySnapshot& lock = state.alerts->lockKey;
+		const Entrance in(lock.shownAt);
+		OnOff& way = lockKeys_[static_cast<int>(lock.key)];
+		way.To(lock.on, lock.shownAt);
+		const float fill = way.on;
+		const D2D1_COLOR_F ink = IslandUI::White(way.Ink() * in.icon);
+		const D2D1_POINT_2F at = D2D1::Point2F(rect.left + 24.0f, (rect.top + rect.bottom) * 0.5f + way.hop);
+		const bool caps = lock.key == LockKey::Caps;
+		if (caps) DrawCapsKey(at, way.hop, in.pop, fill, ink);
+		else DrawNumKey(at, in.pop, fill, ink);
 
 		// "On" and "Off" cross-fade on the same spring, so a press halfway turns the fade around.
-		DrawOnOff(L"Caps Lock", rect, fill, SystemColor::kGreen, in.icon, in.words);
+		DrawOnOff(caps ? L"Caps Lock" : L"Num Lock", rect, fill, SystemColor::kGreen, in.icon, in.words);
+	}
+
+	// An arrow over a bar. Built once in unit space and placed with a transform.
+	void DrawCapsKey(D2D1_POINT_2F at, float hop, float pop, float fill, const D2D1_COLOR_F& ink) {
+		const float g = 18.0f * pop;
+		if (!capsArrow_) capsArrow_ = core_.glyphs_.BuildSvgGlyph(kSvgCapsArrow, 0.96f / 21.10f, 0.0f);
+		if (capsArrow_ && g > 0.01f) {
+			const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, -0.12f) * D2D1::Matrix3x2F::Scale(g, g) * D2D1::Matrix3x2F::Translation(at.x, at.y));
+			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(core_.WithAlpha(ink, ink.a * fill))) {
+				core_.target_->FillGeometry(capsArrow_.Get(), b);
+			}
+			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(ink)) {
+				core_.target_->DrawGeometry(capsArrow_.Get(), b, 1.6f / g);
+			}
+		}
+		// The bar stays put as the arrow hops.
+		const float bottom = at.y - hop;
+		const D2D1_RECT_F bar = D2D1::RectF(at.x - 0.22f * g, bottom + 0.36f * g, at.x + 0.22f * g, bottom + 0.50f * g);
+		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(ink)) {
+			core_.target_->FillRoundedRectangle(D2D1::RoundedRect(bar, 1.0f, 1.0f), b);
+		}
+	}
+
+	// A key with # on it: cut out of the key when it is full, drawn inside its outline when it is empty.
+	void DrawNumKey(D2D1_POINT_2F at, float pop, float fill, const D2D1_COLOR_F& ink) {
+		if (!numKey_) {
+			const auto build = [&](const SvgPath& p) { return core_.glyphs_.EmitSvgGlyph(p.cmds.data(), p.cmds.size(), 12.0f, -12.0f, 1.0f, 0.0f); };
+			const SvgPath key = ParseSvgPath(kSvgNumKey), sign = ParseSvgPath(kSvgNumSign);
+			SvgPath cut = key;
+			cut.cmds.insert(cut.cmds.end(), sign.cmds.begin(), sign.cmds.end());
+			numKey_ = build(key), numSign_ = build(sign), numCutKey_ = build(cut);
+		}
+		if (!numKey_ || !numSign_ || !numCutKey_ || pop <= 0.01f) return;
+		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(pop, pop) * D2D1::Matrix3x2F::Translation(at.x, at.y));
+		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(core_.WithAlpha(ink, ink.a * fill))) {
+			core_.target_->FillGeometry(numCutKey_.Get(), b);
+		}
+		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(core_.WithAlpha(ink, ink.a * (1.0f - fill)))) {
+			core_.target_->DrawGeometry(numKey_.Get(), b, 1.6f / pop);
+			core_.target_->FillGeometry(numSign_.Get(), b);
+		}
 	}
 
 	// The name of what is on or off, and its status. `on`: 0..1 while it changes.
@@ -17759,15 +17813,16 @@ class View {
 		IslandUI::NameInPill(ui, s.detail, rect, in.rise, 0.95f * in.words);
 	}
 
-	// Do Not Disturb or airplane mode. It moves as Caps Lock does.
+	// Do Not Disturb or airplane mode. It moves as the lock keys do.
 	void DrawMode(const StatusSnapshot& s, D2D1_RECT_F rect) {
 		if (TooSmall(rect)) return;
 		const Entrance in(s.changedAt);
-		mode_.To(s.on, s.changedAt);
 		const bool moon = s.kind == StatusKind::DoNotDisturb;
-		core_.glyphs_.DrawIcon(moon ? FluentGlyphs::kDoNotDisturb : FluentGlyphs::kAirplane, D2D1::Point2F(rect.left + 25.0f, (rect.top + rect.bottom) * 0.5f + mode_.hop),
-							   20.0f * in.pop, IslandUI::White(mode_.Ink() * in.icon));
-		DrawOnOff(s.title.c_str(), rect, mode_.on, moon ? SystemColor::kPurple : SystemColor::kOrange, in.icon, in.words);
+		OnOff& way = modes_[moon ? 0 : 1];
+		way.To(s.on, s.changedAt);
+		core_.glyphs_.DrawIcon(moon ? FluentGlyphs::kDoNotDisturb : FluentGlyphs::kAirplane, D2D1::Point2F(rect.left + 25.0f, (rect.top + rect.bottom) * 0.5f + way.hop),
+							   20.0f * in.pop, IslandUI::White(way.Ink() * in.icon));
+		DrawOnOff(s.title.c_str(), rect, way.on, moon ? SystemColor::kPurple : SystemColor::kOrange, in.icon, in.words);
 	}
 
 	void DrawBatteryAlert(const AppState& state, D2D1_RECT_F rect, const Arrival& come = {}) {
@@ -17871,11 +17926,11 @@ class View {
 	static constexpr float kPillBattery = 21.0f;    // the icon on the closed island
 	static constexpr float kLargeBattery = 47.0f;   // as large as the one on the glow
 	ComPtr<ID2D1PathGeometry> bluetoothGlyph_;
-	OnOff caps_, mode_;
+	OnOff lockKeys_[2], modes_[2];   // one each: as one takes over from the other, both are drawn
 	float beats_ = 1.0f;       // of the low battery alert
 	Animated lowPower_;        // 1 with low power mode on
 	std::wstring lowDetail_;   // what it said before that
-	ComPtr<ID2D1PathGeometry> capsArrow_;
+	ComPtr<ID2D1PathGeometry> capsArrow_, numKey_, numSign_, numCutKey_;
 	CachedBitmap notificationIcon_;
 	double noteShownAt_ = -1.0, wordsAt_ = -10.0;   // the notification that is up, and when its words last changed
 	int noteCount_ = 1;
@@ -23564,17 +23619,19 @@ class PassingAlert : public ActivityProvider {
 	static bool Up(const Alert& alert, double now) { return alert.active && now < alert.expiresAt; }
 };
 
-const struct CapsLockActivity : PassingAlert {
-	CapsLockActivity() : PassingAlert(IslandKind::CapsLock, 70) {}
+const struct LockKeyActivity : PassingAlert {
+	LockKeyActivity() : PassingAlert(IslandKind::LockKey, 70) {}
 	bool Showing(const AppState& state, const Settings& settings, double now) const override {
-		return settings.capsLock && !InTheWay() && Up(state.alerts->capsLock, now);
+		const bool wanted = state.alerts->lockKey.key == LockKey::Caps ? settings.capsLock : settings.numLock;
+		return wanted && !InTheWay() && Up(state.alerts->lockKey, now);
 	}
 	D2D1_SIZE_F Size(const PillContext&, bool) const override { return {180.0f, kPillHeight}; }
-	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawCapsLock(c.state, rect); }
-	bool Pops(const AppState& state) const override { return state.alerts->capsLock.capsOn; }   // only when it turns on
-	bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->capsLock, now); }
-	void Dismiss() const override { Send(QuickDismissed{.capsLock = true}); }
-} g_capsLockActivity;
+	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawLockKey(c.state, rect); }
+	double Item(const AppState& state) const override { return static_cast<double>(state.alerts->lockKey.key); }
+	bool Pops(const AppState& state) const override { return state.alerts->lockKey.on; }   // only when it turns on
+	bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->lockKey, now); }
+	void Dismiss() const override { Send(QuickDismissed{.lockKey = true}); }
+} g_lockKeyActivity;
 
 const struct OutputActivity : PassingAlert {
 	OutputActivity() : PassingAlert(IslandKind::Output, 60) {}
@@ -23923,28 +23980,38 @@ HANDLE g_inputThread = nullptr;
 std::atomic<DWORD> g_inputThreadId = 0;
 
 // The input thread's own.
-int g_lastLockToggles = -1;
-bool g_capsKeyDown = false;       // held, so auto-repeat isn't a press
-bool g_capsPressed = false;       // a press waiting to be shown
-ULONGLONG g_capsSettleAt = 0;     // when to look after a press or release, 0 = nothing to wait for
+struct LockToggle {
+	int vk;
+	int last = -1;          // as last seen, -1 = not looked at
+	bool down = false;      // held, so auto-repeat isn't a press
+	bool pressed = false;   // a press waiting to be shown
+};
+LockToggle g_lockToggles[] = {{VK_CAPITAL}, {VK_NUMLOCK}};
+ULONGLONG g_lockSettleAt = 0;     // when to look after a press or release, 0 = nothing to wait for
 
 // Windows' own state, never a count of presses: a missed one would leave the pill wrong for good. This works on this
 // thread though it gets no keyboard focus.
-int ReadLockToggles() { return GetKeyState(VK_CAPITAL) & 1; }
-void PublishLockToggles(bool force) {
-	const int state = ReadLockToggles();
-	const int previous = std::exchange(g_lastLockToggles, state);
-	if (previous < 0 || (!force && previous == state)) return;
-	g_capsPressed = false;   // this shows it: not again once it settles
-	if (HWND hwnd = g_hwnd) PostMessageW(hwnd, WM_APP_CAPSLOCK, VK_CAPITAL, state);
+int ReadLockToggle(int vk) { return GetKeyState(vk) & 1; }
+// `settled`: a press is shown even if the state is as before.
+void PublishLockToggles(bool settled) {
+	for (LockToggle& key : g_lockToggles) {
+		const int state = ReadLockToggle(key.vk);
+		const int previous = std::exchange(key.last, state);
+		if (previous < 0 || (!(settled && key.pressed) && previous == state)) continue;
+		key.pressed = false;   // this shows it: not again once it settles
+		if (HWND hwnd = g_hwnd) PostMessageW(hwnd, WM_APP_LOCKKEY, key.vk, state);
+	}
 }
 // Raw Input can tell of a press before Windows flips the state, so look a moment later. The release looks again, for
 // fast presses.
-void LookOnceCapsSettles() { g_capsSettleAt = GetTickCount64() + 30; }
-// Not during a game: those have their own uses for the key.
-bool CapsLockWanted() { return CurrentSettings()->capsLock && !BehindFullScreen(); }
+void LookOnceLockSettles() { g_lockSettleAt = GetTickCount64() + 30; }
+// Not during a game: those have their own uses for these keys.
+bool LockKeysWanted() {
+	const auto settings = CurrentSettings();
+	return (settings->capsLock || settings->numLock) && !BehindFullScreen();
+}
 
-// Caps Lock, and Previous and Next so the new song slides the right way. They come through Raw Input, not a hook: it
+// Caps Lock and Num Lock, and Previous and Next so the new song slides the right way. They come through Raw Input, not a hook: it
 // doesn't hold up typing, and a press can arrive late but is never lost.
 void RawKey(USHORT key, bool released) {
 	// Somebody types in the app in front, with the pointer still on the island: a space is theirs then. Which key it was isn't told.
@@ -23952,10 +24019,10 @@ void RawKey(USHORT key, bool released) {
 	const bool media = key >= VK_VOLUME_MUTE && key <= VK_MEDIA_PLAY_PAUSE;
 	if (!released && !media && g_store.keys.armed && !std::ranges::contains(kIslands, key)) PostMessageW(g_hwnd, WM_APP_OTHER_KEY, 0, 0);
 
-	if (key == VK_CAPITAL) {
-		const bool wasDown = std::exchange(g_capsKeyDown, !released);
-		if (!released && !wasDown) g_capsPressed = true;   // held keys repeat: one press
-		if (released || !wasDown) LookOnceCapsSettles();
+	if (const auto lock = std::ranges::find(g_lockToggles, key, &LockToggle::vk); lock != std::end(g_lockToggles)) {
+		const bool wasDown = std::exchange(lock->down, !released);
+		if (!released && !wasDown) lock->pressed = true;   // held keys repeat: one press
+		if (released || !wasDown) LookOnceLockSettles();
 	} else if (!released && (key == VK_MEDIA_NEXT_TRACK || key == VK_MEDIA_PREV_TRACK)) {
 		PostEvent(Media::KeySkipped{key == VK_MEDIA_NEXT_TRACK});
 	}
@@ -24008,7 +24075,7 @@ DWORD WINAPI InputThreadProc(void*) {
 	while (!g_hwnd && WaitForSingleObject(g_stopEvent, 10) == WAIT_TIMEOUT) {
 	}
 
-	g_lastLockToggles = ReadLockToggles();
+	for (LockToggle& key : g_lockToggles) key.last = ReadLockToggle(key.vk);
 	WNDCLASSEXW rawClass = {sizeof(rawClass)};
 	rawClass.lpfnWndProc = RawKeysWndProc;
 	rawClass.hInstance = GetModuleHandleW(nullptr);
@@ -24019,9 +24086,9 @@ DWORD WINAPI InputThreadProc(void*) {
 	bool rawRegistered = false;
 	bool quit = false;
 	while (!quit && WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
-		const bool capsWanted = CapsLockWanted();
+		const bool locksWanted = LockKeysWanted();
 		const bool skipsWanted = Media::HasPlayer(*CurrentState(), *CurrentSettings());   // no player, nothing to slide
-		const bool keysWanted = capsWanted || skipsWanted || g_store.keys.armed;   // armed: any other key ends it
+		const bool keysWanted = locksWanted || skipsWanted || g_store.keys.armed;   // armed: any other key ends it
 		if (rawWnd && keysWanted != rawRegistered) {
 			RAWINPUTDEVICE dev = {0x01, 0x06, keysWanted ? DWORD(RIDEV_INPUTSINK) : DWORD(RIDEV_REMOVE),
 								  keysWanted ? rawWnd : nullptr};   // generic desktop / keyboard
@@ -24061,16 +24128,15 @@ DWORD WINAPI InputThreadProc(void*) {
 		// A press is shown once Windows has had a moment to flip the state. Without a press or release to look after,
 		// this sleeps.
 		DWORD waitMs = INFINITE;
-		if (capsWanted) {
+		if (locksWanted) {
 			const ULONGLONG nowMs = GetTickCount64();
-			const bool settled = g_capsSettleAt != 0 && nowMs >= g_capsSettleAt;
-			if (settled) g_capsSettleAt = 0;
-			PublishLockToggles(settled && g_capsPressed);
-			if (g_capsSettleAt != 0) waitMs = static_cast<DWORD>(g_capsSettleAt - nowMs);
+			const bool settled = g_lockSettleAt != 0 && nowMs >= g_lockSettleAt;
+			if (settled) g_lockSettleAt = 0;
+			PublishLockToggles(settled);
+			if (g_lockSettleAt != 0) waitMs = static_cast<DWORD>(g_lockSettleAt - nowMs);
 		} else {
-			g_lastLockToggles = -1;
-			g_capsPressed = false;
-			g_capsSettleAt = 0;
+			for (LockToggle& key : g_lockToggles) key.last = -1, key.pressed = false;
+			g_lockSettleAt = 0;
 		}
 		MsgWaitForMultipleObjects(1, &g_stopEvent, FALSE, waitMs, QS_ALLINPUT);
 	}
@@ -25313,8 +25379,10 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			if (!IslandKeys::active) g_store.keys.ready = false, RequestFrame();
 			return 0;
 		case WM_APP_STATE_EVENTS: ApplyEvents(); return 0;
-		case WM_APP_CAPSLOCK:
-			if (settings.capsLock) PostEvent(Alerts::CapsLockPressed{(lParam & 1) != 0});
+		case WM_APP_LOCKKEY:
+			if (wParam == VK_NUMLOCK ? settings.numLock : settings.capsLock) {
+				PostEvent(Alerts::LockKeyPressed{(lParam & 1) != 0, wParam == VK_NUMLOCK ? Alerts::LockKey::Num : Alerts::LockKey::Caps});
+			}
 			return 0;
 
 		case WM_POWERBROADCAST: PowerChanged(wParam, lParam); return TRUE;
@@ -26184,7 +26252,7 @@ bool StartThreads() {
 	g_audioThread = CreateThread(nullptr, 0, AudioThreadProc, nullptr, 0, nullptr);
 	if (!g_audioThread) Wh_Log(L"No thread to capture the sound (%lu); the waveform stays still.", GetLastError());
 	g_inputThread = CreateThread(nullptr, 0, InputThreadProc, nullptr, 0, nullptr);
-	if (!g_inputThread) Wh_Log(L"No input thread (%lu); there is no Caps Lock alert.", GetLastError());
+	if (!g_inputThread) Wh_Log(L"No input thread (%lu); there are no Caps Lock or Num Lock alerts.", GetLastError());
 	FollowOutput(false);
 	Media::Start();
 	Weather::Start();

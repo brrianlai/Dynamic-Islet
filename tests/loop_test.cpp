@@ -188,12 +188,12 @@ void WithoutASwapChainItWaits() {
 }
 void AnAlertComesAndGoes() {
     PostEvent(Alerts::AlertTimesSet{{.quick = 6.0}});   // so that a busy PC gets to look at it
-    PostEvent(Alerts::CapsLockPressed{true});
+    PostEvent(Alerts::LockKeyPressed{true});
     CHECK(Frames(0.5) > 10);
-    CHECK(CurrentState()->alerts->capsLock.active);
-    CHECK(Settles() && Frames(1.0) <= 1 && CurrentState()->alerts->capsLock.active);   // it just sits there
+    CHECK(CurrentState()->alerts->lockKey.active);
+    CHECK(Settles() && Frames(1.0) <= 1 && CurrentState()->alerts->lockKey.active);   // it just sits there
     Sleep(4500);                                                                       // until its time is up
-    CHECK(Settles() && !CurrentState()->alerts->capsLock.active);
+    CHECK(Settles() && !CurrentState()->alerts->lockKey.active);
 }
 // Airplane mode from the registry, with a key of our own in place of Windows', and Do Not Disturb as Windows tells of it.
 void ModesAreNoticed() {
@@ -338,12 +338,12 @@ void CapsLockStaysOutOfGames() {
     Change([](Settings& s) { s.capsLock = true; });
     static bool s_wanted, s_inGame;
     OnWindow([] {   // in one go: the loop looks for full-screen apps itself
-        s_wanted = CapsLockWanted();
+        s_wanted = LockKeysWanted();
         g_store.view.isFullscreen = true;
-        s_inGame = CapsLockWanted();
+        s_inGame = LockKeysWanted();
         g_store.view.isFullscreen = false;
     });
-    CHECK(s_wanted && !s_inGame && CapsLockWanted());
+    CHECK(s_wanted && !s_inGame && LockKeysWanted());
 }
 
 // The pointer was on the menu, not on the island: it waits a few seconds for it, then closes.
@@ -400,14 +400,14 @@ void PausedAlertsStayAway() {
     };
     Change([](Settings& s) { s.capsLock = true; });
     PostEvent(Alerts::AlertTimesSet{{.quick = 6.0}});
-    PostEvent(Alerts::CapsLockPressed{true});
-    CHECK(Within(2.0, [&] { return shows(IslandKind::CapsLock); }));
+    PostEvent(Alerts::LockKeyPressed{true});
+    CHECK(Within(2.0, [&] { return shows(IslandKind::LockKey); }));
     PostEvent(Alerts::AlertsPaused{NowSeconds() + 5.0});
     const double from = NowSeconds();
     CHECK(Within(1.0, [&] { return shows(IslandKind::Idle); }) && Settles());
     static double s_nudged;
     OnWindow([] { s_nudged = g_store.view.lastNudgeTime; });
-    PostEvent(Alerts::CapsLockPressed{false});
+    PostEvent(Alerts::LockKeyPressed{false});
     Sleep(500);
     CHECK(shows(IslandKind::Idle));
     OnWindow([] { s_nudged = g_store.view.lastNudgeTime - s_nudged; });
@@ -416,8 +416,8 @@ void PausedAlertsStayAway() {
     CHECK(Within(2.0, [&] { return shows(IslandKind::ToolAlert); }));
     OnWindow([] { Tools::Do(Tools::AlertAnswered{}); });
     while (NowSeconds() < from + 5.2) Sleep(50);
-    PostEvent(Alerts::CapsLockPressed{true});
-    CHECK(Within(2.0, [&] { return shows(IslandKind::CapsLock); }));
+    PostEvent(Alerts::LockKeyPressed{true});
+    CHECK(Within(2.0, [&] { return shows(IslandKind::LockKey); }));
     PostEvent(Alerts::AlertsDismissed{});
 }
 
@@ -508,15 +508,15 @@ void PointingAtCapsLockOpensTheIsland() {
     const auto look = [] {
         OnWindow([] {
             s_open = g_pillClientRect.bottom - g_pillClientRect.top > 150.0f;
-            s_up = StateStore::app.alerts->capsLock.active;
+            s_up = StateStore::app.alerts->lockKey.active;
             s_kind = static_cast<int>(g_onIsland.kinds.front());
         });
         return s_open;
     };
     Change([](Settings& s) { s.capsLock = true; });
     PostEvent(Alerts::AlertTimesSet{{.quick = 6.0}});
-    PostEvent(Alerts::CapsLockPressed{true});
-    CHECK(Within(2.0, [&] { return look(), s_kind == static_cast<int>(IslandKind::CapsLock); }));
+    PostEvent(Alerts::LockKeyPressed{true});
+    CHECK(Within(2.0, [&] { return look(), s_kind == static_cast<int>(IslandKind::LockKey); }));
     Sleep(500);
     OnWindow([] {
         POINT at{static_cast<LONG>(g_pillClientRect.left + g_pillClientRect.right) / 2, static_cast<LONG>(g_pillClientRect.top + g_pillClientRect.bottom) / 2};
@@ -525,11 +525,11 @@ void PointingAtCapsLockOpensTheIsland() {
     });
     CHECK(Within(2.0, look));
     CHECK(Within(1.0, [&] { return look(), !s_up; }));
-    PostEvent(Alerts::CapsLockPressed{false});   // while it is open it passes
+    PostEvent(Alerts::LockKeyPressed{false});   // while it is open it passes
     Sleep(300);
     OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; });
     CHECK(Within(3.0, [&] { return !look(); }));
-    CHECK(s_kind != static_cast<int>(IslandKind::CapsLock) && !s_up);
+    CHECK(s_kind != static_cast<int>(IslandKind::LockKey) && !s_up);
     OnWindow([] { g_pretendPointer.reset(); });
 }
 
@@ -702,7 +702,7 @@ void WhatBelongsAboveStaysThere() {
     RequestFrame();
     Sleep(500);
     CHECK(InFrontOfTheIsland(s_tip));
-    PostEvent(Alerts::CapsLockPressed{true});
+    PostEvent(Alerts::LockKeyPressed{true});
     Sleep(1000);
     CHECK(InFrontOfTheIsland(s_tip));
     DestroyWindow(s_tip);
@@ -731,7 +731,7 @@ void AnAlertComesUpOverAFullScreenApp() {
     // Not for this one, not even for a moment: Windows would tell of its window being shown.
     g_shown = 0;
     const HWINEVENTHOOK watch = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, nullptr, CountShown, GetCurrentProcessId(), 0, WINEVENT_OUTOFCONTEXT);
-    PostEvent(Alerts::CapsLockPressed{true});
+    PostEvent(Alerts::LockKeyPressed{true});
     const auto tell = [] { for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m); };
     CHECK(!Within(0.4, [&] { return tell(), IsWindowVisible(g_hwnd); }));
     CHECK(g_shown == 0);
@@ -1437,7 +1437,7 @@ void AlertsComeUpWithNobodyThere() {
     Change([](Settings& s) { s.capsLock = s.batteryAlerts = s.outputPill = s.bluetoothAlerts = s.notificationBanners = true; });
     PostEvent(Alerts::AlertTimesSet{{.quick = 1.5}});
     const auto alerts = [](int i) {
-        if (i == 0) PostEvent(Alerts::CapsLockPressed{true});
+        if (i == 0) PostEvent(Alerts::LockKeyPressed{true});
         if (i == 1) PostEvent(Alerts::StatusRaised{Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
         if (i == 2) PostEvent(Alerts::StatusRaised{Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", -1});
         if (i == 3) PostEvent(Alerts::OutputChanged{L"Speakers"});
@@ -1627,7 +1627,7 @@ void IdleAndAFullScreenApp() {
         CHECK(game.window);
         g_pretendFront = game.window;
         LookAgain(kFrontWindow);
-        PostEvent(Alerts::CapsLockPressed{true});
+        PostEvent(Alerts::LockKeyPressed{true});
         CHECK(StaysAway(0.8));                         // that one doesn't show over it
         LastUsed(0);
         CHECK(StaysAway(0.8) && shown() == 0);         // back, but the app is still there: not for a moment

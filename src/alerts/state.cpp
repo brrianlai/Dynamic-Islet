@@ -45,12 +45,14 @@ struct StatusSnapshot {
 
 inline std::wstring BatteryTitle(int percent) { return std::format(L"{}% Battery", percent); }
 
-struct CapsLockSnapshot {
+enum class LockKey : uint8_t { Caps, Num };
+struct LockKeySnapshot {
     bool active = false;
-    bool capsOn = false;
+    bool on = false;
     double shownAt = 0.0;     // drives the pop-in, once
     double changedAt = 0.0;
     double expiresAt = 0.0;
+    LockKey key = LockKey::Caps;
 };
 
 // The low battery alert's beat, `age` seconds after it came up. Only as many beats as fit before the alert goes.
@@ -81,7 +83,7 @@ struct Times {
 struct State {
     Times times;
     NotificationSnapshot notification;
-    CapsLockSnapshot capsLock;
+    LockKeySnapshot lockKey;
     OutputSnapshot output;
     StatusSnapshot status;
     std::deque<NotificationSnapshot> toasts;
@@ -97,7 +99,7 @@ struct State {
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
 struct NotificationIconFound { std::wstring app; PixelsRef icon; };
 struct NotificationDismissed {};   // by the person, as when flicked away or clicked
-struct QuickDismissed { bool capsLock = false, output = false, status = false; };   // which of these was dismissed
+struct QuickDismissed { bool lockKey = false, output = false, status = false; };   // which of these was dismissed
 struct QuickPassed {};              // the island is open: what only confirms something isn't shown any more
 struct AlertsHeld { bool held = false; };   // the island has opened, or closed again
 struct AlertPointed { bool on = false, yields = false; };     // the pointer has come onto the alert, or left it
@@ -106,7 +108,7 @@ struct AlertsDismissed {};          // the one that is up, and the notifications
 
 struct AlertsPaused { double until = 0.0; };   // in NowSeconds. 0: not paused
 
-struct CapsLockPressed { bool on = false; };
+struct LockKeyPressed { bool on = false; LockKey key = LockKey::Caps; };
 struct OutputChanged { std::wstring name; };
 struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; bool on = false; };
 struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
@@ -115,6 +117,6 @@ struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
 struct RemoveFromWindows { std::vector<uint32_t> ids; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }

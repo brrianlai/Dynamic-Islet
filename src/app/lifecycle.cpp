@@ -10,7 +10,7 @@ bool StartThreads() {
     g_audioThread = CreateThread(nullptr, 0, AudioThreadProc, nullptr, 0, nullptr);
     if (!g_audioThread) Wh_Log(L"No thread to capture the sound (%lu); the waveform stays still.", GetLastError());
     g_inputThread = CreateThread(nullptr, 0, InputThreadProc, nullptr, 0, nullptr);
-    if (!g_inputThread) Wh_Log(L"No input thread (%lu); there is no Caps Lock alert.", GetLastError());
+    if (!g_inputThread) Wh_Log(L"No input thread (%lu); there are no Caps Lock or Num Lock alerts.", GetLastError());
     FollowOutput(false);
     Media::Start();
     Weather::Start();

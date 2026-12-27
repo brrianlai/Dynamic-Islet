@@ -116,8 +116,10 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (!IslandKeys::active) g_store.keys.ready = false, RequestFrame();
             return 0;
         case WM_APP_STATE_EVENTS: ApplyEvents(); return 0;
-        case WM_APP_CAPSLOCK:
-            if (settings.capsLock) PostEvent(Alerts::CapsLockPressed{(lParam & 1) != 0});
+        case WM_APP_LOCKKEY:
+            if (wParam == VK_NUMLOCK ? settings.numLock : settings.capsLock) {
+                PostEvent(Alerts::LockKeyPressed{(lParam & 1) != 0, wParam == VK_NUMLOCK ? Alerts::LockKey::Num : Alerts::LockKey::Caps});
+            }
             return 0;
 
         case WM_POWERBROADCAST: PowerChanged(wParam, lParam); return TRUE;

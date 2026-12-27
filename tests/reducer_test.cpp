@@ -338,14 +338,14 @@ void TheQueueIsBounded() {
 }
 void CapsLockPopsOnceAndFollowsPresses() {
     AppState app;
-    CHECK(Send(app, Alerts::CapsLockPressed{true}, 0).wake == Wake::Pop);
-    const Outcome second = Send(app, Alerts::CapsLockPressed{false}, 1);
+    CHECK(Send(app, Alerts::LockKeyPressed{true}, 0).wake == Wake::Pop);
+    const Outcome second = Send(app, Alerts::LockKeyPressed{false}, 1);
     CHECK(second.changed);                 // the pill must redraw on every press
     CHECK(second.wake == Wake::None);
-    CHECK(!app.alerts->capsLock.capsOn && app.alerts->capsLock.shownAt == 0);
+    CHECK(!app.alerts->lockKey.on && app.alerts->lockKey.shownAt == 0);
     CHECK(!Reducer::Expire(app, 4));      // the press at 1 extended it
     CHECK(Reducer::Expire(app, 4.5));
-    CHECK(Send(app, Alerts::CapsLockPressed{false}, 5).wake == Wake::Quiet);
+    CHECK(Send(app, Alerts::LockKeyPressed{false}, 5).wake == Wake::Quiet);
 }
 void LyricsForAnotherSongAreDropped() {
     AppState app;
@@ -359,15 +359,25 @@ void OneAlertAtATime() {
     Alerts::NotificationsArrived mail;
     mail.items.push_back({.active = true, .app = L"Mail", .title = L"Hello"});
     Send(app, std::move(mail), 0);
-    Send(app, Alerts::CapsLockPressed{true}, 3);
-    CHECK(app.alerts->notification.expiresAt >= app.alerts->capsLock.expiresAt + kReturnSeconds);   // it comes back for a moment
+    Send(app, Alerts::LockKeyPressed{true}, 3);
+    CHECK(app.alerts->notification.expiresAt >= app.alerts->lockKey.expiresAt + kReturnSeconds);   // it comes back for a moment
     Send(app, Alerts::OutputChanged{L"Headset"}, 5);
-    CHECK(app.alerts->output.active && !app.alerts->capsLock.active);   // the latest of these two
+    CHECK(app.alerts->output.active && !app.alerts->lockKey.active);   // the latest of these two
     CHECK(app.alerts->notification.expiresAt >= app.alerts->output.expiresAt + kReturnSeconds);
-    Send(app, Alerts::CapsLockPressed{false}, 6);
-    CHECK(!app.alerts->output.active && app.alerts->capsLock.active);
+    Send(app, Alerts::LockKeyPressed{false}, 6);
+    CHECK(!app.alerts->output.active && app.alerts->lockKey.active);
 }
 // Do Not Disturb and airplane mode turn around in place, as Caps Lock does.
+// The two lock keys share a place: the latest one pressed takes it, as a new alert, but without another push.
+void TheOtherLockKeyTakesOver() {
+    using namespace Alerts;
+    AppState app;
+    Send(app, LockKeyPressed{true}, 0);
+    CHECK(Send(app, LockKeyPressed{true, LockKey::Num}, 1).wake == Wake::None);   // no push: the island is up
+    CHECK(app.alerts->lockKey.key == LockKey::Num && app.alerts->lockKey.shownAt == 1);
+    CHECK(Send(app, LockKeyPressed{false, LockKey::Num}, 2).wake == Wake::None);
+    CHECK(!app.alerts->lockKey.on && app.alerts->lockKey.shownAt == 1);
+}
 void ModesTurnAroundInPlace() {
     using namespace Alerts;
     AppState app;
@@ -412,8 +422,8 @@ void EveryAlertStaysAsLongAsTheSettingsSay() {
     for (const Times times : {Times{2.0, 12.0}, Times{8.0, 3.0}}) {
         AppState app;
         Send(app, AlertTimesSet{times}, 0);
-        Send(app, CapsLockPressed{true}, 100);
-        CHECK(app.alerts->capsLock.expiresAt == 100 + times.quick);
+        Send(app, LockKeyPressed{true}, 100);
+        CHECK(app.alerts->lockKey.expiresAt == 100 + times.quick);
         Send(app, OutputChanged{L"Headset"}, 200);
         CHECK(app.alerts->output.expiresAt == 200 + times.quick);
         for (const StatusKind kind : {StatusKind::Charging, StatusKind::Charged, StatusKind::Bluetooth, StatusKind::Usb, StatusKind::DoNotDisturb, StatusKind::Airplane}) {
@@ -435,13 +445,13 @@ void PausedAlertsStayAway() {
     AppState s;
     const auto quiet = [&s] {
         const Alerts::State& a = *s.alerts;
-        return !a.notification.active && a.toasts.empty() && !a.capsLock.active && !a.output.active && !a.status.active && !a.lowBattery;
+        return !a.notification.active && a.toasts.empty() && !a.lockKey.active && !a.output.active && !a.status.active && !a.lowBattery;
     };
     const auto everything = [&s](double now) {
         bool woke = false;
         const auto raise = [&](StateEvent e) { woke |= Send(s, std::move(e), now).wake != Wake::None; };
         raise(Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .title = L"Hi"}}});
-        raise(Alerts::CapsLockPressed{true});
+        raise(Alerts::LockKeyPressed{true});
         raise(Alerts::OutputChanged{L"Headset"});
         raise(Alerts::StatusRaised{StatusKind::BatteryLow, L"9% Battery", L"", 9});
         return woke;
@@ -473,7 +483,7 @@ void DismissingTakesEveryAlertDown() {
     Send(app, Alerts::OutputChanged{L"Headset"}, 1);
     Send(app, Alerts::StatusRaised{Alerts::StatusKind::Charging, L"Charging", L"64%", 64}, 1);
     Send(app, Alerts::AlertsDismissed{}, 2);
-    CHECK(!app.alerts->notification.active && !app.alerts->capsLock.active && !app.alerts->output.active && !app.alerts->status.active);
+    CHECK(!app.alerts->notification.active && !app.alerts->lockKey.active && !app.alerts->output.active && !app.alerts->status.active);
 }
 // What the person dismisses leaves Windows too, with all that was folded into it. What they haven't seen stays there.
 void DismissedNotificationsLeaveWindows() {
@@ -493,7 +503,7 @@ void DismissedNotificationsLeaveWindows() {
     Send(app, mail(3), 3);
     CHECK((removed(Send(app, AlertsDismissed{}, 4)) == std::vector<uint32_t>{3}));
     Send(app, mail(4), 5);
-    Send(app, CapsLockPressed{true}, 6);   // covers it
+    Send(app, LockKeyPressed{true}, 6);   // covers it
     CHECK(Send(app, AlertsDismissed{}, 7).effects.empty());
     Send(app, mail(5), 8);
     CHECK(Send(app, AlertsPaused{100}, 9).effects.empty());
@@ -589,14 +599,14 @@ void WhatWasUnderAFlickedAlertGetsItsTime() {
     CHECK(Send(app, NotificationDismissed{}, 12).wake == Wake::None);
     // One that was nearly over is still there for long enough to be seen.
     Send(app, NotificationsArrived{{Toast(L"Mail", L"2")}}, 20);
-    Send(app, CapsLockPressed{true}, 25);
-    Send(app, QuickDismissed{.capsLock = true}, 26);
+    Send(app, LockKeyPressed{true}, 25);
+    Send(app, QuickDismissed{.lockKey = true}, 26);
     CHECK(std::fabs(app.alerts->notification.expiresAt - 28.0) < 0.01);
     Send(app, NotificationsArrived{{Toast(L"Chat", L"3")}}, 26.5);
     CHECK(Send(app, NotificationDismissed{}, 27).wake == Wake::Pop && app.alerts->notification.active);
     Send(app, NotificationDismissed{}, 28);
-    Send(app, CapsLockPressed{true}, 30);
-    CHECK(Send(app, QuickDismissed{.capsLock = true}, 31).wake == Wake::None);
+    Send(app, LockKeyPressed{true}, 30);
+    CHECK(Send(app, QuickDismissed{.lockKey = true}, 31).wake == Wake::None);
 }
 
 int main() {
@@ -626,6 +636,7 @@ int main() {
     ThePlayersOwnNotificationsAreLeftOut();
     TheQueueIsBounded();
     CapsLockPopsOnceAndFollowsPresses();
+    TheOtherLockKeyTakesOver();
     ModesTurnAroundInPlace();
     BlockedDoNotDisturbIsNeverTold();
     LyricsForAnotherSongAreDropped();

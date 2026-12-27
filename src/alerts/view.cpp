@@ -144,7 +144,7 @@ class View {
         void To(bool turned, double shownAt) {
             if (std::exchange(shownAt_, shownAt) != shownAt) way_ = turned ? 0.0f : 1.0f;
             on = std::clamp(way_.To(turned ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
-            hop = std::clamp(-0.45f * way_.velocity, -4.0f, 4.0f);
+            hop = ReduceMotion() ? 0.0f : std::clamp(-0.45f * way_.velocity, -4.0f, 4.0f);
         }
 
        private:
@@ -164,33 +164,78 @@ class View {
 
     // Fluent keyboard_shift_uppercase's arrow, in the icon's 24-unit grid, y up.
     static constexpr const char* kSvgCapsArrow = "M 13.321 -2.603 C 12.623 -1.799 11.375 -1.799 10.677 -2.603 L 2.432 -12.107 C 1.449 -13.24 2.253 -15.004 3.753 -15.004 L 6.999 -15.004 L 6.999 -17.251 C 6.999 -18.217 7.783 -19.001 8.749 -19.001 L 15.249 -19.001 C 16.216 -19.001 16.999 -18.217 16.999 -17.251 L 16.999 -15.004 L 20.244 -15.004 C 21.744 -15.004 22.549 -13.24 21.566 -12.107 L 13.321 -2.603 Z";
-    // Caps Lock: the key pops in, lifts (on) or drops (off), and fills or empties. The status word follows.
-    void DrawCapsLock(const AppState& state, D2D1_RECT_F rect) {
+    // The Num Lock key, in a 24-unit grid, y up: the key itself, and the # that is cut out of it.
+    static constexpr const char* kSvgNumKey =
+        "M 6.25 -3 C 4.455 -3 3 -4.455 3 -6.25 L 3 -17.75 C 3 -19.545 4.455 -21 6.25 -21 L 17.75 -21 C 19.545 -21 21 "
+        "-19.545 21 -17.75 L 21 -6.25 C 21 -4.455 19.545 -3 17.75 -3 L 6.25 -3 Z";
+    static constexpr const char* kSvgNumSign =
+        "M 13.436 -11 L 13.036 -13 L 10.565 -13 L 10.965 -11 L 13.436 -11 Z M 10.898 -7.515 C 11.304 -7.596 11.567 "
+        "-7.991 11.486 -8.397 L 11.265 -9.5 L 13.736 -9.5 L 14.015 -8.103 C 14.097 -7.697 14.492 -7.433 14.898 -7.515 "
+        "C 15.304 -7.596 15.567 -7.991 15.486 -8.397 L 15.265 -9.5 L 16.25 -9.5 C 16.664 -9.5 17 -9.836 17 -10.25 C "
+        "17 -10.664 16.664 -11 16.25 -11 L 14.965 -11 L 14.565 -13 L 15.75 -13 C 16.164 -13 16.5 -13.336 16.5 -13.75 "
+        "C 16.5 -14.164 16.164 -14.5 15.75 -14.5 L 14.265 -14.5 L 13.986 -15.898 C 13.904 -16.304 13.509 -16.567 "
+        "13.103 -16.486 C 12.697 -16.404 12.434 -16.009 12.515 -15.603 L 12.735 -14.5 L 10.265 -14.5 L 9.986 -15.898 "
+        "C 9.904 -16.304 9.509 -16.567 9.103 -16.486 C 8.697 -16.404 8.433 -16.009 8.515 -15.603 L 8.735 -14.5 L 7.75 "
+        "-14.5 C 7.336 -14.5 7 -14.164 7 -13.75 C 7 -13.336 7.336 -13 7.75 -13 L 9.036 -13 L 9.436 -11 L 8.25 -11 C "
+        "7.836 -11 7.5 -10.664 7.5 -10.25 C 7.5 -9.836 7.836 -9.5 8.25 -9.5 L 9.736 -9.5 L 10.015 -8.103 C 10.097 "
+        "-7.697 10.492 -7.433 10.898 -7.515 Z";
+    // Caps Lock and Num Lock: the key pops in, lifts (on) or drops (off), and fills or empties. The status word follows.
+    void DrawLockKey(const AppState& state, D2D1_RECT_F rect) {
         if (TooSmall(rect)) return;
-        const Entrance in(state.alerts->capsLock.shownAt);
-        caps_.To(state.alerts->capsLock.capsOn, state.alerts->capsLock.shownAt);
-        const float fill = caps_.on, hop = caps_.hop, g = 18.0f * in.pop, gx = rect.left + 24.0f, gy = (rect.top + rect.bottom) * 0.5f;
-        const D2D1_COLOR_F ink = IslandUI::White(caps_.Ink() * in.icon);
-        {
-            // An arrow over a bar; only the arrow hops. Built once in unit space and placed with a transform.
-            if (!capsArrow_) capsArrow_ = core_.glyphs_.BuildSvgGlyph(kSvgCapsArrow, 0.96f / 21.10f, 0.0f);
-            if (capsArrow_ && g > 0.01f) {
-                const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, -0.12f) * D2D1::Matrix3x2F::Scale(g, g) * D2D1::Matrix3x2F::Translation(gx, gy + hop));
-                if (ID2D1SolidColorBrush* b = core_.AcquireBrush(core_.WithAlpha(ink, ink.a * fill))) {
-                    core_.target_->FillGeometry(capsArrow_.Get(), b);
-                }
-                if (ID2D1SolidColorBrush* b = core_.AcquireBrush(ink)) {
-                    core_.target_->DrawGeometry(capsArrow_.Get(), b, 1.6f / g);
-                }
-            }
-            const D2D1_RECT_F bar = D2D1::RectF(gx - 0.22f * g, gy + 0.36f * g, gx + 0.22f * g, gy + 0.50f * g);
-            if (ID2D1SolidColorBrush* b = core_.AcquireBrush(ink)) {
-                core_.target_->FillRoundedRectangle(D2D1::RoundedRect(bar, 1.0f, 1.0f), b);
-            }
-        }
+        const LockKeySnapshot& lock = state.alerts->lockKey;
+        const Entrance in(lock.shownAt);
+        OnOff& way = lockKeys_[static_cast<int>(lock.key)];
+        way.To(lock.on, lock.shownAt);
+        const float fill = way.on;
+        const D2D1_COLOR_F ink = IslandUI::White(way.Ink() * in.icon);
+        const D2D1_POINT_2F at = D2D1::Point2F(rect.left + 24.0f, (rect.top + rect.bottom) * 0.5f + way.hop);
+        const bool caps = lock.key == LockKey::Caps;
+        if (caps) DrawCapsKey(at, way.hop, in.pop, fill, ink);
+        else DrawNumKey(at, in.pop, fill, ink);
 
         // "On" and "Off" cross-fade on the same spring, so a press halfway turns the fade around.
-        DrawOnOff(L"Caps Lock", rect, fill, SystemColor::kGreen, in.icon, in.words);
+        DrawOnOff(caps ? L"Caps Lock" : L"Num Lock", rect, fill, SystemColor::kGreen, in.icon, in.words);
+    }
+
+    // An arrow over a bar. Built once in unit space and placed with a transform.
+    void DrawCapsKey(D2D1_POINT_2F at, float hop, float pop, float fill, const D2D1_COLOR_F& ink) {
+        const float g = 18.0f * pop;
+        if (!capsArrow_) capsArrow_ = core_.glyphs_.BuildSvgGlyph(kSvgCapsArrow, 0.96f / 21.10f, 0.0f);
+        if (capsArrow_ && g > 0.01f) {
+            const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, -0.12f) * D2D1::Matrix3x2F::Scale(g, g) * D2D1::Matrix3x2F::Translation(at.x, at.y));
+            if (ID2D1SolidColorBrush* b = core_.AcquireBrush(core_.WithAlpha(ink, ink.a * fill))) {
+                core_.target_->FillGeometry(capsArrow_.Get(), b);
+            }
+            if (ID2D1SolidColorBrush* b = core_.AcquireBrush(ink)) {
+                core_.target_->DrawGeometry(capsArrow_.Get(), b, 1.6f / g);
+            }
+        }
+        // The bar stays put as the arrow hops.
+        const float bottom = at.y - hop;
+        const D2D1_RECT_F bar = D2D1::RectF(at.x - 0.22f * g, bottom + 0.36f * g, at.x + 0.22f * g, bottom + 0.50f * g);
+        if (ID2D1SolidColorBrush* b = core_.AcquireBrush(ink)) {
+            core_.target_->FillRoundedRectangle(D2D1::RoundedRect(bar, 1.0f, 1.0f), b);
+        }
+    }
+
+    // A key with # on it: cut out of the key when it is full, drawn inside its outline when it is empty.
+    void DrawNumKey(D2D1_POINT_2F at, float pop, float fill, const D2D1_COLOR_F& ink) {
+        if (!numKey_) {
+            const auto build = [&](const SvgPath& p) { return core_.glyphs_.EmitSvgGlyph(p.cmds.data(), p.cmds.size(), 12.0f, -12.0f, 1.0f, 0.0f); };
+            const SvgPath key = ParseSvgPath(kSvgNumKey), sign = ParseSvgPath(kSvgNumSign);
+            SvgPath cut = key;
+            cut.cmds.insert(cut.cmds.end(), sign.cmds.begin(), sign.cmds.end());
+            numKey_ = build(key), numSign_ = build(sign), numCutKey_ = build(cut);
+        }
+        if (!numKey_ || !numSign_ || !numCutKey_ || pop <= 0.01f) return;
+        const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(pop, pop) * D2D1::Matrix3x2F::Translation(at.x, at.y));
+        if (ID2D1SolidColorBrush* b = core_.AcquireBrush(core_.WithAlpha(ink, ink.a * fill))) {
+            core_.target_->FillGeometry(numCutKey_.Get(), b);
+        }
+        if (ID2D1SolidColorBrush* b = core_.AcquireBrush(core_.WithAlpha(ink, ink.a * (1.0f - fill)))) {
+            core_.target_->DrawGeometry(numKey_.Get(), b, 1.6f / pop);
+            core_.target_->FillGeometry(numSign_.Get(), b);
+        }
     }
 
     // The name of what is on or off, and its status. `on`: 0..1 while it changes.
@@ -229,15 +274,16 @@ class View {
         IslandUI::NameInPill(ui, s.detail, rect, in.rise, 0.95f * in.words);
     }
 
-    // Do Not Disturb or airplane mode. It moves as Caps Lock does.
+    // Do Not Disturb or airplane mode. It moves as the lock keys do.
     void DrawMode(const StatusSnapshot& s, D2D1_RECT_F rect) {
         if (TooSmall(rect)) return;
         const Entrance in(s.changedAt);
-        mode_.To(s.on, s.changedAt);
         const bool moon = s.kind == StatusKind::DoNotDisturb;
-        core_.glyphs_.DrawIcon(moon ? FluentGlyphs::kDoNotDisturb : FluentGlyphs::kAirplane, D2D1::Point2F(rect.left + 25.0f, (rect.top + rect.bottom) * 0.5f + mode_.hop),
-                               20.0f * in.pop, IslandUI::White(mode_.Ink() * in.icon));
-        DrawOnOff(s.title.c_str(), rect, mode_.on, moon ? SystemColor::kPurple : SystemColor::kOrange, in.icon, in.words);
+        OnOff& way = modes_[moon ? 0 : 1];
+        way.To(s.on, s.changedAt);
+        core_.glyphs_.DrawIcon(moon ? FluentGlyphs::kDoNotDisturb : FluentGlyphs::kAirplane, D2D1::Point2F(rect.left + 25.0f, (rect.top + rect.bottom) * 0.5f + way.hop),
+                               20.0f * in.pop, IslandUI::White(way.Ink() * in.icon));
+        DrawOnOff(s.title.c_str(), rect, way.on, moon ? SystemColor::kPurple : SystemColor::kOrange, in.icon, in.words);
     }
 
     void DrawBatteryAlert(const AppState& state, D2D1_RECT_F rect, const Arrival& come = {}) {
@@ -341,11 +387,11 @@ class View {
     static constexpr float kPillBattery = 21.0f;    // the icon on the closed island
     static constexpr float kLargeBattery = 47.0f;   // as large as the one on the glow
     ComPtr<ID2D1PathGeometry> bluetoothGlyph_;
-    OnOff caps_, mode_;
+    OnOff lockKeys_[2], modes_[2];   // one each: as one takes over from the other, both are drawn
     float beats_ = 1.0f;       // of the low battery alert
     Animated lowPower_;        // 1 with low power mode on
     std::wstring lowDetail_;   // what it said before that
-    ComPtr<ID2D1PathGeometry> capsArrow_;
+    ComPtr<ID2D1PathGeometry> capsArrow_, numKey_, numSign_, numCutKey_;
     CachedBitmap notificationIcon_;
     double noteShownAt_ = -1.0, wordsAt_ = -10.0;   // the notification that is up, and when its words last changed
     int noteCount_ = 1;

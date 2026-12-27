@@ -376,11 +376,11 @@ void WhatIsDroppedTakesNoRoom() {
 // battery is left when the clock is back.
 void AnAlertComesWhileThePillCloses() {
     IdleStrip& strip = g_testRenderer->idle_;
-    for (const IslandKind alert : {IslandKind::CapsLock, IslandKind::ToolAlert, IslandKind::Notification}) {
+    for (const IslandKind alert : {IslandKind::LockKey, IslandKind::ToolAlert, IslandKind::Notification}) {
         for (const int comes : {3, 8, 10, 14}) {
             AppState state;
             state.alerts.Edit().battery = {.percent = 76};
-            state.alerts.Edit().capsLock = {true, true, g_testNow, g_testNow, 1e9};
+            state.alerts.Edit().lockKey = {true, true, g_testNow, g_testNow, 1e9};
             state.alerts.Edit().notification = {.active = true, .app = L"Mail", .title = L"Hello", .shownAt = g_testNow, .expiresAt = 1e9};
             state.tools.Edit().alerts = {{false, 1, L"Reminder", L"Call the bank"}};
             Settings settings = g_testSettings;
@@ -459,9 +459,9 @@ void TheRainOnThePillLeavesQuietly() {
     quiet("the rain comes", 200);
     CHECK(idle.rainSlot_.shown == 1.0f && idle.Measure(state, settings, g_testNow).totalWidth == wide);
     // It went while an alert was up, unseen: the next one still waits for the pill to widen.
-    state.alerts.Edit().capsLock = {true, true, 1.0, 1.0, 1e9};
+    state.alerts.Edit().lockKey = {true, true, 1.0, 1.0, 1e9};
     settings.weatherRainNote = false;
-    for (int i = 0; i < 100; ++i) step(IslandKind::CapsLock), idle.Measure(state, settings, g_testNow);
+    for (int i = 0; i < 100; ++i) step(IslandKind::LockKey), idle.Measure(state, settings, g_testNow);
     CHECK(!idle.rainSlot_.here && idle.rainSlot_.shown == 0.0f);
     for (int i = 0; i < 100; ++i) step(IslandKind::Idle);
     settings.weatherRainNote = true;
@@ -480,8 +480,8 @@ void TheRainOnThePillLeavesQuietly() {
     quiet("the weather goes", 200);
     CHECK(idle.rainSlot_.shown == 0.0f && idle.weatherSlot_.shown == 0.0f);
     settings.weatherInPill = true;
-    state.alerts.Edit().capsLock = {true, true, 1.0, 1.0, 1e9};
-    for (int i = 0; i < 240; ++i) step(IslandKind::CapsLock);
+    state.alerts.Edit().lockKey = {true, true, 1.0, 1.0, 1e9};
+    for (int i = 0; i < 240; ++i) step(IslandKind::LockKey);
     quiet("after an alert", 200);
     CHECK(idle.weatherSlot_.shown == 1.0f && idle.rainSlot_.shown == 1.0f);
 }

@@ -29,6 +29,7 @@ void TheTabsAndControls() {
     TheBatteryStaysForItsAlert();
     ThePretendBatteryRaisesTheRealAlerts();
     UsbDevicesHaveOnePill();
+    ALockKeyStaysPutWithAnimationsOff();
     ATabStaysPutWhileTheIslandOpens();
     TheLyricsHaveTheirOwnControls();
     NobodyIsLeftWithoutLyrics();

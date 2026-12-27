@@ -108,7 +108,7 @@ Monitor CPU, GPU, memory, disk, network, and battery usage.
 - **Reminders and timers**: these stay on screen until answered.
 - **Battery**: low, charging, fully charged, and low power mode.
 - **Devices**: a new audio output, or a Bluetooth or USB device connecting.
-- **Caps Lock, Do Not Disturb, and airplane mode alerts**
+- **Caps Lock, Num Lock, Do Not Disturb, and airplane mode alerts**
 
 ![Alerts arriving one after another](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/alerts.webp)
 

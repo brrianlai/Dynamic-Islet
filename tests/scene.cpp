@@ -97,7 +97,7 @@ void SomethingToShow() {
     g_state.devices.Edit().read = true;
     const double ago = NowSeconds() - 20, later = 1e9;
     Reading() = {.hasData = true, .temperature = {12.0f}, .weatherCode = 116, .city = L"Vancouver", .lastUpdated = 1e6};
-    g_state.alerts.Edit().capsLock = {true, true, ago, ago, later};
+    g_state.alerts.Edit().lockKey = {true, true, ago, ago, later};
     g_state.alerts.Edit().output = {true, L"Speakers (USB Audio)", ago, later};
     g_state.alerts.Edit().status = {true, Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", 0, ago, later};
     g_state.alerts.Edit().notification.active = true;
