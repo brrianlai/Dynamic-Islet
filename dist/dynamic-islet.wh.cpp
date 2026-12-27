@@ -21320,8 +21320,9 @@ class TimerPage : ToolPart {
 		const float lit = kit_.Mix(kMixTimerBadge, on), dim = kit_.Mix(kMixPaused, paused);
 		const std::wstring time = FormatDuration(t.Remaining(ToolClock::now()) + (on ? ToolMs(999) : ToolMs(0)));
 		const std::wstring note = !on ? L"Ready" : paused ? L"Paused" : !t.message.empty() ? t.message : L"Running";
+		state_.Step(note, !on ? 0 : paused ? 1 : 2);
 		kit_.DrawCard(ui, ToolHit::kTimer, FluentGlyphs::kTimer, card, {L"Timer", time, note, kit_.CardTimeSize(time)}, lit,
-					  SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * dim * lit), live);
+					  SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * dim * lit), live, state_);
 		kit_.CardButton(ToolHit::kTimerStart, card, lit, kit_.Mix(kMixTimerRuns, t.phase == TimerState::Phase::Running), live);
 	}
 	void DrawTimerPage(const State& tools, IslandUI::Ui& ui, bool live) {
@@ -21360,7 +21361,7 @@ class TimerPage : ToolPart {
 			const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, going);
 			// Another time replaces the old one at once; only "Paused" and the time fade into each other.
 			if (std::wstring& there = kit_.swaps_[kSwapNote].text; there.starts_with(L"Ends") && timerNote_.starts_with(L"Ends")) there = timerNote_;
-			ends_.Step(timerNote_, TimeStyle(*CurrentSettings()));
+			ends_.Step(timerNote_, TimeStyle(*CurrentSettings()) * 2 + paused);   // pausing rolls it, as another time style does
 			kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink, ends_);
 		}
 
@@ -21470,6 +21471,7 @@ class TimerPage : ToolPart {
    private:
 	Animated ring_ = 1.0f;   // as drawn
 	std::wstring timerNote_;   // kept while it fades out
+	RollingText state_;        // on the card: ready, running, or paused
 	RollingText ends_;         // the same, as "Ends at 3:30 PM"
 	Animated picked_;   // where the orange is, in lengths
 	SliderGlide dial_;
@@ -21493,8 +21495,9 @@ class StopwatchPage : ToolPart {
 		const float lit = kit_.Mix(kMixStopwatchBadge, on), runs = kit_.Mix(kMixStopwatchRuns, s.running);
 		const std::wstring time = FormatDuration(s.Elapsed(ToolClock::now()));
 		const std::wstring note = !on ? L"Ready" : !s.running ? L"Paused" : s.laps.empty() ? L"Running" : Laps(s.laps.size() + 1);
+		state_.Step(note, !on ? 0 : !s.running ? 1 : 2);
 		kit_.DrawCard(ui, ToolHit::kStopwatch, FluentGlyphs::kStopwatch, card, {L"Stopwatch", time, note, kit_.CardTimeSize(time)}, lit,
-					  SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * (1.0f - runs) * lit), live);
+					  SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * (1.0f - runs) * lit), live, state_);
 		kit_.CardButton(ToolHit::kSwStart, card, lit, runs, live);
 	}
 	static std::wstring Laps(size_t count) { return std::format(L"{} laps", count); }   // with the one being timed, so two or more
@@ -21561,6 +21564,7 @@ class StopwatchPage : ToolPart {
 
    private:
 	size_t lapsShown_ = 0;   // when there are more, the list makes room for the new one
+	RollingText state_;    // on the card: ready, running, or paused
 	Animated resetIcon_;   // the left button: Lap, or reset
 };
 

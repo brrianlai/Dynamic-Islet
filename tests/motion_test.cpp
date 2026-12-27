@@ -196,6 +196,10 @@ void TheTimerAndPickerMoveEvenly() {
     MovesEvenly({"timer_glides", {{0, [] { SetTimerMinutes(45.0f); }}}}, timer);
     MovesEvenly({"timer_glides_to_the_end", {{0, [] { SetTimerMinutes(120.0f); }}}}, timer);
     MovesEvenly({"timer_glides_from_beyond", {{0, [] { SetTimerMinutes(60.0f); }}}}, [&] { timer(), SetTimerMinutes(180.0f); });
+    // On its card, what it is doing rolls over.
+    const auto card = [=] { timer(), g_ui.page = ToolPage::kGrid, start(); };
+    MovesEvenly({"card_timer_pauses", {{0, [] { ToggleTimer(); }}}}, card);
+    MovesEvenly({"card_timer_pauses_and_resumes", {{0, [] { ToggleTimer(); }}, {8, start}}}, card);
     g_eachFrame = nullptr;
     timer();
     const auto month = [](int by) { return [by] { MovePickerMonth(by); }; };

@@ -11,8 +11,9 @@ class StopwatchPage : ToolPart {
         const float lit = kit_.Mix(kMixStopwatchBadge, on), runs = kit_.Mix(kMixStopwatchRuns, s.running);
         const std::wstring time = FormatDuration(s.Elapsed(ToolClock::now()));
         const std::wstring note = !on ? L"Ready" : !s.running ? L"Paused" : s.laps.empty() ? L"Running" : Laps(s.laps.size() + 1);
+        state_.Step(note, !on ? 0 : !s.running ? 1 : 2);
         kit_.DrawCard(ui, ToolHit::kStopwatch, FluentGlyphs::kStopwatch, card, {L"Stopwatch", time, note, kit_.CardTimeSize(time)}, lit,
-                      SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * (1.0f - runs) * lit), live);
+                      SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * (1.0f - runs) * lit), live, state_);
         kit_.CardButton(ToolHit::kSwStart, card, lit, runs, live);
     }
     static std::wstring Laps(size_t count) { return std::format(L"{} laps", count); }   // with the one being timed, so two or more
@@ -79,6 +80,7 @@ class StopwatchPage : ToolPart {
 
    private:
     size_t lapsShown_ = 0;   // when there are more, the list makes room for the new one
+    RollingText state_;    // on the card: ready, running, or paused
     Animated resetIcon_;   // the left button: Lap, or reset
 };
 
