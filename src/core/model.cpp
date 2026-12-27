@@ -28,8 +28,8 @@ namespace MediaPillLayout {
     constexpr float kTextRight = 52.0f;     // the waveform, after them
     constexpr float kClockPadLeft = 14.0f;  // left edge -> clock text
     constexpr float kSlotGap = 9.0f;        // clock text -> divider
-    constexpr float kDividerWidth = 1.0f;
-    constexpr float kDividerInsetY = 10.0f;
+    constexpr float kDividerWidth = 2.0f;
+    constexpr float kDividerInsetY = 12.0f;
     constexpr float kWidthQuantum = 2.0f;
 }
 

@@ -2592,8 +2592,8 @@ void RemindersClearFromTheirMenu() {
     CHECK(!left(3) && !left(5) && left(9));   // what is up now is answered there
     clear(Tools::ToolHit::kReminders, L"Undo clear");
     CHECK(left(3) && !left(4) && left(5));   // those that went together; the one from before takes another
-    CHECK(on(Tools::ToolHit::kReminders)[1].label == L"Undo clear");
-    on(Tools::ToolHit::kReminders)[1].run();
+    CHECK(on(Tools::ToolHit::kReminders)[2].label == L"Undo clear");
+    on(Tools::ToolHit::kReminders)[2].run();
     CHECK(left(4));
     clear(Tools::ToolHit::kReminders, L"Clear all reminders");
     ToolsNow().reminders = {ToolsNow().reminders.back()};
@@ -2669,6 +2669,32 @@ void TheScreensAreInTheMenu() {
     CHECK(took < 0.5);   // it is asked in every frame while the island goes
     if (!screens.empty() && !names.empty()) CHECK(names.contains(ToLowerCopy(ScreenId(screens.front()))));
     if (std::getenv("ISLAND_SAY")) for (const auto& [id, name] : names) std::printf("SCREEN %ls = %ls (%.3f ms)\n", id.c_str(), name.c_str(), took * 10.0);
+}
+// The card of a timer or stopwatch that isn't going starts it.
+void IdleCardsStartFromTheirMenu() {
+    std::shared_ptr<const Settings> before = g_publishedSettings;
+    Settings settings = g_testSettings;
+    settings.controlCenter = true;
+    g_publishedSettings = std::make_shared<Settings>(settings);
+    const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 570.0f, 276.0f, true});
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    Tools::ResetTimer();
+    Tools::ClearStopwatch();
+    const auto first = [&](int id) { return ContextMenuItems(MenuUnder({.kind = HitKind::Tool, .index = id}, 10, settings)).front(); };
+    const MenuItem timer = first(Tools::ToolHit::kTimer);
+    CHECK(timer.label == L"Start timer" && timer.sub.size() == 4);
+    if (timer.sub.size() == 4) timer.sub[1].run();
+    CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Running && ToolsNow().timer.duration == std::chrono::minutes(15));
+    CHECK(first(Tools::ToolHit::kTimer).label == L"Pause timer");
+    const MenuItem stopwatch = first(Tools::ToolHit::kStopwatch);
+    CHECK(stopwatch.label == L"Start stopwatch");
+    stopwatch.run();
+    CHECK(ToolsNow().stopwatch.running && first(Tools::ToolHit::kStopwatch).label == L"Pause stopwatch");
+    Tools::ResetTimer();
+    Tools::ClearStopwatch();
+    g_pillClientRect = was;
+    g_publishedSettings = before;
 }
 // Every page has its own items first, then a line, then the ones that are the same everywhere.
 void EachPageHasItsOwnMenu() {
@@ -2784,7 +2810,7 @@ void EachPageHasItsOwnMenu() {
     GoToTab(Tab::Control);
     Tools::g_ui.page = Tools::ToolPage::kTimer;
     Tools::ResetTimer();
-    CHECK(page().empty());
+    CHECK(page() == Names{L"Start timer"});
     Tools::StartTimer(Tools::ToolMs(60000), L"");
     CHECK((page() == Names{L"Pause timer", L"Clear timer"}));
     Tools::g_ui.page = Tools::ToolPage::kGrid;
@@ -3763,6 +3789,7 @@ void TheMenusAndTheWindow() {
     EachPageHasItsOwnMenu();
     TheScreensAreInTheMenu();
     RemindersClearFromTheirMenu();
+    IdleCardsStartFromTheirMenu();
     TheEndMovesWithTheRuler();
     DismissAlertComesWithAnAlert();
     AlertsArePausedFromTheMenu();

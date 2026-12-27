@@ -76,7 +76,7 @@ class MenuWindow {
         if (!Open()) return;
         closing_ = true;
         goneAt_ = NowSeconds() + Menu::kLeaveTime / SpeedSet();
-        for (const PanelView& view : views_) Compose::Spring(view.group, L"Scale", {0.96f, 0.96f, 1.0f}, Springs::kQuick.response, 1.0f);
+        for (const PanelView& view : views_) Compose::Spring(view.group, L"Scale", Sized(kGoScale), Springs::kQuick.response, 1.0f);
         if (visuals_.root) Compose::Spring(visuals_.root, L"Opacity", 0.0f, Springs::kQuick.response, 1.0f);
         if (GetForegroundWindow() == hwnd_) {
             if (typing_ && (browsing_ || Tools::OnToolForm())) {
@@ -195,7 +195,14 @@ class MenuWindow {
         std::vector<bool> lit;
         bool leaving = false;
     };
-    static constexpr float kSlide = 56.0f, kPressedGlow = 0.08f / 0.13f;
+    static constexpr float kComeScale = 0.94f, kGoScale = 0.98f, kSlide = 8.0f, kPressedGlow = 0.08f / 0.13f;
+
+    // With animations off, panels only fade.
+    static Compose::float3 Sized(float scale) {
+        const float size = ReduceMotion() ? 1.0f : scale;
+        return {size, size, 1.0f};
+    }
+    float Slide(const PanelView& view) const { return view.dir * Shift(kSlide * menu_.Scale()); }
 
     void Sync() {
         try {
@@ -238,16 +245,16 @@ class MenuWindow {
         }
     }
 
-    // The menu grows from where the pointer was; a submenu slides out from its row.
+    // The menu swells a little out of where the pointer was; a submenu slides out from its row.
     void Come(const PanelView& view) {
-        Compose::Spring(view.group, L"Scale", {1.0f, 1.0f, 1.0f}, Springs::kMenu.response, Springs::kMenu.damping);
+        Compose::Spring(view.group, L"Scale", Sized(1.0f), Springs::kMenu.response, Springs::kMenu.damping);
         Compose::Spring(view.group, L"Opacity", 1.0f, Springs::kQuick.response, 1.0f);
         if (!view.path.empty()) Compose::Spring(view.group, L"Offset.X", OffsetOf(view).x, Springs::kMenu.response, Springs::kMenu.damping);
     }
     void Go(const PanelView& view) {
-        Compose::Spring(view.group, L"Scale", {0.90f, 0.90f, 1.0f}, Springs::kQuick.response, 1.0f);
+        Compose::Spring(view.group, L"Scale", Sized(kGoScale), Springs::kQuick.response, 1.0f);
         Compose::Spring(view.group, L"Opacity", 0.0f, Springs::kQuick.response, 1.0f);
-        Compose::Spring(view.group, L"Offset.X", OffsetOf(view).x - view.dir * kSlide * menu_.Scale(), Springs::kQuick.response, 1.0f);
+        Compose::Spring(view.group, L"Offset.X", OffsetOf(view).x - Slide(view), Springs::kQuick.response, 1.0f);
     }
     // Whole pixels, so the text is sharp.
     float Pad() const { return std::ceil(kShadow * menu_.Scale()); }
@@ -317,11 +324,11 @@ class MenuWindow {
             view.group.Offset(rest);
             view.group.CenterPoint({std::clamp(menu_.OpenedAt().x - static_cast<float>(origin_.x) - rest.x, here.left, here.right),
                                     std::clamp(menu_.OpenedAt().y - static_cast<float>(origin_.y) - rest.y, here.top, here.bottom), 0.0f});
-            view.group.Scale({0.70f, 0.70f, 1.0f});
+            view.group.Scale(Sized(kComeScale));
         } else {
-            view.group.Offset({rest.x - view.dir * kSlide * s, rest.y, 0.0f});
+            view.group.Offset({rest.x - Slide(view), rest.y, 0.0f});
             view.group.CenterPoint({view.dir > 0.0f ? here.left : here.right, here.top + (Menu::kPadY + Menu::kRowH * 0.5f) * s, 0.0f});
-            view.group.Scale({0.90f, 0.90f, 1.0f});
+            view.group.Scale(Sized(kComeScale));
         }
         return view;
     }
@@ -337,12 +344,13 @@ class MenuWindow {
             ui_.rt = context;
             context->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             const MenuItems& items = menu_.ItemsOf(view.path);
-            for (int i = 0; i < static_cast<int>(items.size()); ++i) DrawRow(context, items[static_cast<size_t>(i)], RowIn(*panel, i));
+            const float iconRoom = Menu::IconRoom(items) * menu_.Scale();
+            for (int i = 0; i < static_cast<int>(items.size()); ++i) DrawRow(context, items[static_cast<size_t>(i)], RowIn(*panel, i), iconRoom);
             ui_.rt = nullptr;
         });
     }
 
-    void DrawRow(ID2D1DeviceContext* context, const MenuItem& item, const Box& row) {
+    void DrawRow(ID2D1DeviceContext* context, const MenuItem& item, const Box& row, float iconRoom) {
         const float s = menu_.Scale();
         if (item.line) {
             context->FillRectangle(row.Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));
@@ -350,6 +358,11 @@ class MenuWindow {
         }
         const float ink = item.enabled ? 0.95f : 0.45f;
         Box rest = row.Inset(Menu::kTextL * s, 0.0f);
+        if (iconRoom > 0.0f) {
+            const Box place = rest.Left(iconRoom);
+            rest.left += iconRoom;
+            if (item.icon.path) DrawIcon(context, item.icon, {place.left + Menu::kIconSize * 0.5f * s, place.Center().y + Menu::kIconDrop * s}, Menu::kIconSize * s, ink);
+        }
         if (item.checked) {
             const D2D1_POINT_2F c = rest.CutRight(Menu::kTickW * s).Right(12.0f * s).Center();
             Stroke(context, {{c.x - 5.0f * s, c.y + 0.3f * s}, {c.x - 1.6f * s, c.y + 3.7f * s}, {c.x + 5.0f * s, c.y - 4.0f * s}}, 1.7f * s, ink);
@@ -365,6 +378,15 @@ class MenuWindow {
             IslandUI::Text(ui_, item.detail, kText, DWRITE_FONT_WEIGHT_NORMAL, rest.CutRight(std::ceil(w) + 1.0f, 8.0f * s), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
         }
         IslandUI::Text(ui_, item.label, kText, DWRITE_FONT_WEIGHT_NORMAL, rest, IslandUI::White(ink));
+    }
+    void DrawIcon(ID2D1DeviceContext* context, const MenuIcon& icon, D2D1_POINT_2F c, float size, float alpha) {
+        const SvgPath path = ParseSvgPath(icon.path);
+        const bool grid = icon.across == 0.0f;
+        const auto shape = grid ? BuildSvg(ui_.factory, path.cmds, 12.0f, -12.0f, 1.0f, 0.0f)
+                                : BuildSvg(ui_.factory, path.cmds, path.cx, path.cy, size / icon.across, 0.0f);
+        if (!shape) return;
+        const Transformed placed(context, grid ? Glyphs::OnGrid(icon.path, c, size) : D2D1::Matrix3x2F::Translation(c.x, c.y));
+        context->FillGeometry(shape.Get(), ui_.Color(IslandUI::White(alpha)));
     }
     void Stroke(ID2D1DeviceContext* context, std::initializer_list<D2D1_POINT_2F> points, float width, float alpha) {
         ComPtr<ID2D1PathGeometry> path;

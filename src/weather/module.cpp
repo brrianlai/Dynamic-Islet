@@ -58,7 +58,7 @@ const struct WeatherTab : TabProvider {
             }
             items.push_back(MenuLine());
         }
-        items.push_back({.label = L"Refresh", .run = Refresh});
+        items.push_back({.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh});
         return items;
     }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override {

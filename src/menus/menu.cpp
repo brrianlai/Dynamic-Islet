@@ -2,9 +2,19 @@
 //
 // What a menu holds, where its panels go, and how the pointer and the keys move through it. No windows and no drawing
 // (tests/menu_test.cpp); menu_window.cpp shows it.
+
+// At the left of a row: a path from FluentGlyphs, or one in units of its own, `across` of which fill the icon's place.
+struct MenuIcon {
+    const char* path = nullptr;
+    float across = 0.0f;            // 0: the Fluent icons' grid
+    MenuIcon() = default;
+    MenuIcon(const char* path, float across = 0.0f) : path(path), across(across) {}
+};
+
 struct MenuItem {
     std::wstring label;
     std::wstring detail;            // at the right, quieter: the time left, a size
+    MenuIcon icon;
     std::function<void()> run;
     std::vector<MenuItem> sub;
     bool checked = false;
@@ -32,6 +42,8 @@ class Menu {
     // In design pixels; everything is multiplied by the screen's scale.
     static constexpr float kRowH = 28.0f, kLineH = 7.0f, kPadY = 4.0f, kGap = 4.0f, kMinW = 176.0f, kMaxW = 380.0f;
     static constexpr float kTextL = 12.0f, kTickW = 22.0f, kTextR = 12.0f, kChevronW = 18.0f, kDetailGap = 18.0f;
+    static constexpr float kIconW = 24.0f, kIconSize = 16.0f;
+    static constexpr float kIconDrop = 1.0f;   // to the middle of the words, which sits below that of their line
     static constexpr double kOpenDelay = 0.12, kAimDelay = 0.32, kLeaveTime = 0.30;
 
     // `measure` gives a label's width in screen pixels. `work` is the part of the screen menus may use.
@@ -78,6 +90,11 @@ class Menu {
     // In every row of a menu that has a tick, since the tick can move.
     static float TickRoom(const MenuItems& items) {
         return std::ranges::any_of(items, &MenuItem::checked) ? kTickW : 0.0f;
+    }
+
+    // In every row of a menu that has an icon, so the labels stay on one edge.
+    static float IconRoom(const MenuItems& items) {
+        return std::ranges::any_of(items, [](const MenuItem& i) { return i.icon.path != nullptr; }) ? kIconW : 0.0f;
     }
 
     struct Spot { int level = -1, row = -1; };   // level -1: beside the menu. row -1: on a panel, but not on anything usable
@@ -214,7 +231,7 @@ class Menu {
         for (const MenuItem& item : items) {
             h += HeightOf(item);
             if (item.line) continue;
-            float row = (kTextL + TickRoom(items) + kTextR) * scale_ + measure_(item.label);
+            float row = (kTextL + IconRoom(items) + TickRoom(items) + kTextR) * scale_ + measure_(item.label);
             if (!item.detail.empty()) row += kDetailGap * scale_ + measure_(item.detail);
             if (!item.sub.empty()) row += kChevronW * scale_;
             w = std::max(w, row);

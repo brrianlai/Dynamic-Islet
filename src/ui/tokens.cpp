@@ -50,7 +50,7 @@ namespace Springs {
     constexpr Spring kOpen = Smooth(0.42f);    // a page that opens out of a part of another: one of the system's, the lyrics
     constexpr Spring kLevel = Smooth(0.55f);   // a bar that glides to a new reading
     constexpr Spring kSwell = Snappy(0.32f);   // a control that opens or thickens under the pointer
-    constexpr Spring kMenu = Snappy(0.34f);    // a menu that opens
+    constexpr Spring kMenu = Smooth(0.30f);    // a menu that opens
     constexpr Spring kArrive = Snappy(0.45f);  // what the island shows next, a new cover
     constexpr Spring kLift = Snappy(0.30f);    // the island under the pointer, the speaker's waves
     constexpr Spring kPick = Snappy(0.36f);    // a marker that moves to what was picked, a title that rises

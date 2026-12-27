@@ -809,6 +809,30 @@ void DoNotDisturbLeavesTheHidingAlone() {
     PostEvent(Alerts::QuickPassed{});
 }
 
+// Windows turns Do Not Disturb on and off again around a screenshot: neither is news.
+void ASnipIsNoNewsOfDoNotDisturb() {
+    Change([](Settings& s) { s.dndAlerts = true; });
+    const auto snip = [](bool on) {
+        OnWindow([=] {
+            ClipUi::g_foregroundHooked = true;
+            ClipUi::g_clipUiActive = on;
+        });
+    };
+    const auto shows = [] {
+        static bool s_shows;
+        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
+        return s_shows;
+    };
+    CHECK(Settles());
+    snip(true);
+    PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = true});
+    Sleep(300);
+    CHECK(!shows());
+    snip(false);
+    PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
+    CHECK(!Within(0.5, shows));
+}
+
 // A timer goes off behind a full-screen app while the display is off: it is there once that is back on.
 void WhatRangWithTheScreenOffShowsAfterward() {
     const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
@@ -1801,7 +1825,7 @@ int main() {
     // Each in a run of its own (see PARTS in build.py), since they mostly wait.
     constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
                                     HiddenItSleepsAndATimerStillRings, [] { ShowLyricsKeepsItOpenForAWhile(true); }, TwoQuickChangesAreTwoFrames,
-                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
+                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, ASnipIsNoNewsOfDoNotDisturb, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
                                     ALongTitleScrollsGently, ALongLyricLineSlidesGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
                                     AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
                                     WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,

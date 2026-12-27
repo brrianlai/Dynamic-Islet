@@ -140,9 +140,7 @@ void AnswerToolAlert(bool snooze, const Settings& settings) {
     if (Latest().alerts.empty()) return;
     Do(AlertAnswered{snooze, settings.snoozeMin});
 }
-// @testing
 void StartTimer(ToolMs duration, std::wstring message) { Do(TimerStarted{duration, std::move(message)}); }
-// @end testing
 void ToggleTimer() { Do(TimerToggled{}); }
 void AddTimerTime(ToolMs more) { Do(TimerExtended{more}); }
 float TimerMinutes() { return static_cast<float>(Latest().timer.Remaining(ToolClock::now()).count()) / 60000.0f; }

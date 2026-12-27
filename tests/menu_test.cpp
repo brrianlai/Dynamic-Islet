@@ -46,6 +46,15 @@ void TheMenuIsCompact() {
               {100, 100}, kScreen, 1.0f, Wide);
     CHECK(menu.Panels()[0].box.H() == 190.0f);
 }
+// An icon makes room for itself in every row of its menu, and in no other.
+void IconsMakeRoom() {
+    const std::wstring label(30, L'a');
+    Menu plain, pictured;
+    plain.Open({{.label = label}, {.label = L"B"}}, {100, 100}, kScreen, 1.0f, Wide);
+    pictured.Open({{.label = label}, {.label = L"B", .icon = "M 0 0 Z", .sub = {{.label = label}}}}, {100, 100}, kScreen, 1.0f, Wide);
+    CHECK(pictured.Panels()[0].box.W() >= plain.Panels()[0].box.W() + Menu::kIconW);
+    CHECK(Menu::IconRoom(pictured.ItemsOf({1})) == 0.0f);
+}
 void HoveringOpensASubmenu() {
     Menu menu = Opened(100, 100);
     menu.PointerMoved(Row(menu, 0, 3), 1.0);
@@ -165,6 +174,7 @@ void NewLabelsKeepItOpen() {
 int main() {
     PanelsStayOnTheScreen();
     TheMenuIsCompact();
+    IconsMakeRoom();
     HoveringOpensASubmenu();
     ASubmenuCanComeBack();
     TheTestSpeedIsNotForTheMenu();

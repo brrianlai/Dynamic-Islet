@@ -11,6 +11,7 @@ src/weather/conditions.cpp
 src/weather/symbols.cpp
 src/ui/text_cache.cpp
 src/ui/tokens.cpp
+src/ui/icons.cpp
 src/ui/svg_path.cpp
 src/ui/island_ui.cpp
 src/ui/text_field.cpp
@@ -110,7 +111,6 @@ src/media/pill.cpp
 src/lyrics/karaoke_timing.cpp
 src/render/view_state.cpp
 src/render/compositor.cpp
-src/ui/icons.cpp
 src/render/gpu_surface.cpp
 src/render/fonts.cpp
 src/render/shadow.cpp

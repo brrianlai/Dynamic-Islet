@@ -108,7 +108,7 @@ struct AlertsPaused { double until = 0.0; };   // in NowSeconds. 0: not paused
 struct CapsLockPressed { bool on = false; };
 struct OutputChanged { std::wstring name; };
 struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; bool on = false; };
-struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app is in front. `seen`: only since then
+struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };
 struct BatteryRead { Battery battery; };
 using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;

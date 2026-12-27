@@ -333,7 +333,7 @@ class View {
     // The lyrics button. Lit while the lyrics are open, dimmer when not. Fades in and out with the source, like shuffle
     // and repeat.
     void DrawLyricsButton(D2D1_POINT_2F c, float mix, bool available) {
-        if (!glyphQuote_) glyphQuote_ = core_.glyphs_.BuildSvgGlyph(kSvgQuoteBubble, 15.0f / 60.52f, 0.0f);
+        if (!glyphLyrics_) glyphLyrics_ = core_.glyphs_.BuildGridGlyph(FluentGlyphs::kLyrics, 17.0f / 24.0f);
         const bool pressed = g_store.pointer.Pressed(HitKind::LyricsButton) == 0;
         PointerMotion::Hover(lyricsBtnHover_, g_store.pointer.Hovered(HitKind::LyricsButton) == 0);
         PointerMotion::Press(lyricsBtnPress_, pressed);
@@ -350,7 +350,7 @@ class View {
         }
         const float rest = PointerMotion::AtRest(hover);
         const float opacity = (rest + (1.0f - rest) * std::clamp(mix, 0.0f, 1.0f)) * vis;
-        core_.glyphs_.FillTransportGlyph(glyphQuote_.Get(), c, 1.0f - PointerMotion::kSink * press, opacity);
+        core_.glyphs_.FillTransportGlyph(glyphLyrics_.Get(), c, 1.0f - PointerMotion::kSink * press, opacity);
     }
 
     // The lyrics pane, below the small cover and the title: large lines, the current one lit, fading out at the top
@@ -553,9 +553,6 @@ class View {
         if (cycle > 0.0f) DrawPillText(line, x + cycle, y, opacity);
     }
 
-    // The lyrics button: comment_note of Microsoft's Fluent UI System Icons (MIT, copyright Microsoft Corporation), filled.
-    static constexpr const char* kSvgQuoteBubble =
-        "M 41.306 71.285 C 38.377 71.285 36.003 68.911 36.003 65.982 L 36.003 50.074 C 36.003 47.146 38.377 44.772 41.306 44.772 L 59.865 44.772 C 62.794 44.772 65.168 47.146 65.168 50.074 L 65.168 65.982 C 65.168 68.911 62.794 71.285 59.865 71.285 L 41.306 71.285 Z M 41.306 62.005 C 41.306 62.737 41.9 63.331 42.632 63.331 L 58.54 63.331 C 59.272 63.331 59.865 62.737 59.865 62.005 C 59.865 61.273 59.272 60.68 58.54 60.68 L 42.632 60.68 C 41.9 60.68 41.306 61.273 41.306 62.005 Z M 41.306 54.051 C 41.306 54.783 41.9 55.377 42.632 55.377 L 58.54 55.377 C 59.272 55.377 59.865 54.783 59.865 54.051 C 59.865 53.319 59.272 52.726 58.54 52.726 L 42.632 52.726 C 41.9 52.726 41.306 53.319 41.306 54.051 Z M 18.107 65.982 L 33.352 65.982 L 33.352 50.074 C 33.352 45.681 36.913 42.12 41.306 42.12 L 59.865 42.12 C 60.795 42.12 61.687 42.28 62.517 42.573 L 62.517 34.829 C 62.517 30.07 58.659 26.212 53.9 26.212 L 38.655 26.212 L 25.398 16.27 C 23.213 14.631 20.095 16.19 20.095 18.921 L 20.095 26.212 L 18.107 26.212 C 13.348 26.212 9.49 30.07 9.49 34.829 L 9.49 57.365 C 9.49 62.124 13.348 65.982 18.107 65.982 Z";
     // Hands over between two contents (see LyricsSwap). Call before drawing the new one. Draws the old one and returns
     // the new one's alpha, and the dy to offset it by.
     float BeginLyricsSwap(LyricsSwap& sw, const LyricList& list, IslandUI::Ui& ui, const std::wstring& key,
@@ -634,7 +631,7 @@ class View {
     }
 
     Animated lyricsBtnHover_, lyricsBtnPress_;
-    ComPtr<ID2D1PathGeometry> glyphQuote_;
+    ComPtr<ID2D1PathGeometry> glyphLyrics_;
     LyricsSwap lyricsPaneSwap_;
     CollapsedLyricLine collapsedLyricCur_, collapsedLyricPrev_;
     int collapsedLyricIdx_ = -2;             // -2 = nothing built yet (forces a snap)

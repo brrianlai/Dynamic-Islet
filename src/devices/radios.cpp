@@ -176,7 +176,8 @@ MenuItems SoundItems(bool input) {
 // The device menu as a submenu, with the device in use at its right.
 MenuItem SoundItem(bool input) {
     const auto audio = CurrentState()->audio;
-    return {.label = input ? L"Microphone" : L"Output", .detail = (input ? audio->inputs : audio->outputs).Name(), .sub = SoundItems(input)};
+    return {.label = input ? L"Microphone" : L"Output", .detail = (input ? audio->inputs : audio->outputs).Name(),
+            .icon = input ? MenuIcon(FluentGlyphs::kMic) : MenuIcon(SharedGlyphs::kOutput, 64.0f), .sub = SoundItems(input)};
 }
 
 // The sliders aren't clicked but held: the window follows the pointer for those.
