@@ -129,7 +129,7 @@ These can be changed in the mod's settings:
 - **Weather**: set your city and choose actual or "feels like" temperatures.
 - **Timers and reminders**: choose their sounds, volume, and snooze duration.
 - **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.
-- **Appearance**: font, faint border, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
+- **Appearance**: font, border, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
 - **Hiding**: hide the island in full screen, in certain apps, or with a keyboard shortcut.
 - **When idle**: dim the island, hide it, or both, after a period of inactivity.
 

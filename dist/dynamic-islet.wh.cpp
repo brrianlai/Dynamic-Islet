@@ -144,7 +144,7 @@ These can be changed in the mod's settings:
 - **Weather**: set your city and choose actual or "feels like" temperatures.
 - **Timers and reminders**: choose their sounds, volume, and snooze duration.
 - **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.
-- **Appearance**: font, faint border, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
+- **Appearance**: font, border, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
 - **Hiding**: hide the island in full screen, in certain apps, or with a keyboard shortcut.
 - **When idle**: dim the island, hide it, or both, after a period of inactivity.
 
@@ -207,8 +207,7 @@ To block both connections, turn on **Block network access** under **Privacy**.
       - '1.75': 175%
       - '2.0': 200%
   - Border: "off"
-    $name: Faint border
-    $description: Helps the island stand out on dark backgrounds.
+    $name: Border around island
     $options:
       - "off": "Off"
       - '1': 1 px
@@ -12051,7 +12050,7 @@ MenuItem PickItem(std::wstring label, const Pickable& what, std::initializer_lis
 MenuItem SizeItem() {
 	return PickItem(L"Size", Picks::kSize, {{L"75%", 75}, {L"100%", 100}, {L"125%", 125}, {L"150%", 150}, {L"175%", 175}, {L"200%", 200}});
 }
-MenuItem BorderItem() { return PickItem(L"Faint border", Picks::kBorder, {{L"Off", 0}, {L"1 px", 1}, {L"2 px", 2}}); }
+MenuItem BorderItem() { return PickItem(L"Border", Picks::kBorder, {{L"Off", 0}, {L"1 px", 1}, {L"2 px", 2}}); }
 MenuItem PositionItem() {
 	const auto at = [](Position p) { return static_cast<int>(p); };
 	return PickItem(L"Position", Picks::kPosition, {{L"Top center", at(Position::TopCenter)}, {L"Top left", at(Position::TopLeft)}, {L"Top right", at(Position::TopRight)},

@@ -34,8 +34,7 @@
       - '1.75': 175%
       - '2.0': 200%
   - Border: "off"                 #> borderPx off=0
-    $name: Faint border
-    $description: Helps the island stand out on dark backgrounds.
+    $name: Border around island
     $options:
       - "off": "Off"
       - '1': 1 px

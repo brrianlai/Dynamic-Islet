@@ -11,7 +11,7 @@ MenuItem PickItem(std::wstring label, const Pickable& what, std::initializer_lis
 MenuItem SizeItem() {
     return PickItem(L"Size", Picks::kSize, {{L"75%", 75}, {L"100%", 100}, {L"125%", 125}, {L"150%", 150}, {L"175%", 175}, {L"200%", 200}});
 }
-MenuItem BorderItem() { return PickItem(L"Faint border", Picks::kBorder, {{L"Off", 0}, {L"1 px", 1}, {L"2 px", 2}}); }
+MenuItem BorderItem() { return PickItem(L"Border", Picks::kBorder, {{L"Off", 0}, {L"1 px", 1}, {L"2 px", 2}}); }
 MenuItem PositionItem() {
     const auto at = [](Position p) { return static_cast<int>(p); };
     return PickItem(L"Position", Picks::kPosition, {{L"Top center", at(Position::TopCenter)}, {L"Top left", at(Position::TopLeft)}, {L"Top right", at(Position::TopRight)},
