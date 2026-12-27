@@ -52,6 +52,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - When a build or test fails, find the cause. Don't silence errors, skip checks, or change build settings to get a pass without saying so and why.
 - Don't change a test or re-run `--shots` just to get a pass. Work out whether the code or the test is wrong, and if it's the test, say why.
 - Update `docs/architecture.md` if the structure changed.
+- Add changes to the current version's section of `changelog.md`, as short plain lines without periods.
 - Say what was not tested. Anything that needs the real Windhawk is for me to try: list it, and don't claim it works.
 
 ## Commits
