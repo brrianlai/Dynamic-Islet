@@ -260,6 +260,8 @@ TESTS = {
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
 PARTS = {"tests/shots_test.cpp": 8, "tests/motion_test.cpp": 17, "tests/loop_test.cpp": 66, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+# These count frames and wait for animations, so they run once the others are done: next to them, a frame can take a second.
+TIMED = {"tests/loop_test.cpp"}
 # Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
 STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.cpp")
 # Those that look at what is drawn, which has the time on it: tests/fixed_clock.cpp stops the clock under the sources.
@@ -484,6 +486,7 @@ def run_tests(names=None, args=(), x86=False):
         text = joined(order[order.index(before) + 1 if before else 0: order.index(stage) + 1], testing=True)
         return compile_ahead(f"stage{STAGES.index(stage)}", ("namespace {\n" if before else "") + text + "}  // namespace\n", under)
 
+    others = []   # those that aren't TIMED, as futures
     stages = {}   # the .pch of each, as a future. None: only the headers, "checked": those with CHECKS
 
     def ends(dll):
@@ -536,6 +539,8 @@ def run_tests(names=None, args=(), x86=False):
                 return False
         if library:
             return ends(program)
+        if test in TIMED:
+            concurrent.futures.wait(others)
         parts = [subprocess.Popen([program, *args, f"--part={i}"], cwd=ROOT) for i in range(PARTS.get(test, 1))]
         until = time.monotonic() + PATIENCE   # for all of them, since they run at the same time
         return all([went_well(test, i, part, until) for i, part in enumerate(parts)])
@@ -556,7 +561,10 @@ def run_tests(names=None, args=(), x86=False):
                 stages["checked"] = pool.submit(compile_ahead, "checked", includes, checks=CHECKS)
             for before, stage in zip((None, *STAGES), STAGES[: max(map(STAGES.index, needed), default=-1) + 1]):
                 stages[stage] = pool.submit(compile_stage, stage, before)
-            return all(list(pool.map(run, sorted(names or TESTS, key=lambda test: test not in PARTS))))
+            wanted = sorted(names or TESTS, key=lambda test: test not in PARTS)
+            others += [pool.submit(run, test) for test in wanted if test not in TIMED]
+            timed = [pool.submit(run, test) for test in wanted if test in TIMED]
+            return all([test.result() for test in [*others, *timed]])
     finally:
         awake(0x80000000)
 
