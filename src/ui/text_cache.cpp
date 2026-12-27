@@ -198,10 +198,11 @@ inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayou
     rt->DrawTextLayout(at, layout, brush, options);
 }
 
-inline void Draw(ID2D1RenderTarget* rt, IDWriteFactory* dw, std::wstring_view s, IDWriteTextFormat* f, D2D1_RECT_F r,
-                 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options, bool tabular = false) {
+// `layout`: what Get gave for them, if anything.
+inline void Draw(ID2D1RenderTarget* rt, IDWriteTextLayout* layout, std::wstring_view s, IDWriteTextFormat* f, D2D1_RECT_F r,
+                 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options) {
     if (!rt || s.empty() || !f || !brush) return;
-    if (IDWriteTextLayout* layout = Get(dw, s, f, r.right - r.left, r.bottom - r.top, tabular)) {
+    if (layout) {
         DrawLayout(rt, D2D1::Point2F(r.left, r.top), layout, brush, options);
     } else {
         rt->DrawTextW(s.data(), UINT32(s.size()), f, r, brush, options);

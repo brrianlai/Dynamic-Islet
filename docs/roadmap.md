@@ -47,7 +47,6 @@ One at a time, with nothing that looks or works differently.
 - **Split up `src/tools/forms.cpp`**: move the click handling, menus, and global hotkeys out, and leave the forms and the date picker.
 - **Split up `tests/clicks_test.cpp`** by theme, still compiled as one program.
 - **Share the counting big number** between the weather and system tabs, which each have their own copy.
-- **Look up a label's text layout once**: it is looked up to measure it, and again to draw it. Too quick to notice, but simpler.
 
 ## Once Windhawk 2.0 is stable
 

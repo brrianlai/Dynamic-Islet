@@ -1634,10 +1634,11 @@ inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayou
 	rt->DrawTextLayout(at, layout, brush, options);
 }
 
-inline void Draw(ID2D1RenderTarget* rt, IDWriteFactory* dw, std::wstring_view s, IDWriteTextFormat* f, D2D1_RECT_F r,
-				 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options, bool tabular = false) {
+// `layout`: what Get gave for them, if anything.
+inline void Draw(ID2D1RenderTarget* rt, IDWriteTextLayout* layout, std::wstring_view s, IDWriteTextFormat* f, D2D1_RECT_F r,
+				 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options) {
 	if (!rt || s.empty() || !f || !brush) return;
-	if (IDWriteTextLayout* layout = Get(dw, s, f, r.right - r.left, r.bottom - r.top, tabular)) {
+	if (layout) {
 		DrawLayout(rt, D2D1::Point2F(r.left, r.top), layout, brush, options);
 	} else {
 		rt->DrawTextW(s.data(), UINT32(s.size()), f, r, brush, options);
@@ -2392,9 +2393,11 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
 	f->SetTextAlignment(a);
 	f->SetParagraphAlignment(pa);
 	f->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-	const float over = wrap ? 0.0f : LineWidth(TextCache::Get(ui.dw, s, f, r.right - r.left, r.bottom - r.top, tabular)) - (r.right - r.left);
+	const auto lookUp = [&] { return TextCache::Get(ui.dw, s, f, r.right - r.left, r.bottom - r.top, tabular); };
+	IDWriteTextLayout* layout = lookUp();
+	const float over = wrap ? 0.0f : LineWidth(layout) - (r.right - r.left);
 	if (over <= 0.5f) {
-		TextCache::Draw(ui.rt, ui.dw, s, f, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, tabular);
+		TextCache::Draw(ui.rt, layout, s, f, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 		return;
 	}
 	// Too long: it starts at the left, whatever its place, and fades out at the right edge. The fade grows with what is
@@ -2403,8 +2406,11 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
 	if (!fade) return;
 	fade->SetStartPoint({r.right - std::min(26.0f, 2.0f * over), 0.0f});
 	fade->SetEndPoint({r.right, 0.0f});
-	f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-	TextCache::Draw(ui.rt, ui.dw, s, f, r, fade, D2D1_DRAW_TEXT_OPTIONS_CLIP, tabular);
+	if (a != DWRITE_TEXT_ALIGNMENT_LEADING) {
+		f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+		layout = lookUp();
+	}
+	TextCache::Draw(ui.rt, layout, s, f, r, fade, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 // For measuring one line, from its top left.
