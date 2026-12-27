@@ -127,7 +127,7 @@ Monitor CPU, GPU, memory, disk, network, and battery usage.
 
 ![Alerts arriving one after another](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/alerts.webp)
 
-Drag an alert to the edge of the screen to dismiss it. Alerts (besides reminders and timers) can be turned off, and alert duration can be changed.
+Drag an alert to the edge of the screen to dismiss it. A dismissed notification leaves Windows too. Alerts (besides reminders and timers) can be turned off, and alert duration can be changed.
 
 **To see Windows notifications**, go to **Settings > Privacy & security > Notifications** in Windows and turn on **Let apps access your notifications**.
 
@@ -3764,6 +3764,7 @@ struct NotificationSnapshot {
 	std::wstring app;
 	std::wstring aumid;       // the sender's app id, to open it on click
 	int count = 1;            // notifications from this app folded into this banner
+	std::vector<uint32_t> windowsIds;   // theirs in Windows. None for a made-up one
 	std::wstring title;
 	std::wstring body;
 	PixelsRef icon;
@@ -3853,7 +3854,7 @@ struct State {
 
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
 struct NotificationIconFound { std::wstring app; PixelsRef icon; };
-struct NotificationDismissed {};
+struct NotificationDismissed {};   // by the person, as when flicked away or clicked
 struct QuickDismissed { bool capsLock = false, output = false, status = false; };   // which of these was dismissed
 struct QuickPassed {};              // the island is open: what only confirms something isn't shown any more
 struct AlertsHeld { bool held = false; };   // the island has opened, or closed again
@@ -3869,6 +3870,9 @@ struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title
 struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };
 struct BatteryRead { Battery battery; };
+
+// Effect: what was dismissed on the island leaves Windows' notification center as well.
+struct RemoveFromWindows { std::vector<uint32_t> ids; };
 using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }
@@ -5090,7 +5094,7 @@ using StateEvent = Join<AudioEvent, Alerts::Event, Devices::Event, Lyrics::Event
 
 // What has to happen outside the state. RunEffect() (effects.cpp) does it.
 using Effect = std::variant<SetVolume, SetMute, SetMicMute, Devices::SetRadio, Devices::SetBrightness, Devices::SetSoundDevice, Media::Transport, Media::SetShuffle,
-							Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders>;
+							Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders, Alerts::RemoveFromWindows>;
 
 enum class Wake : uint8_t { None, Quiet, Pop };   // bring the island up, without or with the pop
 struct Outcome {
@@ -5336,6 +5340,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 	// Several from one app fold into one banner: the newest message shows, with a count badge.
 	auto fold = [&next](Alerts::NotificationSnapshot& into) {
 		next.count = into.count + 1;
+		next.windowsIds.insert(next.windowsIds.begin(), into.windowsIds.begin(), into.windowsIds.end());
 		if (!next.icon) next.icon = into.icon;
 		next.shownAt = into.shownAt;
 		next.expiresAt = into.expiresAt;
@@ -5444,9 +5449,17 @@ Outcome Apply(AppState& app, Alerts::NotificationIconFound&& e, double) {
 	return {.changed = true};
 }
 
+// Takes the notification that is up out of Windows too.
+void RemoveShown(const Alerts::State& alerts, Outcome& out) {
+	if (!alerts.notification.windowsIds.empty()) out.effects.push_back(Alerts::RemoveFromWindows{alerts.notification.windowsIds});
+}
+
 Outcome Apply(AppState& app, Alerts::NotificationDismissed&&, double now) {
+	Outcome out{.changed = true};
+	RemoveShown(*app.alerts, out);
 	AdvanceToast(app.alerts.Edit(), now);
-	return {.changed = true, .wake = app.alerts->notification.active ? Wake::Pop : Wake::None};
+	if (app.alerts->notification.active) out.wake = Wake::Pop;
+	return out;
 }
 
 Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
@@ -5487,11 +5500,13 @@ Outcome Apply(AppState& app, Alerts::NotificationsCleared&&, double) {
 
 Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
 	Alerts::State& alerts = app.alerts.Edit();
+	Outcome out{.changed = true, .wake = Wake::Pop};
+	if (!QuickIsUp(alerts)) RemoveShown(alerts, out);   // the ones that wait, or are covered, haven't been seen
 	alerts.toasts.clear();
 	alerts.notification = {};
 	alerts.lowBattery.reset();
 	alerts.capsLock.active = alerts.output.active = alerts.status.active = false;
-	return {.changed = true, .wake = Wake::Pop};
+	return out;
 }
 
 Outcome Apply(AppState& app, Alerts::AlertsPaused&& e, double now) {
@@ -9545,6 +9560,18 @@ void UnsubscribeDndNotification() {
 	g_toastEvents = false;
 }
 
+void RemoveNotifications(std::vector<uint32_t> ids) {
+	g_slowWork.Post([ids = std::move(ids)] {
+		for (const uint32_t id : ids) {
+			try {
+				winrt::Windows::UI::Notifications::Management::UserNotificationListener::Current().RemoveNotification(id);
+			} catch (const winrt::hresult_error& e) {
+				Wh_Log(L"Couldn't remove a notification (0x%08X).", static_cast<uint32_t>(e.code()));
+			}
+		}
+	});
+}
+
 // How long until the notifications are read again when nothing says there is a new one. `followUp`: the event may come
 // before the notification can be read, so look again shortly after.
 int NotificationsWaitMs(bool followUp, bool eventsWork) { return followUp ? 200 : eventsWork ? 30000 : 1500; }
@@ -9687,6 +9714,7 @@ class NotificationWatch {
 
 	Toast Read(const UserNotification& from, NotificationSnapshot& toast, AppDisplayInfo& app) const {
 		toast.active = true;
+		toast.windowsIds = {from.Id()};
 		toast.app = kNoName;
 		try {
 			if (const auto info = from.AppInfo()) {
@@ -19333,6 +19361,7 @@ void RunEffect(const Effect& effect) {
 			Tools::g_soundWork.Post([settings = CurrentSettings(), timer = e.timer] { Tools::PlayToolSound(*settings, timer); });
 		}
 		void operator()(const Tools::Hush&) const { Tools::g_soundWork.Post(Tools::StopToolSound); }
+		void operator()(const Alerts::RemoveFromWindows& e) const { Alerts::RemoveNotifications(e.ids); }
 		void operator()(const Tools::SaveReminders& e) const { Wh_SetStringValue(L"Reminders", Tools::TextOf(e.list).c_str()); }
 	} run;
 	std::visit(run, effect);

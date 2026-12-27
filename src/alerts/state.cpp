@@ -6,6 +6,7 @@ struct NotificationSnapshot {
     std::wstring app;
     std::wstring aumid;       // the sender's app id, to open it on click
     int count = 1;            // notifications from this app folded into this banner
+    std::vector<uint32_t> windowsIds;   // theirs in Windows. None for a made-up one
     std::wstring title;
     std::wstring body;
     PixelsRef icon;
@@ -95,7 +96,7 @@ struct State {
 
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
 struct NotificationIconFound { std::wstring app; PixelsRef icon; };
-struct NotificationDismissed {};
+struct NotificationDismissed {};   // by the person, as when flicked away or clicked
 struct QuickDismissed { bool capsLock = false, output = false, status = false; };   // which of these was dismissed
 struct QuickPassed {};              // the island is open: what only confirms something isn't shown any more
 struct AlertsHeld { bool held = false; };   // the island has opened, or closed again
@@ -111,6 +112,9 @@ struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title
 struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };
 struct BatteryRead { Battery battery; };
+
+// Effect: what was dismissed on the island leaves Windows' notification center as well.
+struct RemoveFromWindows { std::vector<uint32_t> ids; };
 using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, CapsLockPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }

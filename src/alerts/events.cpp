@@ -30,6 +30,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
     // Several from one app fold into one banner: the newest message shows, with a count badge.
     auto fold = [&next](Alerts::NotificationSnapshot& into) {
         next.count = into.count + 1;
+        next.windowsIds.insert(next.windowsIds.begin(), into.windowsIds.begin(), into.windowsIds.end());
         if (!next.icon) next.icon = into.icon;
         next.shownAt = into.shownAt;
         next.expiresAt = into.expiresAt;
@@ -138,9 +139,17 @@ Outcome Apply(AppState& app, Alerts::NotificationIconFound&& e, double) {
     return {.changed = true};
 }
 
+// Takes the notification that is up out of Windows too.
+void RemoveShown(const Alerts::State& alerts, Outcome& out) {
+    if (!alerts.notification.windowsIds.empty()) out.effects.push_back(Alerts::RemoveFromWindows{alerts.notification.windowsIds});
+}
+
 Outcome Apply(AppState& app, Alerts::NotificationDismissed&&, double now) {
+    Outcome out{.changed = true};
+    RemoveShown(*app.alerts, out);
     AdvanceToast(app.alerts.Edit(), now);
-    return {.changed = true, .wake = app.alerts->notification.active ? Wake::Pop : Wake::None};
+    if (app.alerts->notification.active) out.wake = Wake::Pop;
+    return out;
 }
 
 Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
@@ -181,11 +190,13 @@ Outcome Apply(AppState& app, Alerts::NotificationsCleared&&, double) {
 
 Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
     Alerts::State& alerts = app.alerts.Edit();
+    Outcome out{.changed = true, .wake = Wake::Pop};
+    if (!QuickIsUp(alerts)) RemoveShown(alerts, out);   // the ones that wait, or are covered, haven't been seen
     alerts.toasts.clear();
     alerts.notification = {};
     alerts.lowBattery.reset();
     alerts.capsLock.active = alerts.output.active = alerts.status.active = false;
-    return {.changed = true, .wake = Wake::Pop};
+    return out;
 }
 
 Outcome Apply(AppState& app, Alerts::AlertsPaused&& e, double now) {

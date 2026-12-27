@@ -112,7 +112,7 @@ Monitor CPU, GPU, memory, disk, network, and battery usage.
 
 ![Alerts arriving one after another](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/alerts.webp)
 
-Drag an alert to the edge of the screen to dismiss it. Alerts (besides reminders and timers) can be turned off, and alert duration can be changed.
+Drag an alert to the edge of the screen to dismiss it. A dismissed notification leaves Windows too. Alerts (besides reminders and timers) can be turned off, and alert duration can be changed.
 
 **To see Windows notifications**, go to **Settings > Privacy & security > Notifications** in Windows and turn on **Let apps access your notifications**.
 

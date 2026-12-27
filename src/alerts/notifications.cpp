@@ -116,6 +116,18 @@ void UnsubscribeDndNotification() {
     g_toastEvents = false;
 }
 
+void RemoveNotifications(std::vector<uint32_t> ids) {
+    g_slowWork.Post([ids = std::move(ids)] {
+        for (const uint32_t id : ids) {
+            try {
+                winrt::Windows::UI::Notifications::Management::UserNotificationListener::Current().RemoveNotification(id);
+            } catch (const winrt::hresult_error& e) {
+                Wh_Log(L"Couldn't remove a notification (0x%08X).", static_cast<uint32_t>(e.code()));
+            }
+        }
+    });
+}
+
 // How long until the notifications are read again when nothing says there is a new one. `followUp`: the event may come
 // before the notification can be read, so look again shortly after.
 int NotificationsWaitMs(bool followUp, bool eventsWork) { return followUp ? 200 : eventsWork ? 30000 : 1500; }
@@ -258,6 +270,7 @@ class NotificationWatch {
 
     Toast Read(const UserNotification& from, NotificationSnapshot& toast, AppDisplayInfo& app) const {
         toast.active = true;
+        toast.windowsIds = {from.Id()};
         toast.app = kNoName;
         try {
             if (const auto info = from.AppInfo()) {

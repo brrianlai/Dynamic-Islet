@@ -15,6 +15,7 @@ void RunEffect(const Effect& effect) {
             Tools::g_soundWork.Post([settings = CurrentSettings(), timer = e.timer] { Tools::PlayToolSound(*settings, timer); });
         }
         void operator()(const Tools::Hush&) const { Tools::g_soundWork.Post(Tools::StopToolSound); }
+        void operator()(const Alerts::RemoveFromWindows& e) const { Alerts::RemoveNotifications(e.ids); }
         void operator()(const Tools::SaveReminders& e) const { Wh_SetStringValue(L"Reminders", Tools::TextOf(e.list).c_str()); }
     } run;
     std::visit(run, effect);

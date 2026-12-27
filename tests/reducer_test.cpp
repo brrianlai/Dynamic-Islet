@@ -475,6 +475,33 @@ void DismissingTakesEveryAlertDown() {
     Send(app, Alerts::AlertsDismissed{}, 2);
     CHECK(!app.alerts->notification.active && !app.alerts->capsLock.active && !app.alerts->output.active && !app.alerts->status.active);
 }
+// What the person dismisses leaves Windows too, with all that was folded into it. What they haven't seen stays there.
+void DismissedNotificationsLeaveWindows() {
+    using namespace Alerts;
+    AppState app;
+    const auto mail = [](uint32_t id) {
+        NotificationSnapshot n = Toast(L"Mail", L"Hello");
+        n.windowsIds = {id};
+        return NotificationsArrived{{n}};
+    };
+    const auto removed = [](const Outcome& out) {
+        return out.effects.empty() ? std::vector<uint32_t>{} : std::get<RemoveFromWindows>(out.effects.front()).ids;
+    };
+    Send(app, mail(1), 0);
+    Send(app, mail(2), 1);
+    CHECK((removed(Send(app, NotificationDismissed{}, 2)) == std::vector<uint32_t>{1, 2}));
+    Send(app, mail(3), 3);
+    CHECK((removed(Send(app, AlertsDismissed{}, 4)) == std::vector<uint32_t>{3}));
+    Send(app, mail(4), 5);
+    Send(app, CapsLockPressed{true}, 6);   // covers it
+    CHECK(Send(app, AlertsDismissed{}, 7).effects.empty());
+    Send(app, mail(5), 8);
+    CHECK(Send(app, AlertsPaused{100}, 9).effects.empty());
+    Send(app, AlertsPaused{0}, 10);
+    Send(app, mail(6), 11);
+    const Outcome cleared = Send(app, NotificationsCleared{}, 12);
+    CHECK(cleared.effects.empty());
+}
 void TheSameOutputIsAnnouncedOnce() {
     AppState app;
     CHECK(Send(app, Alerts::OutputChanged{L"Headset"}, 0).changed);
@@ -604,6 +631,7 @@ int main() {
     LyricsForAnotherSongAreDropped();
     PausedAlertsStayAway();
     DismissingTakesEveryAlertDown();
+    DismissedNotificationsLeaveWindows();
     TheSameOutputIsAnnouncedOnce();
     OneAlertAtATime();
     EveryAlertStaysAsLongAsTheSettingsSay();

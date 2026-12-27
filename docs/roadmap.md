@@ -14,7 +14,6 @@ Ideas for future versions.
 
 ### Notifications
 
-- **Clear from Windows**: dismissing a notification on the island also removes it from Windows.
 - **Choose the apps** whose notifications show.
 
 ### Look
