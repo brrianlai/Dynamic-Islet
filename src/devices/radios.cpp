@@ -177,7 +177,7 @@ MenuItems SoundItems(bool input) {
 MenuItem SoundItem(bool input) {
     const auto audio = CurrentState()->audio;
     return {.label = input ? L"Microphone" : L"Output", .detail = (input ? audio->inputs : audio->outputs).Name(),
-            .icon = input ? MenuIcon(FluentGlyphs::kMic) : MenuIcon(SharedGlyphs::kOutput, 64.0f), .sub = SoundItems(input)};
+            .icon = input ? MenuIcon(FluentGlyphs::kMic) : MenuIcon(SharedGlyphs::kOutput, 64.0f), .sub = SoundItems(input), .fitsDetail = true};
 }
 
 // The sliders aren't clicked but held: the window follows the pointer for those.

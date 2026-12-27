@@ -22,6 +22,7 @@ struct MenuItem {
     bool line = false;
     bool stays = false;             // stays open after it, for things pressed several times over
     bool choice = false;            // it can have a tick, so it has room for one
+    bool fitsDetail = false;        // the menu is as wide as the detail now, not as the longest choice: a device's name
     bool Usable() const { return enabled && !line; }
 };
 using MenuItems = std::vector<MenuItem>;
@@ -46,7 +47,7 @@ class Menu {
    public:
     // In design pixels; everything is multiplied by the screen's scale.
     static constexpr float kRowH = 28.0f, kLineH = 7.0f, kPadY = 4.0f, kGap = 4.0f, kMinW = 176.0f, kMaxW = 380.0f;
-    static constexpr float kTextL = 12.0f, kTickW = 22.0f, kTextR = 12.0f, kChevronW = 18.0f, kDetailGap = 18.0f;
+    static constexpr float kTextL = 12.0f, kTickW = 22.0f, kTextR = 12.0f, kChevronW = 18.0f, kDetailGap = 18.0f, kMaxDetailW = 180.0f;
     static constexpr float kIconW = 24.0f, kIconSize = 16.0f;
     static constexpr float kIconDrop = 1.0f;   // to the middle of the words, which sits below that of their line
     static constexpr double kOpenDelay = 0.12, kAimDelay = 0.32, kLeaveTime = 0.30;
@@ -237,13 +238,13 @@ class Menu {
             items[i].sub = std::move(sub);
         }
     }
-    // Of the longest that it can say there: what can be picked in its submenu.
+    // Of the longest that it can say there: what can be picked in its submenu. A longer one than the room fades out.
     float DetailWidth(const MenuItem& item) const {
         float w = measure_(item.detail);
-        if (std::ranges::contains(item.sub, item.detail, &MenuItem::label)) {
+        if (!item.fitsDetail && std::ranges::contains(item.sub, item.detail, &MenuItem::label)) {
             for (const MenuItem& other : item.sub) if (other.choice) w = std::max(w, measure_(other.label));
         }
-        return w;
+        return std::min(w, kMaxDetailW * scale_);
     }
     float HeightOf(const MenuItem& item) const { return (item.line ? kLineH : kRowH) * scale_; }
     D2D1_SIZE_F SizeOf(const MenuItems& items) const {

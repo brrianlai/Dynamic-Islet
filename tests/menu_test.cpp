@@ -190,6 +190,9 @@ void WhatIsPickedFits() {
     CHECK(width({MenuChoice(label, false, {})}) == width({MenuChoice(label, true, {})}) && width({MenuChoice(label, false, {})}) == width({{.label = label}}) + Menu::kTickW);
     const MenuItems both = {MenuChoice(L"Off", true, {}), MenuChoice(L"Collapsed island", false, {})};
     CHECK(width({{.label = label, .detail = L"Off", .sub = both}}) == width({{.label = label, .detail = L"Collapsed island", .sub = both}}));
+    // A device row goes by the one in use, and a long name stops widening it.
+    CHECK(width({{.label = label, .detail = L"Off", .sub = both, .fitsDetail = true}}) < width({{.label = label, .detail = L"Off", .sub = both}}));
+    CHECK(width({{.label = L"a", .detail = std::wstring(30, L'a'), .fitsDetail = true}}) == width({{.label = L"a", .detail = std::wstring(60, L'a'), .fitsDetail = true}}));
     const Menu::Result result = [&] {
         static Menu menu;
         menu.Open(both, {100, 100}, kScreen, 1.0f, Wide);
