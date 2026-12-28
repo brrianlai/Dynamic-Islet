@@ -142,13 +142,15 @@ src/render/speaker_icon.cpp
 src/media/icons.cpp
 src/media/view.cpp
 src/alerts/view.cpp
+src/alerts/battery_view.cpp
 src/system/stats.cpp
 src/system/view.cpp
 src/tools/sound.cpp
 src/tools/tools.cpp
 src/devices/brightness.cpp
 src/core/effects.cpp
-src/alerts/battery_bluetooth.cpp
+src/alerts/battery.cpp
+src/alerts/bluetooth.cpp
 src/alerts/usb.cpp
 src/alerts/airplane.cpp
 src/tools/forms.cpp

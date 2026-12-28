@@ -34,6 +34,7 @@ std::optional<Alerts::AlertDismissed> AlertToDismiss(IslandKind kind, const AppS
         case IslandKind::Notification: return AlertDismissed{AlertKind::Notification, alerts.notification.revision};
         case IslandKind::LockKey: return AlertDismissed{AlertKind::LockKey, alerts.lockKey.revision};
         case IslandKind::Output: return AlertDismissed{AlertKind::Output, alerts.output.revision};
+        case IslandKind::Battery: return AlertDismissed{AlertKind::Battery, alerts.batteryAlert.revision};
         case IslandKind::Status: return AlertDismissed{AlertKind::Status, alerts.status.revision};
         default: return {};
     }

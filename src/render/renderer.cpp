@@ -6,6 +6,7 @@ class Renderer : public RenderCore {
     Clock::View clock_{*this};
     Media::View media_{*this};
     Alerts::View alerts_{*this};
+    Alerts::BatteryView batteryAlert_{*this};
     Devices::View toggles_{*this};
     System::View system_{*this};
     Tools::View tools_{*this};

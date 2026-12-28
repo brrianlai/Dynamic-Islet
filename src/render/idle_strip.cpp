@@ -177,7 +177,7 @@ class IdleStrip {
 
    private:
     static constexpr double kOldSec = Weather::View::kOldSec;
-    static constexpr float kBatteryIcon = Alerts::View::kPillBattery;
+    static constexpr float kBatteryIcon = Alerts::BatteryView::kPillBattery;
 
     RenderCore& core_;
     Weather::View& weather_;

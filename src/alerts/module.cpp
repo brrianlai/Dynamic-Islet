@@ -50,43 +50,54 @@ const struct OutputActivity : PassingAlert {
 
 const struct StatusActivity : PassingAlert {
     StatusActivity() : PassingAlert(IslandKind::Status, 50) {}
-    static StatusKind Kind(const AppState& state) { return state.alerts->status.kind; }
-    bool Pressing(const AppState& state) const override { return IsBattery(Kind(state)); }
+    bool Showing(const AppState& state, const Settings& settings, double now) const override {
+        const StatusSnapshot& status = state.alerts->status;
+        return Wanted(status.kind, settings) && !InTheWay() && Up(status, now);
+    }
     static bool Wanted(StatusKind kind, const Settings& settings) {
         switch (kind) {
             case StatusKind::Bluetooth: return settings.bluetoothAlerts;
             case StatusKind::Usb: return settings.usbAlerts;
             case StatusKind::DoNotDisturb: return settings.dndAlerts;
             case StatusKind::Airplane: return settings.airplaneAlerts;
-            default: return settings.batteryAlerts;
         }
-    }
-    bool Showing(const AppState& state, const Settings& settings, double now) const override {
-        const StatusKind kind = Kind(state);
-        return Wanted(kind, settings) && (IsLow(kind) || !InTheWay()) && Up(state.alerts->status, now);
+        return false;
     }
     D2D1_SIZE_F Size(const PillContext& c, bool) const override {
-        if (IsLow(Kind(c.state))) return {330.0f, 80.0f};
-        if (IsMode(Kind(c.state))) return {210.0f, kPillHeight};
-        return {IsDevice(Kind(c.state)) ? IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->status.detail) : 250.0f, kPillHeight};
+        if (IsMode(c.state.alerts->status.kind)) return {210.0f, kPillHeight};
+        return {IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->status.detail), kPillHeight};
     }
-    void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
-        c.renderer.alerts_.DrawStatusPill(c.state, rect);
-    }
+    void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawStatusPill(c.state, rect); }
     double Item(const AppState& state) const override { return state.alerts->status.changedAt; }
-    bool Pops(const AppState& state) const override { return !IsMode(Kind(state)) || state.alerts->status.on; }   // a mode only when it turns on
-    bool MadeWay(const AppState& state, double now) const override { return InTheWay() && !IsLow(Kind(state)) && Up(state.alerts->status, now); }
-    bool Clickable(const AppState& state) const override { return IsLow(Kind(state)); }
-    // Opens Windows' settings for the battery or the energy saver. Without a battery, that one is among those for
-    // power.
+    bool Pops(const AppState& state) const override { return !IsMode(state.alerts->status.kind) || state.alerts->status.on; }
+    bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->status, now); }
+} g_statusActivity;
+
+const struct BatteryActivity : PassingAlert {
+    BatteryActivity() : PassingAlert(IslandKind::Battery, 50) {}
+    bool Pressing(const AppState&) const override { return true; }
+    bool Showing(const AppState& state, const Settings& settings, double now) const override {
+        const BatteryAlertSnapshot& battery = state.alerts->batteryAlert;
+        return settings.batteryAlerts && (IsLow(battery.kind) || !InTheWay()) && Up(battery, now);
+    }
+    D2D1_SIZE_F Size(const PillContext& c, bool) const override {
+        return IsLow(c.state.alerts->batteryAlert.kind) ? D2D1::SizeF(330.0f, 80.0f) : D2D1::SizeF(250.0f, kPillHeight);
+    }
+    void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.batteryAlert_.Draw(c.state, rect); }
+    double Item(const AppState& state) const override { return state.alerts->batteryAlert.changedAt; }
+    bool MadeWay(const AppState& state, double now) const override {
+        return InTheWay() && !IsLow(state.alerts->batteryAlert.kind) && Up(state.alerts->batteryAlert, now);
+    }
+    bool Clickable(const AppState& state) const override { return IsLow(state.alerts->batteryAlert.kind); }
+    // Opens Windows' settings for the battery. The energy saver on a PC without a battery is under power settings.
     bool OnClick(const AppState& state, const Settings& settings, bool beside) const override {
         if (beside || !Clickable(state)) return PassingAlert::OnClick(state, settings, beside);
-        const wchar_t* page = state.alerts->status.percent < 0 ? L"ms-settings:powersleep" : L"ms-settings:batterysaver";
+        const wchar_t* page = state.alerts->batteryAlert.percent < 0 ? L"ms-settings:powersleep" : L"ms-settings:batterysaver";
         g_slowWork.Post([page] { ShellExecuteW(nullptr, L"open", page, nullptr, nullptr, SW_SHOWNORMAL); });
         g_store.view.clickExpanded = false;
         return true;
     }
-} g_statusActivity;
+} g_batteryActivity;
 
 const struct NotificationActivity : PassingAlert {
     NotificationActivity() : PassingAlert(IslandKind::Notification, 40) {}

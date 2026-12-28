@@ -57,8 +57,8 @@ void AlertsWaitWhileTyping() {
 void EachStatusHasItsSetting() {
     AppState s;
     s.alerts.Edit().status = {.active = true, .expiresAt = kNow + 1.0};
-    for (const auto& [kind, setting] : {std::pair{Alerts::StatusKind::Usb, &Settings::usbAlerts}, {Alerts::StatusKind::DoNotDisturb, &Settings::dndAlerts},
-                                        {Alerts::StatusKind::Airplane, &Settings::airplaneAlerts}, {Alerts::StatusKind::Charging, &Settings::batteryAlerts}}) {
+    for (const auto& [kind, setting] : {std::pair{Alerts::StatusKind::Bluetooth, &Settings::bluetoothAlerts}, {Alerts::StatusKind::Usb, &Settings::usbAlerts},
+                                        {Alerts::StatusKind::DoNotDisturb, &Settings::dndAlerts}, {Alerts::StatusKind::Airplane, &Settings::airplaneAlerts}}) {
         s.alerts.Edit().status.kind = kind;
         Settings settings;
         settings.*setting = true;
@@ -66,6 +66,13 @@ void EachStatusHasItsSetting() {
         settings.*setting = false;
         CHECK(ChooseActivities(s, settings, kNow).front() != IslandKind::Status);
     }
+    s.alerts.Edit().status.active = false;
+    s.alerts.Edit().batteryAlert = {.active = true, .expiresAt = kNow + 1.0};
+    Settings settings;
+    settings.batteryAlerts = true;
+    CHECK(ChooseActivities(s, settings, kNow).front() == IslandKind::Battery);
+    settings.batteryAlerts = false;
+    CHECK(ChooseActivities(s, settings, kNow).front() != IslandKind::Battery);
 }
 // Over a full-screen app, only the battery, reminders, and timers come up, and those can be turned off.
 void FewShowInFullScreen() {
@@ -74,10 +81,14 @@ void FewShowInFullScreen() {
     on.usbAlerts = on.dndAlerts = on.airplaneAlerts = true;
     const auto first = [&](const Settings& settings) { return ChooseActivities(s, settings, kNow).front(); };
     g_store.view.isFullscreen = true;
-    for (const Alerts::StatusKind kind : {Alerts::StatusKind::BatteryLow, Alerts::StatusKind::LowPower, Alerts::StatusKind::Charging, Alerts::StatusKind::Charged}) {
-        s.alerts.Edit().status.kind = kind;
-        CHECK(first(on) == IslandKind::Status);               // Caps Lock and the sound output don't get in its way
+    s.alerts.Edit().status.active = false;
+    s.alerts.Edit().batteryAlert = {.active = true, .expiresAt = kNow + 1.0};
+    for (const Alerts::BatteryAlertKind kind : {Alerts::BatteryAlertKind::BatteryLow, Alerts::BatteryAlertKind::LowPower, Alerts::BatteryAlertKind::Charging, Alerts::BatteryAlertKind::Charged}) {
+        s.alerts.Edit().batteryAlert.kind = kind;
+        CHECK(first(on) == IslandKind::Battery);               // Caps Lock and the sound output don't get in its way
     }
+    s.alerts.Edit().batteryAlert.active = false;
+    s.alerts.Edit().status.active = true;
     for (const Alerts::StatusKind kind : {Alerts::StatusKind::Bluetooth, Alerts::StatusKind::Usb, Alerts::StatusKind::DoNotDisturb, Alerts::StatusKind::Airplane}) {
         s.alerts.Edit().status.kind = kind;
         CHECK(first(on) == IslandKind::Media);                // nor does the notification show
@@ -90,15 +101,18 @@ void FewShowInFullScreen() {
     for (const bool wanted : {true, false}) {
         on.alertsInFullscreen = wanted;
         CHECK(ProviderFor(IslandKind::ToolAlert).OverFullScreen(on) == wanted);
-        CHECK(ProviderFor(IslandKind::Status).OverFullScreen(on) == wanted);
+        CHECK(ProviderFor(IslandKind::Battery).OverFullScreen(on) == wanted);
         CHECK(!ProviderFor(IslandKind::Media).OverFullScreen(on));
     }
 }
 void SettingsAndTimeTakeThemOff() {
-    CHECK((ChooseActivities(Busy(), AllOn(), kNow + 2.0) == Kinds{IslandKind::Media}));
+    AppState charging = Busy();
+    charging.alerts.Edit().status.active = false;
+    charging.alerts.Edit().batteryAlert = {.active = true, .kind = Alerts::BatteryAlertKind::Charging, .expiresAt = kNow + 1.0};
+    CHECK((ChooseActivities(charging, AllOn(), kNow + 2.0) == Kinds{IslandKind::Media}));
     Settings off = AllOn();
     off.capsLock = off.outputPill = off.batteryAlerts = off.notificationBanners = off.media = false;
-    CHECK((ChooseActivities(Busy(), off, kNow) == Kinds{IslandKind::Idle}));
+    CHECK((ChooseActivities(charging, off, kNow) == Kinds{IslandKind::Idle}));
     AppState headset = Busy();
     headset.alerts.Edit().status.kind = Alerts::StatusKind::Bluetooth;
     CHECK((ChooseActivities(headset, off, kNow) == Kinds{IslandKind::Status}));

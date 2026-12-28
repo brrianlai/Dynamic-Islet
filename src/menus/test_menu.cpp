@@ -10,6 +10,7 @@ void CloseIsland() {
     Tools::g_ui.holdClosed = true;
 }
 MenuItems TestAlertItems() {
+    using Alerts::BatteryAlertKind;
     using Alerts::StatusKind;
     const auto settings = CurrentSettings();
     MenuItems items;
@@ -31,8 +32,8 @@ MenuItems TestAlertItems() {
     add(L"Low battery", settings->batteryAlerts, [] { Alerts::ShowLowBattery(20); });
     add(L"Very low battery", settings->batteryAlerts, [] { Alerts::ShowLowBattery(10); });
     add(L"Low power mode on", settings->batteryAlerts, [] { Alerts::ShowLowPower(20); });
-    add(L"Charging", settings->batteryAlerts, [] { Alerts::ShowStatusPill(StatusKind::Charging, L"Charging", L"64%", 64); });
-    add(L"Charged", settings->batteryAlerts, [] { Alerts::ShowStatusPill(StatusKind::Charged, L"Charged", L"100%", 100); });
+    add(L"Charging", settings->batteryAlerts, [] { Alerts::ShowBatteryAlert(BatteryAlertKind::Charging, L"Charging", L"64%", 64); });
+    add(L"Charged", settings->batteryAlerts, [] { Alerts::ShowBatteryAlert(BatteryAlertKind::Charged, L"Charged", L"100%", 100); });
     items.push_back(MenuLine());
     add(L"Bluetooth connected", settings->bluetoothAlerts, [] { Alerts::ShowStatusPill(StatusKind::Bluetooth, L"Connected", L"Headphones"); });
     add(L"USB connected", settings->usbAlerts, [] { Alerts::ShowStatusPill(StatusKind::Usb, L"Connected", L"Card Reader"); });

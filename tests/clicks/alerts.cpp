@@ -51,11 +51,11 @@ void AnAlertIsFlickedAway() {
         settle();
         drag(0, away / 2, 520);   // slowly is as good
         CHECK(up().empty());
-        Send(Alerts::StatusRaised{.kind = Alerts::StatusKind::BatteryLow, .title = L"9% Battery", .percent = 9});
-        StateStore::app.alerts.Edit().status.changedAt -= 1.0, PublishState(), ShowNow(settings);
-        CHECK(g_onIsland.kinds.front() == IslandKind::Status);
+        Send(Alerts::BatteryAlertRaised{.kind = Alerts::BatteryAlertKind::BatteryLow, .title = L"9% Battery", .percent = 9});
+        StateStore::app.alerts.Edit().batteryAlert.changedAt -= 1.0, PublishState(), ShowNow(settings);
+        CHECK(g_onIsland.kinds.front() == IslandKind::Battery);
         drag(0, away);
-        CHECK(!StateStore::app.alerts->status.active);
+        CHECK(!StateStore::app.alerts->batteryAlert.active);
         Send(Alerts::LockKeyPressed{true});
         ShowNow(settings);
         drag(0, away);
@@ -85,7 +85,7 @@ void AnAlertIsFlickedAway() {
 
 // Low power mode often comes on together with the low battery alert. Whichever is first, there is one alert that says both.
 void LowPowerModeAndALowBatteryAreOneAlert() {
-    using Alerts::StatusKind;
+    using Alerts::BatteryAlertKind;
     namespace Battery = Alerts::BatteryWatch;
     const auto at = [&](BYTE percent, bool saver, bool plugged = false) {
         Battery::Look({.ACLineStatus = plugged, .BatteryLifePercent = percent, .SystemStatusFlag = saver}, g_testSettings);
@@ -98,26 +98,26 @@ void LowPowerModeAndALowBatteryAreOneAlert() {
     };
     start();
     at(20, false);
-    CHECK(StateStore::app.alerts->status.kind == StatusKind::BatteryLow && StateStore::app.alerts->status.title == L"20% Battery");
-    const double since = StateStore::app.alerts->status.changedAt;
+    CHECK(StateStore::app.alerts->batteryAlert.kind == BatteryAlertKind::BatteryLow && StateStore::app.alerts->batteryAlert.title == L"20% Battery");
+    const double since = StateStore::app.alerts->batteryAlert.changedAt;
     at(20, true);                                     // the same alert, turned yellow
-    CHECK(StateStore::app.alerts->status.kind == StatusKind::LowPower && StateStore::app.alerts->status.changedAt == since);
-    CHECK(StateStore::app.alerts->status.title == L"20% Battery" && StateStore::app.alerts->status.detail == L"Low power mode on");
+    CHECK(StateStore::app.alerts->batteryAlert.kind == BatteryAlertKind::LowPower && StateStore::app.alerts->batteryAlert.changedAt == since);
+    CHECK(StateStore::app.alerts->batteryAlert.title == L"20% Battery" && StateStore::app.alerts->batteryAlert.detail == L"Low power mode on");
     start();
     at(20, true);                                     // both at once
-    CHECK(StateStore::app.alerts->status.kind == StatusKind::LowPower && StateStore::app.alerts->status.title == L"20% Battery");
+    CHECK(StateStore::app.alerts->batteryAlert.kind == BatteryAlertKind::LowPower && StateStore::app.alerts->batteryAlert.title == L"20% Battery");
     start();
     at(47, true);                                     // turned on by hand
-    CHECK(StateStore::app.alerts->status.active && StateStore::app.alerts->status.title == L"47% Battery");
+    CHECK(StateStore::app.alerts->batteryAlert.active && StateStore::app.alerts->batteryAlert.title == L"47% Battery");
     Send(Alerts::AlertsDismissed{});
     at(46, true);
-    CHECK(!StateStore::app.alerts->status.active);    // once
+    CHECK(!StateStore::app.alerts->batteryAlert.active);    // once
     at(46, false);
-    CHECK(!StateStore::app.alerts->status.active);    // turning it off says nothing
+    CHECK(!StateStore::app.alerts->batteryAlert.active);    // turning it off says nothing
     CHECK(StateStore::app.alerts->battery.percent == 46 && !StateStore::app.alerts->battery.saver);
     Battery::known = {};
     at(18, true);                                     // on since before the island was
-    CHECK(!StateStore::app.alerts->status.active);
+    CHECK(!StateStore::app.alerts->batteryAlert.active);
     // A desktop has it too, without a battery.
     Battery::known = {};
     const auto told = [&](DWORD level) {
@@ -131,11 +131,11 @@ void LowPowerModeAndALowBatteryAreOneAlert() {
     };
     Battery::Look({.ACLineStatus = 1, .BatteryFlag = 128, .BatteryLifePercent = 255}, g_testSettings);
     told(1);                                          // looked at before Windows had said that it is on all along
-    CHECK(!StateStore::app.alerts->status.active);
+    CHECK(!StateStore::app.alerts->batteryAlert.active);
     told(0);
-    CHECK(!StateStore::app.alerts->status.active);
+    CHECK(!StateStore::app.alerts->batteryAlert.active);
     told(1);
-    CHECK(StateStore::app.alerts->status.active && StateStore::app.alerts->status.title == L"Low power mode" && StateStore::app.alerts->battery.percent == -1);
+    CHECK(StateStore::app.alerts->batteryAlert.active && StateStore::app.alerts->batteryAlert.title == L"Low power mode" && StateStore::app.alerts->battery.percent == -1);
     Send(Alerts::AlertsDismissed{});
     told(0);
     Battery::known = {};
@@ -236,12 +236,12 @@ void AnAlertMeetsAHalfOpenIsland() {
 }
 // The battery stays on the right while its alert comes and goes, also when that turns round on the way.
 void TheBatteryStaysForItsAlert() {
-    using Alerts::StatusKind;
+    using Alerts::BatteryAlertKind;
     Settings settings = g_testSettings;
     settings.batteryInPill = PillBattery::On;
     settings.batteryAlerts = true;
     settings.weather = settings.media = false;
-    for (const StatusKind kind : {StatusKind::Charging, StatusKind::BatteryLow, StatusKind::LowPower}) {
+    for (const BatteryAlertKind kind : {BatteryAlertKind::Charging, BatteryAlertKind::BatteryLow, BatteryAlertKind::LowPower}) {
         AppState state;
         state.alerts.Edit().battery = {.percent = 20};
         IslandSprings springs;
@@ -252,7 +252,7 @@ void TheBatteryStaysForItsAlert() {
             least = 1 << 30, most = 0.0f;
             for (int i = 0; i < frames; ++i) {
                 g_testNow += 1.0 / 60.0;
-                const Activity main = ActivityForKind(alert ? IslandKind::Status : IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow});
+                const Activity main = ActivityForKind(alert ? IslandKind::Battery : IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow});
                 springs.Aim({main.width, main.height}, std::nullopt, 1.0f);
                 springs.Step(1.0f / 60.0f);
                 g_testRenderer->Render(state, settings, main, std::nullopt, 0.0f, springs.Size().width, springs.Size().height, false, false, g_testNow);
@@ -264,24 +264,24 @@ void TheBatteryStaysForItsAlert() {
         play(false, 5);
         CHECK(least > 40);
         const int rest = least;
-        state.alerts.Edit().battery = {.percent = 20, .plugged = kind == StatusKind::Charging, .saver = kind == StatusKind::LowPower};
-        state.alerts.Edit().status = {true, kind, kind == StatusKind::Charging ? L"Charging" : L"20% Battery", kind == StatusKind::Charging ? L"20%" : L"Low power mode on", 20, g_testNow, 1e9};
+        state.alerts.Edit().battery = {.percent = 20, .plugged = kind == BatteryAlertKind::Charging, .saver = kind == BatteryAlertKind::LowPower};
+        state.alerts.Edit().batteryAlert = {true, kind, kind == BatteryAlertKind::Charging ? L"Charging" : L"20% Battery", kind == BatteryAlertKind::Charging ? L"20%" : L"Low power mode on", 20, g_testNow, 1e9};
         play(true, 60);
-        CHECK(least > rest / (kind == StatusKind::Charging ? 2 : 3));   // the large ones say the figure on the left
+        CHECK(least > rest / (kind == BatteryAlertKind::Charging ? 2 : 3));   // the large ones say the figure on the left
         CHECK(!g_testRenderer->mainLook_.handover);   // it has arrived
         play(false, 60);
-        CHECK(least > rest / (kind == StatusKind::Charging ? 2 : 3));   // the large ones say the figure on the left
+        CHECK(least > rest / (kind == BatteryAlertKind::Charging ? 2 : 3));   // the large ones say the figure on the left
         CHECK(!g_testRenderer->mainLook_.handover && !g_testRenderer->mainLook_.leaving);
         play(true, 6);
         play(false, 60);   // answered before it was there
-        CHECK(least > rest / (kind == StatusKind::Charging ? 2 : 3));   // the large ones say the figure on the left
+        CHECK(least > rest / (kind == BatteryAlertKind::Charging ? 2 : 3));   // the large ones say the figure on the left
         CHECK(!g_testRenderer->mainLook_.handover);
         CHECK(most < 560.0f);
     }
 }
 // The testing build's battery that isn't there: Windows' answer is made up, and the real alerts follow from it.
 void ThePretendBatteryRaisesTheRealAlerts() {
-    using Alerts::StatusKind;
+    using Alerts::BatteryAlertKind;
     Settings settings = g_testSettings;
     settings.batteryAlerts = true;
     const auto look = [&](double now) {
@@ -296,19 +296,19 @@ void ThePretendBatteryRaisesTheRealAlerts() {
     Send(Alerts::AlertsDismissed{});
     PretendTo({.on = true, .charging = true}, 100.0);
     look(100.0);
-    CHECK(alerts().status.active && alerts().status.kind == StatusKind::Charging && alerts().battery.percent == 64 && alerts().battery.plugged);
+    CHECK(alerts().batteryAlert.active && alerts().batteryAlert.kind == BatteryAlertKind::Charging && alerts().battery.percent == 64 && alerts().battery.plugged);
     look(100.0 + 4 * PretendBattery::kEach);
     CHECK(alerts().battery.percent == 68);
     look(100.0 + 50 * PretendBattery::kEach);
-    CHECK(alerts().status.kind == StatusKind::Charged && alerts().battery.percent == 100);
+    CHECK(alerts().batteryAlert.kind == BatteryAlertKind::Charged && alerts().battery.percent == 100);
     PretendTo({.on = true, .percent = 22}, 500.0);
     look(500.0);
     Send(Alerts::AlertsDismissed{});
     look(500.0 + 2 * PretendBattery::kEach);
-    CHECK(alerts().status.active && alerts().status.kind == StatusKind::BatteryLow && alerts().battery.percent == 20 && !alerts().battery.plugged);
+    CHECK(alerts().batteryAlert.active && alerts().batteryAlert.kind == BatteryAlertKind::BatteryLow && alerts().battery.percent == 20 && !alerts().battery.plugged);
     PretendTo({.on = true, .saver = true}, 500.0 + 2 * PretendBattery::kEach);
     look(500.0 + 2 * PretendBattery::kEach);
-    CHECK(alerts().status.kind == StatusKind::LowPower && alerts().battery.saver && alerts().battery.percent == 20);
+    CHECK(alerts().batteryAlert.kind == BatteryAlertKind::LowPower && alerts().battery.saver && alerts().battery.percent == 20);
     PretendTo({}, 600.0);
     CHECK(!g_pretendBattery.Read(s, 600.0));
     Send(Alerts::AlertsDismissed{});
@@ -319,8 +319,8 @@ void ThePretendBatteryRaisesTheRealAlerts() {
 void AlertsHandOverSmoothly(int part) {   // a quarter of them
     using namespace Alerts;
     struct Kind { const char* name; void (*raise)(AppState&); };
-    static constexpr auto status = [](AppState& s, StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
-        Reducer::Apply(s, StatusRaised{.kind = kind, .title = title, .detail = detail, .percent = percent}, g_testNow);
+    static constexpr auto battery = [](AppState& s, BatteryAlertKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
+        Reducer::Apply(s, BatteryAlertRaised{kind, title, detail, percent}, g_testNow);
     };
     static constexpr auto tool = [](AppState& s, bool timer) {
         Reducer::Apply(s, Tools::Happened{Tools::AlertTried{timer}, {Tools::ToolClock::now(), UnixNowSeconds(), g_testNow}}, g_testNow);
@@ -330,9 +330,9 @@ void AlertsHandOverSmoothly(int part) {   // a quarter of them
         {"reminder", [](AppState& s) { tool(s, false); }},
         {"caps", [](AppState& s) { Reducer::Apply(s, LockKeyPressed{true}, g_testNow); }},
         {"output", [](AppState& s) { Reducer::Apply(s, OutputChanged{L"Living room speakers"}, g_testNow); }},
-        {"battery", [](AppState& s) { status(s, StatusKind::BatteryLow, L"Low battery", L"20% left", 20); }},
-        {"charging", [](AppState& s) { status(s, StatusKind::Charging, L"Charging", L"64%", 64); }},
-        {"bluetooth", [](AppState& s) { status(s, StatusKind::Bluetooth, L"Connected", L"Headphones", 0); }},
+        {"battery", [](AppState& s) { battery(s, BatteryAlertKind::BatteryLow, L"Low battery", L"20% left", 20); }},
+        {"charging", [](AppState& s) { battery(s, BatteryAlertKind::Charging, L"Charging", L"64%", 64); }},
+        {"bluetooth", [](AppState& s) { Reducer::Apply(s, StatusRaised{StatusKind::Bluetooth, L"Connected", L"Headphones"}, g_testNow); }},
         {"airplane", [](AppState& s) { Reducer::Apply(s, StatusRaised{.kind = StatusKind::Airplane, .title = L"Airplane mode", .on = !s.alerts->status.on}, g_testNow); }},
         {"notification", [](AppState& s) { Reducer::Apply(s, NotificationsArrived{{{.active = true, .app = s.alerts->notification.active ? L"Mail" : L"Chat", .title = L"Alex", .body = L"See you at six?"}}}, g_testNow); }},
     };
@@ -423,13 +423,13 @@ void TestAlertsShowUp() {
     OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, MAKELPARAM(20, 20));
     CHECK(!StateStore::app.alerts->notification.active && !g_store.view.clickExpanded);
     // The pointer is a hand on the ones that a click does something with.
-    const auto hand = [&](Alerts::StatusKind kind) {
+    const auto hand = [&](Alerts::BatteryAlertKind kind) {
         StateStore::app.alerts.Edit() = {};
-        Send(Alerts::StatusRaised{kind, L"", L"", 20});
+        Send(Alerts::BatteryAlertRaised{kind, L"", L"", 20});
         ShowNow(settings);
         return PillTakesClicks(20, settings);
     };
-    CHECK(hand(Alerts::StatusKind::BatteryLow) && !hand(Alerts::StatusKind::Charging));
+    CHECK(hand(Alerts::BatteryAlertKind::BatteryLow) && !hand(Alerts::BatteryAlertKind::Charging));
     StateStore::app.alerts.Edit() = {};
     Send(Alerts::AlertsDismissed{});
     CHECK(!PillTakesClicks(20, settings));
@@ -543,13 +543,13 @@ void DismissAlertComesWithAnAlert() {
     if (oldMenu) oldMenu();
     ApplyEvents();
     CHECK(CurrentState()->alerts->notification.active);
-    for (auto kind : {Alerts::StatusKind::BatteryLow, Alerts::StatusKind::LowPower}) {
-        Send(Alerts::StatusRaised{.kind = kind, .percent = 10});
+    for (auto kind : {Alerts::BatteryAlertKind::BatteryLow, Alerts::BatteryAlertKind::LowPower}) {
+        Send(Alerts::BatteryAlertRaised{.kind = kind, .percent = 10});
         ShowNow(g_testSettings);
-        CHECK(g_onIsland.kinds.front() == IslandKind::Status);
+        CHECK(g_onIsland.kinds.front() == IslandKind::Battery);
         if (const auto dismiss = action()) dismiss();
         ApplyEvents();
-        CHECK(!CurrentState()->alerts->status.active);
+        CHECK(!CurrentState()->alerts->batteryAlert.active);
         CHECK((CurrentState()->alerts->notification.windowsIds == std::vector<uint32_t>{17}));
     }
     Send(Alerts::AlertsDismissed{});

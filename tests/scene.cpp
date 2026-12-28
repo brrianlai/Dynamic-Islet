@@ -99,7 +99,7 @@ void SomethingToShow() {
     Reading() = {.hasData = true, .temperature = {12.0f}, .weatherCode = 116, .city = L"Vancouver", .lastUpdated = 1e6};
     g_state.alerts.Edit().lockKey = {true, true, ago, ago, later};
     g_state.alerts.Edit().output = {true, L"Speakers (USB Audio)", ago, later};
-    g_state.alerts.Edit().status = {true, Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", 0, ago, later};
+    g_state.alerts.Edit().status = {true, Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", ago, later};
     g_state.alerts.Edit().notification.active = true;
     g_state.alerts.Edit().notification.app = L"Mail";
     g_state.alerts.Edit().notification.title = L"Hello";

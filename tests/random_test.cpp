@@ -127,12 +127,16 @@ void SomeWeather() {
 }
 void AnAlert() {
     using enum Alerts::StatusKind;
+    using enum Alerts::BatteryAlertKind;
     const int which = Any(0, 8);
     Say(std::format("alert {}", which));
     switch (which) {
         case 0: PostEvent(Alerts::LockKeyPressed{Chance(50), Chance(50) ? Alerts::LockKey::Num : Alerts::LockKey::Caps}); break;
         case 1: PostEvent(Alerts::OutputChanged{Words()}); break;
-        case 2: PostEvent(Alerts::StatusRaised{OneOfThese({BatteryLow, LowPower, Charging, Charged, Bluetooth, Usb, DoNotDisturb, Airplane}), Words(), Words(), OneOfThese({-1, 0, 7, 100}), Chance(50)}); break;
+        case 2:
+            if (Chance(50)) PostEvent(Alerts::BatteryAlertRaised{OneOfThese({BatteryLow, LowPower, Charging, Charged}), Words(), Words(), OneOfThese({-1, 0, 7, 100})});
+            else PostEvent(Alerts::StatusRaised{OneOfThese({Bluetooth, Usb, DoNotDisturb, Airplane}), Words(), Words(), Chance(50)});
+            break;
         case 3: {
             Alerts::NotificationsArrived e;
             for (int i = Any(1, 5); i > 0; --i) e.items.push_back({.active = true, .app = Words(), .aumid = Words(), .title = Words(), .body = Words(), .icon = Picture(), .arrivedAt = NowSeconds()});

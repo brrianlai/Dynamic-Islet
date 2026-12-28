@@ -149,23 +149,27 @@ void ThePills() {
 // The battery, long names and the other alerts that come up now and then.
 void TheAlerts() {
     const double ago = NowSeconds() - 20, later = 1e9;
-    auto status = [&](const char* name, Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent = 0) {
-        g_state.alerts.Edit().status = {true, kind, title, detail, percent ? percent : _wtoi(detail), ago, later};
+    auto battery = [&](const char* name, Alerts::BatteryAlertKind kind, const wchar_t* title, const wchar_t* detail, int percent = 0) {
+        g_state.alerts.Edit().batteryAlert = {true, kind, title, detail, percent ? percent : _wtoi(detail), ago, later};
+        Shot(name, IslandKind::Battery);
+    };
+    battery("alert_battery_low", Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
+    battery("alert_battery_very_low", Alerts::BatteryAlertKind::BatteryLow, L"10% Battery", L"Click for battery settings", 10);
+    battery("alert_charging", Alerts::BatteryAlertKind::Charging, L"Charging", L"64%");
+    battery("alert_charging_early", Alerts::BatteryAlertKind::Charging, L"Charging", L"12%");
+    battery("alert_charging_late", Alerts::BatteryAlertKind::Charging, L"Charging", L"93%");
+    battery("alert_charged_at_limit", Alerts::BatteryAlertKind::Charged, L"Charged", L"80%");
+    battery("alert_charged", Alerts::BatteryAlertKind::Charged, L"Charged", L"100%");
+    battery("alert_low_power", Alerts::BatteryAlertKind::LowPower, L"20% Battery", L"Low power mode on", 20);
+    battery("alert_low_power_desktop", Alerts::BatteryAlertKind::LowPower, L"Low power mode", L"On", -1);
+    const auto status = [&](const char* name, Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail) {
+        g_state.alerts.Edit().status = {true, kind, title, detail, ago, later};
         Shot(name, IslandKind::Status);
     };
-    status("alert_battery_low", Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
-    status("alert_battery_very_low", Alerts::StatusKind::BatteryLow, L"10% Battery", L"Click for battery settings", 10);
-    status("alert_charging", Alerts::StatusKind::Charging, L"Charging", L"64%");
-    status("alert_charging_early", Alerts::StatusKind::Charging, L"Charging", L"12%");
-    status("alert_charging_late", Alerts::StatusKind::Charging, L"Charging", L"93%");
-    status("alert_charged_at_limit", Alerts::StatusKind::Charged, L"Charged", L"80%");
-    status("alert_charged", Alerts::StatusKind::Charged, L"Charged", L"100%");
-    status("alert_low_power", Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
-    status("alert_low_power_desktop", Alerts::StatusKind::LowPower, L"Low power mode", L"On", -1);
     status("alert_usb", Alerts::StatusKind::Usb, L"Connected", L"Samsung T7");
     for (const auto& [name, kind, title] : {std::tuple{"alert_dnd", Alerts::StatusKind::DoNotDisturb, L"Do Not Disturb"}, {"alert_airplane", Alerts::StatusKind::Airplane, L"Airplane mode"}}) {
         for (const bool on : {true, false}) {
-            g_state.alerts.Edit().status = {true, kind, title, L"", 0, ago + on, later, on};
+            g_state.alerts.Edit().status = {true, kind, title, L"", ago + on, later, on};
             Shot(std::format("{}_{}", name, on ? "on" : "off").c_str(), IslandKind::Status);
         }
     }
@@ -804,21 +808,21 @@ void Music() {
     g_eachFrame = nullptr;
     Moves("alert_comes", SizeOf(IslandKind::Idle), SizeOf(IslandKind::Notification), std::nullopt, {4, 9, 14, 20});
     g_shown.batteryInPill = PillBattery::On;
-    const auto battery = [&](const char* name, Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
-        const Alerts::StatusSnapshot was = g_state.alerts->status;
-        g_state.alerts.Edit().battery = {.percent = percent, .plugged = kind == Alerts::StatusKind::Charging, .saver = kind == Alerts::StatusKind::LowPower};
-        g_state.alerts.Edit().status = {true, kind, title, detail, percent, NowSeconds() - 20, 1e9};
-        Moves(std::format("{}_comes", name).c_str(), SizeOf(IslandKind::Idle), SizeOf(IslandKind::Status), std::nullopt, {4, 9, 14, 20});
-        Moves(std::format("{}_goes", name).c_str(), SizeOf(IslandKind::Status), SizeOf(IslandKind::Idle), std::nullopt, {4, 9, 14, 20});
-        g_state.alerts.Edit().status = was;
+    const auto battery = [&](const char* name, Alerts::BatteryAlertKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
+        const Alerts::BatteryAlertSnapshot was = g_state.alerts->batteryAlert;
+        g_state.alerts.Edit().battery = {.percent = percent, .plugged = kind == Alerts::BatteryAlertKind::Charging, .saver = kind == Alerts::BatteryAlertKind::LowPower};
+        g_state.alerts.Edit().batteryAlert = {true, kind, title, detail, percent, NowSeconds() - 20, 1e9};
+        Moves(std::format("{}_comes", name).c_str(), SizeOf(IslandKind::Idle), SizeOf(IslandKind::Battery), std::nullopt, {4, 9, 14, 20});
+        Moves(std::format("{}_goes", name).c_str(), SizeOf(IslandKind::Battery), SizeOf(IslandKind::Idle), std::nullopt, {4, 9, 14, 20});
+        g_state.alerts.Edit().batteryAlert = was;
         g_state.alerts.Edit().battery = {};
     };
-    battery("battery_charging", Alerts::StatusKind::Charging, L"Charging", L"64%", 64);
-    battery("battery_low", Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
-    battery("battery_low_power", Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
+    battery("battery_charging", Alerts::BatteryAlertKind::Charging, L"Charging", L"64%", 64);
+    battery("battery_low", Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
+    battery("battery_low_power", Alerts::BatteryAlertKind::LowPower, L"20% Battery", L"Low power mode on", 20);
     g_shown.batteryInPill = PillBattery::Off;
     g_renderer->idle_.batterySlot_.Gone();   // it has been off for a while
-    battery("battery_from_clock", Alerts::StatusKind::Charging, L"Charging", L"64%", 64);
+    battery("battery_from_clock", Alerts::BatteryAlertKind::Charging, L"Charging", L"64%", 64);
     Moves("alert_goes", SizeOf(IslandKind::Notification), SizeOf(IslandKind::Idle), std::nullopt, {4, 9, 14, 20});
     Tools::ToggleStopwatch();
     ToolsNow().stopwatch.banked = Tools::ToolMs(83100);
@@ -1608,8 +1612,11 @@ void FilmAlerts() {
         film.Roll(SizeOf(IslandKind::Idle), 26);
         film.Roll(SizeOf(kind), 74);
     };
-    const auto status = [&](Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
-        g_state.alerts.Edit().status = {true, kind, title, detail, percent, ago, later};
+    const auto status = [&](Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail) {
+        g_state.alerts.Edit().status = {true, kind, title, detail, ago, later};
+    };
+    const auto battery = [&](Alerts::BatteryAlertKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
+        g_state.alerts.Edit().batteryAlert = {true, kind, title, detail, percent, ago, later};
     };
     const auto tool = [&](const decltype(Tools::State::alerts)::value_type& alert) {
         ToolsNow().alerts = {alert};
@@ -1621,18 +1628,18 @@ void FilmAlerts() {
     tool({true, 0, L"Timer", L"5:00 is up"});
     film.Roll(SizeOf(IslandKind::Idle), 26);
     ToolsNow().alerts.clear();
-    status(Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
-    film.Roll(SizeOf(IslandKind::Status), 74);
-    status(Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
-    film.Roll(SizeOf(IslandKind::Status), 74);
+    battery(Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
+    film.Roll(SizeOf(IslandKind::Battery), 74);
+    battery(Alerts::BatteryAlertKind::LowPower, L"20% Battery", L"Low power mode on", 20);
+    film.Roll(SizeOf(IslandKind::Battery), 74);
     film.Roll(SizeOf(IslandKind::Idle), 26);
-    status(Alerts::StatusKind::Charging, L"Charging", L"64%", 64);
-    film.Roll(SizeOf(IslandKind::Status), 74);
+    battery(Alerts::BatteryAlertKind::Charging, L"Charging", L"64%", 64);
+    film.Roll(SizeOf(IslandKind::Battery), 74);
     comes(IslandKind::Output);
-    status(Alerts::StatusKind::Bluetooth, L"Connected", L"AirPods Pro", 0);
+    status(Alerts::StatusKind::Bluetooth, L"Connected", L"AirPods Pro");
     comes(IslandKind::Status);
     film.Roll(SizeOf(IslandKind::Idle), 26);
-    status(Alerts::StatusKind::Usb, L"Connected", L"Samsung T7", 0);
+    status(Alerts::StatusKind::Usb, L"Connected", L"Samsung T7");
     film.Roll(SizeOf(IslandKind::Status), 74);
     comes(IslandKind::LockKey);
     film.Roll(SizeOf(IslandKind::Idle), 24);

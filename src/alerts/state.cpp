@@ -29,20 +29,28 @@ struct OutputSnapshot {
     uint64_t revision = 0;
 };
 
-enum class StatusKind : uint8_t { BatteryLow, LowPower, Charging, Charged, Bluetooth, Usb, DoNotDisturb, Airplane };
-constexpr bool IsDevice(StatusKind kind) { return kind == StatusKind::Bluetooth || kind == StatusKind::Usb; }
-constexpr bool IsMode(StatusKind kind) { return kind == StatusKind::DoNotDisturb || kind == StatusKind::Airplane; }   // what Windows turns on or off
-constexpr bool IsBattery(StatusKind kind) { return !IsDevice(kind) && !IsMode(kind); }
-// The ones with the large layout.
-constexpr bool IsLow(StatusKind kind) { return kind == StatusKind::BatteryLow || kind == StatusKind::LowPower; }
+enum class StatusKind : uint8_t { Bluetooth, Usb, DoNotDisturb, Airplane };
+constexpr bool IsMode(StatusKind kind) { return kind == StatusKind::DoNotDisturb || kind == StatusKind::Airplane; }
 struct StatusSnapshot {
     bool active = false;
-    StatusKind kind = StatusKind::Charging;
-    std::wstring title, detail;   // "Charging" / "64%", "Connected" / "WH-1000XM5"
-    int percent = 0;              // -1 without a battery
+    StatusKind kind = StatusKind::Bluetooth;
+    std::wstring title, detail;   // "Connected" / "WH-1000XM5"
     double changedAt = 0.0;
     double expiresAt = 0.0;
     bool on = false;              // for the modes
+    uint64_t revision = 0;
+};
+
+enum class BatteryAlertKind : uint8_t { BatteryLow, LowPower, Charging, Charged };
+// The warnings with the large layout.
+constexpr bool IsLow(BatteryAlertKind kind) { return kind == BatteryAlertKind::BatteryLow || kind == BatteryAlertKind::LowPower; }
+struct BatteryAlertSnapshot {
+    bool active = false;
+    BatteryAlertKind kind = BatteryAlertKind::Charging;
+    std::wstring title, detail;   // "Charging" / "64%"
+    int percent = 0;              // -1 without a battery
+    double changedAt = 0.0;
+    double expiresAt = 0.0;
     uint64_t revision = 0;
 };
 
@@ -89,11 +97,13 @@ struct State {
     NotificationSnapshot notification;
     LockKeySnapshot lockKey;
     OutputSnapshot output;
+    // Battery and other statuses share one place. The latest one eligible to show takes it.
     StatusSnapshot status;
+    BatteryAlertSnapshot batteryAlert;
     std::deque<NotificationSnapshot> toasts;
     // The island is open: notifications and a low battery wait until it has closed.
     bool held = false;
-    std::optional<StatusSnapshot> lowBattery;   // waiting
+    std::optional<BatteryAlertSnapshot> lowBattery;   // waiting
     bool dndUntold = false;   // Do Not Disturb came on without its alert being seen
     double pausedUntil = 0.0;   // in NowSeconds. 0: not paused
     bool yields = false;   // what waited is pointed at: the island is wanted back, so the rest waits again
@@ -103,7 +113,7 @@ struct State {
 
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
 struct NotificationIconFound { std::wstring app; PixelsRef icon; };
-enum class AlertKind { Notification, LockKey, Output, Status };
+enum class AlertKind { Notification, LockKey, Output, Status, Battery };
 struct AlertDismissed {
     AlertKind kind;
     uint64_t revision;
@@ -119,13 +129,14 @@ struct AlertsPaused { double until = 0.0; };   // in NowSeconds. 0: not paused
 
 struct LockKeyPressed { bool on = false; LockKey key = LockKey::Caps; };
 struct OutputChanged { std::wstring name; };
-struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; bool on = false; };
+struct StatusRaised { StatusKind kind = StatusKind::Bluetooth; std::wstring title, detail; bool on = false; };
+struct BatteryAlertRaised { BatteryAlertKind kind = BatteryAlertKind::Charging; std::wstring title, detail; int percent = 0; };
 struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };
 struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
 struct RemoveFromWindows { std::vector<uint32_t> ids; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, BatteryAlertRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }

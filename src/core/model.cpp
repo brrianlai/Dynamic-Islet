@@ -39,7 +39,8 @@ enum class IslandKind {
     Notification,
     LockKey,
     Output,     // the default output changed
-    Status,     // battery, Bluetooth, USB, and modes
+    Status,     // Bluetooth, USB, and modes
+    Battery,    // the PC battery and Windows energy saver
     ToolAlert,  // a reminder that is due, or a timer that finished: waits for a tap
     ToolLive,   // a running timer or stopwatch, beside the main pill
 };

@@ -743,7 +743,7 @@ void AnAlertComesUpOverAFullScreenApp() {
     const auto tell = [] { for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m); };
     CHECK(!Within(0.4, [&] { return tell(), IsWindowVisible(g_hwnd); }));
     CHECK(g_shown == 0);
-    PostEvent(Alerts::StatusRaised{Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
+    PostEvent(Alerts::BatteryAlertRaised{Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
     CHECK(Within(0.6, [&] { return IsWindowVisible(g_hwnd) && !InFrontOfTheIsland(game.window); }));
     tell();
     CHECK(g_shown > 0);
@@ -1477,8 +1477,8 @@ void AlertsComeUpWithNobodyThere() {
     PostEvent(Alerts::AlertTimesSet{{.quick = 1.5}});
     const auto alerts = [](int i) {
         if (i == 0) PostEvent(Alerts::LockKeyPressed{true});
-        if (i == 1) PostEvent(Alerts::StatusRaised{Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
-        if (i == 2) PostEvent(Alerts::StatusRaised{Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", -1});
+        if (i == 1) PostEvent(Alerts::BatteryAlertRaised{Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
+        if (i == 2) PostEvent(Alerts::StatusRaised{Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones"});
         if (i == 3) PostEvent(Alerts::OutputChanged{L"Speakers"});
         if (i == 4) ANotification(L"Alex");
         if (i == 5) OnWindow([] { Tools::StartTimer(Tools::ToolMs(300), L""); });
@@ -1570,7 +1570,7 @@ void ThePointerWasLeftOnIt() {
     // An alert passes, though the pointer is where it comes up.
     pointBack();
     PostEvent(Alerts::AlertTimesSet{{.quick = 1.5}});
-    PostEvent(Alerts::StatusRaised{Alerts::StatusKind::Usb, L"Connected", L"Card Reader", -1});
+    PostEvent(Alerts::StatusRaised{Alerts::StatusKind::Usb, L"Connected", L"Card Reader"});
     CHECK(ComesUp() && !Within(0.8, IsOpen) && Hides());
     LastUsed(0);
     CHECK(ComesUp() && Within(3.0, IsOpen));           // somebody is back, with the pointer on it
@@ -1671,7 +1671,7 @@ void IdleAndAFullScreenApp() {
         LastUsed(0);
         CHECK(StaysAway(0.8) && shown() == 0);         // back, but the app is still there: not for a moment
         LastUsed(31);
-        PostEvent(Alerts::StatusRaised{Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
+        PostEvent(Alerts::BatteryAlertRaised{Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
         CHECK(ComesUp());
         PostEvent(Alerts::AlertsDismissed{});
         CHECK(Hides());

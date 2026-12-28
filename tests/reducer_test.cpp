@@ -265,12 +265,12 @@ void AnAlertIsThereForThePointer() {
     CHECK(Reducer::Expire(app, 7.5) && !app.alerts->notification.active);
     app = {};
     Send(app, AlertsHeld{true}, 0);
-    Send(app, StatusRaised{StatusKind::BatteryLow, BatteryTitle(20), L"", 20}, 1);
+    Send(app, BatteryAlertRaised{BatteryAlertKind::BatteryLow, BatteryTitle(20), L"", 20}, 1);
     for (const wchar_t* from : {L"Mail", L"Chat"}) Send(app, NotificationsArrived{{Toast(from, L"1")}}, 2);
     Send(app, AlertsHeld{false}, 10);
     Send(app, AlertPointed{true, true}, 11);
     CHECK(Reducer::Expire(app, 16));   // the battery has had its time, and the two others wait again
-    CHECK(app.alerts->held && !app.alerts->status.active && !app.alerts->notification.active && app.alerts->toasts.size() == 2 && app.alerts->toasts[0].app == L"Mail");
+    CHECK(app.alerts->held && !app.alerts->batteryAlert.active && !app.alerts->notification.active && app.alerts->toasts.size() == 2 && app.alerts->toasts[0].app == L"Mail");
     Send(app, AlertPointed{false}, 17);
     Send(app, AlertsHeld{false}, 20);
     CHECK(app.alerts->notification.app == L"Mail");
@@ -279,36 +279,36 @@ void AnAlertIsThereForThePointer() {
 // So does a low battery, unless it is out of date by then. What else there is about the battery only passes.
 void ALowBatteryWaitsForAnOpenIsland() {
     using namespace Alerts;
-    const StatusRaised low{StatusKind::BatteryLow, BatteryTitle(20), L"Click", 20};
+    const BatteryAlertRaised low{BatteryAlertKind::BatteryLow, BatteryTitle(20), L"Click", 20};
     AppState app;
     Send(app, BatteryRead{{20, false, false}}, 0);
     Send(app, AlertsHeld{true}, 0);
-    CHECK(Send(app, low, 1).wake == Wake::None && !app.alerts->status.active);
+    CHECK(Send(app, low, 1).wake == Wake::None && !app.alerts->batteryAlert.active);
     Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 2);
     Send(app, StatusRaised{StatusKind::Bluetooth, L"Connected", L"Headphones"}, 3);
     Reducer::Expire(app, 100);
     Send(app, BatteryRead{{17, false, false}}, 300);
     CHECK(!Reducer::Expire(app, 400));
     CHECK(Send(app, AlertsHeld{false}, 500).wake == Wake::Pop);
-    CHECK(app.alerts->status.active && app.alerts->status.percent == 17 && app.alerts->status.title == BatteryTitle(17));
-    CHECK(app.alerts->status.expiresAt == 500 + Alerts::Times{}.toRead);
-    CHECK(app.alerts->notification.active && app.alerts->notification.expiresAt == app.alerts->status.expiresAt + Alerts::Times{}.toRead);
+    CHECK(app.alerts->batteryAlert.active && app.alerts->batteryAlert.percent == 17 && app.alerts->batteryAlert.title == BatteryTitle(17));
+    CHECK(app.alerts->batteryAlert.expiresAt == 500 + Alerts::Times{}.toRead);
+    CHECK(app.alerts->notification.active && app.alerts->notification.expiresAt == app.alerts->batteryAlert.expiresAt + Alerts::Times{}.toRead);
     // Plugged in meanwhile
     app = {};
     Send(app, AlertsHeld{true}, 0);
     Send(app, low, 1);
     Send(app, BatteryRead{{20, true, false}}, 2);
-    CHECK(Send(app, AlertsHeld{false}, 3).wake == Wake::None && !app.alerts->status.active);
+    CHECK(Send(app, AlertsHeld{false}, 3).wake == Wake::None && !app.alerts->batteryAlert.active);
     // The energy saver, on and off again
     Send(app, BatteryRead{{50, false, true}}, 4);
     Send(app, AlertsHeld{true}, 4);
-    Send(app, StatusRaised{StatusKind::LowPower, BatteryTitle(50), L"On", 50}, 5);
+    Send(app, BatteryAlertRaised{BatteryAlertKind::LowPower, BatteryTitle(50), L"On", 50}, 5);
     Send(app, BatteryRead{{50, false, false}}, 6);
     Send(app, AlertsHeld{false}, 7);
-    CHECK(!app.alerts->status.active);
+    CHECK(!app.alerts->batteryAlert.active);
     Send(app, AlertsHeld{true}, 8);
-    Send(app, StatusRaised{StatusKind::Charging, L"Charging", L"50%", 50}, 9);
-    CHECK(app.alerts->status.active);
+    Send(app, BatteryAlertRaised{BatteryAlertKind::Charging, L"Charging", L"50%", 50}, 9);
+    CHECK(app.alerts->batteryAlert.active);
 }
 // A music player tells Windows of every song. The island shows the song already.
 void ThePlayersOwnNotificationsAreLeftOut() {
@@ -393,14 +393,30 @@ void ModesTurnAroundInPlace() {
     CHECK(Send(app, StatusRaised{.kind = StatusKind::Airplane, .title = L"Airplane mode", .on = true}, 21).wake == Wake::Pop && app.alerts->status.changedAt == 21);   // another one
     // What waits about the battery goes on waiting.
     Send(app, AlertsHeld{true}, 30);
-    Send(app, StatusRaised{StatusKind::BatteryLow, L"20% Battery", L"", 20}, 31);
+    Send(app, BatteryAlertRaised{BatteryAlertKind::BatteryLow, L"20% Battery", L"", 20}, 31);
     dnd(true, 32);
     CHECK(app.alerts->lowBattery && app.alerts->status.kind == StatusKind::DoNotDisturb);
     Send(app, QuickPassed{}, 33);
     CHECK(!app.alerts->status.active);
     Send(app, AlertsHeld{false}, 34);
-    CHECK(app.alerts->status.active && app.alerts->status.kind == StatusKind::BatteryLow);
+    CHECK(app.alerts->batteryAlert.active && app.alerts->batteryAlert.kind == BatteryAlertKind::BatteryLow);
 }
+void TheLatestBatteryOrStatusAlertTakesThePill() {
+    using namespace Alerts;
+    AppState app;
+    Send(app, StatusRaised{StatusKind::Usb, L"Connected", L"Card Reader"}, 1);
+    const AlertDismissed usb{AlertKind::Status, app.alerts->status.revision};
+    Send(app, BatteryAlertRaised{BatteryAlertKind::BatteryLow, BatteryTitle(20), L"Click", 20}, 2);
+    const AlertDismissed battery{AlertKind::Battery, app.alerts->batteryAlert.revision};
+    CHECK(!app.alerts->status.active && app.alerts->batteryAlert.active);
+    CHECK(!Send(app, usb, 2).changed);
+
+    Send(app, StatusRaised{StatusKind::Bluetooth, L"Connected", L"Headphones"}, 3);
+    CHECK(app.alerts->status.active && !app.alerts->batteryAlert.active);
+    CHECK(!Send(app, battery, 3).changed);
+    CHECK(Reducer::NextExpiry(app) == 3 + app.alerts->times.quick);
+}
+
 // Blocked by a full-screen app, "On" is dropped, and so is the "Off" that follows. After that, it is as always.
 void BlockedDoNotDisturbIsNeverTold() {
     using namespace Alerts;
@@ -430,13 +446,17 @@ void EveryAlertStaysAsLongAsTheSettingsSay() {
         CHECK(app.alerts->lockKey.expiresAt == 100 + times.quick);
         Send(app, OutputChanged{L"Headset"}, 200);
         CHECK(app.alerts->output.expiresAt == 200 + times.quick);
-        for (const StatusKind kind : {StatusKind::Charging, StatusKind::Charged, StatusKind::Bluetooth, StatusKind::Usb, StatusKind::DoNotDisturb, StatusKind::Airplane}) {
-            Send(app, StatusRaised{kind, L"", L"", 20}, 300);
+        for (const StatusKind kind : {StatusKind::Bluetooth, StatusKind::Usb, StatusKind::DoNotDisturb, StatusKind::Airplane}) {
+            Send(app, StatusRaised{kind, L"", L""}, 300);
             CHECK(app.alerts->status.expiresAt == 300 + times.quick);
         }
-        for (const StatusKind kind : {StatusKind::BatteryLow, StatusKind::LowPower}) {
-            Send(app, StatusRaised{kind, L"", L"", 20}, 300);
-            CHECK(app.alerts->status.expiresAt == 300 + times.toRead);
+        for (const BatteryAlertKind kind : {BatteryAlertKind::Charging, BatteryAlertKind::Charged}) {
+            Send(app, BatteryAlertRaised{kind, L"", L"", 20}, 300);
+            CHECK(app.alerts->batteryAlert.expiresAt == 300 + times.quick);
+        }
+        for (const BatteryAlertKind kind : {BatteryAlertKind::BatteryLow, BatteryAlertKind::LowPower}) {
+            Send(app, BatteryAlertRaised{kind, L"", L"", 20}, 300);
+            CHECK(app.alerts->batteryAlert.expiresAt == 300 + times.toRead);
         }
         Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 400);
         CHECK(app.alerts->notification.expiresAt == 400 + times.toRead);
@@ -445,11 +465,12 @@ void EveryAlertStaysAsLongAsTheSettingsSay() {
     }
 }
 void PausedAlertsStayAway() {
+    using Alerts::BatteryAlertKind;
     using Alerts::StatusKind;
     AppState s;
     const auto quiet = [&s] {
         const Alerts::State& a = *s.alerts;
-        return !a.notification.active && a.toasts.empty() && !a.lockKey.active && !a.output.active && !a.status.active && !a.lowBattery;
+        return !a.notification.active && a.toasts.empty() && !a.lockKey.active && !a.output.active && !a.status.active && !a.batteryAlert.active && !a.lowBattery;
     };
     const auto everything = [&s](double now) {
         bool woke = false;
@@ -457,7 +478,7 @@ void PausedAlertsStayAway() {
         raise(Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .title = L"Hi"}}});
         raise(Alerts::LockKeyPressed{true});
         raise(Alerts::OutputChanged{L"Headset"});
-        raise(Alerts::StatusRaised{StatusKind::BatteryLow, L"9% Battery", L"", 9});
+        raise(Alerts::BatteryAlertRaised{BatteryAlertKind::BatteryLow, L"9% Battery", L"", 9});
         return woke;
     };
     CHECK(everything(10.0) && !quiet());
@@ -485,9 +506,9 @@ void DismissingTakesEveryAlertDown() {
     mail.items.push_back({.active = true, .app = L"Mail", .title = L"Hello"});
     Send(app, std::move(mail), 0);
     Send(app, Alerts::OutputChanged{L"Headset"}, 1);
-    Send(app, Alerts::StatusRaised{Alerts::StatusKind::Charging, L"Charging", L"64%", 64}, 1);
+    Send(app, Alerts::BatteryAlertRaised{Alerts::BatteryAlertKind::Charging, L"Charging", L"64%", 64}, 1);
     Send(app, Alerts::AlertsDismissed{}, 2);
-    CHECK(!app.alerts->notification.active && !app.alerts->lockKey.active && !app.alerts->output.active && !app.alerts->status.active);
+    CHECK(!app.alerts->notification.active && !app.alerts->lockKey.active && !app.alerts->output.active && !app.alerts->status.active && !app.alerts->batteryAlert.active);
 }
 // What the person dismisses leaves Windows too, with all that was folded into it. What they haven't seen stays there.
 void DismissedNotificationsLeaveWindows() {
@@ -512,10 +533,10 @@ void DismissedNotificationsLeaveWindows() {
     CHECK((removed(Send(app, beforeNext, 4)) == std::vector<uint32_t>{3}));
     Send(app, mail(4), 5);
     CHECK(!Send(app, beforeNext, 5).changed);
-    for (const auto kind : {StatusKind::BatteryLow, StatusKind::LowPower}) {
-        Send(app, StatusRaised{.kind = kind, .percent = 10}, 5);
-        const Outcome warning = Send(app, AlertDismissed{AlertKind::Status, app.alerts->status.revision}, 5.5);
-        CHECK(warning.changed && warning.effects.empty() && !app.alerts->status.active);
+    for (const auto kind : {BatteryAlertKind::BatteryLow, BatteryAlertKind::LowPower}) {
+        Send(app, BatteryAlertRaised{.kind = kind, .percent = 10}, 5);
+        const Outcome warning = Send(app, AlertDismissed{AlertKind::Battery, app.alerts->batteryAlert.revision}, 5.5);
+        CHECK(warning.changed && warning.effects.empty() && !app.alerts->batteryAlert.active);
         CHECK(app.alerts->notification.active && (app.alerts->notification.windowsIds == std::vector<uint32_t>{4}));
     }
     Send(app, LockKeyPressed{true}, 6);   // covers it
@@ -627,12 +648,12 @@ void WhatWasUnderAFlickedAlertGetsItsTime() {
     AppState app;
     Send(app, AlertsHeld{true}, 0);
     Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 1);
-    Send(app, StatusRaised{.kind = StatusKind::BatteryLow, .percent = 9}, 1);
+    Send(app, BatteryAlertRaised{.kind = BatteryAlertKind::BatteryLow, .percent = 9}, 1);
     Send(app, AlertsHeld{false}, 10);
     CHECK(app.alerts->notification.expiresAt > 20.0);
-    const Outcome dismissed = Send(app, AlertDismissed{AlertKind::Status, app.alerts->status.revision}, 11);
+    const Outcome dismissed = Send(app, AlertDismissed{AlertKind::Battery, app.alerts->batteryAlert.revision}, 11);
     CHECK(dismissed.wake == Wake::Pop && dismissed.effects.empty());
-    CHECK(!app.alerts->status.active && std::fabs(app.alerts->notification.expiresAt - 17.0) < 0.01);
+    CHECK(!app.alerts->batteryAlert.active && std::fabs(app.alerts->notification.expiresAt - 17.0) < 0.01);
     CHECK(Send(app, ShownNotification(app), 12).wake == Wake::None);
     // One that was nearly over is still there for long enough to be seen.
     Send(app, NotificationsArrived{{Toast(L"Mail", L"2")}}, 20);
@@ -675,6 +696,7 @@ int main() {
     CapsLockPopsOnceAndFollowsPresses();
     TheOtherLockKeyTakesOver();
     ModesTurnAroundInPlace();
+    TheLatestBatteryOrStatusAlertTakesThePill();
     BlockedDoNotDisturbIsNeverTold();
     LyricsForAnotherSongAreDropped();
     PausedAlertsStayAway();

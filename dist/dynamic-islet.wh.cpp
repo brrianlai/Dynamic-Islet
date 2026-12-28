@@ -3785,20 +3785,28 @@ struct OutputSnapshot {
 	uint64_t revision = 0;
 };
 
-enum class StatusKind : uint8_t { BatteryLow, LowPower, Charging, Charged, Bluetooth, Usb, DoNotDisturb, Airplane };
-constexpr bool IsDevice(StatusKind kind) { return kind == StatusKind::Bluetooth || kind == StatusKind::Usb; }
-constexpr bool IsMode(StatusKind kind) { return kind == StatusKind::DoNotDisturb || kind == StatusKind::Airplane; }   // what Windows turns on or off
-constexpr bool IsBattery(StatusKind kind) { return !IsDevice(kind) && !IsMode(kind); }
-// The ones with the large layout.
-constexpr bool IsLow(StatusKind kind) { return kind == StatusKind::BatteryLow || kind == StatusKind::LowPower; }
+enum class StatusKind : uint8_t { Bluetooth, Usb, DoNotDisturb, Airplane };
+constexpr bool IsMode(StatusKind kind) { return kind == StatusKind::DoNotDisturb || kind == StatusKind::Airplane; }
 struct StatusSnapshot {
 	bool active = false;
-	StatusKind kind = StatusKind::Charging;
-	std::wstring title, detail;   // "Charging" / "64%", "Connected" / "WH-1000XM5"
-	int percent = 0;              // -1 without a battery
+	StatusKind kind = StatusKind::Bluetooth;
+	std::wstring title, detail;   // "Connected" / "WH-1000XM5"
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
 	bool on = false;              // for the modes
+	uint64_t revision = 0;
+};
+
+enum class BatteryAlertKind : uint8_t { BatteryLow, LowPower, Charging, Charged };
+// The warnings with the large layout.
+constexpr bool IsLow(BatteryAlertKind kind) { return kind == BatteryAlertKind::BatteryLow || kind == BatteryAlertKind::LowPower; }
+struct BatteryAlertSnapshot {
+	bool active = false;
+	BatteryAlertKind kind = BatteryAlertKind::Charging;
+	std::wstring title, detail;   // "Charging" / "64%"
+	int percent = 0;              // -1 without a battery
+	double changedAt = 0.0;
+	double expiresAt = 0.0;
 	uint64_t revision = 0;
 };
 
@@ -3845,11 +3853,13 @@ struct State {
 	NotificationSnapshot notification;
 	LockKeySnapshot lockKey;
 	OutputSnapshot output;
+	// Battery and other statuses share one place. The latest one eligible to show takes it.
 	StatusSnapshot status;
+	BatteryAlertSnapshot batteryAlert;
 	std::deque<NotificationSnapshot> toasts;
 	// The island is open: notifications and a low battery wait until it has closed.
 	bool held = false;
-	std::optional<StatusSnapshot> lowBattery;   // waiting
+	std::optional<BatteryAlertSnapshot> lowBattery;   // waiting
 	bool dndUntold = false;   // Do Not Disturb came on without its alert being seen
 	double pausedUntil = 0.0;   // in NowSeconds. 0: not paused
 	bool yields = false;   // what waited is pointed at: the island is wanted back, so the rest waits again
@@ -3859,7 +3869,7 @@ struct State {
 
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
 struct NotificationIconFound { std::wstring app; PixelsRef icon; };
-enum class AlertKind { Notification, LockKey, Output, Status };
+enum class AlertKind { Notification, LockKey, Output, Status, Battery };
 struct AlertDismissed {
 	AlertKind kind;
 	uint64_t revision;
@@ -3875,14 +3885,15 @@ struct AlertsPaused { double until = 0.0; };   // in NowSeconds. 0: not paused
 
 struct LockKeyPressed { bool on = false; LockKey key = LockKey::Caps; };
 struct OutputChanged { std::wstring name; };
-struct StatusRaised { StatusKind kind = StatusKind::Charging; std::wstring title, detail; int percent = 0; bool on = false; };
+struct StatusRaised { StatusKind kind = StatusKind::Bluetooth; std::wstring title, detail; bool on = false; };
+struct BatteryAlertRaised { BatteryAlertKind kind = BatteryAlertKind::Charging; std::wstring title, detail; int percent = 0; };
 struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };
 struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
 struct RemoveFromWindows { std::vector<uint32_t> ids; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, BatteryAlertRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }
 // @source src/system/state.cpp
@@ -4253,7 +4264,8 @@ enum class IslandKind {
 	Notification,
 	LockKey,
 	Output,     // the default output changed
-	Status,     // battery, Bluetooth, USB, and modes
+	Status,     // Bluetooth, USB, and modes
+	Battery,    // the PC battery and Windows energy saver
 	ToolAlert,  // a reminder that is due, or a timer that finished: waits for a tap
 	ToolLive,   // a running timer or stopwatch, beside the main pill
 };
@@ -5405,6 +5417,7 @@ void LetCoveredWait(Alerts::State& alerts, double now) {
 	next(alerts.lockKey);
 	next(alerts.output);
 	next(alerts.status);
+	next(alerts.batteryAlert);
 	next(alerts.notification);
 }
 
@@ -5420,7 +5433,7 @@ Outcome Apply(AppState& app, Alerts::NotificationsArrived&& e, double now) {
 	return {.changed = true, .wake = alerts.held ? Wake::None : Wake::Pop};
 }
 
-Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now);
+Outcome Apply(AppState& app, Alerts::BatteryAlertRaised&& e, double now);
 
 Outcome Apply(AppState& app, Alerts::AlertsHeld&& e, double now) {
 	if (app.alerts->held == e.held) return {};
@@ -5428,7 +5441,9 @@ Outcome Apply(AppState& app, Alerts::AlertsHeld&& e, double now) {
 	alerts.held = e.held;
 	if (e.held) {
 		if (alerts.notification.active) alerts.toasts.push_front(std::exchange(alerts.notification, {}));
-		if (alerts.status.active && now < alerts.status.expiresAt && IsLow(alerts.status.kind)) alerts.lowBattery = std::exchange(alerts.status, {});
+		if (alerts.batteryAlert.active && now < alerts.batteryAlert.expiresAt && IsLow(alerts.batteryAlert.kind)) {
+			alerts.lowBattery = std::exchange(alerts.batteryAlert, {});
+		}
 		return {.changed = true};
 	}
 	Outcome out{.changed = true};
@@ -5438,9 +5453,9 @@ Outcome Apply(AppState& app, Alerts::AlertsHeld&& e, double now) {
 	}
 	if (const auto low = std::exchange(alerts.lowBattery, {})) {
 		const double stays = alerts.notification.expiresAt - now;
-		out = Apply(app, Alerts::StatusRaised{low->kind, low->title, low->detail, low->percent}, now);
+		out = Apply(app, Alerts::BatteryAlertRaised{low->kind, low->title, low->detail, low->percent}, now);
 		Alerts::State& up = app.alerts.Edit();   // it goes first, and the notification then gets its full time
-		if (up.notification.active) up.notification.expiresAt = up.status.expiresAt + stays;
+		if (up.notification.active) up.notification.expiresAt = up.batteryAlert.expiresAt + stays;
 	} else {
 		LetCoveredWait(alerts, now);
 	}
@@ -5452,7 +5467,7 @@ Outcome Apply(AppState& app, Alerts::AlertPointed&& e, double now) {
 	alerts.yields = e.on && e.yields;
 	const auto stay = [&](auto& alert) { if (e.on && alert.active && now < alert.expiresAt) alert.expiresAt = std::max(alert.expiresAt, now + kReturnSeconds); };
 	stay(alerts.notification);
-	if (IsLow(alerts.status.kind)) stay(alerts.status);
+	if (IsLow(alerts.batteryAlert.kind)) stay(alerts.batteryAlert);
 	LetCoveredWait(alerts, now);
 	return {.changed = true};
 }
@@ -5481,6 +5496,7 @@ Outcome DismissQuick(Alerts::State& alerts, Alerts::AlertKind kind, double now) 
 	putAway(kind == Alerts::AlertKind::LockKey, alerts.lockKey);
 	putAway(kind == Alerts::AlertKind::Output, alerts.output);
 	putAway(kind == Alerts::AlertKind::Status, alerts.status);
+	putAway(kind == Alerts::AlertKind::Battery, alerts.batteryAlert);
 	bool more = false;
 	const auto comesUp = [&](auto& alert) {
 		if (!alert.active || now >= alert.expiresAt) return;
@@ -5489,6 +5505,7 @@ Outcome DismissQuick(Alerts::State& alerts, Alerts::AlertKind kind, double now) 
 	};
 	comesUp(alerts.output);
 	comesUp(alerts.status);
+	comesUp(alerts.batteryAlert);
 	comesUp(alerts.notification);
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = more ? Wake::Pop : Wake::None};
@@ -5502,16 +5519,17 @@ Outcome Apply(AppState& app, Alerts::AlertDismissed&& e, double now) {
 		case Alerts::AlertKind::LockKey: if (!matches(alerts.lockKey)) return {}; break;
 		case Alerts::AlertKind::Output: if (!matches(alerts.output)) return {}; break;
 		case Alerts::AlertKind::Status: if (!matches(alerts.status)) return {}; break;
+		case Alerts::AlertKind::Battery: if (!matches(alerts.batteryAlert)) return {}; break;
 	}
 	return DismissQuick(app.alerts.Edit(), e.kind, now);
 }
 
-bool QuickIsUp(const Alerts::State& alerts) { return alerts.lockKey.active || alerts.output.active || (alerts.status.active && !IsLow(alerts.status.kind)); }
+bool QuickIsUp(const Alerts::State& alerts) { return alerts.lockKey.active || alerts.output.active || alerts.status.active || (alerts.batteryAlert.active && !IsLow(alerts.batteryAlert.kind)); }
 Outcome Apply(AppState& app, Alerts::QuickPassed&&, double) {
 	if (!QuickIsUp(*app.alerts)) return {};
 	Alerts::State& alerts = app.alerts.Edit();
-	alerts.lockKey.active = alerts.output.active = false;
-	if (!IsLow(alerts.status.kind)) alerts.status.active = false;
+	alerts.lockKey.active = alerts.output.active = alerts.status.active = false;
+	if (!IsLow(alerts.batteryAlert.kind)) alerts.batteryAlert.active = false;
 	return {.changed = true};
 }
 
@@ -5527,7 +5545,7 @@ Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
 	alerts.toasts.clear();
 	alerts.notification = {};
 	alerts.lowBattery.reset();
-	alerts.lockKey.active = alerts.output.active = alerts.status.active = false;
+	alerts.lockKey.active = alerts.output.active = alerts.status.active = alerts.batteryAlert.active = false;
 	return {.changed = true, .wake = Wake::Pop};
 }
 
@@ -5578,20 +5596,32 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
 		if (!e.on) return {};   // nobody was told that it was on
 	}
 	Alerts::State& alerts = app.alerts.Edit();
-	if (IsBattery(e.kind)) alerts.lowBattery.reset();   // there is something newer to say about it
-	if (alerts.held && IsLow(e.kind)) {
+	const bool same = alerts.status.active && now < alerts.status.expiresAt && IsMode(e.kind) && alerts.status.kind == e.kind;
+	alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
+					 .changedAt = same ? alerts.status.changedAt : now, .expiresAt = now + alerts.times.quick,
+					 .on = e.on, .revision = ++alerts.lastRevision};
+	alerts.batteryAlert.active = false;
+	LetCoveredWait(alerts, now);
+	return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
+}
+
+Outcome Apply(AppState& app, Alerts::BatteryAlertRaised&& e, double now) {
+	if (Paused(app, now)) return {};
+	Alerts::State& alerts = app.alerts.Edit();
+	const bool low = IsLow(e.kind);
+	alerts.lowBattery.reset();   // there is something newer to say about it
+	if (alerts.held && low) {
 		alerts.lowBattery = {.kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail), .percent = e.percent};
 		return {.changed = true};
 	}
-	// Low power mode that comes on with a low battery changes the alert that is already up. A mode that is turned back
-	// only changes its "On" to "Off", as with the lock keys.
-	const bool same = alerts.status.active && now < alerts.status.expiresAt &&
-					  ((IsLow(alerts.status.kind) && IsLow(e.kind)) || (IsMode(e.kind) && alerts.status.kind == e.kind));
-	alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
-					 .percent = e.percent, .changedAt = same ? alerts.status.changedAt : now,
-					 .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick), .on = e.on, .revision = ++alerts.lastRevision};
+	// Low power mode that comes on with a low battery changes the warning that is already up.
+	const bool same = alerts.batteryAlert.active && now < alerts.batteryAlert.expiresAt && IsLow(alerts.batteryAlert.kind) && low;
+	alerts.batteryAlert = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
+						   .percent = e.percent, .changedAt = same ? alerts.batteryAlert.changedAt : now,
+						   .expiresAt = now + (low ? alerts.times.toRead : alerts.times.quick), .revision = ++alerts.lastRevision};
+	alerts.status.active = false;
 	LetCoveredWait(alerts, now);
-	return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
+	return {.changed = true, .wake = same ? Wake::None : Wake::Pop};
 }
 
 // Not shown late, once the app is gone.
@@ -5613,7 +5643,7 @@ Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double) {
 	const Alerts::Battery before = std::exchange(alerts.battery, e.battery);
 	// What waits is told as it is by then, or not at all: plugged in, or with the energy saver off again.
 	if (auto& low = alerts.lowBattery) {
-		if ((e.battery.plugged && !before.plugged) || (low->kind == Alerts::StatusKind::LowPower && !e.battery.saver)) low.reset();
+		if ((e.battery.plugged && !before.plugged) || (low->kind == Alerts::BatteryAlertKind::LowPower && !e.battery.saver)) low.reset();
 		else if (low->percent >= 0 && e.battery.percent >= 0) low->percent = e.battery.percent, low->title = Alerts::BatteryTitle(e.battery.percent);
 	}
 	return {.changed = true};
@@ -5623,9 +5653,9 @@ Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double) {
 bool ExpireAlerts(AppState& app, double now) {
 	const auto over = [now](const auto& alert) { return alert.active && now >= alert.expiresAt; };
 	const Alerts::State& up = *app.alerts;
-	if (!over(up.notification) && !over(up.lockKey) && !over(up.output) && !over(up.status)) return false;
+	if (!over(up.notification) && !over(up.lockKey) && !over(up.output) && !over(up.status) && !over(up.batteryAlert)) return false;
 	Alerts::State& alerts = app.alerts.Edit();
-	if (alerts.yields && (over(alerts.notification) || over(alerts.status))) {
+	if (alerts.yields && (over(alerts.notification) || over(alerts.status) || over(alerts.batteryAlert))) {
 		if (over(alerts.notification)) alerts.notification = {};
 		else if (alerts.notification.active) alerts.toasts.push_front(std::exchange(alerts.notification, {}));
 		alerts.held = !alerts.toasts.empty();
@@ -5635,6 +5665,7 @@ bool ExpireAlerts(AppState& app, double now) {
 	if (over(alerts.lockKey)) alerts.lockKey.active = false;
 	if (over(alerts.output)) alerts.output.active = false;
 	if (over(alerts.status)) alerts.status.active = false;
+	if (over(alerts.batteryAlert)) alerts.batteryAlert.active = false;
 	return true;
 }
 
@@ -5642,7 +5673,7 @@ double NextAlertExpiry(const AppState& app) {
 	const Alerts::State& up = *app.alerts;
 	double next = kForever;
 	const auto look = [&next](const auto& alert) { if (alert.active) next = std::min(next, alert.expiresAt); };
-	look(up.notification), look(up.lockKey), look(up.output), look(up.status);
+	look(up.notification), look(up.lockKey), look(up.output), look(up.status), look(up.batteryAlert);
 	return next;
 }
 
@@ -6763,6 +6794,7 @@ std::optional<Alerts::AlertDismissed> AlertToDismiss(IslandKind kind, const AppS
 		case IslandKind::Notification: return AlertDismissed{AlertKind::Notification, alerts.notification.revision};
 		case IslandKind::LockKey: return AlertDismissed{AlertKind::LockKey, alerts.lockKey.revision};
 		case IslandKind::Output: return AlertDismissed{AlertKind::Output, alerts.output.revision};
+		case IslandKind::Battery: return AlertDismissed{AlertKind::Battery, alerts.batteryAlert.revision};
 		case IslandKind::Status: return AlertDismissed{AlertKind::Status, alerts.status.revision};
 		default: return {};
 	}
@@ -17662,25 +17694,6 @@ class View : public Lyrics::View {
 // How the alerts look.
 namespace Alerts {
 
-// Where the closed island's battery is, for its alert to carry on from. Measured from the middle of the pill.
-struct ClosedBattery {
-	float icon = 0.0f, text = 0.0f;   // the middle of each
-	int percent = 0;
-	bool plugged = false;
-	D2D1_COLOR_F color{};
-};
-// How far a battery alert has come, 0..1. The battery stays on the right, or grows there if there was none.
-struct Arrival {
-	float way = 1.0f;
-	std::optional<ClosedBattery> from;
-
-	float At(float closed, float open) const { return closed + (open - closed) * way; }
-	float Words() const { return SmoothStep01((way - 0.4f) / 0.5f); }
-	float Rise() const { return Shift(6.0f) * (1.0f - std::clamp(way, 0.0f, 1.0f)); }
-	float Seen() const { return from ? 1.0f : Words(); }   // one that wasn't there waits for the clock to go
-	float Swell() const { return from ? 1.0f : At(0.6f, 1.0f); }
-};
-
 class View {
    public:
 	explicit View(RenderCore& core) : core_(core) {}
@@ -17918,7 +17931,6 @@ class View {
 	void DrawStatusPill(const AppState& state, D2D1_RECT_F rect) {
 		const StatusSnapshot& s = state.alerts->status;
 		if (IsMode(s.kind)) return DrawMode(s, rect);
-		if (IsBattery(s.kind)) return DrawBatteryAlert(state, rect);
 		if (TooSmall(rect)) return;
 		IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
 		const Entrance in(s.changedAt);
@@ -17947,14 +17959,56 @@ class View {
 		DrawOnOff(s.title.c_str(), rect, way.on, moon ? SystemColor::kPurple : SystemColor::kOrange, in.icon, in.words);
 	}
 
-	void DrawBatteryAlert(const AppState& state, D2D1_RECT_F rect, const Arrival& come = {}) {
-		if (IsLow(state.alerts->status.kind)) DrawLowBattery(state, rect, come);
+	ComPtr<ID2D1PathGeometry> bluetoothGlyph_;
+	OnOff lockKeys_[2], modes_[2];   // one each: as one takes over from the other, both are drawn
+	ComPtr<ID2D1PathGeometry> capsArrow_, numKey_, numSign_, numCutKey_;
+	CachedBitmap notificationIcon_;
+	double noteShownAt_ = -1.0, wordsAt_ = -10.0;   // the notification that is up, and when its words last changed
+	int noteCount_ = 1;
+	Words words_, wordsBefore_;
+	TextTurn wordsFrom_;   // how the ones before were drawn when they began to leave
+	Animated badge_;       // the size of the count, 0..1
+};
+
+}
+// @source src/alerts/battery_view.cpp
+// The battery warning and the charging pill.
+namespace Alerts {
+
+// Where the closed island's battery is, for its alert to carry on from. Measured from the middle of the pill.
+struct ClosedBattery {
+	float icon = 0.0f, text = 0.0f;   // the middle of each
+	int percent = 0;
+	bool plugged = false;
+	D2D1_COLOR_F color{};
+};
+// How far a battery alert has come, 0..1. The battery stays on the right, or grows there if there was none.
+struct Arrival {
+	float way = 1.0f;
+	std::optional<ClosedBattery> from;
+
+	float At(float closed, float open) const { return closed + (open - closed) * way; }
+	float Words() const { return SmoothStep01((way - 0.4f) / 0.5f); }
+	float Rise() const { return Shift(6.0f) * (1.0f - std::clamp(way, 0.0f, 1.0f)); }
+	float Seen() const { return from ? 1.0f : Words(); }   // one that wasn't there waits for the clock to go
+	float Swell() const { return from ? 1.0f : At(0.6f, 1.0f); }
+};
+
+class BatteryView {
+   public:
+	explicit BatteryView(RenderCore& core) : core_(core) {}
+
+	void Draw(const AppState& state, D2D1_RECT_F rect, const Arrival& come = {}) {
+		if (IsLow(state.alerts->batteryAlert.kind)) DrawLowBattery(state, rect, come);
 		else DrawCharging(state, rect, come);
 	}
 
+	static constexpr float kPillBattery = 21.0f;    // the icon on the closed island
+
+   private:
 	void DrawCharging(const AppState& state, const Box& pill, const Arrival& come) {
 		constexpr float kText = 14.0f, kIcon = 24.0f;
-		const StatusSnapshot& s = state.alerts->status;
+		const BatteryAlertSnapshot& s = state.alerts->batteryAlert;
 		IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
 		const D2D1_POINT_2F middle = pill.Center();
 		const float width = IslandUI::WidthOf(ui, s.detail, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
@@ -17963,7 +18017,7 @@ class View {
 		const float icon = come.from ? come.At(middle.x + come.from->icon, iconEnd) : iconEnd;
 		const float part = std::clamp(come.way, 0.0f, 1.0f), seen = come.Seen();
 
-		const bool plugged = s.kind == StatusKind::Charging;
+		const bool plugged = s.kind == BatteryAlertKind::Charging;
 		const D2D1_COLOR_F color = SystemColor::A(come.from ? IslandUI::Mix(come.from->color, SystemColor::kGreen, part) : SystemColor::kGreen, seen);
 		const float bolt = !come.from || come.from->plugged == plugged ? (plugged ? 1.0f : 0.0f) : plugged ? part : 1.0f - part;
 		const float size = come.At(come.from ? kPillBattery : kIcon, kIcon) * come.Swell();
@@ -17990,7 +18044,7 @@ class View {
 	void DrawLowBattery(const AppState& state, D2D1_RECT_F rect, const Arrival& come) {
 		const Box pill = rect;
 		if (come.way >= 1.0f && (pill.H() < 50.0f || pill.W() < 200.0f)) return;
-		const StatusSnapshot& s = state.alerts->status;
+		const BatteryAlertSnapshot& s = state.alerts->batteryAlert;
 		IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
 		const float age = static_cast<float>(g_frame.now - s.changedAt), appear = come.Words();
 		beats_ = BeatsIn(state.alerts->times.toRead);
@@ -17999,7 +18053,7 @@ class View {
 		const Box glow = pill.Right(23.0f + 77.0f).Left(77.0f).MiddleRow(50.0f);
 		const Box words = Box{pill.left + 30.0f, pill.Center().y - 19.0f, glow.left - 10.0f, pill.Center().y + 19.0f}.Moved(0.0f, come.Rise());
 		IslandUI::Text(ui, s.title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Top(20.0f), IslandUI::White(appear));
-		const bool saver = s.kind == StatusKind::LowPower;
+		const bool saver = s.kind == BatteryAlertKind::LowPower;
 		if (age < 0.05f) lowPower_ = saver ? 1.0f : 0.0f;
 		const float on = std::clamp(lowPower_.To(saver ? 1.0f : 0.0f, Springs::kOpen), 0.0f, 1.0f);
 		if (!saver) lowDetail_ = s.detail;
@@ -18045,20 +18099,12 @@ class View {
 		}
 	}
 
-	static constexpr float kPillBattery = 21.0f;    // the icon on the closed island
 	static constexpr float kLargeBattery = 47.0f;   // as large as the one on the glow
-	ComPtr<ID2D1PathGeometry> bluetoothGlyph_;
-	OnOff lockKeys_[2], modes_[2];   // one each: as one takes over from the other, both are drawn
+
+	RenderCore& core_;
 	float beats_ = 1.0f;       // of the low battery alert
 	Animated lowPower_;        // 1 with low power mode on
 	std::wstring lowDetail_;   // what it said before that
-	ComPtr<ID2D1PathGeometry> capsArrow_, numKey_, numSign_, numCutKey_;
-	CachedBitmap notificationIcon_;
-	double noteShownAt_ = -1.0, wordsAt_ = -10.0;   // the notification that is up, and when its words last changed
-	int noteCount_ = 1;
-	Words words_, wordsBefore_;
-	TextTurn wordsFrom_;   // how the ones before were drawn when they began to leave
-	Animated badge_;       // the size of the count, 0..1
 };
 
 }
@@ -19537,21 +19583,21 @@ void RunEffect(const Effect& effect) {
 	} run;
 	std::visit(run, effect);
 }
-// @source src/alerts/battery_bluetooth.cpp
+// @source src/alerts/battery.cpp
 namespace Alerts {
 
-void ShowStatusPill(StatusKind kind, std::wstring title, std::wstring detail, int percent = 0) {
-	PostEvent(StatusRaised{kind, std::move(title), std::move(detail), percent});
+void ShowBatteryAlert(BatteryAlertKind kind, std::wstring title, std::wstring detail, int percent) {
+	PostEvent(BatteryAlertRaised{kind, std::move(title), std::move(detail), percent});
 }
 
 void ShowLowBattery(int percent) {
-	ShowStatusPill(StatusKind::BatteryLow, BatteryTitle(percent), L"Click for battery settings", percent);
+	ShowBatteryAlert(BatteryAlertKind::BatteryLow, BatteryTitle(percent), L"Click for battery settings", percent);
 }
 
 // Low power mode is Windows' energy saver, or battery saver before that. `percent` -1: a PC without a battery.
 void ShowLowPower(int percent) {
-	if (percent < 0) ShowStatusPill(StatusKind::LowPower, L"Low power mode", L"On", percent);
-	else ShowStatusPill(StatusKind::LowPower, BatteryTitle(percent), L"Low power mode on", percent);
+	if (percent < 0) ShowBatteryAlert(BatteryAlertKind::LowPower, L"Low power mode", L"On", percent);
+	else ShowBatteryAlert(BatteryAlertKind::LowPower, BatteryTitle(percent), L"Low power mode on", percent);
 }
 
 // Its value is in SYSTEM_POWER_STATUS too.
@@ -19611,7 +19657,7 @@ void Look(const SYSTEM_POWER_STATUS& s, const Settings& settings) {
 		known.chargedShown = false;
 		known.lowShown = known.criticalShown = false;
 		if (pct >= 100) known.chargedShown = true;   // plugged in full: there is nothing to charge
-		ShowStatusPill(known.chargedShown ? StatusKind::Charged : StatusKind::Charging, known.chargedShown ? L"Charged" : L"Charging", pctText, pct);
+		ShowBatteryAlert(known.chargedShown ? BatteryAlertKind::Charged : BatteryAlertKind::Charging, known.chargedShown ? L"Charged" : L"Charging", pctText, pct);
 		return;
 	}
 	if (!ac) {
@@ -19628,7 +19674,7 @@ void Look(const SYSTEM_POWER_STATUS& s, const Settings& settings) {
 	}
 	if (!known.chargedShown && ((prevCharging && !charging && pct >= 50) || pct >= 100)) {
 		known.chargedShown = true;
-		ShowStatusPill(StatusKind::Charged, L"Charged", pctText, pct);
+		ShowBatteryAlert(BatteryAlertKind::Charged, L"Charged", pctText, pct);
 	}
 }
 
@@ -19636,6 +19682,14 @@ void Check(const Settings& settings) {
 	SYSTEM_POWER_STATUS s{};
 	if (ReadPower(s)) Look(s, settings);
 }
+}
+
+}
+// @source src/alerts/bluetooth.cpp
+namespace Alerts {
+
+void ShowStatusPill(StatusKind kind, std::wstring title, std::wstring detail) {
+	PostEvent(StatusRaised{kind, std::move(title), std::move(detail)});
 }
 
 // Paired Bluetooth devices (classic and LE), watched for connecting. Windows calls back on threads of its own.
@@ -22826,7 +22880,7 @@ class IdleStrip {
 
    private:
 	static constexpr double kOldSec = Weather::View::kOldSec;
-	static constexpr float kBatteryIcon = Alerts::View::kPillBattery;
+	static constexpr float kBatteryIcon = Alerts::BatteryView::kPillBattery;
 
 	RenderCore& core_;
 	Weather::View& weather_;
@@ -22908,6 +22962,7 @@ class Renderer : public RenderCore {
 	Clock::View clock_{*this};
 	Media::View media_{*this};
 	Alerts::View alerts_{*this};
+	Alerts::BatteryView batteryAlert_{*this};
 	Devices::View toggles_{*this};
 	System::View system_{*this};
 	Tools::View tools_{*this};
@@ -23301,7 +23356,6 @@ class Renderer : public RenderCore {
 namespace PillSwap {
 // Alerts fade to and from one another, the music, and the clock.
 bool IsAlert(IslandKind kind) { return !ProviderFor(kind).CrossFades(); }
-bool IsBatteryAlert(IslandKind kind, const Alerts::State& alerts) { return kind == IslandKind::Status && Alerts::IsBattery(alerts.status.kind); }
 // How far the new thing has come up. With an alert, it waits for the old one to be nearly gone, or it would be words
 // over words.
 float Arrived(double swapAt, bool withAlert, double now) {
@@ -23390,7 +23444,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
 	const bool fades = !primaryPill || IsAlert(kind) || IsAlert(look.kind) || !(sameLook || pages);
 	const bool changed = kind != look.kind || item != look.item;
 	if (look.valid && changed && fades && look.wasVisible) {
-		const bool comes = !IsAlert(look.kind) && IsBatteryAlert(kind, *state.alerts), goes = !IsAlert(kind) && IsBatteryAlert(look.kind, *look.alerts);
+		const bool comes = !IsAlert(look.kind) && kind == IslandKind::Battery, goes = !IsAlert(kind) && look.kind == IslandKind::Battery;
 		const bool hiding = primaryPill && islandHiding_;
 		const bool handover = primaryPill && !ReduceMotion() && !hiding && look.vanish.Whole() && (comes || goes);
 		if (handover) {
@@ -23476,7 +23530,7 @@ void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, I
 	if (alert || closedAlpha < 0.5f) ForgetHitsSince(before);
 	ID2D1Layer* layer = AcquireLayer();
 	if (layer) target_->PushLayer(D2D1::LayerParameters(content, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
-	alerts_.DrawBatteryAlert(!alert && look.leaving ? *look.leaving : context.state, content, {way, look.battery});
+	batteryAlert_.Draw(!alert && look.leaving ? *look.leaving : context.state, content, {way, look.battery});
 	if (layer) target_->PopLayer();
 	if (look.arrived.Moving()) return;
 	look.handover = false;
@@ -23842,43 +23896,54 @@ const struct OutputActivity : PassingAlert {
 
 const struct StatusActivity : PassingAlert {
 	StatusActivity() : PassingAlert(IslandKind::Status, 50) {}
-	static StatusKind Kind(const AppState& state) { return state.alerts->status.kind; }
-	bool Pressing(const AppState& state) const override { return IsBattery(Kind(state)); }
+	bool Showing(const AppState& state, const Settings& settings, double now) const override {
+		const StatusSnapshot& status = state.alerts->status;
+		return Wanted(status.kind, settings) && !InTheWay() && Up(status, now);
+	}
 	static bool Wanted(StatusKind kind, const Settings& settings) {
 		switch (kind) {
 			case StatusKind::Bluetooth: return settings.bluetoothAlerts;
 			case StatusKind::Usb: return settings.usbAlerts;
 			case StatusKind::DoNotDisturb: return settings.dndAlerts;
 			case StatusKind::Airplane: return settings.airplaneAlerts;
-			default: return settings.batteryAlerts;
 		}
-	}
-	bool Showing(const AppState& state, const Settings& settings, double now) const override {
-		const StatusKind kind = Kind(state);
-		return Wanted(kind, settings) && (IsLow(kind) || !InTheWay()) && Up(state.alerts->status, now);
+		return false;
 	}
 	D2D1_SIZE_F Size(const PillContext& c, bool) const override {
-		if (IsLow(Kind(c.state))) return {330.0f, 80.0f};
-		if (IsMode(Kind(c.state))) return {210.0f, kPillHeight};
-		return {IsDevice(Kind(c.state)) ? IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->status.detail) : 250.0f, kPillHeight};
+		if (IsMode(c.state.alerts->status.kind)) return {210.0f, kPillHeight};
+		return {IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->status.detail), kPillHeight};
 	}
-	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
-		c.renderer.alerts_.DrawStatusPill(c.state, rect);
-	}
+	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawStatusPill(c.state, rect); }
 	double Item(const AppState& state) const override { return state.alerts->status.changedAt; }
-	bool Pops(const AppState& state) const override { return !IsMode(Kind(state)) || state.alerts->status.on; }   // a mode only when it turns on
-	bool MadeWay(const AppState& state, double now) const override { return InTheWay() && !IsLow(Kind(state)) && Up(state.alerts->status, now); }
-	bool Clickable(const AppState& state) const override { return IsLow(Kind(state)); }
-	// Opens Windows' settings for the battery or the energy saver. Without a battery, that one is among those for
-	// power.
+	bool Pops(const AppState& state) const override { return !IsMode(state.alerts->status.kind) || state.alerts->status.on; }
+	bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->status, now); }
+} g_statusActivity;
+
+const struct BatteryActivity : PassingAlert {
+	BatteryActivity() : PassingAlert(IslandKind::Battery, 50) {}
+	bool Pressing(const AppState&) const override { return true; }
+	bool Showing(const AppState& state, const Settings& settings, double now) const override {
+		const BatteryAlertSnapshot& battery = state.alerts->batteryAlert;
+		return settings.batteryAlerts && (IsLow(battery.kind) || !InTheWay()) && Up(battery, now);
+	}
+	D2D1_SIZE_F Size(const PillContext& c, bool) const override {
+		return IsLow(c.state.alerts->batteryAlert.kind) ? D2D1::SizeF(330.0f, 80.0f) : D2D1::SizeF(250.0f, kPillHeight);
+	}
+	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.batteryAlert_.Draw(c.state, rect); }
+	double Item(const AppState& state) const override { return state.alerts->batteryAlert.changedAt; }
+	bool MadeWay(const AppState& state, double now) const override {
+		return InTheWay() && !IsLow(state.alerts->batteryAlert.kind) && Up(state.alerts->batteryAlert, now);
+	}
+	bool Clickable(const AppState& state) const override { return IsLow(state.alerts->batteryAlert.kind); }
+	// Opens Windows' settings for the battery. The energy saver on a PC without a battery is under power settings.
 	bool OnClick(const AppState& state, const Settings& settings, bool beside) const override {
 		if (beside || !Clickable(state)) return PassingAlert::OnClick(state, settings, beside);
-		const wchar_t* page = state.alerts->status.percent < 0 ? L"ms-settings:powersleep" : L"ms-settings:batterysaver";
+		const wchar_t* page = state.alerts->batteryAlert.percent < 0 ? L"ms-settings:powersleep" : L"ms-settings:batterysaver";
 		g_slowWork.Post([page] { ShellExecuteW(nullptr, L"open", page, nullptr, nullptr, SW_SHOWNORMAL); });
 		g_store.view.clickExpanded = false;
 		return true;
 	}
-} g_statusActivity;
+} g_batteryActivity;
 
 const struct NotificationActivity : PassingAlert {
 	NotificationActivity() : PassingAlert(IslandKind::Notification, 40) {}

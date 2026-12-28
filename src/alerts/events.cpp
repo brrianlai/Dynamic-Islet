@@ -85,6 +85,7 @@ void LetCoveredWait(Alerts::State& alerts, double now) {
     next(alerts.lockKey);
     next(alerts.output);
     next(alerts.status);
+    next(alerts.batteryAlert);
     next(alerts.notification);
 }
 
@@ -100,7 +101,7 @@ Outcome Apply(AppState& app, Alerts::NotificationsArrived&& e, double now) {
     return {.changed = true, .wake = alerts.held ? Wake::None : Wake::Pop};
 }
 
-Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now);
+Outcome Apply(AppState& app, Alerts::BatteryAlertRaised&& e, double now);
 
 Outcome Apply(AppState& app, Alerts::AlertsHeld&& e, double now) {
     if (app.alerts->held == e.held) return {};
@@ -108,7 +109,9 @@ Outcome Apply(AppState& app, Alerts::AlertsHeld&& e, double now) {
     alerts.held = e.held;
     if (e.held) {
         if (alerts.notification.active) alerts.toasts.push_front(std::exchange(alerts.notification, {}));
-        if (alerts.status.active && now < alerts.status.expiresAt && IsLow(alerts.status.kind)) alerts.lowBattery = std::exchange(alerts.status, {});
+        if (alerts.batteryAlert.active && now < alerts.batteryAlert.expiresAt && IsLow(alerts.batteryAlert.kind)) {
+            alerts.lowBattery = std::exchange(alerts.batteryAlert, {});
+        }
         return {.changed = true};
     }
     Outcome out{.changed = true};
@@ -118,9 +121,9 @@ Outcome Apply(AppState& app, Alerts::AlertsHeld&& e, double now) {
     }
     if (const auto low = std::exchange(alerts.lowBattery, {})) {
         const double stays = alerts.notification.expiresAt - now;
-        out = Apply(app, Alerts::StatusRaised{low->kind, low->title, low->detail, low->percent}, now);
+        out = Apply(app, Alerts::BatteryAlertRaised{low->kind, low->title, low->detail, low->percent}, now);
         Alerts::State& up = app.alerts.Edit();   // it goes first, and the notification then gets its full time
-        if (up.notification.active) up.notification.expiresAt = up.status.expiresAt + stays;
+        if (up.notification.active) up.notification.expiresAt = up.batteryAlert.expiresAt + stays;
     } else {
         LetCoveredWait(alerts, now);
     }
@@ -132,7 +135,7 @@ Outcome Apply(AppState& app, Alerts::AlertPointed&& e, double now) {
     alerts.yields = e.on && e.yields;
     const auto stay = [&](auto& alert) { if (e.on && alert.active && now < alert.expiresAt) alert.expiresAt = std::max(alert.expiresAt, now + kReturnSeconds); };
     stay(alerts.notification);
-    if (IsLow(alerts.status.kind)) stay(alerts.status);
+    if (IsLow(alerts.batteryAlert.kind)) stay(alerts.batteryAlert);
     LetCoveredWait(alerts, now);
     return {.changed = true};
 }
@@ -161,6 +164,7 @@ Outcome DismissQuick(Alerts::State& alerts, Alerts::AlertKind kind, double now) 
     putAway(kind == Alerts::AlertKind::LockKey, alerts.lockKey);
     putAway(kind == Alerts::AlertKind::Output, alerts.output);
     putAway(kind == Alerts::AlertKind::Status, alerts.status);
+    putAway(kind == Alerts::AlertKind::Battery, alerts.batteryAlert);
     bool more = false;
     const auto comesUp = [&](auto& alert) {
         if (!alert.active || now >= alert.expiresAt) return;
@@ -169,6 +173,7 @@ Outcome DismissQuick(Alerts::State& alerts, Alerts::AlertKind kind, double now) 
     };
     comesUp(alerts.output);
     comesUp(alerts.status);
+    comesUp(alerts.batteryAlert);
     comesUp(alerts.notification);
     LetCoveredWait(alerts, now);
     return {.changed = true, .wake = more ? Wake::Pop : Wake::None};
@@ -182,16 +187,17 @@ Outcome Apply(AppState& app, Alerts::AlertDismissed&& e, double now) {
         case Alerts::AlertKind::LockKey: if (!matches(alerts.lockKey)) return {}; break;
         case Alerts::AlertKind::Output: if (!matches(alerts.output)) return {}; break;
         case Alerts::AlertKind::Status: if (!matches(alerts.status)) return {}; break;
+        case Alerts::AlertKind::Battery: if (!matches(alerts.batteryAlert)) return {}; break;
     }
     return DismissQuick(app.alerts.Edit(), e.kind, now);
 }
 
-bool QuickIsUp(const Alerts::State& alerts) { return alerts.lockKey.active || alerts.output.active || (alerts.status.active && !IsLow(alerts.status.kind)); }
+bool QuickIsUp(const Alerts::State& alerts) { return alerts.lockKey.active || alerts.output.active || alerts.status.active || (alerts.batteryAlert.active && !IsLow(alerts.batteryAlert.kind)); }
 Outcome Apply(AppState& app, Alerts::QuickPassed&&, double) {
     if (!QuickIsUp(*app.alerts)) return {};
     Alerts::State& alerts = app.alerts.Edit();
-    alerts.lockKey.active = alerts.output.active = false;
-    if (!IsLow(alerts.status.kind)) alerts.status.active = false;
+    alerts.lockKey.active = alerts.output.active = alerts.status.active = false;
+    if (!IsLow(alerts.batteryAlert.kind)) alerts.batteryAlert.active = false;
     return {.changed = true};
 }
 
@@ -207,7 +213,7 @@ Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
     alerts.toasts.clear();
     alerts.notification = {};
     alerts.lowBattery.reset();
-    alerts.lockKey.active = alerts.output.active = alerts.status.active = false;
+    alerts.lockKey.active = alerts.output.active = alerts.status.active = alerts.batteryAlert.active = false;
     return {.changed = true, .wake = Wake::Pop};
 }
 
@@ -258,20 +264,32 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
         if (!e.on) return {};   // nobody was told that it was on
     }
     Alerts::State& alerts = app.alerts.Edit();
-    if (IsBattery(e.kind)) alerts.lowBattery.reset();   // there is something newer to say about it
-    if (alerts.held && IsLow(e.kind)) {
+    const bool same = alerts.status.active && now < alerts.status.expiresAt && IsMode(e.kind) && alerts.status.kind == e.kind;
+    alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
+                     .changedAt = same ? alerts.status.changedAt : now, .expiresAt = now + alerts.times.quick,
+                     .on = e.on, .revision = ++alerts.lastRevision};
+    alerts.batteryAlert.active = false;
+    LetCoveredWait(alerts, now);
+    return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
+}
+
+Outcome Apply(AppState& app, Alerts::BatteryAlertRaised&& e, double now) {
+    if (Paused(app, now)) return {};
+    Alerts::State& alerts = app.alerts.Edit();
+    const bool low = IsLow(e.kind);
+    alerts.lowBattery.reset();   // there is something newer to say about it
+    if (alerts.held && low) {
         alerts.lowBattery = {.kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail), .percent = e.percent};
         return {.changed = true};
     }
-    // Low power mode that comes on with a low battery changes the alert that is already up. A mode that is turned back
-    // only changes its "On" to "Off", as with the lock keys.
-    const bool same = alerts.status.active && now < alerts.status.expiresAt &&
-                      ((IsLow(alerts.status.kind) && IsLow(e.kind)) || (IsMode(e.kind) && alerts.status.kind == e.kind));
-    alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
-                     .percent = e.percent, .changedAt = same ? alerts.status.changedAt : now,
-                     .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick), .on = e.on, .revision = ++alerts.lastRevision};
+    // Low power mode that comes on with a low battery changes the warning that is already up.
+    const bool same = alerts.batteryAlert.active && now < alerts.batteryAlert.expiresAt && IsLow(alerts.batteryAlert.kind) && low;
+    alerts.batteryAlert = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
+                           .percent = e.percent, .changedAt = same ? alerts.batteryAlert.changedAt : now,
+                           .expiresAt = now + (low ? alerts.times.toRead : alerts.times.quick), .revision = ++alerts.lastRevision};
+    alerts.status.active = false;
     LetCoveredWait(alerts, now);
-    return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
+    return {.changed = true, .wake = same ? Wake::None : Wake::Pop};
 }
 
 // Not shown late, once the app is gone.
@@ -293,7 +311,7 @@ Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double) {
     const Alerts::Battery before = std::exchange(alerts.battery, e.battery);
     // What waits is told as it is by then, or not at all: plugged in, or with the energy saver off again.
     if (auto& low = alerts.lowBattery) {
-        if ((e.battery.plugged && !before.plugged) || (low->kind == Alerts::StatusKind::LowPower && !e.battery.saver)) low.reset();
+        if ((e.battery.plugged && !before.plugged) || (low->kind == Alerts::BatteryAlertKind::LowPower && !e.battery.saver)) low.reset();
         else if (low->percent >= 0 && e.battery.percent >= 0) low->percent = e.battery.percent, low->title = Alerts::BatteryTitle(e.battery.percent);
     }
     return {.changed = true};
@@ -303,9 +321,9 @@ Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double) {
 bool ExpireAlerts(AppState& app, double now) {
     const auto over = [now](const auto& alert) { return alert.active && now >= alert.expiresAt; };
     const Alerts::State& up = *app.alerts;
-    if (!over(up.notification) && !over(up.lockKey) && !over(up.output) && !over(up.status)) return false;
+    if (!over(up.notification) && !over(up.lockKey) && !over(up.output) && !over(up.status) && !over(up.batteryAlert)) return false;
     Alerts::State& alerts = app.alerts.Edit();
-    if (alerts.yields && (over(alerts.notification) || over(alerts.status))) {
+    if (alerts.yields && (over(alerts.notification) || over(alerts.status) || over(alerts.batteryAlert))) {
         if (over(alerts.notification)) alerts.notification = {};
         else if (alerts.notification.active) alerts.toasts.push_front(std::exchange(alerts.notification, {}));
         alerts.held = !alerts.toasts.empty();
@@ -315,6 +333,7 @@ bool ExpireAlerts(AppState& app, double now) {
     if (over(alerts.lockKey)) alerts.lockKey.active = false;
     if (over(alerts.output)) alerts.output.active = false;
     if (over(alerts.status)) alerts.status.active = false;
+    if (over(alerts.batteryAlert)) alerts.batteryAlert.active = false;
     return true;
 }
 
@@ -322,7 +341,7 @@ double NextAlertExpiry(const AppState& app) {
     const Alerts::State& up = *app.alerts;
     double next = kForever;
     const auto look = [&next](const auto& alert) { if (alert.active) next = std::min(next, alert.expiresAt); };
-    look(up.notification), look(up.lockKey), look(up.output), look(up.status);
+    look(up.notification), look(up.lockKey), look(up.output), look(up.status), look(up.batteryAlert);
     return next;
 }
 

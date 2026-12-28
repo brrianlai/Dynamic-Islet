@@ -102,14 +102,14 @@ void WhatIsOnItGoesWithTheIsland() {
 }
 // What is on its way out fades on from where it was. When the alert goes as well, nothing comes up behind it.
 void AnAlertMeetsAnIslandThatHides() {
-    for (const IslandKind alert : {IslandKind::LockKey, IslandKind::Status}) {   // the second one would take the battery over
+    for (const IslandKind alert : {IslandKind::LockKey, IslandKind::Battery}) {   // the second one would take the battery over
         GoingAway island(false);
         island.Rest(IslandKind::Idle);
         const float tall = island.Height();
         while (island.Height() > 0.75f * tall) island.Frame(IslandKind::Idle, true);
         const float left = island.Look().vanish.Alpha();
         island.state.alerts.Edit().lockKey = {true, true, g_testNow, g_testNow, 1e9};
-        island.state.alerts.Edit().status = {true, Alerts::StatusKind::Charging, L"Charging", L"60%", 60, g_testNow, 1e9};
+        island.state.alerts.Edit().batteryAlert = {true, Alerts::BatteryAlertKind::Charging, L"Charging", L"60%", 60, g_testNow, 1e9};
         const int before = Lit();
         island.Frame(alert, false);
         CHECK(island.Look().prevAlpha == left && left < 1.0f && island.Look().prevHeld && !island.Look().handover);

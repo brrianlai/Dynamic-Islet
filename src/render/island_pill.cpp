@@ -2,7 +2,6 @@
 namespace PillSwap {
 // Alerts fade to and from one another, the music, and the clock.
 bool IsAlert(IslandKind kind) { return !ProviderFor(kind).CrossFades(); }
-bool IsBatteryAlert(IslandKind kind, const Alerts::State& alerts) { return kind == IslandKind::Status && Alerts::IsBattery(alerts.status.kind); }
 // How far the new thing has come up. With an alert, it waits for the old one to be nearly gone, or it would be words
 // over words.
 float Arrived(double swapAt, bool withAlert, double now) {
@@ -91,7 +90,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
     const bool fades = !primaryPill || IsAlert(kind) || IsAlert(look.kind) || !(sameLook || pages);
     const bool changed = kind != look.kind || item != look.item;
     if (look.valid && changed && fades && look.wasVisible) {
-        const bool comes = !IsAlert(look.kind) && IsBatteryAlert(kind, *state.alerts), goes = !IsAlert(kind) && IsBatteryAlert(look.kind, *look.alerts);
+        const bool comes = !IsAlert(look.kind) && kind == IslandKind::Battery, goes = !IsAlert(kind) && look.kind == IslandKind::Battery;
         const bool hiding = primaryPill && islandHiding_;
         const bool handover = primaryPill && !ReduceMotion() && !hiding && look.vanish.Whole() && (comes || goes);
         if (handover) {
@@ -177,7 +176,7 @@ void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, I
     if (alert || closedAlpha < 0.5f) ForgetHitsSince(before);
     ID2D1Layer* layer = AcquireLayer();
     if (layer) target_->PushLayer(D2D1::LayerParameters(content, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
-    alerts_.DrawBatteryAlert(!alert && look.leaving ? *look.leaving : context.state, content, {way, look.battery});
+    batteryAlert_.Draw(!alert && look.leaving ? *look.leaving : context.state, content, {way, look.battery});
     if (layer) target_->PopLayer();
     if (look.arrived.Moving()) return;
     look.handover = false;
