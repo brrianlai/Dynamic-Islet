@@ -25527,6 +25527,117 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 	}
 	return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
+// @source src/island/placement.cpp
+// The monitor, edge, and position of the island's stage, including moves between them.
+class IslandPlacement {
+   public:
+	explicit IslandPlacement(IslandSprings& springs) : springs_(springs) {}
+
+	enum class Update { None, Monitor, Moved };
+
+	const Settings& SettingsHere() const { return *settings_; }
+	const std::shared_ptr<const Settings>& WantedSettings() const { return wanted_; }
+	bool Leaving() const { return leaving_; }
+	int RefreshRate() const { return refreshRate_; }
+	LONG StageLeft() const { return stageLeft_; }
+
+	// The settings, but with the island in its old place until it has shrunk away there.
+	void ApplySettings(std::shared_ptr<const Settings> wanted) {
+		const POINT aside = springs_.Aside();
+		const auto inPlace = [&](const Settings& s) { return s.position == position_ && s.offsetX == aside.x && s.offsetY == aside.y; };
+		const bool same = wanted_ == wanted;
+		wanted_ = wanted;
+		if (inPlace(*wanted)) {
+			settings_ = std::move(wanted);
+		} else if (!same || !inPlace(*settings_)) {
+			auto here = std::make_shared<Settings>(*wanted);
+			here->position = position_, here->offsetX = aside.x, here->offsetY = aside.y;
+			settings_ = std::move(here);
+		}
+	}
+
+	void SyncSettings() { ApplySettings(wanted_); }
+	void StepOffset() {
+		if (!leaving_) springs_.MoveAside(PlaceAside(), false);
+	}
+
+	// To another screen or position, it shrinks away here and grows again over there. Called
+	// back meanwhile, it grows again where it is.
+	Update LookAtMonitor(bool changed) {
+		// Following the pointer, a drag can take the island to another screen without a move.
+		if (!changed && !leaving_ && wanted_->position == position_ && !ShowOn::FollowsPointer(*settings_)) return Update::None;
+		const HMONITOR wanted = WantedMonitor();
+		MONITORINFO here;
+		const bool moves = wanted != monitor_ || wanted_->position != position_;
+		const bool wasLeaving = std::exchange(leaving_, moves && ScreenOf(monitor_, here) && !springs_.Gone());
+		if (leaving_ != wasLeaving) RequestFrame();
+		return !leaving_ && (moves || changed) ? MoveTo(wanted) : Update::None;
+	}
+
+	// A parked island can change monitors immediately, to see which app would cover it there.
+	Update FollowMonitorWhileHidden() {
+		const HMONITOR wanted = WantedMonitor();
+		return wanted != monitor_ ? MoveTo(wanted) : Update::None;
+	}
+
+	// The Snipping Tool's recording bar is at the middle of the top: the island moves to right below it.
+	void LookForBar() {
+		constexpr LONG kGap = 4;
+		RECT bar = {};
+		HWND found = nullptr;
+		LONG lower = 0;
+		if (position_ == Position::TopCenter && wanted_->position == position_) {
+			const float scale = SizeScale(*wanted_), width = kIslandWidth * scale, height = kPillHeight * scale;   // as wide as when it is open
+			const StageLayout stage = ComputeStageLayout(*wanted_, width, height, scale);
+			const LONG left = stage.origin.x + std::lround(stage.pillLeft), top = stage.origin.y + std::lround(stage.pillTop);
+			found = ClipUi::BarOver({left, top, left + std::lround(width), top + std::lround(height)}, bar);
+			if (found) lower = std::max(0L, bar.bottom + kGap - top);
+		}
+		WatchBar(found);
+		if (std::exchange(makesWay_, lower) != lower) RequestFrame();
+	}
+
+	// With the small one beside it. Empty for a pill that is as good as gone.
+	RECT PillRectFor(const D2D1_SIZE_F& size, const std::optional<Activity>& side, float sideOut) {
+		const float width = side ? PairWidth(size.width, side->width, sideOut, kPairGap * springs_.Scale().now) : size.width;
+		const StageLayout stage = ComputeStageLayout(*settings_, width, size.height, springs_.Scale().most);
+		stageLeft_ = stage.origin.x;
+		if (size.width <= 1.0f || size.height <= 1.0f) return {};
+		const auto at = [](LONG from, float by) { return from + static_cast<LONG>(std::lround(by)); };
+		return {at(stage.origin.x, stage.pillLeft), at(stage.origin.y, stage.pillTop),
+				at(stage.origin.x, stage.pillLeft + width), at(stage.origin.y, stage.pillTop + size.height)};
+	}
+
+   private:
+	// The offset from the settings, and what it makes way.
+	POINT PlaceAside() const { return {wanted_->offsetX, wanted_->offsetY + makesWay_}; }
+	HMONITOR WantedMonitor() const { return GetAnchorMonitorFor(*settings_); }
+
+	Update MoveTo(HMONITOR monitor) {
+		const bool elsewhere = std::exchange(position_, wanted_->position) != wanted_->position;
+		const bool moved = std::exchange(monitor_, monitor) != monitor || elsewhere;
+		if (moved) {
+			g_islandOn = monitor;
+			springs_.Bloom();
+			LookForBar();
+			springs_.MoveAside(PlaceAside(), true);
+			SyncSettings();
+			RequestFullRepaint();
+		}
+		g_screenScale = GetMonitorDpiScale(monitor);
+		refreshRate_ = GetMonitorRefreshRate(monitor);
+		return moved ? Update::Moved : Update::Monitor;
+	}
+
+	IslandSprings& springs_;
+	std::shared_ptr<const Settings> wanted_, settings_;
+	int refreshRate_ = 60;
+	HMONITOR monitor_ = nullptr;
+	Position position_ = Position::TopCenter;
+	LONG makesWay_ = 0;   // how far down it is for the Snipping Tool's bar
+	bool leaving_ = false;   // it shrinks away here first, when moving to another place
+	LONG stageLeft_ = 0;
+};
 // @source src/island/loop.cpp
 // Compositor clock (Windows 11)
 //
@@ -25574,7 +25685,7 @@ class IslandLoop {
 			ApplyEvents();
 			// Read before anything a frame is made of: a change that lands meanwhile gets the next one.
 			changes_ = g_changes.load(std::memory_order_acquire);
-			TakeSettings();
+			RefreshSettings();
 			state_ = CurrentState();
 			now_ = NowSeconds();
 			look_ |= g_lookAgain.exchange(0);
@@ -25637,11 +25748,11 @@ class IslandLoop {
 		return any;
 	}
 	// Away from the edge of the screen it is at.
-	void Bounce() { springs_.Bounce(AtBottom(settings_->position) ? -1.0f : 1.0f); }
+	void Bounce() { springs_.Bounce(AtBottom(SettingsHere().position) ? -1.0f : 1.0f); }
 
 	// The input thread listens for the media keys only while there is a player.
 	void NotePlayer() {
-		const bool has = Media::HasPlayer(*state_, *settings_);
+		const bool has = Media::HasPlayer(*state_, SettingsHere());
 		if (std::exchange(hasPlayer_, has) != has) NotifyInputThreadSettingChanged();
 	}
 
@@ -25658,7 +25769,7 @@ class IslandLoop {
 	// Whether anybody is still there. True when that makes a difference. Pointing at the open island counts as being
 	// there, and a form that is typed in only dims.
 	bool LookAtIdle() {
-		const int dim = settings_->idleDimSec, hide = IslandKeys::active ? 0 : settings_->idleHideSec;
+		const int dim = SettingsHere().idleDimSec, hide = IslandKeys::active ? 0 : SettingsHere().idleHideSec;
 		const bool read = g_store.view.open && hover_.Meant();
 		const UserIdle idle = !read && (dim > 0 || hide > 0) ? IdleAfter(SecondsSinceInput(), dim, hide) : UserIdle::No;
 		return std::exchange(idle_, idle) != idle;
@@ -25674,92 +25785,118 @@ class IslandLoop {
 	enum class Away { No, ByHand, FullScreen, Idle };
 
 	bool Hidden() {
-		if (g_store.view.screenOff) {
-			// The screen is off. Timers still ring, and Windows says when it is back.
-			NeedAudio(false);
-			compositor_.SetBoost(false);
-			RequestFullRepaint();
-			rangUnseen_ |= PollTimers();
-			if (!inputBeforeOff_) inputBeforeOff_ = LastInputTick();
-			// Any input turns the display on, even if Windows never said so.
-			if (LastInputTick() != *inputBeforeOff_) g_store.view.screenOff = false;
-			else Sleep(10.0);
-			return true;
-		}
+		if (HiddenWithDisplayOff()) return true;
 		inputBeforeOff_.reset();
-		if (g_store.view.manuallyHidden && (away_ != Away::No || springs_.Gone())) {   // until then, it is seen to shrink away
-			// Takes precedence over full-screen parking and clears it, so coming back never finds a stale flag.
-			g_store.view.autoHiddenParked = false;
-			if (away_ != Away::ByHand) GoAway(Away::ByHand);
-			// A due reminder plays its sound now and waits on the island for when it's back.
-			PollTimers();
-			Sleep(kForever);
-			return true;
-		}
-		if (std::exchange(rangUnseen_, false)) TriggerNudge(true);   // over a full-screen app too, as below
-		if (g_store.view.autoHiddenParked && away_ == Away::FullScreen) {
-			// Windows says when it is over; looks now and then anyway. A display that changed meanwhile is looked at
-			// when the island is back.
-			Sleep(look_ & kFrontWindow ? kSettleSec : ShowOn::FollowsPointer(*settings_) ? 1.0 : 5.0);   // the pointer may go to another screen
-			look_ &= ~static_cast<uint32_t>(kFrontWindow);
-			now_ = NowSeconds();
-			TakeSettings();
-			// A due timer or reminder shows over the full-screen app.
-			if (PollTimers()) TriggerNudge(true);
-			if (const HMONITOR wanted = WantedMonitor(); wanted != monitor_) MoveTo(wanted);   // what is full screen on that one counts
-			const bool still = ShouldSuppressForForeground(hwnd_);
-			g_store.view.isFullscreen.store(still, std::memory_order_relaxed);
-			if (!still) g_store.view.fullscreenOverrideVisible = false;
-			if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
-			return true;
-		}
-		if (away_ == Away::Idle) {
-			if (PollTimers()) TriggerNudge(true);
-			// The app in front may have changed meanwhile, and what shows goes by that.
-			if (!StaysAwayIdle()) g_store.view.isFullscreen.store(ShouldSuppressForForeground(hwnd_), std::memory_order_relaxed);
-		}
+		if (HiddenByHand()) return true;
+		if (std::exchange(rangUnseen_, false)) TriggerNudge(true);   // over a full-screen app too
+		if (HiddenWhileParked()) return true;
+		if (away_ == Away::Idle) LookWhileIdle();
 		if (away_ != Away::No) TellIfBlocked();
-		// Full screen may also end while nobody is there: the island stays away.
-		if (away_ != Away::No && StaysAwayIdle()) {
-			away_ = Away::Idle;
-			arrived_ = false;   // old news by the time somebody is back
-			Sleep(kBackSec);
-			return true;
-		}
-		// Woken for something that doesn't show over a full-screen app: the window doesn't come up even for a moment.
-		if ((away_ == Away::FullScreen || away_ == Away::Idle) && !ShowsOverWhatIsInFront()) {
-			away_ = Away::FullScreen;
-			g_store.view.autoHiddenParked = true;
-			arrived_ = false;   // nor is it news once that app is gone
-			return true;
-		}
+		if (StaysHiddenWhileIdle() || StaysHiddenByFullScreen()) return true;
 		g_store.view.autoHiddenParked = false;
-		// Back on screen, by hand or for something new. The rest of the pass decides whether it stays.
-		if (away_ != Away::No) {
-			away_ = Away::No;
-			checks_.At(kTopmost, now_);
-			LookForFullScreen();   // now, or it would hide again for an app that is gone
-			Compose::stage.FadeTo(1.0f, {});
-			SkipFrame();
-			ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
-			RequestFullRepaint();
-			changes_ = g_changes.load(std::memory_order_acquire);
-			steppedAt_ = nextFrame_ = now_;
-			springs_.Bloom();   // from nothing, instead of jumping to its size
-		}
+		if (away_ != Away::No) ComeBack();
 		return false;
 	}
-	bool ShowsOverWhatIsInFront() const {
-		const IslandStore::View& view = g_store.view;
-		return DecideShowing({.fullscreen = view.isFullscreen.load(),
-							  .appHidden = view.foregroundAppHidden,
-							  .revealed = view.fullscreenOverrideVisible.load(),
-							  .pinned = view.pinnedExpanded.load(),
-							  .alert = ProviderFor(ChooseActivities(*state_, *settings_, now_).front()).OverFullScreen(*settings_)}) == Showing::Yes;
+
+	bool HiddenWithDisplayOff() {
+		if (!g_store.view.screenOff) return false;
+		// The screen is off. Timers still ring, and Windows says when it is back.
+		NeedAudio(false);
+		compositor_.SetBoost(false);
+		RequestFullRepaint();
+		rangUnseen_ |= PollTimers();
+		if (!inputBeforeOff_) inputBeforeOff_ = LastInputTick();
+		// Any input turns the display on, even if Windows never said so.
+		if (LastInputTick() != *inputBeforeOff_) g_store.view.screenOff = false;
+		else Sleep(10.0);
+		return true;
 	}
+
+	bool HiddenByHand() {
+		if (!g_store.view.manuallyHidden || (away_ == Away::No && !springs_.Gone())) return false;
+		// Takes precedence over full-screen parking and clears it, so coming back never finds a stale flag.
+		g_store.view.autoHiddenParked = false;
+		if (away_ != Away::ByHand) GoAway(Away::ByHand);
+		// A due reminder plays its sound now and waits on the island for when it's back.
+		PollTimers();
+		Sleep(kForever);
+		return true;
+	}
+
+	bool HiddenWhileParked() {
+		if (!g_store.view.autoHiddenParked || away_ != Away::FullScreen) return false;
+		// Windows says when it is over; looks now and then anyway. A display that changed meanwhile is looked at
+		// when the island is back.
+		Sleep(look_ & kFrontWindow ? kSettleSec : ShowOn::FollowsPointer(SettingsHere()) ? 1.0 : 5.0);   // the pointer may go to another screen
+		look_ &= ~static_cast<uint32_t>(kFrontWindow);
+		now_ = NowSeconds();
+		RefreshSettings();
+		// A due timer or reminder shows over the full-screen app.
+		if (PollTimers()) TriggerNudge(true);
+		NotePlacement(placement_.FollowMonitorWhileHidden());
+		const bool still = ShouldSuppressForForeground(hwnd_);
+		g_store.view.isFullscreen.store(still, std::memory_order_relaxed);
+		if (!still) g_store.view.fullscreenOverrideVisible = false;
+		if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
+		return true;
+	}
+
+	void LookWhileIdle() {
+		if (PollTimers()) TriggerNudge(true);
+		// The app in front may have changed meanwhile, and what shows goes by that.
+		if (!StaysAwayIdle()) g_store.view.isFullscreen.store(ShouldSuppressForForeground(hwnd_), std::memory_order_relaxed);
+	}
+
+	// Full screen may also end while nobody is there: the island stays away.
+	bool StaysHiddenWhileIdle() {
+		if (away_ == Away::No || !StaysAwayIdle()) return false;
+		away_ = Away::Idle;
+		arrived_ = false;   // old news by the time somebody is back
+		Sleep(kBackSec);
+		return true;
+	}
+
+	// Woken for something that doesn't show over a full-screen app: the window doesn't come up even for a moment.
+	bool StaysHiddenByFullScreen() {
+		if ((away_ != Away::FullScreen && away_ != Away::Idle) || ShowsOverWhatIsInFront()) return false;
+		away_ = Away::FullScreen;
+		g_store.view.autoHiddenParked = true;
+		arrived_ = false;   // nor is it news once that app is gone
+		return true;
+	}
+
+	// Back on screen, by hand or for something new. The rest of the pass decides whether it stays.
+	void ComeBack() {
+		away_ = Away::No;
+		checks_.At(kTopmost, now_);
+		LookForFullScreen();   // now, or it would hide again for an app that is gone
+		Compose::stage.FadeTo(1.0f, {});
+		SkipFrame();
+		ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+		RequestFullRepaint();
+		changes_ = g_changes.load(std::memory_order_acquire);
+		steppedAt_ = nextFrame_ = now_;
+		springs_.Bloom();   // from nothing, instead of jumping to its size
+	}
+
+	// A parked island tests whether the next activity can wake it; an active scene also accounts for hiding.
+	ScreenFacts ShowingFacts(const Scene* scene = nullptr) const {
+		const IslandStore::View& view = g_store.view;
+		const ActivityProvider& provider = scene ? *scene->provider : ProviderFor(ChooseActivities(*state_, SettingsHere(), now_).front());
+		return {.fullscreen = scene ? fullscreen_ : view.isFullscreen.load(),
+				.appHidden = view.foregroundAppHidden,
+				.revealed = view.fullscreenOverrideVisible.load(),
+				.pinned = scene ? scene->pinned : view.pinnedExpanded.load(),
+				.alert = provider.OverFullScreen(SettingsHere()),
+				.newTrack = scene && scene->newTrack,
+				.byHand = scene && view.manuallyHidden,
+				.idle = scene && HidesIdle(),
+				.covered = scene && !provider.HasTabs()};
+	}
+	bool ShowsOverWhatIsInFront() const { return DecideShowing(ShowingFacts()) == Showing::Yes; }
 	static constexpr double kBackSec = 0.1;   // how often it looks whether somebody is back
 	// Only an alert brings it up then.
-	bool StaysAwayIdle() const { return HidesIdle() && ProviderFor(ChooseActivities(*state_, *settings_, now_).front()).HasTabs(); }
+	bool StaysAwayIdle() const { return HidesIdle() && ProviderFor(ChooseActivities(*state_, SettingsHere(), now_).front()).HasTabs(); }
 	void GoAway(Away how) {
 		away_ = how;
 		g_menu.CloseNow();
@@ -25802,12 +25939,12 @@ class IslandLoop {
 	// reminders. True when an alert is new.
 	bool PollTimers() {
 		CheckSleepTimer(*state_->media, now_);
-		const bool rang = Tools::PollTools(*settings_);
+		const bool rang = Tools::PollTools(SettingsHere());
 		state_ = CurrentState();   // with what just rang
 		return rang;
 	}
 	double SecondsToTimers(double now) const {
-		return std::min(Tools::SecondsToNextTool(*settings_), Media::SecondsToSleep(*state_->media, now));
+		return std::min(Tools::SecondsToNextTool(SettingsHere()), Media::SecondsToSleep(*state_->media, now));
 	}
 
 	// True when the pointer came onto the island or left it, moved on it, or took the island to another monitor.
@@ -25816,14 +25953,14 @@ class IslandLoop {
 		if (POINT at; GetCursorPos(&at)) cursor_ = at;   // else it stays: Windows won't say on the lock screen
 		pointerMoved_ = cursor_.x != before.x || cursor_.y != before.y;
 		const bool over = IsOver();
-		const bool news = over != pointerOver_ || (over && pointerMoved_) || (pointerMoved_ && ShowOn::FollowsPointer(*settings_));
+		const bool news = over != pointerOver_ || (over && pointerMoved_) || (pointerMoved_ && ShowOn::FollowsPointer(SettingsHere()));
 		pointerOver_ = over;
 		return news;
 	}
 	// A pointer that was left where the island hides doesn't count: an alert would wait for it to go.
 	bool IsOver() const { return !Leaves() && openedFrom_.Has(pillRect_, cursor_); }
 	bool Resting() const {
-		return !leaving_ && changes_ == drawnChanges_ && g_animating == Motion::None && !springs_.Moving() && !hover_.Settling() &&
+		return !placement_.Leaving() && changes_ == drawnChanges_ && g_animating == Motion::None && !springs_.Moving() && !hover_.Settling() &&
 			   !g_menu.Here() && now_ < std::min(checks_.Next(), g_drawAgainAt);
 	}
 	// Events and input wake the thread at once. The timeout is for the pointer, which a click-through window has to go
@@ -25842,19 +25979,19 @@ class IslandLoop {
 
 		Scene scene = Decide();
 		Dim(scene);
-		springs_.Aim({scene.main.width, scene.main.height}, scene.beside, SizeScale(*settings_));
+		springs_.Aim({scene.main.width, scene.main.height}, scene.beside, SizeScale(SettingsHere()));
 		const bool resizing = springs_.Step(static_cast<float>(now_ - std::exchange(steppedAt_, now_)));
-		TakeSettings(wanted_);
+		placement_.SyncSettings();
 		Settle(scene);
 		HoldAlerts(scene);
 		TakeInput(scene);
-		restRect_ = PillRectFor({scene.main.width, scene.main.height}, scene.beside, 1.0f);
+		restRect_ = placement_.PillRectFor({scene.main.width, scene.main.height}, scene.beside, 1.0f);
 		if (std::exchange(showing_, scene.showing) != scene.showing || scene.moved) checks_.At(kTopmost, now_);
 
 		const bool changed = scene.moved || g_changes.load(std::memory_order_acquire) != drawnChanges_;
 		const Motion before = resizing ? Motion::Full : g_animating;
-		const int cap = settings_->frameRateCap;
-		const bool failed = DecidePace(changed, before, g_drawAgainAt, refreshRate_, cap, now_).draw && !Draw(scene);
+		const int cap = SettingsHere().frameRateCap;
+		const bool failed = DecidePace(changed, before, g_drawAgainAt, placement_.RefreshRate(), cap, now_).draw && !Draw(scene);
 		g_menu.Frame(now_);
 
 		// Parked only once the island has shrunk away.
@@ -25866,7 +26003,7 @@ class IslandLoop {
 			if (!state_->alerts->held) return GoAway(Away::Idle);   // an alert that waited for the open island to close comes up first (HoldAlerts)
 		}
 		const Pace pace = DecidePace(changed, resizing ? Motion::Full : g_animating, std::min(checks_.Next(), g_drawAgainAt),
-									 refreshRate_, cap, now_);
+									 placement_.RefreshRate(), cap, now_);
 		compositor_.SetBoost(pace.draw && pace.boost);
 		if (pace.draw) WaitForFrame(failed ? std::max(pace.waitSec, 0.05) : pace.waitSec);   // showing a frame does the waiting, and there was none
 		else WaitForNews(pace.waitSec);
@@ -25886,11 +26023,10 @@ class IslandLoop {
 			checks_.At(kTopmost, now_);
 			frontMoving_ = true;
 		}
-		// Following the pointer, it is asked each time: a drag can take the island to another screen without a move.
-		if ((look & kMonitors) || leaving_ || wanted_->position != position_ || ShowOn::FollowsPointer(*settings_)) LookAtMonitor((look & kMonitors) != 0);
+		NotePlacement(placement_.LookAtMonitor((look & kMonitors) != 0));
 
 		if (checks_.Due(kBattery, now_)) {
-			Alerts::BatteryWatch::Check(*settings_);
+			Alerts::BatteryWatch::Check(SettingsHere());
 			if (Alerts::BatteryWatch::PluggedIn()) checks_.At(kBattery, now_ + 20.0);
 		}
 		if (!g_menu.Open() && checks_.Due(kFullscreen, now_)) {   // the menu itself is in front
@@ -25902,77 +26038,32 @@ class IslandLoop {
 		// while it shows there.
 		if (checks_.Due(kTopmost, now_)) {
 			checks_.At(kTopmost, now_ + 2.0);
-			LookForBar();
+			placement_.LookForBar();
 			if (showing_ == Showing::Yes) {
 				if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
 				EnsureTopmost(hwnd_, restRect_);
 			}
 		}
-		if (!leaving_) springs_.MoveAside(PlaceAside(), false);
+		placement_.StepOffset();
 		if (checks_.Due(kOutput, now_)) {
 			checks_.At(kOutput, now_ + 30.0);
 			if (!g_outputFound) FollowOutput(false);   // no audio device yet, or it couldn't be asked
 		}
 	}
-	// The Snipping Tool's recording bar is at the middle of the top: the island moves to right below it.
-	void LookForBar() {
-		constexpr LONG kGap = 4;
-		RECT bar = {};
-		HWND found = nullptr;
-		LONG lower = 0;
-		if (position_ == Position::TopCenter && wanted_->position == position_) {
-			const float scale = SizeScale(*wanted_), width = kIslandWidth * scale, height = kPillHeight * scale;   // as wide as when it is open
-			const StageLayout stage = ComputeStageLayout(*wanted_, width, height, scale);
-			const LONG left = stage.origin.x + std::lround(stage.pillLeft), top = stage.origin.y + std::lround(stage.pillTop);
-			found = ClipUi::BarOver({left, top, left + std::lround(width), top + std::lround(height)}, bar);
-			if (found) lower = std::max(0L, bar.bottom + kGap - top);
-		}
-		WatchBar(found);
-		if (std::exchange(makesWay_, lower) != lower) RequestFrame();
-	}
-	// The offset from the settings, and what it makes way.
-	POINT PlaceAside() const { return {wanted_->offsetX, wanted_->offsetY + makesWay_}; }
-	HMONITOR WantedMonitor() const { return GetAnchorMonitorFor(*settings_); }
-	// The settings, but with the island in its old place until it has shrunk away there.
-	void TakeSettings(std::shared_ptr<const Settings> wanted = CurrentSettings()) {
-		const POINT aside = springs_.Aside();
-		const auto inPlace = [&](const Settings& s) { return s.position == position_ && s.offsetX == aside.x && s.offsetY == aside.y; };
-		const std::shared_ptr<const Settings> before = std::exchange(wanted_, wanted);
-		const bool same = before == wanted;
-		if (before && !same) {
+	void RefreshSettings() {
+		auto wanted = CurrentSettings();
+		const auto& before = placement_.WantedSettings();
+		if (before && before != wanted) {
 			Weather::PagesChanged(before->weatherPages, wanted->weatherPages);
 			System::PagesChanged(before->systemPages, wanted->systemPages);
 		}
-		if (inPlace(*wanted)) {
-			settings_ = std::move(wanted);
-		} else if (!same || !inPlace(*settings_)) {
-			auto here = std::make_shared<Settings>(*wanted);
-			here->position = position_, here->offsetX = aside.x, here->offsetY = aside.y;
-			settings_ = std::move(here);
-		}
+		placement_.ApplySettings(std::move(wanted));
 	}
-	// To another screen or position, it shrinks away here and grows again over there. Called back meanwhile, it grows
-	// again where it is.
-	void LookAtMonitor(bool changed) {
-		const HMONITOR wanted = WantedMonitor();
-		MONITORINFO here;
-		const bool moves = wanted != monitor_ || wanted_->position != position_, wasLeaving = std::exchange(leaving_, moves && ScreenOf(monitor_, here) && !springs_.Gone());
-		if (leaving_ != wasLeaving) RequestFrame();
-		if (!leaving_ && (moves || changed)) MoveTo(wanted);
-	}
-	void MoveTo(HMONITOR monitor) {
-		const bool elsewhere = std::exchange(position_, wanted_->position) != wanted_->position;
-		if (std::exchange(monitor_, monitor) != monitor || elsewhere) {
-			g_islandOn = monitor;
-			springs_.Bloom();
-			LookForBar();
-			springs_.MoveAside(PlaceAside(), true);
-			TakeSettings(wanted_);
-			RequestFullRepaint();
-			checks_.At(kTopmost, now_);
-		}
-		g_screenScale = GetMonitorDpiScale(monitor);
-		refreshRate_ = GetMonitorRefreshRate(monitor);
+	const Settings& SettingsHere() const { return placement_.SettingsHere(); }
+
+	void NotePlacement(IslandPlacement::Update update) {
+		if (update == IslandPlacement::Update::None) return;
+		if (update == IslandPlacement::Update::Moved) checks_.At(kTopmost, now_);
 		checks_.At(kFullscreen, now_);   // only what is full screen on this one counts
 		RequestFrame();
 	}
@@ -25991,12 +26082,12 @@ class IslandLoop {
 		if (scene.pushed && scene.main.height > 0.0f) Bounce();   // not on its way out of sight
 		return scene;
 	}
-	PillContext Context() const { return {*renderer_, *state_, *settings_, now_}; }
+	PillContext Context() const { return {*renderer_, *state_, SettingsHere(), now_}; }
 
 	// Paused for long, the music gives the pill to the clock, but only once the island is closed. Sets Media::g_ui.
 	void StepIdleMusic() {
 		const Media::State& media = *state_->media;
-		const int minutes = settings_->mediaIdleClockMin;
+		const int minutes = SettingsHere().mediaIdleClockMin;
 		const bool idle = idleMusic_.Step(media.available, media.playing.reported, media.pausedSince, minutes, now_);
 		checks_.At(kIdleMusic, idle ? kForever : idleMusic_.DueAt(minutes));
 		Media::g_ui.idle = idle;
@@ -26018,10 +26109,10 @@ class IslandLoop {
 	// Windows turns Do Not Disturb on for a full-screen app, maybe before that app has been noticed here. So an alert
 	// that is about to come up has a look first.
 	std::vector<IslandKind> Choose() {
-		std::vector<IslandKind> kinds = ChooseActivities(*state_, *settings_, now_);
+		std::vector<IslandKind> kinds = ChooseActivities(*state_, SettingsHere(), now_);
 		if (fullscreen_ || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
 		LookForFullScreen();
-		return fullscreen_ ? ChooseActivities(*state_, *settings_, now_) : kinds;
+		return fullscreen_ ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
 	}
 
 	// Do Not Disturb is on, and its alert may not show over the app that is in front, or would be lost behind the
@@ -26037,7 +26128,7 @@ class IslandLoop {
 	Scene ChooseScene() {
 		const std::vector<IslandKind>& kinds = g_onIsland.kinds = Choose();
 		TellIfBlocked();
-		g_store.tabs.mediaViewActive = Media::HasPlayer(*state_, *settings_);
+		g_store.tabs.mediaViewActive = Media::HasPlayer(*state_, SettingsHere());
 		const ActivityProvider& shown = ProviderFor(kinds[0]);
 		g_onIsland.item = shown.Item(*state_);
 		Scene scene{.provider = &shown, .pinned = g_store.view.pinnedExpanded.load() && !Leaves()};
@@ -26063,8 +26154,8 @@ class IslandLoop {
 		checks_.At(kHeldOpen, heldOpen_ ? openUntil : kForever);
 		const bool over = !Leaves() && (menuOpen ? wasMeant : pointerOver_ || heldOpen_ || (wasMeant && g_pointerInput.Dragging()));
 		const bool rests = hover_.Step(over, menuOpen && !Leaves(), now_) && !wasMeant;
-		if (rests && scene.beside && scene.provider->HasTabs() && g_onIsland.IsBeside(static_cast<float>(cursor_.x - stageLeft_))) {
-			ProviderFor(scene.beside->kind).OnPointedAt(*settings_);
+		if (rests && scene.beside && scene.provider->HasTabs() && g_onIsland.IsBeside(static_cast<float>(cursor_.x - placement_.StageLeft()))) {
+			ProviderFor(scene.beside->kind).OnPointedAt(SettingsHere());
 		}
 		const double wheelAt = g_store.tabs.wheelAt;
 		if (std::exchange(wheelAt_, wheelAt) != wheelAt || (over && pointerMoved_)) renderer_->tabs_.WakeDots(now_);
@@ -26073,13 +26164,13 @@ class IslandLoop {
 		if (ProviderFor(std::exchange(shownBefore_, scene.provider->kind)).MadeWay(*state_, now_)) stayClosed_.MadeWay();
 		Tools::g_ui.holdClosed = stayClosed_.Step(Tools::g_ui.holdClosed, alert, hover_.Meant() || over, wasOpen_);
 		// Something small that comes just now would only flash by.
-		g_store.view.opening = settings_->expandOnHover && !alert && over && !menuOpen && !Tools::g_ui.holdClosed;
+		g_store.view.opening = SettingsHere().expandOnHover && !alert && over && !menuOpen && !Tools::g_ui.holdClosed;
 	}
 
 	// The keyboard goes back as soon as the island isn't open on the form any more. An alert only covers the form:
 	// given back meanwhile, the next letters would end up in another app.
 	void StepKeyboard() {
-		if (IslandKeys::active && !g_store.keys.browsing && !Tools::FormInSight(*settings_)) IslandKeys::Release();
+		if (IslandKeys::active && !g_store.keys.browsing && !Tools::FormInSight(SettingsHere())) IslandKeys::Release();
 	}
 
 	// Everything the pointer sets off follows the decided hover, so it all starts together. Sets clickExpanded and what
@@ -26091,12 +26182,12 @@ class IslandLoop {
 			const HitKind on = g_store.pointer.hovered.Value().kind;
 			if (on == HitKind::Transport || on == HitKind::Scrubber) g_store.pointer.hovered = Spot{};
 		}
-		scene.open = scene.hover && !Tools::g_ui.holdClosed && (settings_->expandOnHover || g_store.view.clickExpanded);
+		scene.open = scene.hover && !Tools::g_ui.holdClosed && (SettingsHere().expandOnHover || g_store.view.clickExpanded);
 		scene.moved |= std::exchange(wasHover_, scene.hover) != scene.hover;
 		scene.moved |= std::exchange(wasPinned_, scene.pinned) != scene.pinned;
 		wasOpen_ = scene.open;
 		g_store.view.open = scene.Opened();
-		const TabProvider* tab = ProviderFor(CurrentTab(*settings_));
+		const TabProvider* tab = ProviderFor(CurrentTab(SettingsHere()));
 		// After a click on the open island, Esc, Tab, Page Up, Page Down, and Space are for it. Any other key means
 		// that somebody types elsewhere, and it is over (WM_APP_OTHER_KEY). A click just before it opens counts too,
 		// while the pointer stays.
@@ -26106,7 +26197,7 @@ class IslandLoop {
 		if (!Tools::g_tabKeys.Want(ready)) g_store.keys.ready = false;   // another program has it: no use in asking each time
 		Tools::g_escapeKey.Want(ready && tab && tab->CanGoBack());   // goes back (a form sees its own Esc)
 		Tools::g_pageKeys.Want(ready && tab && !tab->HidesDots());   // a page inside a tab stays where it is
-		Tools::g_spaceKey.Want(ready && CanPlayPause(*state_, *settings_));
+		Tools::g_spaceKey.Want(ready && CanPlayPause(*state_, SettingsHere()));
 		if (g_store.keys.armed.exchange(ready) != ready) NotifyInputThreadSettingChanged();   // it listens for the other keys meanwhile
 	}
 
@@ -26115,7 +26206,7 @@ class IslandLoop {
 		constexpr double kNewTrackSec = 5.0;
 		const Media::State& media = *state_->media;
 		const double until = media.titleChangedAt + kNewTrackSec;
-		scene.newTrack = settings_->mediaAutoExpand && !MediaExpandBlocked(media) && g_onIsland.kinds[0] == IslandKind::Media &&
+		scene.newTrack = SettingsHere().mediaAutoExpand && !MediaExpandBlocked(media) && g_onIsland.kinds[0] == IslandKind::Media &&
 						 media.playing.reported && !media.title.empty() && now_ < until;
 		checks_.At(kNewTrack, scene.newTrack ? until : kForever);
 	}
@@ -26123,7 +26214,7 @@ class IslandLoop {
 	// Alerts don't dim. On its way out of sight, it stays as it is.
 	void Dim(const Scene& scene) {
 		if (idle_ == UserIdle::No || !scene.provider->HasTabs()) Compose::stage.FadeTo(1.0f, Fades::kBack);
-		else if (idle_ == UserIdle::Dimmed) Compose::stage.FadeTo(settings_->idleOpacity, Fades::kIdle);
+		else if (idle_ == UserIdle::Dimmed) Compose::stage.FadeTo(SettingsHere().idleOpacity, Fades::kIdle);
 	}
 
 	// How big the pills are at rest, and whether they show at all. The sound is captured while a waveform does.
@@ -26134,53 +26225,34 @@ class IslandLoop {
 			(scene.Opened() || g_store.view.clickExpanded)) {
 			scene.beside.reset();
 		}
-		scene.showing = DecideShowing({.fullscreen = fullscreen_,
-									   .appHidden = g_store.view.foregroundAppHidden,
-									   .revealed = g_store.view.fullscreenOverrideVisible.load(std::memory_order_relaxed),
-									   .pinned = scene.pinned,
-									   .alert = scene.provider->OverFullScreen(*settings_),
-									   .newTrack = scene.newTrack,
-									   .byHand = g_store.view.manuallyHidden,
-									   .idle = HidesIdle(),
-									   .covered = !scene.provider->HasTabs()});
-		if (scene.showing == Showing::Suppressed || leaving_) {
+		scene.showing = DecideShowing(ShowingFacts(&scene));
+		if (scene.showing == Showing::Suppressed || placement_.Leaving()) {
 			scene.main.width = scene.main.height = 0.0f;
 			scene.beside.reset();
 		}
 		const auto waves = [](const Activity& a) { return a.width > 1.0f && a.height > 1.0f && ProviderFor(a.kind).HasWaveform(); };
-		NeedAudio(settings_->media && state_->media->playing.reported && (waves(scene.main) || (scene.beside && waves(*scene.beside))));
+		NeedAudio(SettingsHere().media && state_->media->playing.reported && (waves(scene.main) || (scene.beside && waves(*scene.beside))));
 	}
 
 	// Which of two pills the pointer is on, or was on last: only that one lifts.
 	void StepPointedPill(Scene& scene) {
-		const bool beside = scene.beside && (pointerOver_ ? g_onIsland.IsBeside(static_cast<float>(cursor_.x - stageLeft_)) : besidePointed_);
+		const bool beside = scene.beside && (pointerOver_ ? g_onIsland.IsBeside(static_cast<float>(cursor_.x - placement_.StageLeft())) : besidePointed_);
 		scene.moved |= std::exchange(besidePointed_, beside) != beside;
 	}
 
 	// Where the pill is on screen, from the same layout Render() uses. (The window is a big fixed stage.) The pointer
 	// may be on it now without having moved.
 	void FindPill() {
-		pillRect_ = PillRectFor(springs_.Size(), springs_.Beside(), springs_.Side());
+		pillRect_ = placement_.PillRectFor(springs_.Size(), springs_.Beside(), springs_.Side());
 		pointerOver_ = IsOver();
 	}
-	// With the small one beside it. Empty for a pill that is as good as gone.
-	RECT PillRectFor(const D2D1_SIZE_F& size, const std::optional<Activity>& side, float sideOut) {
-		const float width = side ? PairWidth(size.width, side->width, sideOut, kPairGap * springs_.Scale().now) : size.width;
-		const StageLayout stage = ComputeStageLayout(*settings_, width, size.height, springs_.Scale().most);
-		stageLeft_ = stage.origin.x;
-		if (size.width <= 1.0f || size.height <= 1.0f) return {};
-		const auto at = [](LONG from, float by) { return from + static_cast<LONG>(std::lround(by)); };
-		return {at(stage.origin.x, stage.pillLeft), at(stage.origin.y, stage.pillTop),
-				at(stage.origin.x, stage.pillLeft + width), at(stage.origin.y, stage.pillTop + size.height)};
-	}
-
 	// Closed and at rest: decides where it opens next.
 	void Settle(const Scene& scene) {
 		if (scene.Opened()) {
 			NoteIslandOpen();
-		} else if (scene.main.height < 80.0f * SizeScale(*settings_) && std::fabs(springs_.Size().height - scene.main.height) < 3.0f) {
+		} else if (scene.main.height < 80.0f * SizeScale(SettingsHere()) && std::fabs(springs_.Size().height - scene.main.height) < 3.0f) {
 			Tools::SettleClosedPage();
-			if (SettleClosedTab(*settings_, now_)) Tools::g_ui.page = Tools::ToolPage::kGrid;
+			if (SettleClosedTab(SettingsHere(), now_)) Tools::g_ui.page = Tools::ToolPage::kGrid;
 		}
 	}
 
@@ -26221,7 +26293,7 @@ class IslandLoop {
 		renderer_->besidePointed_ = besidePointed_;
 		renderer_->scaling_ = springs_.Scale();
 		renderer_->drop_ = springs_.Drop() * springs_.Scale().now;
-		if (!renderer_->Render(*state_, *settings_, scene.main, springs_.Beside(), springs_.Side(), size.width, size.height,
+		if (!renderer_->Render(*state_, SettingsHere(), scene.main, springs_.Beside(), springs_.Side(), size.width, size.height,
 							   scene.hover, scene.pinned, now_)) {
 			g_animating = std::max(g_animating, before);   // nothing was drawn, so nothing has settled
 			return false;
@@ -26229,7 +26301,7 @@ class IslandLoop {
 		drawnChanges_ = changes_;
 		if (!renderer_->tabAnimating_) Tools::SettleLeftPage();
 		if (scene.provider->HasTabs()) {   // there is a clock on it, or a date
-			DrawAgainAt(now_ + ToNextTick(LocalTimeNow(), scene.Opened() || scene.newTrack ? settings_->secondsExpanded : settings_->secondsCollapsed));
+			DrawAgainAt(now_ + ToNextTick(LocalTimeNow(), scene.Opened() || scene.newTrack ? SettingsHere().secondsExpanded : SettingsHere().secondsCollapsed));
 		}
 		return true;
 	}
@@ -26260,7 +26332,6 @@ class IslandLoop {
 	Deadlines<kChecks> checks_;
 
 	// This pass.
-	std::shared_ptr<const Settings> wanted_, settings_;   // as they were set, and with the island's place as it still is
 	std::shared_ptr<const AppState> state_;
 	uint64_t changes_ = 0;
 	uint32_t look_ = 0;   // Look, left to be looked at
@@ -26268,6 +26339,7 @@ class IslandLoop {
 
 	// Carried from one to the next.
 	IslandSprings springs_;   // from nothing, so the island blooms in at the start
+	IslandPlacement placement_{springs_};
 	HoverIntent hover_;
 	OpenedFrom openedFrom_;
 	StayClosed stayClosed_;
@@ -26286,17 +26358,11 @@ class IslandLoop {
 	IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;
 	bool arrived_ = false;   // since the last pass
 	bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, fullscreen_ = false, behind_ = false, hasPlayer_ = false;
-	int refreshRate_ = 60;
-	HMONITOR monitor_ = nullptr;
-	Position position_ = Position::TopCenter;
-	LONG makesWay_ = 0;   // how far down it is for the Snipping Tool's bar
-	bool leaving_ = false;   // for another place: it shrinks away on this one first
 	POINT cursor_ = {};
 	bool pointerOver_ = false, pointerMoved_ = false, besidePointed_ = false;
 	bool rangUnseen_ = false;   // a timer or reminder went off while the display was off
 	RECT pillRect_ = {}, restRect_ = {};   // where the pill is, and where it will be once it has settled
 	Showing showing_ = Showing::Yes;
-	LONG stageLeft_ = 0;
 };
 // @source src/render/render_thread.cpp
 // The thread that owns the window and draws on it.

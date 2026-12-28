@@ -116,6 +116,7 @@ Every web request goes through `HttpGet` (`src/net/http.cpp`), which asks for no
 
 At rest, the mod draws nothing.
 
+- `src/island/placement.cpp` handles monitor selection, position, offsets and display scaling.
 - `src/island/loop.cpp` is the window thread's loop, and the only place that decides what shows and whether the island goes in front of other windows. Only when there is a message, an event, a moving pointer, or a deadline does it work out what to show, and it draws only if that looks different.
 - What it decides sits next to it in small pieces without Windows calls: whether the pointer means it (`hover.cpp`), whether the island shows over a full-screen app, while nobody is there, or once it is hidden by hand (`visibility.cpp`), its size (`springs.cpp`), and when to draw (`frame_clock.cpp`).
 - Publishing the state and writing a `Watched` field ask for a frame by themselves. Draw code says what it needs next: `KeepAnimating()` while something moves, `KeepAnimatingGently()` for small, slow things such as the waveform, `KeepAnimatingSlowly()` for that on the collapsed island (`Animated::Drift()` is a spring at the gentle pace), and `DrawAgainAt(when)` for a picture that changes at a known time, such as a clock.

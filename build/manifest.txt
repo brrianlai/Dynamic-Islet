@@ -179,6 +179,7 @@ src/input/pointer.cpp
 src/input/wheel.cpp
 src/input/browse.cpp
 src/window/window_proc.cpp
+src/island/placement.cpp
 src/island/loop.cpp
 src/render/render_thread.cpp
 src/app/lifecycle.cpp
