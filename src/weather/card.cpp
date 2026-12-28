@@ -56,8 +56,6 @@ struct Chrome {
     EventSpot* eventAt = nullptr;
 };
 
-const D2D1_COLOR_F kWindTeal = Rgb(0x00D2E0);
-
 // On three bands: light (< 2.5 mm/h), moderate (< 7.6), heavy.
 inline float PrecipLevel(double mm) {
     if (!(mm > 0.05)) return 0.0f;
@@ -69,7 +67,7 @@ inline float PrecipLevel(double mm) {
 constexpr float kGraphBand = 29.0f;
 constexpr float kSwitchY = 10.5f;   // the middle of the switch, from the top of the text
 
-// Wind has the speed over the gusts, the others an area under a line, both colored by height.
+// Wind has the speed over the gusts, the others an area under a line.
 GraphShape GraphOf(const Card& v, int which) {
     GraphShape out;
     if (which < 2) return out;
@@ -94,19 +92,9 @@ GraphShape GraphOf(const Card& v, int which) {
     out.line = CurveThrough(line, 1.0f);
     out.area = area.empty() ? out.line : CurveThrough(area, 1.0f);
 
-    struct Stop { float at; D2D1_COLOR_F color; };
-    const std::vector<Stop> stops =
-        which == 2   ? std::vector<Stop>{{0.0f, kWindTeal}}
-        : which == 3 ? std::vector<Stop>{{0.0f, SystemColor::kGreen}, {0.18f, Rgb(0x8FDB3F)}, {0.36f, SystemColor::kYellow}, {0.6f, SystemColor::kOrange}, {0.8f, SystemColor::kRed}, {1.0f, SystemColor::kPurple}}
-        : which == 4 ? std::vector<Stop>{{0.0f, Rgb(0x30B14C)}, {0.25f, Rgb(0x35B0C4)}, {0.7f, SystemColor::kBlue}, {1.0f, Rgb(0xB26BFF)}}
-        : which == 5 ? std::vector<Stop>{{0.0f, White(1)}}
-                    : std::vector<Stop>{{0.0f, SystemColor::kPurple}};
-    for (size_t i = 0; i < out.colors.size(); ++i) {
-        const float at = static_cast<float>(i) / (GraphShape::kColors - 1);
-        size_t k = 0;
-        while (k + 1 < stops.size() && stops[k + 1].at <= at) ++k;
-        out.colors[i] = k + 1 < stops.size() ? Mix(stops[k].color, stops[k + 1].color, (at - stops[k].at) / (stops[k + 1].at - stops[k].at)) : stops[k].color;
-    }
+    // By mode, from wind on.
+    const D2D1_COLOR_F colors[] = {Accent::kWind, Accent::kUv, Accent::kHumidity, Accent::kVisibility, Accent::kPressure};
+    out.colors.fill(colors[which - 2]);
     return out;
 }
 
@@ -360,7 +348,7 @@ class CardPainter {
             else full.To(level, Springs::kLevel);
         }
         const bool snow = h.chanceSnow > std::max(h.chanceRain, 0);
-        const D2D1_COLOR_F tint = snow ? White(1) : kRainBlue;
+        const D2D1_COLOR_F tint = snow ? White(1) : Accent::kPrecipitation;
         const float round = S(5);
         const D2D1_RECT_F track = D2D1::RectF(at.middle - S(18) * 0.5f, rowTop_ + S(19), at.middle + S(18) * 0.5f, rowTop_ + S(51));
         const float height = track.bottom - track.top;

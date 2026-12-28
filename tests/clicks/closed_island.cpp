@@ -7,13 +7,13 @@ void TheBatteryPageSaysWhatItIsDoing() {
     };
     const auto same = [](const D2D1_COLOR_F& a, const D2D1_COLOR_F& b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
     const auto use = page({.battery = 76, .batterySecondsLeft = 3 * 3600 + 1200});
-    CHECK(use.above == L"On battery" && use.note == L"3h 20m left" && same(use.color, SystemColor::kGreen));
+    CHECK(use.above == L"On battery" && use.note == L"3h 20m left" && same(use.color, Accent::kBattery));
     CHECK(page({.battery = 76, .batterySecondsLeft = 7200}).note == L"2h left");
     CHECK(page({.battery = 76}).note == L"On battery" && page({.battery = 76}).above.empty());   // Windows doesn't know yet
     const auto saver = page({.battery = 18, .saver = true, .batterySecondsLeft = 2400});
     CHECK(saver.above == L"Low power mode" && saver.note == L"40m left" && same(saver.color, SystemColor::kYellow));
     CHECK(same(page({.battery = 18}).color, SystemColor::kRed));
-    CHECK(page({.battery = 18, .plugged = true, .charging = true}).note == L"Charging" && same(page({.battery = 18, .plugged = true}).color, SystemColor::kGreen));
+    CHECK(page({.battery = 18, .plugged = true, .charging = true}).note == L"Charging" && same(page({.battery = 18, .plugged = true}).color, Accent::kBattery));
     CHECK(page({.battery = 80, .plugged = true}).note == L"Plugged in");   // held at a limit
     CHECK(page({.battery = 100, .plugged = true}).note == L"Charged");
 }

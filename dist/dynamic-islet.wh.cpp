@@ -2263,6 +2263,21 @@ namespace SystemColor {
 	const D2D1_COLOR_F kOrange = D2D1::ColorF(0xFF9230);
 	const D2D1_COLOR_F kBackground = D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f);
 }
+// One per reading with a graph: the system's and the weather's.
+namespace Accent {
+	const D2D1_COLOR_F kCpu = D2D1::ColorF(0x60AFFF);
+	const D2D1_COLOR_F kGpu = D2D1::ColorF(0xBF92FF);
+	const D2D1_COLOR_F kMemory = D2D1::ColorF(0xFFD35A);
+	const D2D1_COLOR_F kDisk = D2D1::ColorF(0xFF983F);
+	const D2D1_COLOR_F kNetwork = D2D1::ColorF(0x58D9EE);
+	const D2D1_COLOR_F kBattery = D2D1::ColorF(0x63DC88);
+	const D2D1_COLOR_F kPrecipitation = D2D1::ColorF(0x79BEFF);
+	const D2D1_COLOR_F kWind = D2D1::ColorF(0x9ADECD);
+	const D2D1_COLOR_F kUv = D2D1::ColorF(0xFBD477);
+	const D2D1_COLOR_F kHumidity = D2D1::ColorF(0x88C9FF);
+	const D2D1_COLOR_F kVisibility = D2D1::ColorF(0xAECFFF);
+	const D2D1_COLOR_F kPressure = D2D1::ColorF(0xC6ACFF);
+}
 
 namespace IslandUI {
 
@@ -15446,8 +15461,6 @@ struct Chrome {
 	EventSpot* eventAt = nullptr;
 };
 
-const D2D1_COLOR_F kWindTeal = Rgb(0x00D2E0);
-
 // On three bands: light (< 2.5 mm/h), moderate (< 7.6), heavy.
 inline float PrecipLevel(double mm) {
 	if (!(mm > 0.05)) return 0.0f;
@@ -15459,7 +15472,7 @@ inline float PrecipLevel(double mm) {
 constexpr float kGraphBand = 29.0f;
 constexpr float kSwitchY = 10.5f;   // the middle of the switch, from the top of the text
 
-// Wind has the speed over the gusts, the others an area under a line, both colored by height.
+// Wind has the speed over the gusts, the others an area under a line.
 GraphShape GraphOf(const Card& v, int which) {
 	GraphShape out;
 	if (which < 2) return out;
@@ -15484,19 +15497,9 @@ GraphShape GraphOf(const Card& v, int which) {
 	out.line = CurveThrough(line, 1.0f);
 	out.area = area.empty() ? out.line : CurveThrough(area, 1.0f);
 
-	struct Stop { float at; D2D1_COLOR_F color; };
-	const std::vector<Stop> stops =
-		which == 2   ? std::vector<Stop>{{0.0f, kWindTeal}}
-		: which == 3 ? std::vector<Stop>{{0.0f, SystemColor::kGreen}, {0.18f, Rgb(0x8FDB3F)}, {0.36f, SystemColor::kYellow}, {0.6f, SystemColor::kOrange}, {0.8f, SystemColor::kRed}, {1.0f, SystemColor::kPurple}}
-		: which == 4 ? std::vector<Stop>{{0.0f, Rgb(0x30B14C)}, {0.25f, Rgb(0x35B0C4)}, {0.7f, SystemColor::kBlue}, {1.0f, Rgb(0xB26BFF)}}
-		: which == 5 ? std::vector<Stop>{{0.0f, White(1)}}
-					: std::vector<Stop>{{0.0f, SystemColor::kPurple}};
-	for (size_t i = 0; i < out.colors.size(); ++i) {
-		const float at = static_cast<float>(i) / (GraphShape::kColors - 1);
-		size_t k = 0;
-		while (k + 1 < stops.size() && stops[k + 1].at <= at) ++k;
-		out.colors[i] = k + 1 < stops.size() ? Mix(stops[k].color, stops[k + 1].color, (at - stops[k].at) / (stops[k + 1].at - stops[k].at)) : stops[k].color;
-	}
+	// By mode, from wind on.
+	const D2D1_COLOR_F colors[] = {Accent::kWind, Accent::kUv, Accent::kHumidity, Accent::kVisibility, Accent::kPressure};
+	out.colors.fill(colors[which - 2]);
 	return out;
 }
 
@@ -15750,7 +15753,7 @@ class CardPainter {
 			else full.To(level, Springs::kLevel);
 		}
 		const bool snow = h.chanceSnow > std::max(h.chanceRain, 0);
-		const D2D1_COLOR_F tint = snow ? White(1) : kRainBlue;
+		const D2D1_COLOR_F tint = snow ? White(1) : Accent::kPrecipitation;
 		const float round = S(5);
 		const D2D1_RECT_F track = D2D1::RectF(at.middle - S(18) * 0.5f, rowTop_ + S(19), at.middle + S(18) * 0.5f, rowTop_ + S(51));
 		const float height = track.bottom - track.top;
@@ -18675,10 +18678,10 @@ class View {
 	static std::wstring UsedOf(double used, double total) { return std::format(L"{:.1f} / {:.0f} GB", used, total); }
 	// `layout`: those that show, as in CellOf.
 	static std::array<Stat, kStats> Describe(const Readings& st, const std::vector<int>& layout = {}) {
-		std::array<Stat, kStats> out = {{{L"CPU", SystemColor::kBlue, st.cpu / 100.0f}, {L"GPU", SystemColor::kPurple, st.gpu / 100.0f},
-										 {L"Memory", SystemColor::kYellow, st.mem / 100.0f}, {L"Disk", SystemColor::kOrange, st.disk / 100.0f},
-										 {L"Network", SystemColor::kCyan, st.net / 100.0f},
-										 {L"Battery", SystemColor::kGreen, static_cast<float>(st.battery) / 100.0f}}};
+		std::array<Stat, kStats> out = {{{L"CPU", Accent::kCpu, st.cpu / 100.0f}, {L"GPU", Accent::kGpu, st.gpu / 100.0f},
+										 {L"Memory", Accent::kMemory, st.mem / 100.0f}, {L"Disk", Accent::kDisk, st.disk / 100.0f},
+										 {L"Network", Accent::kNetwork, st.net / 100.0f},
+										 {L"Battery", Accent::kBattery, static_cast<float>(st.battery) / 100.0f}}};
 		if (!st.valid) return out;
 		for (Stat& s : out) {
 			s.value = s.large = s.level >= 0.0f ? std::format(L"{:.0f}%", s.level * 100.0f) : L"–";
@@ -18724,7 +18727,7 @@ class View {
 		if (const double most = Busiest(st); most > 0.0) net.note = L"Peak " + FormatBitRate(most);
 
 		Stat& battery = out[kBattery];
-		battery.color = Glyphs::BatteryColor(st.battery, st.plugged, st.saver, SystemColor::kGreen);
+		battery.color = st.plugged ? Accent::kBattery : Glyphs::BatteryColor(st.battery, false, st.saver, Accent::kBattery);
 		battery.state = st.charging ? L"Charging" : st.plugged ? (st.battery >= 100 ? L"Charged" : L"Plugged in") : st.saver ? L"Low power mode" : L"On battery";
 		if (const int minutes = st.batterySecondsLeft / 60; minutes > 0 && !st.plugged) {
 			battery.aside = minutes < 60 ? std::format(L"{}m", minutes) : minutes % 60 == 0 ? std::format(L"{}h", minutes / 60) : std::format(L"{}h {}m", minutes / 60, minutes % 60);

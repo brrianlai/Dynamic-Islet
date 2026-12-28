@@ -32,6 +32,21 @@ namespace SystemColor {
     const D2D1_COLOR_F kOrange = D2D1::ColorF(0xFF9230);
     const D2D1_COLOR_F kBackground = D2D1::ColorF(0.0f, 0.0f, 0.0f, 1.0f);
 }
+// One per reading with a graph: the system's and the weather's.
+namespace Accent {
+    const D2D1_COLOR_F kCpu = D2D1::ColorF(0x60AFFF);
+    const D2D1_COLOR_F kGpu = D2D1::ColorF(0xBF92FF);
+    const D2D1_COLOR_F kMemory = D2D1::ColorF(0xFFD35A);
+    const D2D1_COLOR_F kDisk = D2D1::ColorF(0xFF983F);
+    const D2D1_COLOR_F kNetwork = D2D1::ColorF(0x58D9EE);
+    const D2D1_COLOR_F kBattery = D2D1::ColorF(0x63DC88);
+    const D2D1_COLOR_F kPrecipitation = D2D1::ColorF(0x79BEFF);
+    const D2D1_COLOR_F kWind = D2D1::ColorF(0x9ADECD);
+    const D2D1_COLOR_F kUv = D2D1::ColorF(0xFBD477);
+    const D2D1_COLOR_F kHumidity = D2D1::ColorF(0x88C9FF);
+    const D2D1_COLOR_F kVisibility = D2D1::ColorF(0xAECFFF);
+    const D2D1_COLOR_F kPressure = D2D1::ColorF(0xC6ACFF);
+}
 
 namespace IslandUI {
 

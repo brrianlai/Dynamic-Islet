@@ -134,10 +134,10 @@ class View {
     static std::wstring UsedOf(double used, double total) { return std::format(L"{:.1f} / {:.0f} GB", used, total); }
     // `layout`: those that show, as in CellOf.
     static std::array<Stat, kStats> Describe(const Readings& st, const std::vector<int>& layout = {}) {
-        std::array<Stat, kStats> out = {{{L"CPU", SystemColor::kBlue, st.cpu / 100.0f}, {L"GPU", SystemColor::kPurple, st.gpu / 100.0f},
-                                         {L"Memory", SystemColor::kYellow, st.mem / 100.0f}, {L"Disk", SystemColor::kOrange, st.disk / 100.0f},
-                                         {L"Network", SystemColor::kCyan, st.net / 100.0f},
-                                         {L"Battery", SystemColor::kGreen, static_cast<float>(st.battery) / 100.0f}}};
+        std::array<Stat, kStats> out = {{{L"CPU", Accent::kCpu, st.cpu / 100.0f}, {L"GPU", Accent::kGpu, st.gpu / 100.0f},
+                                         {L"Memory", Accent::kMemory, st.mem / 100.0f}, {L"Disk", Accent::kDisk, st.disk / 100.0f},
+                                         {L"Network", Accent::kNetwork, st.net / 100.0f},
+                                         {L"Battery", Accent::kBattery, static_cast<float>(st.battery) / 100.0f}}};
         if (!st.valid) return out;
         for (Stat& s : out) {
             s.value = s.large = s.level >= 0.0f ? std::format(L"{:.0f}%", s.level * 100.0f) : L"–";
@@ -183,7 +183,7 @@ class View {
         if (const double most = Busiest(st); most > 0.0) net.note = L"Peak " + FormatBitRate(most);
 
         Stat& battery = out[kBattery];
-        battery.color = Glyphs::BatteryColor(st.battery, st.plugged, st.saver, SystemColor::kGreen);
+        battery.color = st.plugged ? Accent::kBattery : Glyphs::BatteryColor(st.battery, false, st.saver, Accent::kBattery);
         battery.state = st.charging ? L"Charging" : st.plugged ? (st.battery >= 100 ? L"Charged" : L"Plugged in") : st.saver ? L"Low power mode" : L"On battery";
         if (const int minutes = st.batterySecondsLeft / 60; minutes > 0 && !st.plugged) {
             battery.aside = minutes < 60 ? std::format(L"{}m", minutes) : minutes % 60 == 0 ? std::format(L"{}h", minutes / 60) : std::format(L"{}h {}m", minutes / 60, minutes % 60);
