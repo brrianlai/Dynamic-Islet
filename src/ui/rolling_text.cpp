@@ -16,6 +16,12 @@ class RollingText {
         if (Rolls()) KeepAnimating();
         return Rolls();
     }
+    // Before a Step: whatever it says next rolls in, with nothing rolling out.
+    void Enter() {
+        text_.clear();
+        written_ = -1;
+        seen_.Arrive();
+    }
     bool Rolls() const { return MotionSince(at_, g_frame.now) < TextTurn::kSec; }
     // `draw(text, alpha, dy)`: the old one, then the new one.
     template <class DrawOne>

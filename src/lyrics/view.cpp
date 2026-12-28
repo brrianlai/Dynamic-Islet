@@ -585,7 +585,7 @@ class View {
         KeepAnimating();
         const auto left = [now](double since) { return FadeOut(MotionSince(since, now), Fades::kSlowOut); };
         const float outA = left(sw.prevAt);
-        const float outDy = Shift(-8.0f) * SpringCurve(MotionSince(sw.prevAt, now), 0.40f, 1.0f);
+        const float outDy = Shift(8.0f) * SpringCurve(MotionSince(sw.prevAt, now), 0.40f, 1.0f);
         if (outA > 0.0f) {
             if (sw.prev.what == LyricsShows::List) {
                 DrawFrozenLyricsList(sw.prevList, sw.prev.list, outA, outDy);

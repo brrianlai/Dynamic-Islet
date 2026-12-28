@@ -170,6 +170,59 @@ void ManyRemindersScroll() {
     Tools::g_ui.page = Tools::ToolPage::kGrid;
 }
 
+// What arrives rises into place, and what leaves drops. Down is positive.
+void TextRollsUpInAndDownOut() {
+    const TextTurn turn = TextTurn::At(0.1f, 12.0f);
+    CHECK(g_reduceMotion || (turn.goneDy > 0.0f && turn.dy > 0.0f));
+}
+
+// A new timer's end rolls in by itself: not after "Paused", which the last one was cancelled on.
+void ANewTimersEndRollsIn() {
+    AppState state;
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    const auto draw = [&] {
+        for (int i = 0; i < 60; ++i) g_testNow += 0.02, Draw(state, open, std::nullopt);
+    };
+    const auto& ends = g_testRenderer->tools_.timer_.ends_;
+    for (int time = 0; time < 2; ++time) {
+        draw();
+        Tools::StartTimer(Tools::ToolMs(600000), L"");
+        g_testNow += 0.02, Draw(state, open, std::nullopt);
+        CHECK(ends.Rolls() && ends.Before().empty());
+        draw();
+        Tools::ToggleTimer();
+        draw();
+        Tools::ResetTimer();
+    }
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+}
+
+// Ticking a reminder off rolls its "in 5 min" out, and undoing that rolls it back in.
+void ATickedRemindersWaitRollsOut() {
+    AppState state;
+    const auto kept = ToolsNow().reminders;
+    ToolsNow().reminders = {{1, UnixNowSeconds() + 300, L"One"}};
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kReminders;
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    const auto draw = [&](int frames) {
+        state.tools = StateStore::app.tools;
+        for (int i = 0; i < frames; ++i) g_testNow += 0.02, Draw(state, open, std::nullopt);
+    };
+    draw(60);
+    for (const bool ticked : {true, false}) {
+        ToolsNow().reminders[0].tickedAt = ticked ? g_testNow : 0.0;
+        draw(1);
+        const auto& wait = g_testRenderer->tools_.reminders_.rows_.now.at(1).wait;
+        CHECK(wait.Rolls() && wait.Before().empty() != ticked);
+        draw(60);
+    }
+    ToolsNow().reminders = kept;
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+}
+
 // The reminder that was clicked beside the calendar is lit on its page for a moment, and then no more.
 void AReminderFoundFromTheCalendarLightsUp() {
     AppState state;
@@ -208,7 +261,7 @@ void TheEndMovesWithTheRuler() {
         Tools::g_ui.dial.held = held;
         Tools::AddTimerTime(std::chrono::minutes(7));
         Draw(state, open, std::nullopt);
-        CHECK(note.text.starts_with(L"Ends at") && note.text != first && g_testNow - note.at > 0.3);
+        CHECK(note.text != L"Paused" && note.text != first && g_testNow - note.at > 0.3);
     }
     Tools::ToggleTimer();
     Draw(state, open, std::nullopt);

@@ -75,17 +75,18 @@ float SmoothStep01(float t) {
 float FadeIn(float since, FadeTime time) { return SmoothStep01((since - time.after) / time.sec); }
 float FadeOut(float since, FadeTime time) { return 1.0f - FadeIn(since, time); }
 
-// One text replacing another: the old one leaves, and the new one rises after it. With a `way` of -1, the other way.
+// One text replacing another: the old one drops away, and the new one rises after it. What arrives moves up, and what
+// leaves moves down or fades.
 // Large letters move no further than kMost.
 struct TextTurn {
     static constexpr float kSec = 0.5f, kMost = 10.0f;   // kSec: how long all of it takes
     float goneAlpha = 0.0f, goneDy = 0.0f, alpha = 1.0f, dy = 0.0f;
 
     // `since`: seconds, as from MotionSince.
-    static TextTurn At(float since, float px, float way = 1.0f) {
+    static TextTurn At(float since, float px) {
         if (since >= kSec) return {};
-        const float reach = Shift(std::min(0.5f * px, kMost)) * way, slid = SpringCurve(since, Springs::kSlide);
-        return {FadeOut(since, Fades::kOut), -reach * slid, FadeIn(since, Fades::kFollow), reach * (1.0f - slid)};
+        const float reach = Shift(std::min(0.5f * px, kMost)), slid = SpringCurve(since, Springs::kSlide);
+        return {FadeOut(since, Fades::kOut), reach * slid, FadeIn(since, Fades::kFollow), reach * (1.0f - slid)};
     }
 };
 

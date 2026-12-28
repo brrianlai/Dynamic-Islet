@@ -43,16 +43,19 @@ class StopwatchPage : ToolPart {
         // The wheel scrolls them.
         if (s.running) KeepAnimatingGently();
         const float shown = kit_.Mix(kMixLaps, n > 0);
-        if (n == 0) {
-            lapsShown_ = 0;
+        if (n > 0) {
+            kept_ = {s.laps, elapsed, g_ui.lapScroll};
+            DrawFaded(core_, shown, 0.0f, [&] { DrawLaps(s.laps, elapsed, g_ui.lapScroll, ui, live); });
             return;
         }
-        DrawFaded(core_, shown, 0.0f, [&] { DrawLaps(s, elapsed, ui, live); });
+        // Reset, the laps fade as they drop away, as they last were.
+        if (shown > 0.01f) DrawFaded(core_, shown, Shift(16.0f) * (1.0f - shown), [&] { DrawLaps(kept_.laps, kept_.elapsed, kept_.scroll, ui, false); });
+        lapsShown_ = 0;
     }
-    void DrawLaps(const StopwatchState& s, ToolMs elapsed, IslandUI::Ui& ui, bool live) {
-        const size_t n = s.laps.size();
+    void DrawLaps(const std::vector<ToolMs>& laps, ToolMs elapsed, ScrollList& scroll, IslandUI::Ui& ui, bool live) {
+        const size_t n = laps.size();
         kit_.HeaderNote(ui, Laps(n + 1), DWRITE_FONT_WEIGHT_MEDIUM, 90.0f, SystemColor::kSecondaryLabel);
-        const auto split = [&](size_t i) { return (i < n ? s.laps[i] : elapsed) - (i ? s.laps[i - 1] : ToolMs(0)); };
+        const auto split = [&](size_t i) { return (i < n ? laps[i] : elapsed) - (i ? laps[i - 1] : ToolMs(0)); };
         size_t fastest = 0, slowest = 0;
         for (size_t i = 1; i < n; ++i) {
             if (split(i) < split(fastest)) fastest = i;
@@ -60,7 +63,6 @@ class StopwatchPage : ToolPart {
         }
         constexpr float kLapH = 26.5f;
         const Box view{kLapsLeft, 70.0f - 0.5f * kLapH, kPage.right, 70.0f + 3.5f * kLapH};
-        ScrollList& scroll = g_ui.lapScroll;
         if (n > lapsShown_ && lapsShown_ && live) scroll.Insert(kLapH * static_cast<float>(n - lapsShown_));
         lapsShown_ = n;
         if (live) core_.AddHit(HitKind::Tool, ToolHit::kLapList, view.Inset(-6.0f, 0.0f));
@@ -79,6 +81,8 @@ class StopwatchPage : ToolPart {
     }
 
    private:
+    struct Kept { std::vector<ToolMs> laps; ToolMs elapsed{0}; ScrollList scroll; };
+    Kept kept_;              // the laps as last drawn, to fade out once they are reset
     size_t lapsShown_ = 0;   // when there are more, the list makes room for the new one
     RollingText state_;    // on the card: ready, running, or paused
     Animated resetIcon_;   // the left button: Lap, or reset

@@ -92,7 +92,7 @@ class View {
         IslandUI::Text(ui, kNames[i], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Moved(0.0f, -7.5f), IslandUI::White(known ? Ink::kPrimary : 0.45f));
         const std::wstring status = i == kWifi ? Connection(devices, on, devices.wifiName) : i == kBluetooth ? Connection(devices, on, devices.bluetoothName)
                                   : present ? DeviceIn(on > 0, audio.inputs.Name(), L"No microphone") : devices.read ? L"No microphone" : L"";
-        DrawStatus(ui, i, status, shown > 0.5f, words.Moved(0.0f, 8.0f), SystemColor::kSecondaryLabel);
+        DrawStatus(ui, i, status, words.Moved(0.0f, 8.0f), SystemColor::kSecondaryLabel);
         if (menu) DrawChevron(arrow, IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f)));
         if (present) core_.AddHit(HitKind::Toggle, i, row, 0, RenderCore::Whole(row, kRadius - kInset));
         if (i == kMic && present) core_.AddHit(HitKind::Toggle, kMicMute, Around(round, 17.0f), 0, RenderCore::Round(round, 14.0f));
@@ -126,7 +126,7 @@ class View {
         if (lit > 0.003f) core_.FillRound(output, output.H() * 0.5f, IslandUI::White(Fill::kHover * lit));
         const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f));
         const Box says = Box{soundHead.left + name + 8.0f, soundHead.top, soundHead.right - 10.0f, soundHead.bottom}.Moved(0.0f, drop);
-        DrawStatus(ui, kSound, DeviceIn(muted, audio.outputs.Name(), L"No output"), muted, says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
+        DrawStatus(ui, kSound, DeviceIn(muted, audio.outputs.Name(), L"No output"), says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
         DrawChevron({sound.right - kArrowIn, soundHead.Center().y + drop}, quiet);
         core_.AddHit(HitKind::Toggle, kSound, output, 0, RenderCore::Whole(output, output.H() * 0.5f));
         const float size = 1.0f - PointerMotion::kSink * Press(kMute);
@@ -184,19 +184,17 @@ class View {
         }
     }
 
-    // The line under a card's name. New words come up from below when turned on, and from above when turned off.
+    // The line under a card's name. New words come up from below, and the old ones drop away.
     struct Status {
         std::wstring text, before;
         double at = -10.0;
-        float way = 1.0f;
         Presence seen;
     } status_[4];
-    void DrawStatus(IslandUI::Ui& ui, int card, const std::wstring& word, bool on, const Box& box, const D2D1_COLOR_F& color, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
+    void DrawStatus(IslandUI::Ui& ui, int card, const std::wstring& word, const Box& box, const D2D1_COLOR_F& color, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
         Status& n = status_[card];
         const bool here = n.seen.Here();
         if (n.text != word) {
             n.at = here ? g_frame.now : -10.0;
-            n.way = on ? 1.0f : -1.0f;
             n.before = std::exchange(n.text, word);
         }
         const auto put = [&](const std::wstring& text, float dy, float alpha) {
@@ -205,7 +203,7 @@ class View {
         const float el = MotionSince(n.at, g_frame.now);
         if (el >= TextTurn::kSec) return put(word, 0.0f, 1.0f);
         KeepAnimating();
-        const TextTurn turn = TextTurn::At(el, 11.0f, n.way);
+        const TextTurn turn = TextTurn::At(el, 11.0f);
         put(n.before, turn.goneDy, turn.goneAlpha);
         put(word, turn.dy, turn.alpha);
     }

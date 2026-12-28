@@ -5058,17 +5058,18 @@ float SmoothStep01(float t) {
 float FadeIn(float since, FadeTime time) { return SmoothStep01((since - time.after) / time.sec); }
 float FadeOut(float since, FadeTime time) { return 1.0f - FadeIn(since, time); }
 
-// One text replacing another: the old one leaves, and the new one rises after it. With a `way` of -1, the other way.
+// One text replacing another: the old one drops away, and the new one rises after it. What arrives moves up, and what
+// leaves moves down or fades.
 // Large letters move no further than kMost.
 struct TextTurn {
 	static constexpr float kSec = 0.5f, kMost = 10.0f;   // kSec: how long all of it takes
 	float goneAlpha = 0.0f, goneDy = 0.0f, alpha = 1.0f, dy = 0.0f;
 
 	// `since`: seconds, as from MotionSince.
-	static TextTurn At(float since, float px, float way = 1.0f) {
+	static TextTurn At(float since, float px) {
 		if (since >= kSec) return {};
-		const float reach = Shift(std::min(0.5f * px, kMost)) * way, slid = SpringCurve(since, Springs::kSlide);
-		return {FadeOut(since, Fades::kOut), -reach * slid, FadeIn(since, Fades::kFollow), reach * (1.0f - slid)};
+		const float reach = Shift(std::min(0.5f * px, kMost)), slid = SpringCurve(since, Springs::kSlide);
+		return {FadeOut(since, Fades::kOut), reach * slid, FadeIn(since, Fades::kFollow), reach * (1.0f - slid)};
 	}
 };
 
@@ -15054,6 +15055,12 @@ class RollingText {
 		if (Rolls()) KeepAnimating();
 		return Rolls();
 	}
+	// Before a Step: whatever it says next rolls in, with nothing rolling out.
+	void Enter() {
+		text_.clear();
+		written_ = -1;
+		seen_.Arrive();
+	}
 	bool Rolls() const { return MotionSince(at_, g_frame.now) < TextTurn::kSec; }
 	// `draw(text, alpha, dy)`: the old one, then the new one.
 	template <class DrawOne>
@@ -16718,7 +16725,7 @@ class View {
 		KeepAnimating();
 		const auto left = [now](double since) { return FadeOut(MotionSince(since, now), Fades::kSlowOut); };
 		const float outA = left(sw.prevAt);
-		const float outDy = Shift(-8.0f) * SpringCurve(MotionSince(sw.prevAt, now), 0.40f, 1.0f);
+		const float outDy = Shift(8.0f) * SpringCurve(MotionSince(sw.prevAt, now), 0.40f, 1.0f);
 		if (outA > 0.0f) {
 			if (sw.prev.what == LyricsShows::List) {
 				DrawFrozenLyricsList(sw.prevList, sw.prev.list, outA, outDy);
@@ -17143,7 +17150,7 @@ class View : public Lyrics::View {
 	static constexpr float kButtonsGone = 0.40f;       // how far it has opened when the buttons it replaces are gone
 	static constexpr double kVolumeRest = 0.15;        // seconds on the speaker before it opens
 	static constexpr float kBarGap = 8.0f;             // from the timeline or the slider to the figures beside it
-	// Hovering the speaker opens a slider across the controls row, with the percentage at its right end. The other
+	// Hovering the speaker opens a slider across the controls row, with the percentage past its right end. The other
 	// buttons leave first. It closes shortly after the pointer leaves.
 	float StepVolumeSlider(const AudioState& audio, double now) {
 		const bool dragging = audio.dragging;
@@ -17178,8 +17185,12 @@ class View : public Lyrics::View {
 		}
 		const std::wstring pct = std::to_wstring(static_cast<int>(std::lround(level * 100.0f))) + L"%";
 		const float middle = cy - IslandUI::FiguresBelowMiddle(ui, kFigures, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-		IslandUI::Text(ui, pct, kFigures, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(shownR + kBarGap, middle - 10.0f, shownR + kBarGap + kRoom, middle + 10.0f),
-					   IslandUI::White((0.85f - 0.40f * muted) * shown), DWRITE_TEXT_ALIGNMENT_LEADING,
+		// Centered under the end time's digits, however wide they are. The minus before time left doesn't count.
+		const auto wide = [&](const std::wstring& text) { return IslandUI::WidthOf(ui, text, 11.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, true); };
+		const float digits = 0.5f * (wide(times_.left) + (times_.left.starts_with(L'-') ? wide(L"-") : 0.0f));
+		const float under = shownR + kBarGap + volumeUnder_.Travel(digits, Springs::kSlide, 0.05f);   // it glides to a new width
+		IslandUI::Text(ui, pct, kFigures, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(under - 0.5f * kRoom, middle - 10.0f, under + 0.5f * kRoom, middle + 10.0f),
+					   IslandUI::White((0.85f - 0.40f * muted) * shown), DWRITE_TEXT_ALIGNMENT_CENTER,
 					   DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 		if (open > 0.5f) {
 			core_.AddHit(HitKind::Volume, 0, D2D1::RectF(trackL, cy - 16.0f, trackR, cy + 16.0f), 0, RenderCore::Outline{D2D1::RectF(trackL, cy - 4.5f, trackR, cy + 4.5f), 4.5f});
@@ -17421,8 +17432,8 @@ class View : public Lyrics::View {
 		const auto draw = [&](const Times& t, float alpha, bool rolls) {
 			if (alpha <= 0.01f) return;
 			const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side, float seen = 1.0f, float dy = 0.0f) {
-				const float low = IslandUI::FiguresBelowMiddle(core_.Kit(), 11, DWRITE_FONT_WEIGHT_NORMAL);
-				IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(from, y + dy - low - 10.0f, from + kRoom, y + dy - low + 10.0f),
+				const float low = IslandUI::FiguresBelowMiddle(core_.Kit(), 11, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+				IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(from, y + dy - low - 10.0f, from + kRoom, y + dy - low + 10.0f),
 							   SystemColor::A(SystemColor::kSecondaryLabel, kQuieter * alpha * seen), side, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 			};
 			time(t.elapsed, left - kBarGap - kRoom, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -17530,6 +17541,7 @@ class View : public Lyrics::View {
 	bool volumeKeys_ = false;   // the keys were on it
 	Animated volumeGrow_{0.0f, HoverReveal::kAway};
 	Animated volumeMuted_;
+	Animated volumeUnder_;       // from the slider to the middle of the percentage
 	SliderGlide volumeShown_;
 	Animated lyricsPaneMixLin_ = 0.0f;   // 0 the player .. 1 the lyrics
 	std::unordered_map<const Icons::Outline*, ComPtr<ID2D1PathGeometry>> shapes_;
@@ -20611,7 +20623,7 @@ class View {
 		IslandUI::Text(ui, kNames[i], 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Moved(0.0f, -7.5f), IslandUI::White(known ? Ink::kPrimary : 0.45f));
 		const std::wstring status = i == kWifi ? Connection(devices, on, devices.wifiName) : i == kBluetooth ? Connection(devices, on, devices.bluetoothName)
 								  : present ? DeviceIn(on > 0, audio.inputs.Name(), L"No microphone") : devices.read ? L"No microphone" : L"";
-		DrawStatus(ui, i, status, shown > 0.5f, words.Moved(0.0f, 8.0f), SystemColor::kSecondaryLabel);
+		DrawStatus(ui, i, status, words.Moved(0.0f, 8.0f), SystemColor::kSecondaryLabel);
 		if (menu) DrawChevron(arrow, IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f)));
 		if (present) core_.AddHit(HitKind::Toggle, i, row, 0, RenderCore::Whole(row, kRadius - kInset));
 		if (i == kMic && present) core_.AddHit(HitKind::Toggle, kMicMute, Around(round, 17.0f), 0, RenderCore::Round(round, 14.0f));
@@ -20645,7 +20657,7 @@ class View {
 		if (lit > 0.003f) core_.FillRound(output, output.H() * 0.5f, IslandUI::White(Fill::kHover * lit));
 		const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f));
 		const Box says = Box{soundHead.left + name + 8.0f, soundHead.top, soundHead.right - 10.0f, soundHead.bottom}.Moved(0.0f, drop);
-		DrawStatus(ui, kSound, DeviceIn(muted, audio.outputs.Name(), L"No output"), muted, says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
+		DrawStatus(ui, kSound, DeviceIn(muted, audio.outputs.Name(), L"No output"), says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
 		DrawChevron({sound.right - kArrowIn, soundHead.Center().y + drop}, quiet);
 		core_.AddHit(HitKind::Toggle, kSound, output, 0, RenderCore::Whole(output, output.H() * 0.5f));
 		const float size = 1.0f - PointerMotion::kSink * Press(kMute);
@@ -20703,19 +20715,17 @@ class View {
 		}
 	}
 
-	// The line under a card's name. New words come up from below when turned on, and from above when turned off.
+	// The line under a card's name. New words come up from below, and the old ones drop away.
 	struct Status {
 		std::wstring text, before;
 		double at = -10.0;
-		float way = 1.0f;
 		Presence seen;
 	} status_[4];
-	void DrawStatus(IslandUI::Ui& ui, int card, const std::wstring& word, bool on, const Box& box, const D2D1_COLOR_F& color, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
+	void DrawStatus(IslandUI::Ui& ui, int card, const std::wstring& word, const Box& box, const D2D1_COLOR_F& color, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
 		Status& n = status_[card];
 		const bool here = n.seen.Here();
 		if (n.text != word) {
 			n.at = here ? g_frame.now : -10.0;
-			n.way = on ? 1.0f : -1.0f;
 			n.before = std::exchange(n.text, word);
 		}
 		const auto put = [&](const std::wstring& text, float dy, float alpha) {
@@ -20724,7 +20734,7 @@ class View {
 		const float el = MotionSince(n.at, g_frame.now);
 		if (el >= TextTurn::kSec) return put(word, 0.0f, 1.0f);
 		KeepAnimating();
-		const TextTurn turn = TextTurn::At(el, 11.0f, n.way);
+		const TextTurn turn = TextTurn::At(el, 11.0f);
 		put(n.before, turn.goneDy, turn.goneAlpha);
 		put(word, turn.dy, turn.alpha);
 	}
@@ -21343,7 +21353,7 @@ class TimerPage : ToolPart {
 		const TimerDial& dial = g_ui.dial;
 		const auto tnow = ToolClock::now();
 		const bool idle = t.phase == TimerState::Phase::Idle, paused = t.phase == TimerState::Phase::Paused;
-		const float note = idle ? 0.0f : IslandUI::WidthOf(ui, timerNote_, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM);
+		const float note = idle ? 0.0f : IslandUI::WidthOf(ui, timerNote_, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM) + (timerNote_ == kPausedNote ? 0.0f : kBellRoom);
 		kit_.BackButton(ui, t.message.empty() ? L"Timer" : t.message.c_str(), live, 0, note + 12.0f);
 		const float going = kit_.Mix(kMixTimer, !idle), dim = kit_.Mix(kMixPaused, paused);
 		// While the dial is dragged, everything shows the minute it is on.
@@ -21362,20 +21372,24 @@ class TimerPage : ToolPart {
 		kit_.BigTime(ui, text, SystemColor::A(IslandUI::Mix(IslandUI::White(0.92f + 0.08f * over), SystemColor::kOrange, going), 1.0f - 0.35f * dim));
 		if (live && idle) core_.AddHit(HitKind::Tool, ToolHit::kCustom, Box{kPage.left - 4.0f, kTimeY - 22.0f, kPage.left + 128.0f, kTimeY + 22.0f});
 
+		if (idle) fresh_ = true;
 		if (going > 0.01f) {
+			if (!idle && std::exchange(fresh_, false)) ends_.Enter();   // a new timer: its end rolls in, not after the last one's note
+			const std::wstring before = timerNote_;
 			if (!idle) {
-				timerNote_ = L"Paused";
+				timerNote_ = kPausedNote;
 				if (!paused) {
 					const auto settings = CurrentSettings();
 					endMs_ = SteadyEnd(endMs_, UnixNowTicks() / kTicksPerMs + remaining.count());
-					timerNote_ = L"Ends at " + FormatIslandTime(LocalFromUnix(endMs_ / 1000), settings->clockFollowSystem, settings->use24HourClock, false);
+					timerNote_ = FormatIslandTime(LocalFromUnix(endMs_ / 1000), settings->clockFollowSystem, settings->use24HourClock, false);
 				}
 			}
 			const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, going);
 			// Another time replaces the old one at once; only "Paused" and the time fade into each other.
-			if (std::wstring& there = kit_.swaps_[kSwapNote].text; there.starts_with(L"Ends") && timerNote_.starts_with(L"Ends")) there = timerNote_;
+			if (std::wstring& there = kit_.swaps_[kSwapNote].text; there == before && before != kPausedNote && timerNote_ != kPausedNote) there = timerNote_;
 			ends_.Step(timerNote_, TimeStyle(*CurrentSettings()) * 2 + paused);   // pausing rolls it, as another time style does
 			kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink, ends_);
+			DrawEndBell(ui, ink);
 		}
 
 		// Cancel, and start, pause or carry on. A ring around the second one empties as the time runs out.
@@ -21433,6 +21447,18 @@ class TimerPage : ToolPart {
 		}
 	}
 
+	// A bell before the time the timer ends at. It rolls with that time, out for "Paused" and back in.
+	void DrawEndBell(IslandUI::Ui& ui, const D2D1_COLOR_F& ink) {
+		const float y = kit_.OnLine(ui, kHeader.Center().y, 15.0f, 12.0f);
+		const auto bell = [&](const std::wstring& note, float alpha, float dy) {
+			if (note.empty() || note == kPausedNote) return;
+			const float x = kHeader.right - IslandUI::WidthOf(ui, note, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM) - kBellRoom + 0.5f * kBell;
+			kit_.Icon(FluentGlyphs::kReminder, {x, y + dy}, kBell, SystemColor::A(ink, alpha));
+		};
+		if (ends_.Rolls()) ends_.Draw(12.0f, bell);
+		else bell(timerNote_, 1.0f, 0.0f);
+	}
+
 	// When the timer ends, in Unix milliseconds. It is added up from two clocks that don't step together, so a small
 	// difference is not a new end: near a new minute, the time would go back and forth.
 	static int64_t SteadyEnd(int64_t kept, int64_t end) { return std::abs(end - kept) > 500 ? end : kept; }
@@ -21485,12 +21511,16 @@ class TimerPage : ToolPart {
 							   0, RenderCore::Outline{Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 1.0f}, 9.0f});
 	}
 
+	RollingText ends_;   // the note at the top: the time the timer ends at, or "Paused"
+
    private:
+	static constexpr const wchar_t* kPausedNote = L"Paused";
+	static constexpr float kBell = 13.0f, kBellRoom = kBell + 3.0f;   // the icon, and with the space after it
 	int64_t endMs_ = 0;
+	bool fresh_ = false;   // the page has been without a timer since its note last showed
 	Animated ring_ = 1.0f;   // as drawn
 	std::wstring timerNote_;   // kept while it fades out
 	RollingText state_;        // on the card: ready, running, or paused
-	RollingText ends_;         // the same, as "Ends at 3:30 PM"
 	Animated picked_;   // where the orange is, in lengths
 	SliderGlide dial_;
 	float end_ = TimerDial::kMost;   // its last minute
@@ -21545,16 +21575,19 @@ class StopwatchPage : ToolPart {
 		// The wheel scrolls them.
 		if (s.running) KeepAnimatingGently();
 		const float shown = kit_.Mix(kMixLaps, n > 0);
-		if (n == 0) {
-			lapsShown_ = 0;
+		if (n > 0) {
+			kept_ = {s.laps, elapsed, g_ui.lapScroll};
+			DrawFaded(core_, shown, 0.0f, [&] { DrawLaps(s.laps, elapsed, g_ui.lapScroll, ui, live); });
 			return;
 		}
-		DrawFaded(core_, shown, 0.0f, [&] { DrawLaps(s, elapsed, ui, live); });
+		// Reset, the laps fade as they drop away, as they last were.
+		if (shown > 0.01f) DrawFaded(core_, shown, Shift(16.0f) * (1.0f - shown), [&] { DrawLaps(kept_.laps, kept_.elapsed, kept_.scroll, ui, false); });
+		lapsShown_ = 0;
 	}
-	void DrawLaps(const StopwatchState& s, ToolMs elapsed, IslandUI::Ui& ui, bool live) {
-		const size_t n = s.laps.size();
+	void DrawLaps(const std::vector<ToolMs>& laps, ToolMs elapsed, ScrollList& scroll, IslandUI::Ui& ui, bool live) {
+		const size_t n = laps.size();
 		kit_.HeaderNote(ui, Laps(n + 1), DWRITE_FONT_WEIGHT_MEDIUM, 90.0f, SystemColor::kSecondaryLabel);
-		const auto split = [&](size_t i) { return (i < n ? s.laps[i] : elapsed) - (i ? s.laps[i - 1] : ToolMs(0)); };
+		const auto split = [&](size_t i) { return (i < n ? laps[i] : elapsed) - (i ? laps[i - 1] : ToolMs(0)); };
 		size_t fastest = 0, slowest = 0;
 		for (size_t i = 1; i < n; ++i) {
 			if (split(i) < split(fastest)) fastest = i;
@@ -21562,7 +21595,6 @@ class StopwatchPage : ToolPart {
 		}
 		constexpr float kLapH = 26.5f;
 		const Box view{kLapsLeft, 70.0f - 0.5f * kLapH, kPage.right, 70.0f + 3.5f * kLapH};
-		ScrollList& scroll = g_ui.lapScroll;
 		if (n > lapsShown_ && lapsShown_ && live) scroll.Insert(kLapH * static_cast<float>(n - lapsShown_));
 		lapsShown_ = n;
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kLapList, view.Inset(-6.0f, 0.0f));
@@ -21581,6 +21613,8 @@ class StopwatchPage : ToolPart {
 	}
 
    private:
+	struct Kept { std::vector<ToolMs> laps; ToolMs elapsed{0}; ScrollList scroll; };
+	Kept kept_;              // the laps as last drawn, to fade out once they are reset
 	size_t lapsShown_ = 0;   // when there are more, the list makes room for the new one
 	RollingText state_;    // on the card: ready, running, or paused
 	Animated resetIcon_;   // the left button: Lap, or reset
@@ -21596,7 +21630,7 @@ class RemindersPage : ToolPart {
 	using ToolPart::ToolPart;
 
 	// By id. Rows glide to where they belong when one goes, and a new one fades in.
-	struct Row { Animated place, shown, tick; RollingText when; };
+	struct Row { Animated place, shown, tick; RollingText when, wait; };
 	struct RowSet {
 		std::unordered_map<int64_t, Row> now, next;
 		bool known = false;   // drawn before, so a row it doesn't know is new
@@ -21728,14 +21762,19 @@ class RemindersPage : ToolPart {
 		if (lit > 0.003f || press > 0.003f) core_.FillRound(all, kRowRound, IslandUI::White((Fill::kCard * lit + 0.03f * press) * alpha));
 		DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);
 		const D2D1_COLOR_F gray = SystemColor::A(SystemColor::kSecondaryLabel, alpha);
-		kit_.Label(ui, r.message.empty() ? std::wstring(L"Reminder") : r.message, 12, DWRITE_FONT_WEIGHT_NORMAL, words.Top(14.0f).Inset(0.0f, -1.5f),
+		kit_.Label(ui, r.message.empty() ? std::wstring(L"Reminder") : r.message, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Top(14.0f).Inset(0.0f, -1.5f),
 				   IslandUI::Mix(IslandUI::White((Ink::kPrimary + (1.0f - Ink::kPrimary) * lit) * alpha), gray, ticked));
 		const std::wstring wait = DescribeWait(r.dueUnix);
 		const std::wstring when = wait.empty() ? due : FormatIslandTime(LocalFromUnix(r.dueUnix), settings.clockFollowSystem, settings.use24HourClock, false);
 		row.when.Step(when, TimeStyle(settings));
 		kit_.RollLabel(ui, row.when, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
 		const Box aside{words.left, words.top, std::min(words.right, all.right - 6.0f), words.bottom};
-		kit_.Label(ui, wait, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f), SystemColor::A(SystemColor::kOrange, alpha * (1.0f - ticked)), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+		// Ticked off, the wait rolls out, and back in if that is undone.
+		const bool done = r.tickedAt > 0.0;
+		row.wait.Step(done ? std::wstring() : wait, done);
+		row.wait.Draw(10.5f, [&](const std::wstring& text, float seen, float dy) {
+			kit_.Label(ui, text, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f).Moved(0.0f, dy), SystemColor::A(SystemColor::kOrange, alpha * seen), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+		});
 	}
 
 	// The row of the reminder that was clicked beside the calendar, `top` down the list: scrolled to, and lit for a
@@ -21796,9 +21835,11 @@ class RemindersPage : ToolPart {
 		return hit;
 	}
 
+	RowSet rows_;   // on their page
+
    private:
 	static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
-	RowSet rows_, upcoming_;   // on their page, and beside the calendar
+	RowSet upcoming_;   // beside the calendar
 	RollingText nextDue_;    // on the card
 	Animated packed_;        // how far the calendar's day has made room for them
 };
@@ -24589,7 +24630,7 @@ class MenuWindow {
 		const auto glide = [](const Compose::SpriteVisual& what, float to) { Compose::Spring(what, L"Offset.Y", to, Springs::kSlide.response, Springs::kSlide.damping); };
 		if (words.picture) {
 			Compose::Fade(words.picture, 0.0f, Fades::kOut, SpeedSet());
-			glide(words.picture, y - reach);
+			glide(words.picture, y + reach);
 			gone_.push_back({view.group, words.picture, NowSeconds() + TextTurn::kSec / SpeedSet()});
 		}
 		words = {text, picture};

@@ -6,7 +6,7 @@ class RemindersPage : ToolPart {
     using ToolPart::ToolPart;
 
     // By id. Rows glide to where they belong when one goes, and a new one fades in.
-    struct Row { Animated place, shown, tick; RollingText when; };
+    struct Row { Animated place, shown, tick; RollingText when, wait; };
     struct RowSet {
         std::unordered_map<int64_t, Row> now, next;
         bool known = false;   // drawn before, so a row it doesn't know is new
@@ -138,14 +138,19 @@ class RemindersPage : ToolPart {
         if (lit > 0.003f || press > 0.003f) core_.FillRound(all, kRowRound, IslandUI::White((Fill::kCard * lit + 0.03f * press) * alpha));
         DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);
         const D2D1_COLOR_F gray = SystemColor::A(SystemColor::kSecondaryLabel, alpha);
-        kit_.Label(ui, r.message.empty() ? std::wstring(L"Reminder") : r.message, 12, DWRITE_FONT_WEIGHT_NORMAL, words.Top(14.0f).Inset(0.0f, -1.5f),
+        kit_.Label(ui, r.message.empty() ? std::wstring(L"Reminder") : r.message, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Top(14.0f).Inset(0.0f, -1.5f),
                    IslandUI::Mix(IslandUI::White((Ink::kPrimary + (1.0f - Ink::kPrimary) * lit) * alpha), gray, ticked));
         const std::wstring wait = DescribeWait(r.dueUnix);
         const std::wstring when = wait.empty() ? due : FormatIslandTime(LocalFromUnix(r.dueUnix), settings.clockFollowSystem, settings.use24HourClock, false);
         row.when.Step(when, TimeStyle(settings));
         kit_.RollLabel(ui, row.when, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
         const Box aside{words.left, words.top, std::min(words.right, all.right - 6.0f), words.bottom};
-        kit_.Label(ui, wait, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f), SystemColor::A(SystemColor::kOrange, alpha * (1.0f - ticked)), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+        // Ticked off, the wait rolls out, and back in if that is undone.
+        const bool done = r.tickedAt > 0.0;
+        row.wait.Step(done ? std::wstring() : wait, done);
+        row.wait.Draw(10.5f, [&](const std::wstring& text, float seen, float dy) {
+            kit_.Label(ui, text, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f).Moved(0.0f, dy), SystemColor::A(SystemColor::kOrange, alpha * seen), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+        });
     }
 
     // The row of the reminder that was clicked beside the calendar, `top` down the list: scrolled to, and lit for a
@@ -206,9 +211,11 @@ class RemindersPage : ToolPart {
         return hit;
     }
 
+    RowSet rows_;   // on their page
+
    private:
     static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
-    RowSet rows_, upcoming_;   // on their page, and beside the calendar
+    RowSet upcoming_;   // beside the calendar
     RollingText nextDue_;    // on the card
     Animated packed_;        // how far the calendar's day has made room for them
 };

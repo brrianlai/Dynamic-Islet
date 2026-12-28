@@ -270,7 +270,7 @@ class View : public Lyrics::View {
     static constexpr float kButtonsGone = 0.40f;       // how far it has opened when the buttons it replaces are gone
     static constexpr double kVolumeRest = 0.15;        // seconds on the speaker before it opens
     static constexpr float kBarGap = 8.0f;             // from the timeline or the slider to the figures beside it
-    // Hovering the speaker opens a slider across the controls row, with the percentage at its right end. The other
+    // Hovering the speaker opens a slider across the controls row, with the percentage past its right end. The other
     // buttons leave first. It closes shortly after the pointer leaves.
     float StepVolumeSlider(const AudioState& audio, double now) {
         const bool dragging = audio.dragging;
@@ -305,8 +305,12 @@ class View : public Lyrics::View {
         }
         const std::wstring pct = std::to_wstring(static_cast<int>(std::lround(level * 100.0f))) + L"%";
         const float middle = cy - IslandUI::FiguresBelowMiddle(ui, kFigures, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-        IslandUI::Text(ui, pct, kFigures, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(shownR + kBarGap, middle - 10.0f, shownR + kBarGap + kRoom, middle + 10.0f),
-                       IslandUI::White((0.85f - 0.40f * muted) * shown), DWRITE_TEXT_ALIGNMENT_LEADING,
+        // Centered under the end time's digits, however wide they are. The minus before time left doesn't count.
+        const auto wide = [&](const std::wstring& text) { return IslandUI::WidthOf(ui, text, 11.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, true); };
+        const float digits = 0.5f * (wide(times_.left) + (times_.left.starts_with(L'-') ? wide(L"-") : 0.0f));
+        const float under = shownR + kBarGap + volumeUnder_.Travel(digits, Springs::kSlide, 0.05f);   // it glides to a new width
+        IslandUI::Text(ui, pct, kFigures, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(under - 0.5f * kRoom, middle - 10.0f, under + 0.5f * kRoom, middle + 10.0f),
+                       IslandUI::White((0.85f - 0.40f * muted) * shown), DWRITE_TEXT_ALIGNMENT_CENTER,
                        DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
         if (open > 0.5f) {
             core_.AddHit(HitKind::Volume, 0, D2D1::RectF(trackL, cy - 16.0f, trackR, cy + 16.0f), 0, RenderCore::Outline{D2D1::RectF(trackL, cy - 4.5f, trackR, cy + 4.5f), 4.5f});
@@ -548,8 +552,8 @@ class View : public Lyrics::View {
         const auto draw = [&](const Times& t, float alpha, bool rolls) {
             if (alpha <= 0.01f) return;
             const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side, float seen = 1.0f, float dy = 0.0f) {
-                const float low = IslandUI::FiguresBelowMiddle(core_.Kit(), 11, DWRITE_FONT_WEIGHT_NORMAL);
-                IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(from, y + dy - low - 10.0f, from + kRoom, y + dy - low + 10.0f),
+                const float low = IslandUI::FiguresBelowMiddle(core_.Kit(), 11, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+                IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(from, y + dy - low - 10.0f, from + kRoom, y + dy - low + 10.0f),
                                SystemColor::A(SystemColor::kSecondaryLabel, kQuieter * alpha * seen), side, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
             };
             time(t.elapsed, left - kBarGap - kRoom, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -657,6 +661,7 @@ class View : public Lyrics::View {
     bool volumeKeys_ = false;   // the keys were on it
     Animated volumeGrow_{0.0f, HoverReveal::kAway};
     Animated volumeMuted_;
+    Animated volumeUnder_;       // from the slider to the middle of the percentage
     SliderGlide volumeShown_;
     Animated lyricsPaneMixLin_ = 0.0f;   // 0 the player .. 1 the lyrics
     std::unordered_map<const Icons::Outline*, ComPtr<ID2D1PathGeometry>> shapes_;

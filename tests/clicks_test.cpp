@@ -85,6 +85,9 @@ void TheMenusAndTheWindow() {
     RemindersClearFromTheirMenu();
     IdleCardsStartFromTheirMenu();
     AReminderFoundFromTheCalendarLightsUp();
+    TextRollsUpInAndDownOut();
+    ANewTimersEndRollsIn();
+    ATickedRemindersWaitRollsOut();
     TheEndHoldsStill();
     TheEndMovesWithTheRuler();
     DismissAlertComesWithAnAlert();

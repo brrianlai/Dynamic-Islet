@@ -403,7 +403,7 @@ class MenuWindow {
         const auto glide = [](const Compose::SpriteVisual& what, float to) { Compose::Spring(what, L"Offset.Y", to, Springs::kSlide.response, Springs::kSlide.damping); };
         if (words.picture) {
             Compose::Fade(words.picture, 0.0f, Fades::kOut, SpeedSet());
-            glide(words.picture, y - reach);
+            glide(words.picture, y + reach);
             gone_.push_back({view.group, words.picture, NowSeconds() + TextTurn::kSec / SpeedSet()});
         }
         words = {text, picture};

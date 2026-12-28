@@ -22,7 +22,7 @@ class TimerPage : ToolPart {
         const TimerDial& dial = g_ui.dial;
         const auto tnow = ToolClock::now();
         const bool idle = t.phase == TimerState::Phase::Idle, paused = t.phase == TimerState::Phase::Paused;
-        const float note = idle ? 0.0f : IslandUI::WidthOf(ui, timerNote_, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM);
+        const float note = idle ? 0.0f : IslandUI::WidthOf(ui, timerNote_, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM) + (timerNote_ == kPausedNote ? 0.0f : kBellRoom);
         kit_.BackButton(ui, t.message.empty() ? L"Timer" : t.message.c_str(), live, 0, note + 12.0f);
         const float going = kit_.Mix(kMixTimer, !idle), dim = kit_.Mix(kMixPaused, paused);
         // While the dial is dragged, everything shows the minute it is on.
@@ -41,20 +41,24 @@ class TimerPage : ToolPart {
         kit_.BigTime(ui, text, SystemColor::A(IslandUI::Mix(IslandUI::White(0.92f + 0.08f * over), SystemColor::kOrange, going), 1.0f - 0.35f * dim));
         if (live && idle) core_.AddHit(HitKind::Tool, ToolHit::kCustom, Box{kPage.left - 4.0f, kTimeY - 22.0f, kPage.left + 128.0f, kTimeY + 22.0f});
 
+        if (idle) fresh_ = true;
         if (going > 0.01f) {
+            if (!idle && std::exchange(fresh_, false)) ends_.Enter();   // a new timer: its end rolls in, not after the last one's note
+            const std::wstring before = timerNote_;
             if (!idle) {
-                timerNote_ = L"Paused";
+                timerNote_ = kPausedNote;
                 if (!paused) {
                     const auto settings = CurrentSettings();
                     endMs_ = SteadyEnd(endMs_, UnixNowTicks() / kTicksPerMs + remaining.count());
-                    timerNote_ = L"Ends at " + FormatIslandTime(LocalFromUnix(endMs_ / 1000), settings->clockFollowSystem, settings->use24HourClock, false);
+                    timerNote_ = FormatIslandTime(LocalFromUnix(endMs_ / 1000), settings->clockFollowSystem, settings->use24HourClock, false);
                 }
             }
             const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, going);
             // Another time replaces the old one at once; only "Paused" and the time fade into each other.
-            if (std::wstring& there = kit_.swaps_[kSwapNote].text; there.starts_with(L"Ends") && timerNote_.starts_with(L"Ends")) there = timerNote_;
+            if (std::wstring& there = kit_.swaps_[kSwapNote].text; there == before && before != kPausedNote && timerNote_ != kPausedNote) there = timerNote_;
             ends_.Step(timerNote_, TimeStyle(*CurrentSettings()) * 2 + paused);   // pausing rolls it, as another time style does
             kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink, ends_);
+            DrawEndBell(ui, ink);
         }
 
         // Cancel, and start, pause or carry on. A ring around the second one empties as the time runs out.
@@ -112,6 +116,18 @@ class TimerPage : ToolPart {
         }
     }
 
+    // A bell before the time the timer ends at. It rolls with that time, out for "Paused" and back in.
+    void DrawEndBell(IslandUI::Ui& ui, const D2D1_COLOR_F& ink) {
+        const float y = kit_.OnLine(ui, kHeader.Center().y, 15.0f, 12.0f);
+        const auto bell = [&](const std::wstring& note, float alpha, float dy) {
+            if (note.empty() || note == kPausedNote) return;
+            const float x = kHeader.right - IslandUI::WidthOf(ui, note, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM) - kBellRoom + 0.5f * kBell;
+            kit_.Icon(FluentGlyphs::kReminder, {x, y + dy}, kBell, SystemColor::A(ink, alpha));
+        };
+        if (ends_.Rolls()) ends_.Draw(12.0f, bell);
+        else bell(timerNote_, 1.0f, 0.0f);
+    }
+
     // When the timer ends, in Unix milliseconds. It is added up from two clocks that don't step together, so a small
     // difference is not a new end: near a new minute, the time would go back and forth.
     static int64_t SteadyEnd(int64_t kept, int64_t end) { return std::abs(end - kept) > 500 ? end : kept; }
@@ -164,12 +180,16 @@ class TimerPage : ToolPart {
                                0, RenderCore::Outline{Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 1.0f}, 9.0f});
     }
 
+    RollingText ends_;   // the note at the top: the time the timer ends at, or "Paused"
+
    private:
+    static constexpr const wchar_t* kPausedNote = L"Paused";
+    static constexpr float kBell = 13.0f, kBellRoom = kBell + 3.0f;   // the icon, and with the space after it
     int64_t endMs_ = 0;
+    bool fresh_ = false;   // the page has been without a timer since its note last showed
     Animated ring_ = 1.0f;   // as drawn
     std::wstring timerNote_;   // kept while it fades out
     RollingText state_;        // on the card: ready, running, or paused
-    RollingText ends_;         // the same, as "Ends at 3:30 PM"
     Animated picked_;   // where the orange is, in lengths
     SliderGlide dial_;
     float end_ = TimerDial::kMost;   // its last minute
