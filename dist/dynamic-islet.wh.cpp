@@ -1055,7 +1055,7 @@ std::vector<std::wstring> WordsIn(std::wstring_view text) {
 // The pages of a tab that can be hidden from the right-click menu: the weather's, and the system's.
 struct PageName { const wchar_t *stored, *label; };   // as Windhawk keeps it, and in the menu
 
-// "wind, conditions" -> those two, first to last. All of them when it names none.
+// "wind, conditions" -> those two in page order. All of them when it names none.
 std::vector<int> PagesIn(std::wstring_view text, std::span<const PageName> names) {
 	const std::vector<std::wstring> words = WordsIn(text);
 	std::vector<int> all, named;
@@ -8468,11 +8468,10 @@ void PickPages(const PageList& list, const std::vector<int>& pages) {
 	Wh_SetStringValue(list.stored, TextOfPages(pages, list.names).c_str());
 	RequestFrame();
 }
-// `before`: what counts until something has been picked.
-std::vector<int> ReadPages(const PageList& list, const std::wstring& before = {}) {
+std::vector<int> ReadPages(const PageList& list) {
 	wchar_t stored[256] = {};
 	Wh_GetStringValue(list.stored, stored, std::size(stored));
-	return PagesIn(*stored ? stored : before, list.names);
+	return PagesIn(stored, list.names);
 }
 
 // As if weather and lyrics were turned off. HttpRequest asks for nothing then either.
@@ -8494,7 +8493,7 @@ Settings ReadSettings() {
 	if (read.openModifiers) read.openModifiers |= MOD_NOREPEAT;
 	read.openVk = HotkeyKey(GetStringSettingCopy(L"Behavior.OpenHotkeyKey"), 'I');
 	read.tabOrder = ParseTabOrder(GetStringSettingCopy(L"Tabs.Order"));
-	read.weatherPages = ReadPages(kWeatherPages, GetStringSettingCopy(L"Weather.Tabs"));   // it was a setting once, and Windhawk keeps its value
+	read.weatherPages = ReadPages(kWeatherPages);
 	read.systemPages = ReadPages(kSystemPages);
 	read.zones = FindZones(GetStringSettingCopy(L"Clock.OtherZones"));
 	read.mediaExpandBlocklist = ReadAppNames(L"Media.IgnoredApps");

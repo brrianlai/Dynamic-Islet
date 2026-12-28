@@ -1,7 +1,7 @@
 // The pages of a tab that can be hidden from the right-click menu: the weather's, and the system's.
 struct PageName { const wchar_t *stored, *label; };   // as Windhawk keeps it, and in the menu
 
-// "wind, conditions" -> those two, first to last. All of them when it names none.
+// "wind, conditions" -> those two in page order. All of them when it names none.
 std::vector<int> PagesIn(std::wstring_view text, std::span<const PageName> names) {
     const std::vector<std::wstring> words = WordsIn(text);
     std::vector<int> all, named;

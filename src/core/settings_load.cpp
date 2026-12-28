@@ -112,11 +112,10 @@ void PickPages(const PageList& list, const std::vector<int>& pages) {
     Wh_SetStringValue(list.stored, TextOfPages(pages, list.names).c_str());
     RequestFrame();
 }
-// `before`: what counts until something has been picked.
-std::vector<int> ReadPages(const PageList& list, const std::wstring& before = {}) {
+std::vector<int> ReadPages(const PageList& list) {
     wchar_t stored[256] = {};
     Wh_GetStringValue(list.stored, stored, std::size(stored));
-    return PagesIn(*stored ? stored : before, list.names);
+    return PagesIn(stored, list.names);
 }
 
 // As if weather and lyrics were turned off. HttpRequest asks for nothing then either.
@@ -138,7 +137,7 @@ Settings ReadSettings() {
     if (read.openModifiers) read.openModifiers |= MOD_NOREPEAT;
     read.openVk = HotkeyKey(GetStringSettingCopy(L"Behavior.OpenHotkeyKey"), 'I');
     read.tabOrder = ParseTabOrder(GetStringSettingCopy(L"Tabs.Order"));
-    read.weatherPages = ReadPages(kWeatherPages, GetStringSettingCopy(L"Weather.Tabs"));   // it was a setting once, and Windhawk keeps its value
+    read.weatherPages = ReadPages(kWeatherPages);
     read.systemPages = ReadPages(kSystemPages);
     read.zones = FindZones(GetStringSettingCopy(L"Clock.OtherZones"));
     read.mediaExpandBlocklist = ReadAppNames(L"Media.IgnoredApps");
