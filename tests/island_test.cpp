@@ -549,7 +549,9 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     int binds = 0;
     std::vector<const HRESULT*> writes;
     unsigned bound = g_audioEndpointVersion.load();
+    std::wstring id = L"speakers", found = id;
     const auto bind = [&] {
+        id = found;
         ++binds;
         endpoint.result = replacement;
         bound = g_audioEndpointVersion.load();
@@ -560,7 +562,7 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     };
     const auto ask = [&](unsigned asked) {
         writes.clear();
-        WriteOutputVolume(asked, bound, endpoint, bind, write);
+        WriteOutputVolume(asked, bound, id, endpoint, bind, write);
     };
     const auto now = [] { return g_audioEndpointVersion.load(); };
 
@@ -601,8 +603,26 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     endpoint.result = &disconnected;
     asked = now();
     writes.clear();
-    WriteOutputVolume(asked, bound, endpoint, [&] { ++g_audioEndpointVersion, bind(); }, write);
+    WriteOutputVolume(asked, bound, id, endpoint, [&] { ++g_audioEndpointVersion, bind(); }, write);
     CHECK((writes == std::vector{&disconnected}));
+
+    // The output is another before Windows has said so: it is bound, and not written to.
+    ask(now());
+    found = L"headphones";
+    endpoint.result = &disconnected;
+    writes.clear();
+    WriteOutputVolume(now(), bound, id, endpoint, bind, write);
+    CHECK(id == L"headphones" && (writes == std::vector{&disconnected}));
+
+    // It changes while it is being looked up: that is found again, and the request for the former one is dropped.
+    asked = now();
+    int looks = 0;
+    bound = LookUpCurrentOutput([&] {
+        if (!looks++) ++g_audioEndpointVersion;
+    });
+    endpoint.result = &working;
+    ask(asked);
+    CHECK(looks == 2 && bound == now() && writes.empty());
 }
 
 int main() {

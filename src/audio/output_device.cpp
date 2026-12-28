@@ -42,6 +42,7 @@ winrt::com_ptr<OutputVolumeCallback> g_outputVolumeCallback;
 winrt::com_ptr<DeviceNotifyClient> g_deviceNotifyClient;
 std::atomic<bool> g_outputFound{false};
 unsigned g_boundOutput = 0;   // the g_audioEndpointVersion that g_outputVolume was taken at
+std::wstring g_boundOutputId;   // and which output that was
 
 void UnwatchOutputVolume() {
     if (g_outputVolume && g_outputVolumeCallback) g_outputVolume->UnregisterControlChangeNotify(g_outputVolumeCallback.get());
@@ -62,6 +63,17 @@ void WatchOutputVolume(IMMDevice* device) {
     g_outputVolume->RegisterControlChangeNotify(g_outputVolumeCallback.get());
 }
 
+// Looks the output up until it stayed the same meanwhile, and returns the version that what was found belongs to.
+template <typename Lookup>
+unsigned LookUpCurrentOutput(Lookup lookup) {
+    unsigned version;
+    do {
+        version = g_audioEndpointVersion.load();
+        lookup();
+    } while (version != g_audioEndpointVersion.load());
+    return version;
+}
+
 void BindOutputDevice() {
     if (!g_deviceNotifyClient) g_deviceNotifyClient = winrt::make_self<DeviceNotifyClient>();
     if (!g_deviceEnumerator) {
@@ -70,27 +82,30 @@ void BindOutputDevice() {
         g_deviceEnumerator->RegisterEndpointNotificationCallback(g_deviceNotifyClient.get());
     }
 
-    g_boundOutput = g_audioEndpointVersion.load();
     ComPtr<IMMDevice> device;
-    g_deviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+    g_boundOutput = LookUpCurrentOutput([&] { g_deviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, device.ReleaseAndGetAddressOf()); });
+    wil::unique_cotaskmem_string id;
+    g_boundOutputId = device && SUCCEEDED(device->GetId(&id)) ? id.get() : L"";
     WatchOutputVolume(device.Get());
     g_outputFound = g_outputVolume != nullptr;
 }
 
 // A write is for the output that was in use when it was asked for (`asked`), and is dropped once that is another: a level
 // meant for speakers must not land on headphones. Ordinary writes use the watched interface. If it is missing, of an
-// earlier output, or the write fails, bind the default endpoint once.
+// earlier output, or the write fails, bind the default endpoint once. Windows may not have said yet that the output is
+// another, so what is bound again for the same version has to be the same one (`id`).
 template <typename Endpoint, typename Bind, typename Write>
-void WriteOutputVolume(unsigned asked, const unsigned& bound, const Endpoint& volume, Bind bind, Write write) {
+void WriteOutputVolume(unsigned asked, const unsigned& bound, const std::wstring& id, const Endpoint& volume, Bind bind, Write write) {
     if (asked != g_audioEndpointVersion.load()) return;
     if (bound == asked && volume && SUCCEEDED(write(volume.Get()))) return;
+    const std::wstring meant = bound == asked ? id : std::wstring();
     bind();
-    if (bound == asked && volume) write(volume.Get());
+    if (bound == asked && volume && (meant.empty() || id == meant)) write(volume.Get());
 }
 
 void SetOutputMute(bool muted) {
     g_audioWork.Post([muted, asked = g_audioEndpointVersion.load()] {
-        WriteOutputVolume(asked, g_boundOutput, g_outputVolume, BindOutputDevice, [muted](IAudioEndpointVolume* volume) { return volume->SetMute(muted, nullptr); });
+        WriteOutputVolume(asked, g_boundOutput, g_boundOutputId, g_outputVolume, BindOutputDevice, [muted](IAudioEndpointVolume* volume) { return volume->SetMute(muted, nullptr); });
     });
 }
 
@@ -108,7 +123,7 @@ void SetOutputVolume(float level) {
         g_outputLevelPosted = false;
         const OutputLevel want = g_outputLevelWanted.exchange({});
         if (want.level < 0.0f) return;
-        WriteOutputVolume(want.asked, g_boundOutput, g_outputVolume, BindOutputDevice,
+        WriteOutputVolume(want.asked, g_boundOutput, g_boundOutputId, g_outputVolume, BindOutputDevice,
                           [level = want.level](IAudioEndpointVolume* volume) { return volume->SetMasterVolumeLevelScalar(level, nullptr); });
     });
 }
