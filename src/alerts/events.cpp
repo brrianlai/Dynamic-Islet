@@ -269,6 +269,10 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
                      .changedAt = same ? alerts.status.changedAt : now, .expiresAt = now + alerts.times.quick,
                      .on = e.on, .revision = ++alerts.lastRevision};
     alerts.batteryAlert.active = false;
+    if (IsMode(e.kind)) {
+        alerts.lockKey.active = false;
+        alerts.output.active = false;
+    }
     LetCoveredWait(alerts, now);
     return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
 }

@@ -401,6 +401,21 @@ void ModesTurnAroundInPlace() {
     Send(app, AlertsHeld{false}, 34);
     CHECK(app.alerts->batteryAlert.active && app.alerts->batteryAlert.kind == BatteryAlertKind::BatteryLow);
 }
+void ModesReplaceEarlierQuickAlerts() {
+    using namespace Alerts;
+    for (const StatusKind mode : {StatusKind::DoNotDisturb, StatusKind::Airplane}) {
+        for (int quick = 0; quick < 3; ++quick) {
+            AppState app;
+            if (quick == 2) Send(app, OutputChanged{L"Speakers"}, 1);
+            else Send(app, LockKeyPressed{true, quick == 0 ? LockKey::Caps : LockKey::Num}, 1);
+            Send(app, StatusRaised{.kind = mode, .title = L"Mode", .on = true}, 2);
+            CHECK(app.alerts->status.active && !app.alerts->lockKey.active && !app.alerts->output.active);
+            Reducer::Expire(app, 2 + app.alerts->times.quick);
+            CHECK(!app.alerts->status.active && !app.alerts->lockKey.active && !app.alerts->output.active);
+        }
+    }
+}
+
 void TheLatestBatteryOrStatusAlertTakesThePill() {
     using namespace Alerts;
     AppState app;
@@ -696,6 +711,7 @@ int main() {
     CapsLockPopsOnceAndFollowsPresses();
     TheOtherLockKeyTakesOver();
     ModesTurnAroundInPlace();
+    ModesReplaceEarlierQuickAlerts();
     TheLatestBatteryOrStatusAlertTakesThePill();
     BlockedDoNotDisturbIsNeverTold();
     LyricsForAnotherSongAreDropped();
