@@ -259,12 +259,16 @@ void OpenReminderForm(int64_t id, const Settings& settings) {
     }
     FocusField(ToolHit::kFieldMessage);
 }
-// Goes to what `open` shows on this tab. From another one, Back returns there.
+// Goes to what `open` shows on this tab. From another one, Back returns there. Already here, it goes on returning to the
+// one that led here.
 template <class Open>
 void LeadTo(const Open& open) {
-    const int from = g_store.tabs.current;
+    const int from = g_store.tabs.current, backTo = g_store.tabs.backTo;
     open();
-    if (from == static_cast<int>(Tab::Control)) return;
+    if (from == static_cast<int>(Tab::Control)) {
+        g_store.tabs.backTo = backTo;
+        return;
+    }
     g_store.tabs.backTo = from;
     g_ui.entryPage = g_ui.page;
 }

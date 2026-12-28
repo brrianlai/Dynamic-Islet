@@ -20240,12 +20240,16 @@ void OpenReminderForm(int64_t id, const Settings& settings) {
 	}
 	FocusField(ToolHit::kFieldMessage);
 }
-// Goes to what `open` shows on this tab. From another one, Back returns there.
+// Goes to what `open` shows on this tab. From another one, Back returns there. Already here, it goes on returning to the
+// one that led here.
 template <class Open>
 void LeadTo(const Open& open) {
-	const int from = g_store.tabs.current;
+	const int from = g_store.tabs.current, backTo = g_store.tabs.backTo;
 	open();
-	if (from == static_cast<int>(Tab::Control)) return;
+	if (from == static_cast<int>(Tab::Control)) {
+		g_store.tabs.backTo = backTo;
+		return;
+	}
 	g_store.tabs.backTo = from;
 	g_ui.entryPage = g_ui.page;
 }
@@ -20711,8 +20715,10 @@ MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
 		MenuItems lengths;
 		for (const int minutes : kTimerPresetsMin) lengths.push_back({.label = std::format(L"{} min", minutes), .run = [minutes] { StartTimer(std::chrono::minutes(minutes), L""); }});
 		lengths.push_back({.label = L"Custom\u2026", .run = [] {
-			OpenOnTab(Tab::Control);
-			OpenTimerForm();
+			LeadTo([] {
+				OpenOnTab(Tab::Control);
+				OpenTimerForm();
+			});
 		}});
 		return {{.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)}};
 	}
@@ -20749,8 +20755,10 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 	if (!(page || card)) return {};
 	MenuItems items = {{.label = L"New reminder", .icon = FluentGlyphs::kAdd, .run = [] {
 		LoadReminders();
-		OpenOnTab(Tab::Control);
-		OpenReminderForm(0, *CurrentSettings());
+		LeadTo([] {
+			OpenOnTab(Tab::Control);
+			OpenReminderForm(0, *CurrentSettings());
+		});
 	}, .enabled = !Latest().Full()}};
 	if (std::ranges::any_of(list, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
 	if (Latest().AnyRemoved()) items.push_back({.label = L"Undo clear", .icon = FluentGlyphs::kUndo, .run = [] { Do(RemindersBroughtBack{}); }});

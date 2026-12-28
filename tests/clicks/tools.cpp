@@ -135,6 +135,26 @@ void BackReturnsToTheCalendar() {
     CHECK(g_store.tabs.current == static_cast<int>(Tab::Calendar));
     Tools::SettleLeftPage();
     CHECK(Tools::g_ui.page == Tools::ToolPage::kGrid);
+    // Also after changing one there, or a new one.
+    for (const int id : {0, 1}) {
+        const std::vector<Tools::Reminder> kept = std::exchange(ToolsNow().reminders, {{1, UnixNowSeconds() + 86400, L"One"}});
+        Tools::RunToolHit(Tools::ToolHit::kUpcoming, *CurrentSettings());
+        const bool opened = std::exchange(g_store.view.open, true);
+        const MenuItems items = Tools::ReminderItemsAt({.kind = HitKind::Tool, .index = id ? Tools::ToolHit::kReminderFirst : 0}, *CurrentSettings());
+        CHECK(!items.empty() && items[0].label == (id ? L"Edit reminder" : L"New reminder"));
+        if (!items.empty()) items[0].run();
+        CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm);
+        Tools::CloseForm();
+        CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
+        Tools::GoBack();
+        CHECK(g_store.tabs.current == static_cast<int>(Tab::Calendar));
+        Tools::SettleLeftPage();
+        g_store.view.open = opened;
+        g_store.view.clickExpanded = false, g_store.view.openUntil = 0.0;
+        GoToTab(Tab::Calendar);
+        Tools::g_ui.page = Tools::ToolPage::kGrid;
+        ToolsNow().reminders = kept;
+    }
     // Gone elsewhere meanwhile, Back only leaves the page.
     Tools::RunToolHit(Tools::ToolHit::kUpcoming, *CurrentSettings());
     GoToTab(Tab::Control);

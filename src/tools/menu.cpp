@@ -49,8 +49,10 @@ MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
         MenuItems lengths;
         for (const int minutes : kTimerPresetsMin) lengths.push_back({.label = std::format(L"{} min", minutes), .run = [minutes] { StartTimer(std::chrono::minutes(minutes), L""); }});
         lengths.push_back({.label = L"Custom\u2026", .run = [] {
-            OpenOnTab(Tab::Control);
-            OpenTimerForm();
+            LeadTo([] {
+                OpenOnTab(Tab::Control);
+                OpenTimerForm();
+            });
         }});
         return {{.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)}};
     }
@@ -87,8 +89,10 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
     if (!(page || card)) return {};
     MenuItems items = {{.label = L"New reminder", .icon = FluentGlyphs::kAdd, .run = [] {
         LoadReminders();
-        OpenOnTab(Tab::Control);
-        OpenReminderForm(0, *CurrentSettings());
+        LeadTo([] {
+            OpenOnTab(Tab::Control);
+            OpenReminderForm(0, *CurrentSettings());
+        });
     }, .enabled = !Latest().Full()}};
     if (std::ranges::any_of(list, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
     if (Latest().AnyRemoved()) items.push_back({.label = L"Undo clear", .icon = FluentGlyphs::kUndo, .run = [] { Do(RemindersBroughtBack{}); }});
