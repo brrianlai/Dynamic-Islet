@@ -25,7 +25,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 
 ## Saving context
 
-- For a bug review, or any question that means reading across several modules, send Sonnet subagents to map it out first.
+- For a bug review or any question that means reading across several modules, send Sonnet subagents to map it out first.
 - Give each one a specific question and area. Ask for a short answer with `file:line` references, not pasted code.
 - Treat what they report as leads: read the cited code before calling something a bug or changing it.
 - Don't read or search `dist/`, and leave it out of diffs: `git diff -- . ':!dist'`.
@@ -36,7 +36,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - Look for existing code to reuse first. Code that two modules need goes in a shared folder.
 - Follow the architecture: only the reducer changes `AppState`, effects do the outside work, and modules don't call each other.
 - Keep each function and file to one job, with names that need no explanation.
-- Remove what the change leaves unused: old code, settings, and comments.
+- Remove what the change leaves unused (old code, settings, and comments).
 - Keep the change to what was asked. If you find a bug along the way that is clearly wrong and has a small, contained fix, fix it too, and say so separately in your summary. Mention anything bigger, or anything where how it should behave is a choice, and leave it.
 - If the clean solution needs a bigger restructure, say so before starting.
 
@@ -49,8 +49,6 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - Committing needs no more tests if those passed on the same files. When work is split into several commits, only check that each one builds.
 - Run the full `--test` once before a push, on what is being pushed, or when I ask.
 - Run `--shots` only after a change that is meant to show.
-- When a build or test fails, find the cause. Don't silence errors, skip checks, or change build settings to get a pass without saying so and why.
-- Don't change a test or re-run `--shots` just to get a pass. Work out whether the code or the test is wrong, and if it's the test, say why.
 - Update `docs/architecture.md` if the structure changed.
 - Add changes to the current version's section of `changelog.md`, as short plain lines without periods.
 - Say what was not tested. Anything that needs the real Windhawk is for me to try: list it, and don't claim it works.
@@ -59,9 +57,9 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 
 - Before committing, show me the draft commit message and changelog update, and wait for my OK.
 - Give each fix or feature its own commit, with its tests, docs, and changelog line.
-- Bundle small changes, such as wording, labels, and changelog edits. Leave them uncommitted until there is enough to group, or I ask, or a push needs them.
-- Unpushed commits may be regrouped or amended to fold in a follow-up. Never rewrite pushed commits.
-- Write the message as one short, plain line that says what changes, starting with a verb and ending without a period, such as "Add num lock alert" or "Clear Windows notifications when they're dismissed from the island".
+- Bundle small changes, such as wording, labels, appearance, and changelog edits. Leave them uncommitted until there is enough to group, or I ask, or a push needs them.
+- Unpushed commits may be regrouped or amended to fold in a follow-up. Don't rewrite pushed commits.
+- Write the message as one or two short, plain lines that says what changes, starting with a verb and ending without a period, such as "Add num lock alert" or "Clear Windows notifications when they're dismissed from the island".
 
 ## Readmes
 
