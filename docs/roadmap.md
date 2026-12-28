@@ -4,14 +4,7 @@ The phases describe implementation order. Prototype work can run alongside the f
 
 ## Phase 1 - Fix current behaviour and verify the release
 
-### Remaining fixes in priority order
-
-1. **Audio output.** Discard a volume or mute request if the default output changes during binding. Test a change after the version is sampled and before the new endpoint is returned.
-2. **Keyboard highlight.** Apply the Control Center page fade once. Check brightness halfway through a page change and when reversing it.
-3. **Reminder time.** Treat a pasted `00:30` as half past midnight in either clock format. Keep the next-occurrence rule for ambiguous hours.
-4. **Notification icons.** If Windows supplies no logo, avoid attaching another app's icon based on its display name alone.
-
-Use the [fixes plan](plans/fixes.md) for reproductions and regression tests, then run the [release checks](#release-verification).
+Run the [release checks](#release-verification).
 
 ### Release verification
 
