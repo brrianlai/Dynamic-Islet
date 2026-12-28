@@ -63,11 +63,11 @@ struct FrameChange {
         return static_cast<float>(changed / 1000.0);
     }
 };
-// The brightness and the alpha of each pixel of the closed island, from `left` on.
+// The brightness and the alpha of each pixel of the closed island, or of `rows` from the top, from `left` on.
 template <typename See>
-void SeePixels(UINT left, const See& see) {
+void SeePixels(UINT left, const See& see, UINT rows = 130u) {
     const D2D1_SIZE_U stage = g_testRenderer->backBuffer_->GetPixelSize();
-    const D2D1_SIZE_U size{stage.width, std::min(stage.height, 130u)};
+    const D2D1_SIZE_U size{stage.width, std::min(stage.height, rows)};
     const auto properties = D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW, g_testRenderer->backBuffer_->GetPixelFormat());
     ComPtr<ID2D1Bitmap1> copy;
     g_testRenderer->target_->CreateBitmap(size, nullptr, 0, &properties, &copy);

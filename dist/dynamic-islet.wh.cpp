@@ -3138,6 +3138,7 @@ struct HitRegion {
 	D2D1_RECT_F outline{};     // for the keyboard light
 	float radius = 0.0f;
 	int page = 0;
+	float alpha = 1.0f;        // how much of it there is to see
 	int partOf = -1;           // the index of the one of its kind that it lies on: a reminder's circle. Tab goes there right after that
 	bool outOfSight = false;   // scrolled away in a list, or under the volume slider: only the keys reach it, and bring it back
 };
@@ -13348,10 +13349,14 @@ class CanvasHits : public GpuSurface {
 	std::vector<HitRegion> frameHits_;
 	float frameScrubL_ = 0.0f, frameScrubR_ = 0.0f;
 	bool frameScrubValid_ = false;
+	// What is drawn but can't be clicked, as while the island closes. The keyboard light still follows it.
+	std::vector<HitRegion> fadingHits_;
+	float alpha_ = 1.0f;   // of what is drawn now, through the fades around it
 	// What could be clicked by some point in the frame, to go back to when what was drawn since is on its way out.
 	struct HitMark { size_t count; bool scrubValid; };
 	HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_}; }
 	void ForgetHitsSince(const HitMark& mark) {
+		fadingHits_.insert(fadingHits_.end(), frameHits_.begin() + static_cast<ptrdiff_t>(mark.count), frameHits_.end());
 		frameHits_.resize(mark.count);
 		frameScrubValid_ = mark.scrubValid;
 	}
@@ -13409,7 +13414,7 @@ class CanvasHits : public GpuSurface {
 	// Records `local` (in the current drawing space) as a click area.
 	// Returns it, for what else there is to say about it, or nullptr while nothing can be clicked.
 	HitRegion* AddHit(HitKind kind, int index, D2D1_RECT_F local, int priority = 0, std::optional<Outline> outline = {}) {
-		if (!hitsEnabled_ || !target_) return nullptr;
+		if (!target_) return nullptr;
 		const D2D1_POINT_2F a = ToClient(local.left, local.top), b = ToClient(local.right, local.bottom);
 		HitRegion r;
 		r.kind = kind;
@@ -13427,10 +13432,15 @@ class CanvasHits : public GpuSurface {
 		r.outline = shape.box;
 		r.radius = shape.radius;
 		r.page = shape.page;
-		return &frameHits_.emplace_back(r);
+		r.alpha = alpha_;
+		if (hitsEnabled_) return &frameHits_.emplace_back(r);
+		fadingHits_.push_back(r);
+		return nullptr;
 	}
 	void BeginHits() {
 		frameHits_.clear();
+		fadingHits_.clear();
+		alpha_ = 1.0f;
 		frameKeys_.reset();
 		framePages_.assign(1, {});
 		frameScrubValid_ = false;
@@ -13545,18 +13555,23 @@ class Canvas : public CanvasHits, public Fonts {
 	// While one of these is alive, what is drawn is that much see-through, as a whole.
 	class Fade {
 	   public:
-		Fade(Canvas& canvas, float alpha) : target_(canvas.target_.Get()), layer_(alpha < 0.999f ? canvas.AcquireLayer() : nullptr) {
+		Fade(Canvas& canvas, float alpha)
+			: canvas_(canvas), outer_(canvas.alpha_), target_(canvas.target_.Get()), layer_(alpha < 0.999f ? canvas.AcquireLayer() : nullptr) {
+			canvas.alpha_ *= std::clamp(alpha, 0.0f, 1.0f);
 			if (!layer_) return;
 			target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
 													 std::clamp(alpha, 0.0f, 1.0f), nullptr, D2D1_LAYER_OPTIONS_NONE), layer_);
 		}
 		~Fade() {
+			canvas_.alpha_ = outer_;
 			if (layer_) target_->PopLayer();
 		}
 		Fade(const Fade&) = delete;
 		Fade& operator=(const Fade&) = delete;
 
 	   private:
+		Canvas& canvas_;
+		float outer_;
 		ID2D1RenderTarget* target_;
 		ID2D1Layer* layer_;
 	};
@@ -13828,6 +13843,8 @@ class Canvas : public CanvasHits, public Fonts {
 	// slides, or the content fades; at rest a plain rectangle is enough. Returns true if a layer was pushed.
 	bool PushContentClip(D2D1_RECT_F rect, ID2D1Geometry* mask, float alpha, ID2D1Layer* layer) {
 		if (alpha < 0.999f || islandResizing_ || tabAnimating_) {
+			clipOuter_ = alpha_;
+			alpha_ *= alpha;   // until PopContentClip
 			target_->PushLayer(D2D1::LayerParameters(rect, mask, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
 													 D2D1::IdentityMatrix(), alpha, nullptr, D2D1_LAYER_OPTIONS_NONE),
 							   layer);
@@ -13838,10 +13855,11 @@ class Canvas : public CanvasHits, public Fonts {
 	}
 
 	void PopContentClip(bool wasLayer) {
-		if (wasLayer) target_->PopLayer();
+		if (wasLayer) target_->PopLayer(), alpha_ = clipOuter_;
 		else target_->PopAxisAlignedClip();
 	}
 
+	float clipOuter_ = 1.0f;         // alpha_ outside the content clip
 	bool islandResizing_ = true;    // in this frame: size or hover-grow still moving
 	bool         tabAnimating_ = false;
 	// Cached resources
@@ -23261,6 +23279,9 @@ class Renderer : public RenderCore {
 	std::array<Animated, 5> light_;   // the keyboard light, in client px: left, top, right, bottom, and its corners
 	Animated lightShown_;
 	Page lightPage_;          // the page that it is on, as it was in the last frame that had it
+	Spot lightSpot_;          // the button that it is on, or was last on,
+	D2D1_RECT_F lightButton_{};   // where that was in the last frame that drew it,
+	float lightAlpha_ = 1.0f;     // and how much there was to see of it
 	float lightOut_ = 0.0f;   // how much larger than at rest it is, in content px
 	float tabsAhead_ = 0.0f;   // how far down the tabs still have to go, in client px
 	float drop_ = 0.0f;   // how far down it is pushed when something arrives (IslandSprings)
@@ -23395,7 +23416,15 @@ class Renderer : public RenderCore {
 			const HitRegion* region = RegionOf(frameHits_, g_store.keys.browsing ? g_store.keys.on.Value() : Spot{});
 			at = region ? std::optional(Outline{region->outline, region->radius, region->page}) : std::nullopt;
 		}
-		RideWithPage(at);
+		if (at) lightSpot_ = form ? Spot{HitKind::Tool, Tools::g_form.KeysOn()} : g_store.keys.on.Value();
+		const HitRegion* button = RegionOf(frameHits_, lightSpot_);
+		if (!button) button = RegionOf(fadingHits_, lightSpot_);
+		// Without a button to go to, it stays on its own for as long as that is drawn, and with its page after that.
+		// (Another page can have a button by the same name.)
+		if (!at && button && button->page == lightPage_.id) Follow(*button);
+		else RideWithPage(at);
+		if (button && button->page == lightPage_.id) lightButton_ = button->outline, lightAlpha_ = button->alpha;
+		else lightSpot_ = Spot{};
 		const float before = std::clamp<float>(lightShown_, 0.0f, 1.0f);
 		const float shown = std::clamp(lightShown_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
 		if (at) {
@@ -23413,15 +23442,26 @@ class Renderer : public RenderCore {
 		if (shown <= 0.01f) return;
 		const float out = (KeyLight::kReach + lightOut_) * DrawnScale(settings);
 		const Box box = Box{light_[0], light_[1], light_[2], light_[3]}.Inset(-out, -out);
-		// A page or an island on its way out can take it past the island's edge.
-		ID2D1Layer* layer = lightPage_.alpha < 0.999f || !mainLook_.vanish.Whole() ? AcquireLayer() : nullptr;
+		// A page or an island on its way out can take it past the island's edge, and so can one that closes over it.
+		const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
+		const bool past = !at || at->box.bottom > pill.bottom || lightPage_.alpha < 0.999f || !mainLook_.vanish.Whole();
+		ID2D1Layer* layer = past ? AcquireLayer() : nullptr;
 		if (layer) {
-			const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
 			const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(pill, PillRadius(pill, DrawnScale(settings)));
 			target_->PushLayer(D2D1::LayerParameters(pill, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
 		}
-		FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown * lightPage_.alpha * mainLook_.vanish.Alpha()));
+		FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown * lightAlpha_ * lightPage_.alpha * mainLook_.vanish.Alpha()));
 		if (layer) target_->PopLayer();
+	}
+	// Moves the light as its button has moved and changed size since the last frame.
+	void Follow(const HitRegion& button) {
+		const float by[] = {button.outline.left - lightButton_.left, button.outline.top - lightButton_.top,
+							button.outline.right - lightButton_.right, button.outline.bottom - lightButton_.bottom};
+		for (size_t i = 0; i < std::size(by); ++i) {
+			light_[i].value += by[i];
+			light_[i].goal += by[i];
+		}
+		if (const Page* page = PageOf(button.page)) lightPage_ = *page;
 	}
 	// Moves the light along with its page. `to`: the button it goes to, if any. When the page has gone, what is left of
 	// the light fades where it was.
@@ -23715,12 +23755,15 @@ void Renderer::DrawFading(const PillContext& context, const AppState& from, Isla
 	ID2D1Layer* layer = AcquireLayer();
 	if (alpha <= 0.01f && !layer) return;
 	const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Center()));
+	const float outer = alpha_;
 	if (layer) {
+		alpha_ *= alpha;
 		target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha, nullptr, D2D1_LAYER_OPTIONS_NONE), layer);
 	}
 	const bool ownSize = shape && (held || PillSwap::IsAlert(kind) || size.height <= IdleStripLayout::kHeight + 2.0f);
 	ProviderFor(kind).Draw(PillContext{*this, from, context.settings, context.now, nullptr, context.beside}, ownSize ? Around(content.Center(), size.width * 0.5f, size.height * 0.5f) : content);
 	if (layer) target_->PopLayer();
+	alpha_ = outer;
 }
 
 // The old thing fades out and shrinks a little, and the new one fades in from 96%.

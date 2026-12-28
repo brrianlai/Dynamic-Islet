@@ -25,7 +25,7 @@ void TheTabsAndControls() {
     TheTogglesAreThereAtOnce();
     TheDialHasNoMinutesPastItsEnds();
     TheHoursNumbersDoNotJump();
-    WhatIsOnItGoesWithTheIsland(), AnAlertMeetsAnIslandThatHides(), AnOpenIslandHides();
+    TheLightGoesWithItsButtonAsTheIslandCloses(), WhatIsOnItGoesWithTheIsland(), AnAlertMeetsAnIslandThatHides(), AnOpenIslandHides();
     TheBatteryStaysForItsAlert();
     ThePretendBatteryRaisesTheRealAlerts();
     UsbDevicesHaveOnePill();

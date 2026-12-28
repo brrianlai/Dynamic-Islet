@@ -139,12 +139,15 @@ void Renderer::DrawFading(const PillContext& context, const AppState& from, Isla
     ID2D1Layer* layer = AcquireLayer();
     if (alpha <= 0.01f && !layer) return;
     const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Center()));
+    const float outer = alpha_;
     if (layer) {
+        alpha_ *= alpha;
         target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), shape, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha, nullptr, D2D1_LAYER_OPTIONS_NONE), layer);
     }
     const bool ownSize = shape && (held || PillSwap::IsAlert(kind) || size.height <= IdleStripLayout::kHeight + 2.0f);
     ProviderFor(kind).Draw(PillContext{*this, from, context.settings, context.now, nullptr, context.beside}, ownSize ? Around(content.Center(), size.width * 0.5f, size.height * 0.5f) : content);
     if (layer) target_->PopLayer();
+    alpha_ = outer;
 }
 
 // The old thing fades out and shrinks a little, and the new one fades in from 96%.

@@ -10,18 +10,23 @@ class Canvas : public CanvasHits, public Fonts {
     // While one of these is alive, what is drawn is that much see-through, as a whole.
     class Fade {
        public:
-        Fade(Canvas& canvas, float alpha) : target_(canvas.target_.Get()), layer_(alpha < 0.999f ? canvas.AcquireLayer() : nullptr) {
+        Fade(Canvas& canvas, float alpha)
+            : canvas_(canvas), outer_(canvas.alpha_), target_(canvas.target_.Get()), layer_(alpha < 0.999f ? canvas.AcquireLayer() : nullptr) {
+            canvas.alpha_ *= std::clamp(alpha, 0.0f, 1.0f);
             if (!layer_) return;
             target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
                                                      std::clamp(alpha, 0.0f, 1.0f), nullptr, D2D1_LAYER_OPTIONS_NONE), layer_);
         }
         ~Fade() {
+            canvas_.alpha_ = outer_;
             if (layer_) target_->PopLayer();
         }
         Fade(const Fade&) = delete;
         Fade& operator=(const Fade&) = delete;
 
        private:
+        Canvas& canvas_;
+        float outer_;
         ID2D1RenderTarget* target_;
         ID2D1Layer* layer_;
     };
@@ -293,6 +298,8 @@ class Canvas : public CanvasHits, public Fonts {
     // slides, or the content fades; at rest a plain rectangle is enough. Returns true if a layer was pushed.
     bool PushContentClip(D2D1_RECT_F rect, ID2D1Geometry* mask, float alpha, ID2D1Layer* layer) {
         if (alpha < 0.999f || islandResizing_ || tabAnimating_) {
+            clipOuter_ = alpha_;
+            alpha_ *= alpha;   // until PopContentClip
             target_->PushLayer(D2D1::LayerParameters(rect, mask, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
                                                      D2D1::IdentityMatrix(), alpha, nullptr, D2D1_LAYER_OPTIONS_NONE),
                                layer);
@@ -303,10 +310,11 @@ class Canvas : public CanvasHits, public Fonts {
     }
 
     void PopContentClip(bool wasLayer) {
-        if (wasLayer) target_->PopLayer();
+        if (wasLayer) target_->PopLayer(), alpha_ = clipOuter_;
         else target_->PopAxisAlignedClip();
     }
 
+    float clipOuter_ = 1.0f;         // alpha_ outside the content clip
     bool islandResizing_ = true;    // in this frame: size or hover-grow still moving
     bool         tabAnimating_ = false;
     // Cached resources

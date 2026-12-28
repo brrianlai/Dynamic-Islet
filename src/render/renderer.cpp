@@ -83,6 +83,9 @@ class Renderer : public RenderCore {
     std::array<Animated, 5> light_;   // the keyboard light, in client px: left, top, right, bottom, and its corners
     Animated lightShown_;
     Page lightPage_;          // the page that it is on, as it was in the last frame that had it
+    Spot lightSpot_;          // the button that it is on, or was last on,
+    D2D1_RECT_F lightButton_{};   // where that was in the last frame that drew it,
+    float lightAlpha_ = 1.0f;     // and how much there was to see of it
     float lightOut_ = 0.0f;   // how much larger than at rest it is, in content px
     float tabsAhead_ = 0.0f;   // how far down the tabs still have to go, in client px
     float drop_ = 0.0f;   // how far down it is pushed when something arrives (IslandSprings)
@@ -217,7 +220,15 @@ class Renderer : public RenderCore {
             const HitRegion* region = RegionOf(frameHits_, g_store.keys.browsing ? g_store.keys.on.Value() : Spot{});
             at = region ? std::optional(Outline{region->outline, region->radius, region->page}) : std::nullopt;
         }
-        RideWithPage(at);
+        if (at) lightSpot_ = form ? Spot{HitKind::Tool, Tools::g_form.KeysOn()} : g_store.keys.on.Value();
+        const HitRegion* button = RegionOf(frameHits_, lightSpot_);
+        if (!button) button = RegionOf(fadingHits_, lightSpot_);
+        // Without a button to go to, it stays on its own for as long as that is drawn, and with its page after that.
+        // (Another page can have a button by the same name.)
+        if (!at && button && button->page == lightPage_.id) Follow(*button);
+        else RideWithPage(at);
+        if (button && button->page == lightPage_.id) lightButton_ = button->outline, lightAlpha_ = button->alpha;
+        else lightSpot_ = Spot{};
         const float before = std::clamp<float>(lightShown_, 0.0f, 1.0f);
         const float shown = std::clamp(lightShown_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
         if (at) {
@@ -235,15 +246,26 @@ class Renderer : public RenderCore {
         if (shown <= 0.01f) return;
         const float out = (KeyLight::kReach + lightOut_) * DrawnScale(settings);
         const Box box = Box{light_[0], light_[1], light_[2], light_[3]}.Inset(-out, -out);
-        // A page or an island on its way out can take it past the island's edge.
-        ID2D1Layer* layer = lightPage_.alpha < 0.999f || !mainLook_.vanish.Whole() ? AcquireLayer() : nullptr;
+        // A page or an island on its way out can take it past the island's edge, and so can one that closes over it.
+        const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
+        const bool past = !at || at->box.bottom > pill.bottom || lightPage_.alpha < 0.999f || !mainLook_.vanish.Whole();
+        ID2D1Layer* layer = past ? AcquireLayer() : nullptr;
         if (layer) {
-            const Box pill = Around(resting.Center(), resting.W() * scale * 0.5f, resting.H() * scale * 0.5f);
             const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(pill, PillRadius(pill, DrawnScale(settings)));
             target_->PushLayer(D2D1::LayerParameters(pill, shape.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE), layer);
         }
-        FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown * lightPage_.alpha * mainLook_.vanish.Alpha()));
+        FillRound(box, std::clamp(light_[4] + out, 0.0f, 0.5f * std::max(0.0f, std::min(box.W(), box.H()))), IslandUI::White(KeyLight::kStrength * shown * lightAlpha_ * lightPage_.alpha * mainLook_.vanish.Alpha()));
         if (layer) target_->PopLayer();
+    }
+    // Moves the light as its button has moved and changed size since the last frame.
+    void Follow(const HitRegion& button) {
+        const float by[] = {button.outline.left - lightButton_.left, button.outline.top - lightButton_.top,
+                            button.outline.right - lightButton_.right, button.outline.bottom - lightButton_.bottom};
+        for (size_t i = 0; i < std::size(by); ++i) {
+            light_[i].value += by[i];
+            light_[i].goal += by[i];
+        }
+        if (const Page* page = PageOf(button.page)) lightPage_ = *page;
     }
     // Moves the light along with its page. `to`: the button it goes to, if any. When the page has gone, what is left of
     // the light fades where it was.

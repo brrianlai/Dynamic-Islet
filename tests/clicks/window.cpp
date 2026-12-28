@@ -64,6 +64,68 @@ struct GoingAway {
     float Height() const { return springs.Size().height; }
     const Renderer::PillLook& Look() const { return g_testRenderer->mainLook_; }
 };
+// As the island closes, the keyboard light stays on its button for as long as that is drawn, and is never seen outside
+// the island. On the tools page the button stays put; on the player it moves in with the island's edges.
+void TheLightGoesWithItsButtonAsTheIslandCloses() {
+    for (const bool player : {false, true}) {
+        GoingAway island(player);
+        island.settings.controlCenter = true;
+        if (player) {
+            Media::State& song = island.state.media.Edit();
+            song.sourceAppUserModelId = L"player";
+            song.endTicks = 2000000000;
+            song.seekSupported = true;
+        }
+        const IslandKind kind = player ? IslandKind::Media : IslandKind::Idle;
+        const Spot spot = player ? Spot{HitKind::Scrubber, 0} : Spot{HitKind::Tool, Tools::ToolHit::kTimer};
+        g_publishedSettings = std::make_shared<Settings>(island.settings);
+        g_onIsland.kinds = {kind};
+        g_store.tabs.mediaViewActive = player;
+        Tools::g_ui.page = Tools::ToolPage::kGrid;
+        // As it closes, without the keyboard and then with it: what is off the island must look the same.
+        std::vector<std::vector<std::pair<BYTE, BYTE>>> bare;   // each frame's pixels: brightness and alpha
+        int off = 0, seen = 0;
+        float apart = 0.0f, travelled = 0.0f;   // the light from its button, and the button from where it was
+        for (const bool lit : {false, true}) {
+            g_store.view.open = true;
+            GoToTab(player ? Tab::Media : Tab::Control);
+            IslandKeys::active = g_store.keys.browsing = lit;
+            g_store.keys.on = lit ? spot : Spot{};
+            island.Rest(kind, true);
+            CHECK((static_cast<float>(g_testRenderer->lightShown_) > 0.99f) == lit);
+            IslandKeys::active = g_store.keys.browsing = g_store.view.open = false;   // as when the pointer leaves
+            float from = 0.0f;
+            for (size_t i = 0; i < 60; ++i) {
+                island.Frame(kind, false);
+                const HitRegion* button = RegionOf(g_store.hits.regions, spot);
+                if (!button) button = RegionOf(g_testRenderer->fadingHits_, spot);
+                if (lit && button && static_cast<float>(g_testRenderer->lightShown_) > 0.05f) {
+                    const auto& light = g_testRenderer->light_;
+                    const float x = 0.5f * (button->outline.left + button->outline.right), y = 0.5f * (button->outline.top + button->outline.bottom);
+                    apart = std::max({apart, std::fabs(0.5f * (light[0].value + light[2].value) - x), std::fabs(0.5f * (light[1].value + light[3].value) - y),
+                                      std::fabs((light[2].value - light[0].value) - (button->outline.right - button->outline.left))});
+                    if (!seen++) from = button->outline.left;
+                    travelled = std::max(travelled, std::fabs(button->outline.left - from));
+                }
+                size_t at = 0;
+                if (!lit) bare.emplace_back();
+                SeePixels(0, [&](BYTE bright, BYTE alpha) {
+                    if (!lit) bare[i].push_back({bright, alpha});
+                    else if (at < bare[i].size() && bare[i][at].second < 100) off += bright > bare[i][at].first + 16;   // less is the blur of its edge
+                    ++at;
+                }, ~0u);
+            }
+            g_store.keys.on = Spot{};
+            island.Rest(kind);
+        }
+        if (off) std::printf("    the light shows on %d pixels off the island\n", off);
+        if (apart >= 0.5f || seen <= 3) std::printf("    the light is %.1f px from its button, seen in %d frames, which moved %.1f\n", apart, seen, travelled);
+        CHECK(off == 0);
+        CHECK(seen > 3 && apart < 0.5f && (!player || travelled > 2.0f));
+    }
+    g_store.tabs.mediaViewActive = false;
+    g_publishedSettings = std::make_shared<Settings>(g_testSettings);
+}
 void WhatIsOnItGoesWithTheIsland() {
     for (const IslandKind kind : {IslandKind::Idle, IslandKind::Media}) {
         GoingAway island(kind == IslandKind::Media);

@@ -12,6 +12,7 @@ struct HitRegion {
     D2D1_RECT_F outline{};     // for the keyboard light
     float radius = 0.0f;
     int page = 0;
+    float alpha = 1.0f;        // how much of it there is to see
     int partOf = -1;           // the index of the one of its kind that it lies on: a reminder's circle. Tab goes there right after that
     bool outOfSight = false;   // scrolled away in a list, or under the volume slider: only the keys reach it, and bring it back
 };

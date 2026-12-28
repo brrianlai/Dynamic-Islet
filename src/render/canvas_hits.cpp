@@ -8,10 +8,14 @@ class CanvasHits : public GpuSurface {
     std::vector<HitRegion> frameHits_;
     float frameScrubL_ = 0.0f, frameScrubR_ = 0.0f;
     bool frameScrubValid_ = false;
+    // What is drawn but can't be clicked, as while the island closes. The keyboard light still follows it.
+    std::vector<HitRegion> fadingHits_;
+    float alpha_ = 1.0f;   // of what is drawn now, through the fades around it
     // What could be clicked by some point in the frame, to go back to when what was drawn since is on its way out.
     struct HitMark { size_t count; bool scrubValid; };
     HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_}; }
     void ForgetHitsSince(const HitMark& mark) {
+        fadingHits_.insert(fadingHits_.end(), frameHits_.begin() + static_cast<ptrdiff_t>(mark.count), frameHits_.end());
         frameHits_.resize(mark.count);
         frameScrubValid_ = mark.scrubValid;
     }
@@ -69,7 +73,7 @@ class CanvasHits : public GpuSurface {
     // Records `local` (in the current drawing space) as a click area.
     // Returns it, for what else there is to say about it, or nullptr while nothing can be clicked.
     HitRegion* AddHit(HitKind kind, int index, D2D1_RECT_F local, int priority = 0, std::optional<Outline> outline = {}) {
-        if (!hitsEnabled_ || !target_) return nullptr;
+        if (!target_) return nullptr;
         const D2D1_POINT_2F a = ToClient(local.left, local.top), b = ToClient(local.right, local.bottom);
         HitRegion r;
         r.kind = kind;
@@ -87,10 +91,15 @@ class CanvasHits : public GpuSurface {
         r.outline = shape.box;
         r.radius = shape.radius;
         r.page = shape.page;
-        return &frameHits_.emplace_back(r);
+        r.alpha = alpha_;
+        if (hitsEnabled_) return &frameHits_.emplace_back(r);
+        fadingHits_.push_back(r);
+        return nullptr;
     }
     void BeginHits() {
         frameHits_.clear();
+        fadingHits_.clear();
+        alpha_ = 1.0f;
         frameKeys_.reset();
         framePages_.assign(1, {});
         frameScrubValid_ = false;
