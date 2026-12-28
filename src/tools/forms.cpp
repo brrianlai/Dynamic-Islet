@@ -166,6 +166,11 @@ struct ToolForm {
 
     // After typing: 07 -> 7 (in a time of day 7 -> 07), and what was taken out is back.
     void Tidy() {
+        // There is no 0 or 15 o'clock with AM and PM, so that says which half it is.
+        if (const int h = hours.Value(); ForReminder() && !hours.text.empty() && (h == 0 || h > 12)) {
+            halfChosen = true;
+            if (h == 0) pm = false;
+        }
         if (ForReminder()) SetTimeOfDay(HourOfDay(), std::min(minutes.Value(), 59));
         else for (NumberField* f : {&hours, &minutes, &seconds}) f->Set(std::to_wstring(std::min(f->Value(), f->most)));
         Settle();
@@ -466,7 +471,7 @@ void PasteTime(const std::wstring& pasted) {
         int hour = numbers[0];
         if (hour <= 12 && says(L"pm", LOCALE_S2359)) hour = hour % 12 + 12, g_form.halfChosen = true;
         else if (hour <= 12 && says(L"am", LOCALE_S1159)) hour %= 12, g_form.halfChosen = true;
-        else if (hour > 12) g_form.halfChosen = true;
+        else if (hour == 0 || hour > 12) g_form.halfChosen = true;
         g_form.timeTyped = true;
         g_form.SetTimeOfDay(hour, numbers[1]);
         g_form.Settle();
@@ -503,7 +508,6 @@ void TypeDigit(wchar_t digit) {
     g_form.typedAt = NowSeconds();
     g_form.carried = false;
     g_form.timeTyped = true;
-    if (g_form.hours.Value() > 12) g_form.halfChosen = true;
     if (took == NumberField::Took::More) return;
     NumberDone();
     if (took == NumberField::Took::NotMine) TypeDigit(digit);

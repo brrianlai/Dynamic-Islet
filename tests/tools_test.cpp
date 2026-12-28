@@ -117,6 +117,26 @@ void ATypedTimeTakesTheSoonerHalf() {
         Tools::CloseForm();
     }
 }
+// 00 is midnight also on a 12-hour clock, pasted or typed, whatever time of day it is now.
+void MidnightIsNotNoon() {
+    Settings s;
+    s.clockFollowSystem = false;
+    s.use24HourClock = false;
+    for (const bool pasted : {true, false}) {
+        Tools::OpenReminderForm(0, s);
+        if (pasted) {
+            Tools::PasteTime(L"00:30");
+        } else {
+            Tools::FocusField(Tools::ToolHit::kFieldHours);
+            Type(L"0030");
+        }
+        Tools::g_form.typedAt = -10.0;
+        Tools::g_form.Tidy();
+        const SYSTEMTIME due = LocalFromUnix(Tools::g_form.Due());
+        CHECK(due.wHour == 0 && due.wMinute == 30 && Tools::g_form.Due() > UnixNowSeconds());
+        Tools::CloseForm();
+    }
+}
 int64_t FirstReminder() {
     const std::vector<Tools::Reminder> list = Tools::UpcomingReminders(ToolsNow());
     return list.empty() ? 0 : list[0].id;
@@ -1163,6 +1183,7 @@ int main() {
     TheDialFollowsThePointer();
     TheTwelveHourClock();
     ATypedTimeTakesTheSoonerHalf();
+    MidnightIsNotNoon();
     AReminderIsSavedChangedAndDeleted();
     AFullListTakesNoMore();
     TheIslandOpensWhereItWasLeft();
