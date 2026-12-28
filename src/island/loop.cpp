@@ -256,7 +256,7 @@ class IslandLoop {
     }
     static constexpr double kBackSec = 0.1;   // how often it looks whether somebody is back
     void EndInteraction() {
-        g_menu.CloseNow(false);
+        g_menu.CloseNow(MenuWindow::Keyboard::GiveBack);
         IslandKeys::Release();
         g_store.view.clickExpanded = false;
         g_store.view.openUntil = 0.0;
@@ -507,7 +507,7 @@ class IslandLoop {
     // a slider in hand. Sets openUntil and holdClosed.
     bool StepHover(const Scene& scene) {
         const bool menuOpen = g_menu.Open(), wasMeant = hover_.Meant();
-        if (menuOpen && Leaves()) g_menu.Close(false);
+        if (menuOpen && Leaves()) g_menu.Close(MenuWindow::Keyboard::GiveBack);
         if (pointerOver_ && !menuOpen) g_store.view.openUntil = 0.0;   // it has come: from here on, it is as always
         const double openUntil = g_store.view.openUntil;
         heldOpen_ = now_ < openUntil && !Leaves();

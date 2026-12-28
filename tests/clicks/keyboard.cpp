@@ -37,13 +37,25 @@ void TheOpenShortcutFollowsKeyboardHandoff() {
     CHECK(view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
     shortcut();   // ignored while a menu uses the keyboard
     CHECK(view.shortcutExpanded && !IslandKeys::active);
-    g_menu.CloseNow(false);   // as when the island is hidden
+    g_menu.CloseNow(MenuWindow::Keyboard::GiveBack);   // as when the island is hidden
     CHECK(!view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
 
     shortcut();
     lostTo(nullptr);
-    CHECK(view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
-    shortcut();   // still collapses when Windows took focus away
+    CHECK(!view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
+    shortcut();   // external focus loss closed it, so the next shortcut opens it again
+    CHECK(view.shortcutExpanded && IslandKeys::active && g_store.keys.browsing);
+    g_menu.Show(*g_testRenderer, {200, 200}, [] { return ContextMenuItems({}); }, {});
+    const HWND anotherMenu = FindWindowW(L"DynamicIslet.Menu", nullptr);
+    CHECK(g_menu.OwnsFocus(anotherMenu));
+    lostTo(anotherMenu);
+    CHECK(view.shortcutExpanded && !IslandKeys::active);
+    SendMessageW(anotherMenu, WM_ACTIVATE, WA_INACTIVE, 0);
+    CHECK(!view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
+    g_menu.CloseNow(MenuWindow::Keyboard::GiveBack);
+    shortcut();
+    CHECK(view.shortcutExpanded && IslandKeys::active);
+    shortcut();
     CHECK(!view.shortcutExpanded && !IslandKeys::active && Tools::g_ui.holdClosed);
     IslandKeys::pretend = pretended;
     Tools::g_ui.holdClosed = wasClosed;

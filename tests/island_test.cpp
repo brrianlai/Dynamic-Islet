@@ -339,6 +339,19 @@ void TheSmallPillNeverJumps() {
     }
 }
 
+void ShortcutFocusLossEndsOnlyItsOpeningReason() {
+    auto& view = g_store.view;
+    view.shortcutExpanded = view.clickExpanded = true;
+    view.fullscreenOverrideVisible = true;
+    IslandKeys::active = g_store.keys.browsing = true;
+    IslandKeys::Lost(true);   // transferring focus to the island's own menu
+    CHECK(view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
+    IslandKeys::Lost();
+    CHECK(!view.shortcutExpanded && view.clickExpanded && view.fullscreenOverrideVisible);
+    view.clickExpanded = false;
+    view.fullscreenOverrideVisible = false;
+}
+
 void StatusTextRollsOnlyOnChanges() {
     RollingText status;
     BeginFrame(1000.0);
@@ -579,6 +592,7 @@ int main() {
     TheClockTakesOverOnceTheMusicHasFaded();
     AnAlertThatGoesLeavesItClosed();
     ExpansionKeepsItsReasonsSeparate();
+    ShortcutFocusLossEndsOnlyItsOpeningReason();
     WhatShowsOverAFullScreenApp();
     AHiddenIslandWakesForWhatCanShow();
     FullscreenRevealFollowsTheExternalWindow();

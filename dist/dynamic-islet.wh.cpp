@@ -7863,11 +7863,12 @@ void Take() {
 		Wh_Log(L"Windows kept the keyboard with another window");
 	}
 }
-// Losing focus stops keyboard navigation. The shortcut remains a separate opening reason.
-void Lost() {
+// Losing focus to another app ends shortcut expansion. Our menu borrows the focus without ending it.
+void Lost(bool toMenu = false) {
 	active = false;
 	previous = nullptr;
 	g_store.keys.browsing = false;
+	if (!toMenu) g_store.view.shortcutExpanded = false;
 }
 // Back to typing after the island's menu, which had the keyboard for a moment.
 void Resume(HWND before) {
@@ -24528,6 +24529,10 @@ DWORD WINAPI InputThreadProc(void*) {
 // then only moved, scaled, and faded by the compositor. So are the parts of a row that can change while it is open.
 class MenuWindow {
    public:
+	// Where the keyboard goes: back to the island if it was in use there, to the app in front before, or nowhere, as
+	// another window has it already.
+	enum class Keyboard { Resume, GiveBack, Lost };
+
 	bool Open() const { return hwnd_ && !closing_; }   // false as soon as it starts to close
 	bool Here() const { return hwnd_ != nullptr; }      // until it has gone
 	bool OwnsFocus(HWND window) const { return Open() && hwnd_ == window; }
@@ -24597,25 +24602,25 @@ class MenuWindow {
 	}
 
 	// Gives the keyboard back straight away.
-	void Close(bool resumeTyping = true) {
+	void Close(Keyboard keyboard = Keyboard::Resume) {
 		if (!Open()) return;
 		closing_ = true;
 		goneAt_ = NowSeconds() + Menu::kLeaveTime / SpeedSet();
 		for (const PanelView& view : views_) Compose::Spring(view.group, L"Scale", Sized(kGoScale), Springs::kQuick.response, 1.0f);
 		if (visuals_.root) Compose::Spring(visuals_.root, L"Opacity", 0.0f, Springs::kQuick.response, 1.0f);
-		if (GetForegroundWindow() == hwnd_) {
-			if (resumeTyping && typing_ && (browsing_ || Tools::OnToolForm())) {
+		if (keyboard != Keyboard::Lost && GetForegroundWindow() == hwnd_) {
+			if (keyboard == Keyboard::Resume && typing_ && (browsing_ || Tools::OnToolForm())) {
 				IslandKeys::Resume(previous_);
 				g_store.keys.browsing = browsing_ && IslandKeys::active;
 			}
 			else if (previous_ && IsWindow(previous_) && previous_ != g_hwnd) SetForegroundWindow(previous_);
 		}
-		if (!resumeTyping) g_store.view.shortcutExpanded = false;
+		if (keyboard != Keyboard::Resume || (typing_ && !IslandKeys::active)) g_store.view.shortcutExpanded = false;
 		if (auto closed = std::exchange(closed_, {})) closed();
 	}
 	// The island is being hidden, or the graphics device is gone.
-	void CloseNow(bool resumeTyping = true) {
-		Close(resumeTyping);
+	void CloseNow(Keyboard keyboard = Keyboard::Resume) {
+		Close(keyboard);
 		views_.clear();
 		gone_.clear();
 		visuals_.Detach();
@@ -24640,7 +24645,7 @@ class MenuWindow {
 			POINT p;
 			GetCursorPos(&p);
 			const HWND under = WindowFromPoint(p);
-			if (under != hwnd_ && under != g_hwnd) Close();
+			if (under != hwnd_ && under != g_hwnd) Close(Keyboard::Lost);
 		}
 		buttonsDown_ = down;
 
@@ -24662,7 +24667,7 @@ class MenuWindow {
 		const D2D1_POINT_2F p = {static_cast<float>(GET_X_LPARAM(lParam) + self->origin_.x), static_cast<float>(GET_Y_LPARAM(lParam) + self->origin_.y)};
 		switch (msg) {
 			case WM_ACTIVATE:
-				if (LOWORD(wParam) == WA_INACTIVE) self->Close();
+				if (LOWORD(wParam) == WA_INACTIVE) self->Close(Keyboard::Lost);
 				return 0;
 			case WM_CLOSE:
 				self->Close();
@@ -25778,7 +25783,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			RequestFrame();
 			if (KeyPressed(msg, wParam, (lParam & (1 << 30)) != 0, settings)) return 0;
 			break;
-		case WM_KILLFOCUS: IslandKeys::Lost(); return 0;
+		case WM_KILLFOCUS: IslandKeys::Lost(g_menu.OwnsFocus(reinterpret_cast<HWND>(wParam))); return 0;
 		case WM_HOTKEY:
 			RequestFrame();
 			if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);
@@ -26186,7 +26191,7 @@ class IslandLoop {
 	}
 	static constexpr double kBackSec = 0.1;   // how often it looks whether somebody is back
 	void EndInteraction() {
-		g_menu.CloseNow(false);
+		g_menu.CloseNow(MenuWindow::Keyboard::GiveBack);
 		IslandKeys::Release();
 		g_store.view.clickExpanded = false;
 		g_store.view.openUntil = 0.0;
@@ -26431,7 +26436,7 @@ class IslandLoop {
 	// a slider in hand. Sets openUntil and holdClosed.
 	bool StepHover(const Scene& scene) {
 		const bool menuOpen = g_menu.Open(), wasMeant = hover_.Meant();
-		if (menuOpen && Leaves()) g_menu.Close(false);
+		if (menuOpen && Leaves()) g_menu.Close(MenuWindow::Keyboard::GiveBack);
 		if (pointerOver_ && !menuOpen) g_store.view.openUntil = 0.0;   // it has come: from here on, it is as always
 		const double openUntil = g_store.view.openUntil;
 		heldOpen_ = now_ < openUntil && !Leaves();

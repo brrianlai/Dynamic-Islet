@@ -804,7 +804,10 @@ void ClosingWithTheShortcutStaysOverAFullScreenApp() {
     CHECK(Within(2.0, [] { return !g_store.view.isFullscreen.load(); }));
     press(ID_OPEN_HOTKEY);
     CHECK(Within(2.0, tall));
-    OnWindow([] { IslandKeys::Lost(); });   // Windows can reclaim keyboard focus
+    OnWindow([] { IslandKeys::Lost(); });   // an external window takes keyboard focus
+    CHECK(Within(2.0, shortPill));
+    press(ID_OPEN_HOTKEY);
+    CHECK(Within(2.0, tall));
     press(ID_OPEN_HOTKEY);
     CHECK(Within(2.0, shortPill));
     OnWindow([] { IslandKeys::pretend = false; });

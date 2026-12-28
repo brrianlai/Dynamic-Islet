@@ -4,6 +4,10 @@
 // then only moved, scaled, and faded by the compositor. So are the parts of a row that can change while it is open.
 class MenuWindow {
    public:
+    // Where the keyboard goes: back to the island if it was in use there, to the app in front before, or nowhere, as
+    // another window has it already.
+    enum class Keyboard { Resume, GiveBack, Lost };
+
     bool Open() const { return hwnd_ && !closing_; }   // false as soon as it starts to close
     bool Here() const { return hwnd_ != nullptr; }      // until it has gone
     bool OwnsFocus(HWND window) const { return Open() && hwnd_ == window; }
@@ -73,25 +77,25 @@ class MenuWindow {
     }
 
     // Gives the keyboard back straight away.
-    void Close(bool resumeTyping = true) {
+    void Close(Keyboard keyboard = Keyboard::Resume) {
         if (!Open()) return;
         closing_ = true;
         goneAt_ = NowSeconds() + Menu::kLeaveTime / SpeedSet();
         for (const PanelView& view : views_) Compose::Spring(view.group, L"Scale", Sized(kGoScale), Springs::kQuick.response, 1.0f);
         if (visuals_.root) Compose::Spring(visuals_.root, L"Opacity", 0.0f, Springs::kQuick.response, 1.0f);
-        if (GetForegroundWindow() == hwnd_) {
-            if (resumeTyping && typing_ && (browsing_ || Tools::OnToolForm())) {
+        if (keyboard != Keyboard::Lost && GetForegroundWindow() == hwnd_) {
+            if (keyboard == Keyboard::Resume && typing_ && (browsing_ || Tools::OnToolForm())) {
                 IslandKeys::Resume(previous_);
                 g_store.keys.browsing = browsing_ && IslandKeys::active;
             }
             else if (previous_ && IsWindow(previous_) && previous_ != g_hwnd) SetForegroundWindow(previous_);
         }
-        if (!resumeTyping) g_store.view.shortcutExpanded = false;
+        if (keyboard != Keyboard::Resume || (typing_ && !IslandKeys::active)) g_store.view.shortcutExpanded = false;
         if (auto closed = std::exchange(closed_, {})) closed();
     }
     // The island is being hidden, or the graphics device is gone.
-    void CloseNow(bool resumeTyping = true) {
-        Close(resumeTyping);
+    void CloseNow(Keyboard keyboard = Keyboard::Resume) {
+        Close(keyboard);
         views_.clear();
         gone_.clear();
         visuals_.Detach();
@@ -116,7 +120,7 @@ class MenuWindow {
             POINT p;
             GetCursorPos(&p);
             const HWND under = WindowFromPoint(p);
-            if (under != hwnd_ && under != g_hwnd) Close();
+            if (under != hwnd_ && under != g_hwnd) Close(Keyboard::Lost);
         }
         buttonsDown_ = down;
 
@@ -138,7 +142,7 @@ class MenuWindow {
         const D2D1_POINT_2F p = {static_cast<float>(GET_X_LPARAM(lParam) + self->origin_.x), static_cast<float>(GET_Y_LPARAM(lParam) + self->origin_.y)};
         switch (msg) {
             case WM_ACTIVATE:
-                if (LOWORD(wParam) == WA_INACTIVE) self->Close();
+                if (LOWORD(wParam) == WA_INACTIVE) self->Close(Keyboard::Lost);
                 return 0;
             case WM_CLOSE:
                 self->Close();

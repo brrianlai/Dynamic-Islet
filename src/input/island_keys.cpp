@@ -26,11 +26,12 @@ void Take() {
         Wh_Log(L"Windows kept the keyboard with another window");
     }
 }
-// Losing focus stops keyboard navigation. The shortcut remains a separate opening reason.
-void Lost() {
+// Losing focus to another app ends shortcut expansion. Our menu borrows the focus without ending it.
+void Lost(bool toMenu = false) {
     active = false;
     previous = nullptr;
     g_store.keys.browsing = false;
+    if (!toMenu) g_store.view.shortcutExpanded = false;
 }
 // Back to typing after the island's menu, which had the keyboard for a moment.
 void Resume(HWND before) {

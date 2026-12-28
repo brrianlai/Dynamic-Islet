@@ -125,7 +125,7 @@ Every web request goes through `HttpGet` (`src/net/http.cpp`), which asks for no
 
 At rest, the mod draws nothing.
 
-- `DecideExpansion` in `src/island/hover.cpp` combines hover, click, shortcut and pin state. Keyboard focus can move to a menu while the shortcut keeps the island open. Visibility still determines whether the island can appear.
+- `DecideExpansion` in `src/island/hover.cpp` combines hover, click, shortcut and pin state. Keyboard focus can move to a menu while the shortcut keeps the island open. Losing focus to another app ends shortcut expansion while leaving other opening reasons and visibility alone. Visibility still determines whether the island can appear.
 - `src/island/placement.cpp` handles monitor selection, position, offsets and display scaling.
 - `src/island/loop.cpp` is the window thread's loop, and the only place that decides what shows and whether the island goes in front of other windows. Only when there is a message, an event, a moving pointer, or a deadline does it work out what to show, and it draws only if that looks different.
 - What it decides sits next to it in small pieces without Windows calls: whether the pointer means it (`hover.cpp`), whether the island shows over a full-screen app, while nobody is there, or once it is hidden by hand (`visibility.cpp`), its size (`springs.cpp`), and when to draw (`frame_clock.cpp`).
