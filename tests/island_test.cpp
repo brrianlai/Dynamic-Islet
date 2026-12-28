@@ -548,37 +548,61 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     const HRESULT* replacement = &working;
     int binds = 0;
     std::vector<const HRESULT*> writes;
+    unsigned bound = g_audioEndpointVersion.load();
     const auto bind = [&] {
         ++binds;
         endpoint.result = replacement;
+        bound = g_audioEndpointVersion.load();
     };
     const auto write = [&](const HRESULT* attempted) {
         writes.push_back(attempted);
         return *attempted;
     };
+    const auto ask = [&](unsigned asked) {
+        writes.clear();
+        WriteOutputVolume(asked, bound, endpoint, bind, write);
+    };
+    const auto now = [] { return g_audioEndpointVersion.load(); };
 
     endpoint.result = &working;
-    WriteOutputVolume(endpoint, bind, write);
+    ask(now());
     CHECK(binds == 0 && writes.size() == 1 && writes.front() == &working);
 
     endpoint.result = nullptr;   // activation failed while following the device
-    writes.clear();
-    WriteOutputVolume(endpoint, bind, write);
+    ask(now());
     CHECK(binds == 1 && writes.size() == 1 && writes.front() == &working);
 
     endpoint.result = &disconnected;
-    writes.clear();
-    WriteOutputVolume(endpoint, bind, write);
+    ask(now());
     CHECK((binds == 2 && writes == std::vector{&disconnected, &working}));
 
     replacement = &disconnected;
-    writes.clear();
-    WriteOutputVolume(endpoint, bind, write);   // still cached and working
+    ask(now());   // still cached and working
     CHECK(binds == 2 && writes.size() == 1 && writes.front() == &working);
     endpoint.result = &disconnected;
-    writes.clear();
-    WriteOutputVolume(endpoint, bind, write);
+    ask(now());
     CHECK((binds == 3 && writes == std::vector{&disconnected, &disconnected}));
+
+    // Asked for before the output changed, and to another one and back: nothing is written.
+    endpoint.result = replacement = &working;
+    unsigned asked = now();
+    ++g_audioEndpointVersion;
+    ask(asked);
+    CHECK(binds == 3 && writes.empty());
+    ++g_audioEndpointVersion;
+    ask(asked);
+    CHECK(binds == 3 && writes.empty());
+
+    // Asked for after the change, ahead of the rebind: the new output is bound first.
+    ask(now());
+    CHECK(binds == 4 && writes.size() == 1 && bound == now());
+
+    // The output changes while it is being bound again.
+    endpoint.result = &disconnected;
+    asked = now();
+    writes.clear();
+    WriteOutputVolume(asked, bound, endpoint, [&] { ++g_audioEndpointVersion, bind(); }, write);
+    CHECK((writes == std::vector{&disconnected}));
 }
 
 int main() {

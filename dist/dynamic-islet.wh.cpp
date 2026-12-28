@@ -11773,6 +11773,7 @@ ComPtr<IAudioEndpointVolume> g_outputVolume;
 winrt::com_ptr<OutputVolumeCallback> g_outputVolumeCallback;
 winrt::com_ptr<DeviceNotifyClient> g_deviceNotifyClient;
 std::atomic<bool> g_outputFound{false};
+unsigned g_boundOutput = 0;   // the g_audioEndpointVersion that g_outputVolume was taken at
 
 void UnwatchOutputVolume() {
 	if (g_outputVolume && g_outputVolumeCallback) g_outputVolume->UnregisterControlChangeNotify(g_outputVolumeCallback.get());
@@ -11801,37 +11802,46 @@ void BindOutputDevice() {
 		g_deviceEnumerator->RegisterEndpointNotificationCallback(g_deviceNotifyClient.get());
 	}
 
+	g_boundOutput = g_audioEndpointVersion.load();
 	ComPtr<IMMDevice> device;
 	g_deviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
 	WatchOutputVolume(device.Get());
 	g_outputFound = g_outputVolume != nullptr;
 }
 
-// Ordinary writes use the watched interface. If it is missing or the write fails, bind the default endpoint once.
+// A write is for the output that was in use when it was asked for (`asked`), and is dropped once that is another: a level
+// meant for speakers must not land on headphones. Ordinary writes use the watched interface. If it is missing, of an
+// earlier output, or the write fails, bind the default endpoint once.
 template <typename Endpoint, typename Bind, typename Write>
-void WriteOutputVolume(const Endpoint& volume, Bind bind, Write write) {
-	if (volume && SUCCEEDED(write(volume.Get()))) return;
+void WriteOutputVolume(unsigned asked, const unsigned& bound, const Endpoint& volume, Bind bind, Write write) {
+	if (asked != g_audioEndpointVersion.load()) return;
+	if (bound == asked && volume && SUCCEEDED(write(volume.Get()))) return;
 	bind();
-	if (volume) write(volume.Get());
+	if (bound == asked && volume) write(volume.Get());
 }
 
 void SetOutputMute(bool muted) {
-	g_audioWork.Post([muted] {
-		WriteOutputVolume(g_outputVolume, BindOutputDevice, [muted](IAudioEndpointVolume* volume) { return volume->SetMute(muted, nullptr); });
+	g_audioWork.Post([muted, asked = g_audioEndpointVersion.load()] {
+		WriteOutputVolume(asked, g_boundOutput, g_outputVolume, BindOutputDevice, [muted](IAudioEndpointVolume* volume) { return volume->SetMute(muted, nullptr); });
 	});
 }
 
 // A drag sends many levels, so the queue applies only the newest.
-std::atomic<float> g_outputLevelWanted{-1.0f};
+struct OutputLevel {
+	float level = -1.0f;   // none wanted
+	unsigned asked = 0;
+};
+std::atomic<OutputLevel> g_outputLevelWanted{};
 std::atomic<bool> g_outputLevelPosted{false};
 void SetOutputVolume(float level) {
-	g_outputLevelWanted = level;
+	g_outputLevelWanted = {level, g_audioEndpointVersion.load()};
 	if (g_outputLevelPosted.exchange(true)) return;
 	g_audioWork.Post([] {
 		g_outputLevelPosted = false;
-		const float want = g_outputLevelWanted.exchange(-1.0f);
-		if (want < 0.0f) return;
-		WriteOutputVolume(g_outputVolume, BindOutputDevice, [want](IAudioEndpointVolume* volume) { return volume->SetMasterVolumeLevelScalar(want, nullptr); });
+		const OutputLevel want = g_outputLevelWanted.exchange({});
+		if (want.level < 0.0f) return;
+		WriteOutputVolume(want.asked, g_boundOutput, g_outputVolume, BindOutputDevice,
+						  [level = want.level](IAudioEndpointVolume* volume) { return volume->SetMasterVolumeLevelScalar(level, nullptr); });
 	});
 }
 
