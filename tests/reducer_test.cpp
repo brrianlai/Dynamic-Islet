@@ -590,6 +590,35 @@ void TheSameOutputIsAnnouncedOnce() {
     CHECK(!Send(app, Alerts::OutputChanged{L"Headset"}, 1).changed);
     CHECK(Send(app, Alerts::OutputChanged{L"Speakers"}, 1).changed);
 }
+// Headphones that connect and become the output are told of once, whichever of the two comes first.
+void ConnectingHeadphonesIsToldOnce() {
+    using namespace Alerts;
+    const winrt::guid headphones{1, 0, 0, {}}, speakers{2, 0, 0, {}};
+    const StatusRaised connected{.kind = StatusKind::Bluetooth, .title = L"Connected", .detail = L"Headphones", .device = headphones};
+    const OutputChanged picked{L"Headphones", headphones};
+    AppState app;
+    Send(app, connected, 0);
+    CHECK(!Send(app, picked, 1).changed && app.alerts->status.active && !app.alerts->output.active);
+    Reducer::Expire(app, 10);
+    CHECK(Send(app, picked, 10).wake == Wake::Pop && app.alerts->output.active);   // picked again later
+    // The output first: the connection takes its place.
+    app = {};
+    Send(app, picked, 0);
+    CHECK(Send(app, connected, 1).wake == Wake::None);
+    CHECK(app.alerts->status.active && !app.alerts->output.active && app.alerts->status.expiresAt == 1 + app.alerts->times.quick);
+    // An older output's alert is out of date once the headphones have taken over.
+    app = {};
+    Send(app, OutputChanged{L"Speakers", speakers}, 0);
+    Send(app, connected, 1);
+    CHECK(Send(app, picked, 2).changed && !app.alerts->output.active && app.alerts->status.active);
+    // Another device, or one without an id, is not the same.
+    app = {};
+    Send(app, connected, 0);
+    CHECK(Send(app, OutputChanged{L"Headphones", speakers}, 1).wake == Wake::Pop && app.alerts->output.active);
+    app = {};
+    Send(app, StatusRaised{StatusKind::Bluetooth, L"Connected", L"Headphones"}, 0);
+    CHECK(Send(app, OutputChanged{L"Headphones"}, 1).wake == Wake::Pop && app.alerts->output.active);
+}
 void SystemReadingsArrive() {
     AppState app;
     System::Readings r;
@@ -720,6 +749,7 @@ int main() {
     DismissedNotificationsLeaveWindows();
     ALongBurstKeepsOnlyTheNewestWindowsIds();
     TheSameOutputIsAnnouncedOnce();
+    ConnectingHeadphonesIsToldOnce();
     OneAlertAtATime();
     EveryAlertStaysAsLongAsTheSettingsSay();
     SystemReadingsArrive();

@@ -114,9 +114,10 @@ void FollowOutput(bool announce) {
         const bool announced = news.exchange(false);
         BindOutputDevice();
         AudioDevices outputs{.list = ListAudioDevices(eRender)};
-        for (const AudioOutput& output : outputs.list) if (output.isDefault) outputs.inUse.reported = output.id;
+        winrt::guid container{};
+        for (const AudioOutput& output : outputs.list) if (output.isDefault) outputs.inUse.reported = output.id, container = output.container;
         std::wstring name = announced && CurrentSettings()->outputPill ? outputs.Name() : std::wstring();
         PostEvent(OutputsListed{std::move(outputs.list)});
-        if (!name.empty()) PostEvent(Alerts::OutputChanged{std::move(name)});
+        if (!name.empty()) PostEvent(Alerts::OutputChanged{std::move(name), container});
     });
 }

@@ -2,6 +2,7 @@ struct AudioOutput {
     std::wstring id;
     std::wstring name;
     bool isDefault = false;
+    winrt::guid container{};   // of the hardware it is part of, which a Bluetooth device shares with its connection
     bool operator==(const AudioOutput&) const = default;
 };
 

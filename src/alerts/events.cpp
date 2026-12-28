@@ -243,12 +243,22 @@ Outcome Apply(AppState& app, Alerts::LockKeyPressed&& e, double now) {
     return {.changed = true, .wake = up ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
 }
 
+// Headphones that connect are usually picked as the output as well. The connection's alert says it for both.
+bool IsConnectionOf(const Alerts::StatusSnapshot& status, const winrt::guid& device) {
+    return status.kind == Alerts::StatusKind::Bluetooth && device != winrt::guid{} && status.device == device;
+}
+
 Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
     if (Paused(app, now)) return {};
     Alerts::State& alerts = app.alerts.Edit();
     Alerts::OutputSnapshot& output = alerts.output;
     if (output.active && output.name == e.name) return {};
-    output = {.active = true, .name = std::move(e.name), .changedAt = now, .expiresAt = now + alerts.times.quick, .revision = ++alerts.lastRevision};
+    if (now < alerts.status.expiresAt && IsConnectionOf(alerts.status, e.device)) {
+        if (!std::exchange(output.active, false)) return {};   // one for an earlier output is out of date
+        LetCoveredWait(alerts, now);
+        return {.changed = true};
+    }
+    output = {.active = true, .name = std::move(e.name), .device = e.device, .changedAt = now, .expiresAt = now + alerts.times.quick, .revision = ++alerts.lastRevision};
     alerts.lockKey.active = false;
     LetCoveredWait(alerts, now);
     return {.changed = true, .wake = Wake::Pop};
@@ -267,14 +277,17 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
     const bool same = alerts.status.active && now < alerts.status.expiresAt && IsMode(e.kind) && alerts.status.kind == e.kind;
     alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
                      .changedAt = same ? alerts.status.changedAt : now, .expiresAt = now + alerts.times.quick,
-                     .on = e.on, .revision = ++alerts.lastRevision};
+                     .on = e.on, .device = e.device, .revision = ++alerts.lastRevision};
+    // The output's alert came first: the connection takes its place, without another push.
+    const bool takesOver = alerts.output.active && now < alerts.output.expiresAt && IsConnectionOf(alerts.status, alerts.output.device);
+    if (takesOver) alerts.output.active = false;
     alerts.batteryAlert.active = false;
     if (IsMode(e.kind)) {
         alerts.lockKey.active = false;
         alerts.output.active = false;
     }
     LetCoveredWait(alerts, now);
-    return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
+    return {.changed = true, .wake = same || takesOver ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
 }
 
 Outcome Apply(AppState& app, Alerts::BatteryAlertRaised&& e, double now) {

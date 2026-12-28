@@ -24,6 +24,7 @@ inline std::wstring NotificationAge(double seconds) {
 struct OutputSnapshot {
     bool active = false;
     std::wstring name;
+    winrt::guid device{};   // its container id
     double changedAt = 0.0;
     double expiresAt = 0.0;
     uint64_t revision = 0;
@@ -38,6 +39,7 @@ struct StatusSnapshot {
     double changedAt = 0.0;
     double expiresAt = 0.0;
     bool on = false;              // for the modes
+    winrt::guid device{};         // for Bluetooth: its container id
     uint64_t revision = 0;
 };
 
@@ -128,8 +130,8 @@ struct AlertsDismissed {};          // the one that is up, and the notifications
 struct AlertsPaused { double until = 0.0; };   // in NowSeconds. 0: not paused
 
 struct LockKeyPressed { bool on = false; LockKey key = LockKey::Caps; };
-struct OutputChanged { std::wstring name; };
-struct StatusRaised { StatusKind kind = StatusKind::Bluetooth; std::wstring title, detail; bool on = false; };
+struct OutputChanged { std::wstring name; winrt::guid device{}; };
+struct StatusRaised { StatusKind kind = StatusKind::Bluetooth; std::wstring title, detail; bool on = false; winrt::guid device{}; };
 struct BatteryAlertRaised { BatteryAlertKind kind = BatteryAlertKind::Charging; std::wstring title, detail; int percent = 0; };
 struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };

@@ -20,6 +20,8 @@ constexpr IID kIidPolicyConfig = {0xf8679f50, 0x850a, 0x41cf, {0x9c, 0x72, 0x43,
 
 // PKEY_Device_FriendlyName {a45c254e-df1c-4efd-8020-67d146a850e0}, 14. The user gives the part of it in number 2.
 constexpr PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
+// PKEY_Device_ContainerId
+constexpr PROPERTYKEY kContainerId = {{0x8c7ed206, 0x3f8a, 0x4827, {0xb3, 0xab, 0xae, 0x9e, 0x1f, 0xae, 0xfc, 0x6c}}, 2};
 bool IsNameOfDevice(const PROPERTYKEY& key) { return IsEqualGUID(key.fmtid, kFriendlyName.fmtid) && (key.pid == 2 || key.pid == 14); }
 
 std::vector<AudioOutput> ListAudioDevices(EDataFlow flow) {
@@ -48,6 +50,8 @@ std::vector<AudioOutput> ListAudioDevices(EDataFlow flow) {
         if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &store))) {
             unique_prop v;
             if (SUCCEEDED(store->GetValue(kFriendlyName, &v)) && v.vt == VT_LPWSTR && v.pwszVal) o.name = v.pwszVal;
+            unique_prop container;
+            if (SUCCEEDED(store->GetValue(kContainerId, &container)) && container.vt == VT_CLSID && container.puuid) o.container = *container.puuid;
         }
         if (o.name.empty()) o.name = L"Audio device";
         o.isDefault = o.id == defaultId;

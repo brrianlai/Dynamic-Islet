@@ -3464,6 +3464,7 @@ struct AudioOutput {
 	std::wstring id;
 	std::wstring name;
 	bool isDefault = false;
+	winrt::guid container{};   // of the hardware it is part of, which a Bluetooth device shares with its connection
 	bool operator==(const AudioOutput&) const = default;
 };
 
@@ -3797,6 +3798,7 @@ inline std::wstring NotificationAge(double seconds) {
 struct OutputSnapshot {
 	bool active = false;
 	std::wstring name;
+	winrt::guid device{};   // its container id
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
 	uint64_t revision = 0;
@@ -3811,6 +3813,7 @@ struct StatusSnapshot {
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
 	bool on = false;              // for the modes
+	winrt::guid device{};         // for Bluetooth: its container id
 	uint64_t revision = 0;
 };
 
@@ -3901,8 +3904,8 @@ struct AlertsDismissed {};          // the one that is up, and the notifications
 struct AlertsPaused { double until = 0.0; };   // in NowSeconds. 0: not paused
 
 struct LockKeyPressed { bool on = false; LockKey key = LockKey::Caps; };
-struct OutputChanged { std::wstring name; };
-struct StatusRaised { StatusKind kind = StatusKind::Bluetooth; std::wstring title, detail; bool on = false; };
+struct OutputChanged { std::wstring name; winrt::guid device{}; };
+struct StatusRaised { StatusKind kind = StatusKind::Bluetooth; std::wstring title, detail; bool on = false; winrt::guid device{}; };
 struct BatteryAlertRaised { BatteryAlertKind kind = BatteryAlertKind::Charging; std::wstring title, detail; int percent = 0; };
 struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };
@@ -5592,12 +5595,22 @@ Outcome Apply(AppState& app, Alerts::LockKeyPressed&& e, double now) {
 	return {.changed = true, .wake = up ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
 }
 
+// Headphones that connect are usually picked as the output as well. The connection's alert says it for both.
+bool IsConnectionOf(const Alerts::StatusSnapshot& status, const winrt::guid& device) {
+	return status.kind == Alerts::StatusKind::Bluetooth && device != winrt::guid{} && status.device == device;
+}
+
 Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
 	if (Paused(app, now)) return {};
 	Alerts::State& alerts = app.alerts.Edit();
 	Alerts::OutputSnapshot& output = alerts.output;
 	if (output.active && output.name == e.name) return {};
-	output = {.active = true, .name = std::move(e.name), .changedAt = now, .expiresAt = now + alerts.times.quick, .revision = ++alerts.lastRevision};
+	if (now < alerts.status.expiresAt && IsConnectionOf(alerts.status, e.device)) {
+		if (!std::exchange(output.active, false)) return {};   // one for an earlier output is out of date
+		LetCoveredWait(alerts, now);
+		return {.changed = true};
+	}
+	output = {.active = true, .name = std::move(e.name), .device = e.device, .changedAt = now, .expiresAt = now + alerts.times.quick, .revision = ++alerts.lastRevision};
 	alerts.lockKey.active = false;
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = Wake::Pop};
@@ -5616,14 +5629,17 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
 	const bool same = alerts.status.active && now < alerts.status.expiresAt && IsMode(e.kind) && alerts.status.kind == e.kind;
 	alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
 					 .changedAt = same ? alerts.status.changedAt : now, .expiresAt = now + alerts.times.quick,
-					 .on = e.on, .revision = ++alerts.lastRevision};
+					 .on = e.on, .device = e.device, .revision = ++alerts.lastRevision};
+	// The output's alert came first: the connection takes its place, without another push.
+	const bool takesOver = alerts.output.active && now < alerts.output.expiresAt && IsConnectionOf(alerts.status, alerts.output.device);
+	if (takesOver) alerts.output.active = false;
 	alerts.batteryAlert.active = false;
 	if (IsMode(e.kind)) {
 		alerts.lockKey.active = false;
 		alerts.output.active = false;
 	}
 	LetCoveredWait(alerts, now);
-	return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
+	return {.changed = true, .wake = same || takesOver ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
 }
 
 Outcome Apply(AppState& app, Alerts::BatteryAlertRaised&& e, double now) {
@@ -11642,6 +11658,8 @@ constexpr IID kIidPolicyConfig = {0xf8679f50, 0x850a, 0x41cf, {0x9c, 0x72, 0x43,
 
 // PKEY_Device_FriendlyName {a45c254e-df1c-4efd-8020-67d146a850e0}, 14. The user gives the part of it in number 2.
 constexpr PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
+// PKEY_Device_ContainerId
+constexpr PROPERTYKEY kContainerId = {{0x8c7ed206, 0x3f8a, 0x4827, {0xb3, 0xab, 0xae, 0x9e, 0x1f, 0xae, 0xfc, 0x6c}}, 2};
 bool IsNameOfDevice(const PROPERTYKEY& key) { return IsEqualGUID(key.fmtid, kFriendlyName.fmtid) && (key.pid == 2 || key.pid == 14); }
 
 std::vector<AudioOutput> ListAudioDevices(EDataFlow flow) {
@@ -11670,6 +11688,8 @@ std::vector<AudioOutput> ListAudioDevices(EDataFlow flow) {
 		if (SUCCEEDED(device->OpenPropertyStore(STGM_READ, &store))) {
 			unique_prop v;
 			if (SUCCEEDED(store->GetValue(kFriendlyName, &v)) && v.vt == VT_LPWSTR && v.pwszVal) o.name = v.pwszVal;
+			unique_prop container;
+			if (SUCCEEDED(store->GetValue(kContainerId, &container)) && container.vt == VT_CLSID && container.puuid) o.container = *container.puuid;
 		}
 		if (o.name.empty()) o.name = L"Audio device";
 		o.isDefault = o.id == defaultId;
@@ -11812,10 +11832,11 @@ void FollowOutput(bool announce) {
 		const bool announced = news.exchange(false);
 		BindOutputDevice();
 		AudioDevices outputs{.list = ListAudioDevices(eRender)};
-		for (const AudioOutput& output : outputs.list) if (output.isDefault) outputs.inUse.reported = output.id;
+		winrt::guid container{};
+		for (const AudioOutput& output : outputs.list) if (output.isDefault) outputs.inUse.reported = output.id, container = output.container;
 		std::wstring name = announced && CurrentSettings()->outputPill ? outputs.Name() : std::wstring();
 		PostEvent(OutputsListed{std::move(outputs.list)});
-		if (!name.empty()) PostEvent(Alerts::OutputChanged{std::move(name)});
+		if (!name.empty()) PostEvent(Alerts::OutputChanged{std::move(name), container});
 	});
 }
 // @source src/media/commands.cpp
@@ -19805,19 +19826,25 @@ void Check(const Settings& settings) {
 // @source src/alerts/bluetooth.cpp
 namespace Alerts {
 
-void ShowStatusPill(StatusKind kind, std::wstring title, std::wstring detail) {
-	PostEvent(StatusRaised{kind, std::move(title), std::move(detail)});
+void ShowStatusPill(StatusKind kind, std::wstring title, std::wstring detail, winrt::guid device = {}) {
+	PostEvent(StatusRaised{.kind = kind, .title = std::move(title), .detail = std::move(detail), .device = device});
 }
 
 // Paired Bluetooth devices (classic and LE), watched for connecting. Windows calls back on threads of its own.
 namespace BluetoothWatch {
 using namespace winrt::Windows::Devices;
 std::mutex m;
-std::unordered_map<std::wstring, std::pair<std::wstring, bool>> known;   // id -> name, connected
+struct Device {
+	std::wstring name;
+	bool connected = false;
+	winrt::guid container{};   // the same as its audio output's
+};
+std::unordered_map<std::wstring, Device> known;   // by id
 std::wstring lastName;
 double lastAt = -100.0;
 std::vector<Enumeration::DeviceWatcher> watchers;
 constexpr wchar_t kConnected[] = L"System.Devices.Aep.IsConnected";
+constexpr wchar_t kContainer[] = L"System.Devices.Aep.ContainerId";
 
 void Changed(const Enumeration::DeviceInformationUpdate& update) {
 	const auto value = update.Properties().TryLookup(kConnected);
@@ -19826,25 +19853,29 @@ void Changed(const Enumeration::DeviceInformationUpdate& update) {
 	std::lock_guard lock(m);
 	const auto it = known.find(std::wstring(update.Id()));
 	if (it == known.end()) return;
-	const std::wstring& name = it->second.first;
-	if (std::exchange(it->second.second, connected) || !connected || name.empty() || !CurrentSettings()->bluetoothAlerts) return;
+	Device& device = it->second;
+	if (const auto container = update.Properties().TryLookup(kContainer)) device.container = winrt::unbox_value_or<winrt::guid>(container, {});
+	const std::wstring& name = device.name;
+	if (std::exchange(device.connected, connected) || !connected || name.empty() || !CurrentSettings()->bluetoothAlerts) return;
 	const double now = NowSeconds();
 	if (name == lastName && now - lastAt < 5.0) return;   // one device can show up as classic and LE
 	lastName = name;
 	lastAt = now;
-	ShowStatusPill(StatusKind::Bluetooth, L"Connected", name);
+	ShowStatusPill(StatusKind::Bluetooth, L"Connected", name, device.container);
 }
 Task<> Start() {
 	try {
 		for (const winrt::hstring& selector : {Bluetooth::BluetoothDevice::GetDeviceSelectorFromPairingState(true),
 											   Bluetooth::BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)}) {
-			auto w = Enumeration::DeviceInformation::CreateWatcher(selector, {winrt::hstring(kConnected)},
+			auto w = Enumeration::DeviceInformation::CreateWatcher(selector, {winrt::hstring(kConnected), winrt::hstring(kContainer)},
 																	Enumeration::DeviceInformationKind::AssociationEndpoint);
 			w.Added([](const auto&, const Enumeration::DeviceInformation& info) {
 				bool connected = false;
 				if (auto v = info.Properties().TryLookup(kConnected)) connected = winrt::unbox_value_or<bool>(v, false);
+				winrt::guid container{};
+				if (auto v = info.Properties().TryLookup(kContainer)) container = winrt::unbox_value_or<winrt::guid>(v, {});
 				std::lock_guard lock(m);
-				known[std::wstring(info.Id())] = {std::wstring(info.Name()), connected};
+				known[std::wstring(info.Id())] = {std::wstring(info.Name()), connected, container};
 			});
 			w.Updated([](const auto&, const Enumeration::DeviceInformationUpdate& update) { Changed(update); });
 			w.Removed([](const auto&, const Enumeration::DeviceInformationUpdate& gone) {
