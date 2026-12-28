@@ -21,11 +21,12 @@ void Take() {
     if (active) previous = front;
     else Wh_Log(L"Windows kept the keyboard with another window");
 }
-// The user went to another window: nothing to hand back.
-void Lost() {
+// A menu only borrows the keyboard. Any other window ends the shortcut opening.
+void Lost(bool toMenu = false) {
     active = false;
     previous = nullptr;
     g_store.keys.browsing = false;
+    if (!toMenu) g_store.view.shortcutExpanded = false;
 }
 // Back to typing after the island's menu, which had the keyboard for a moment.
 void Resume(HWND before) {
@@ -35,10 +36,19 @@ void Resume(HWND before) {
     previous = active ? before : nullptr;
 }
 void Release() {
+    g_store.view.shortcutExpanded = false;
     g_store.keys.browsing = false;
     if (!active) return;
     active = false;
     HWND back = std::exchange(previous, nullptr);
     if (back && IsWindow(back) && GetForegroundWindow() == g_hwnd) SetForegroundWindow(back);
+}
+
+bool TakeForShortcut() {
+    Take();
+    const bool acquired = active;
+    g_store.keys.browsing = acquired;
+    g_store.view.shortcutExpanded = acquired;
+    return acquired;
 }
 }

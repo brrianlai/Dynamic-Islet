@@ -103,6 +103,7 @@ void TheMenusAndTheWindow() {
     TheMenuShowsWhatWasPicked();
     TheSizeChangesAsAWhole();
     TypingGoesOnUnderAnAlert();
+    TheOpenShortcutFollowsKeyboardHandoff();
     TheMousesBackButtonLeavesAPage();
     TheLightComesAndGoes(), TheLightGoesWithItsPage(), TabGoesThroughTheButtons();
     EnterOpensTheVolumeSlider();

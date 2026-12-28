@@ -17,6 +17,42 @@ class HoverIntent {
     double changedAt_ = 0.0;
 };
 
+struct ExpansionFacts {
+    bool hidden = false;
+    bool pointed = false;       // settled hover, held pointer, or a timed opening
+    bool pointing = false;      // raw hover, before it settles
+    bool onHover = false;
+    bool clicked = false;
+    bool shortcut = false;
+    bool keyboard = false;      // a form or keyboard navigation holds the hover
+    bool pinned = false;
+    bool holdClosed = false;
+};
+
+struct IslandExpansion {
+    bool hover = false;
+    bool open = false;
+    bool pinned = false;
+    bool opening = false;
+};
+
+IslandExpansion DecideExpansion(const ExpansionFacts& facts) {
+    if (facts.hidden) return {};
+    const bool hover = facts.pointed || facts.keyboard || facts.shortcut;
+    return {.hover = hover,
+            .open = !facts.holdClosed && (facts.shortcut || (hover && (facts.onHover || facts.clicked))),
+            .pinned = facts.pinned,
+            .opening = facts.pointing && facts.onHover && !facts.holdClosed};
+}
+
+enum class ExpansionShortcut { Ignore, Open, Close };
+
+ExpansionShortcut DecideExpansionShortcut(bool menu, bool shortcut, bool keyboard, bool blocked) {
+    if (menu) return ExpansionShortcut::Ignore;
+    if (shortcut || keyboard) return ExpansionShortcut::Close;
+    return blocked ? ExpansionShortcut::Ignore : ExpansionShortcut::Open;
+}
+
 // The open island can be narrower than the closed pill was, so the pointer could be off the island by opening it, again
 // and again. Where the pill was counts until the pointer has left.
 class OpenedFrom {

@@ -1,4 +1,53 @@
 // Getting around with the keyboard.
+void TheOpenShortcutFollowsKeyboardHandoff() {
+    auto& view = g_store.view;
+    const auto shortcut = [] { OverlayWndProc(g_testWindow, WM_HOTKEY, ID_OPEN_HOTKEY, 0); };
+    const auto lostTo = [](HWND window) { OverlayWndProc(g_testWindow, WM_KILLFOCUS, reinterpret_cast<WPARAM>(window), 0); };
+    const HWND before = g_hwnd.exchange(nullptr);
+    const auto kinds = g_onIsland.kinds;
+    g_onIsland.kinds = {IslandKind::Idle};
+    const bool wasClosed = std::exchange(Tools::g_ui.holdClosed, true);
+    shortcut();   // the island cannot acquire focus without a window
+    CHECK(!view.shortcutExpanded && !g_store.keys.browsing && Tools::g_ui.holdClosed);
+
+    g_hwnd = g_testWindow;
+    const bool pretended = std::exchange(IslandKeys::pretend, true);
+    view.screenOff = true;
+    shortcut();
+    CHECK(!view.shortcutExpanded && !IslandKeys::active);
+    view.screenOff = false;
+    shortcut();
+    CHECK(view.shortcutExpanded && IslandKeys::active && g_store.keys.browsing && !Tools::g_ui.holdClosed);
+    view.clickExpanded = true;
+    shortcut();
+    CHECK(!view.shortcutExpanded && !view.clickExpanded && !IslandKeys::active && !g_store.keys.browsing);
+
+    shortcut();
+    g_pointerInput.Down(g_testWindow, 1, 1);
+    CHECK(!view.shortcutExpanded && view.clickExpanded && !IslandKeys::active && !g_store.keys.browsing);
+    ReleaseCapture();
+    g_pointerInput.Lost();
+    view.clickExpanded = false;
+
+    shortcut();
+    g_menu.Show(*g_testRenderer, {200, 200}, [] { return ContextMenuItems({}); }, {});
+    const HWND menu = FindWindowW(L"DynamicIslet.Menu", nullptr);
+    CHECK(g_menu.OwnsFocus(menu));
+    lostTo(menu);
+    CHECK(view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
+    shortcut();   // ignored while a menu uses the keyboard
+    CHECK(view.shortcutExpanded && !IslandKeys::active);
+    g_menu.CloseNow(false);   // as when the island is hidden
+    CHECK(!view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
+
+    shortcut();
+    lostTo(nullptr);
+    CHECK(!view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
+    IslandKeys::pretend = pretended;
+    Tools::g_ui.holdClosed = wasClosed;
+    g_onIsland.kinds = kinds;
+    g_hwnd = before;
+}
 // After a click on the island, Tab goes through all that can be clicked, row by row, and Enter does what a click does.
 void TabGoesThroughTheButtons() {
     AppState state;

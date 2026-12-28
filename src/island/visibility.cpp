@@ -20,10 +20,28 @@ struct ScreenFacts {
     bool covered = false;      // any alert is up, also one that doesn't show over a full-screen app
 };
 enum class Showing { Yes, Suppressed };
+enum class Away { No, ByHand, FullScreen, Idle };
+
+bool IdleKeepsAway(const ScreenFacts& facts) { return facts.idle && !facts.covered; }
 
 Showing DecideShowing(const ScreenFacts& f) {
-    if (f.byHand) return Showing::Suppressed;
-    if (f.idle && !f.covered) return Showing::Suppressed;
+    if (f.byHand || IdleKeepsAway(f)) return Showing::Suppressed;
     if (!f.fullscreen || f.revealed || f.pinned) return Showing::Yes;
     return f.alert && !f.appHidden && !f.newTrack ? Showing::Yes : Showing::Suppressed;
+}
+
+// While parked, check whether an alert or the user's return can bring the window back.
+Away AwayAfterWake(Away before, const ScreenFacts& facts) {
+    if (facts.byHand) return Away::ByHand;
+    if (IdleKeepsAway(facts)) return Away::Idle;
+    if (before != Away::ByHand && DecideShowing(facts) == Showing::Suppressed) return Away::FullScreen;
+    return Away::No;
+}
+
+// The visible window shrinks before it parks. An alert that waited for it to close gets its turn first.
+Away AwayAfterShrink(const ScreenFacts& facts, bool open, bool gone, bool heldAlert) {
+    if (!gone || open || DecideShowing(facts) == Showing::Yes) return Away::No;
+    if (facts.byHand) return Away::ByHand;
+    if (!facts.idle) return Away::FullScreen;
+    return heldAlert ? Away::No : Away::Idle;
 }

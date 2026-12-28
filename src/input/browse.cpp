@@ -157,17 +157,16 @@ void StartBrowsing(int by) {
 // sight, or has an alert or its menu up.
 void OpenOrCloseWithKeys() {
     IslandStore::View& view = g_store.view;
-    if (IslandKeys::active) {
-        view.clickExpanded = false;
-        IslandKeys::Release();
-        return;
+    const bool blocked = view.manuallyHidden || view.screenOff || (view.isFullscreen && !view.fullscreenOverrideVisible) || g_onIsland.Covered();
+    switch (DecideExpansionShortcut(g_menu.Open(), view.shortcutExpanded, IslandKeys::active, blocked)) {
+        case ExpansionShortcut::Ignore: return;
+        case ExpansionShortcut::Close:
+            view.clickExpanded = false;
+            IslandKeys::Release();
+            return;
+        case ExpansionShortcut::Open: break;
     }
-    if (view.manuallyHidden || (view.isFullscreen && !view.fullscreenOverrideVisible) || g_onIsland.Covered() || g_menu.Open()) return;
     g_store.keys.held = g_store.keys.volume = false;
     g_store.keys.on = Spot{};   // Tab begins at the first button
-    IslandKeys::Take();
-    g_store.keys.browsing = IslandKeys::active.Value();
-    if (!g_store.keys.browsing) return;
-    view.clickExpanded = true;   // for when pointing doesn't expand it
-    Tools::g_ui.holdClosed = false;
+    if (IslandKeys::TakeForShortcut()) Tools::g_ui.holdClosed = false;
 }

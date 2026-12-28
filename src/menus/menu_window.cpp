@@ -6,6 +6,7 @@ class MenuWindow {
    public:
     bool Open() const { return hwnd_ && !closing_; }   // false as soon as it starts to close
     bool Here() const { return hwnd_ != nullptr; }      // until it has gone
+    bool OwnsFocus(HWND window) const { return Open() && hwnd_ == window; }
 
     void Show(Renderer& renderer, POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
         CloseNow();
@@ -72,24 +73,25 @@ class MenuWindow {
     }
 
     // Gives the keyboard back straight away.
-    void Close() {
+    void Close(bool resumeTyping = true) {
         if (!Open()) return;
         closing_ = true;
         goneAt_ = NowSeconds() + Menu::kLeaveTime / SpeedSet();
         for (const PanelView& view : views_) Compose::Spring(view.group, L"Scale", Sized(kGoScale), Springs::kQuick.response, 1.0f);
         if (visuals_.root) Compose::Spring(visuals_.root, L"Opacity", 0.0f, Springs::kQuick.response, 1.0f);
         if (GetForegroundWindow() == hwnd_) {
-            if (typing_ && (browsing_ || Tools::OnToolForm())) {
+            if (resumeTyping && typing_ && (browsing_ || Tools::OnToolForm())) {
                 IslandKeys::Resume(previous_);
                 g_store.keys.browsing = browsing_ && IslandKeys::active;
             }
             else if (previous_ && IsWindow(previous_) && previous_ != g_hwnd) SetForegroundWindow(previous_);
         }
+        if (typing_ && !IslandKeys::active) g_store.view.shortcutExpanded = false;
         if (auto closed = std::exchange(closed_, {})) closed();
     }
     // The island is being hidden, or the graphics device is gone.
-    void CloseNow() {
-        Close();
+    void CloseNow(bool resumeTyping = true) {
+        Close(resumeTyping);
         views_.clear();
         gone_.clear();
         visuals_.Detach();

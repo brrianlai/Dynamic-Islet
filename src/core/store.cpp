@@ -114,11 +114,12 @@ class Drawn {
 struct IslandStore {
     struct View {
         Drawn<bool> clickExpanded{false};
+        Drawn<bool> shortcutExpanded{false};
         Drawn<double> openUntil{0.0};                    // in NowSeconds, or until the pointer comes to it
         Drawn<bool> manuallyHidden{false};               // menu or hotkey
         bool autoHiddenParked = false;                   // over a full-screen or hidden app
         bool foregroundAppHidden = false;
-        bool open = false;                               // as of the loop's last pass, by the pointer or pinned
+        bool open = false;                               // as of the loop's last pass
         bool opening = false;                            // the pointer is on the closed island, which is about to open
         double lastNudgeTime = 0.0;
         // Other threads read these too: BehindFullScreen.

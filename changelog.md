@@ -58,3 +58,4 @@
 - Sun calculations and time zone conversions are separate from weather descriptions and time formatting
 - Battery warnings and charging alerts have their own events and drawing code
 - Windows notification subscriptions start and stop together
+- The island tracks shortcut expansion separately from keyboard focus

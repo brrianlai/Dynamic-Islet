@@ -27,7 +27,11 @@ class PointerInput {
         const bool menu = g_menu.Open();
         g_menu.Close();
         if (menu) return;
-        if (g_store.keys.browsing) IslandKeys::Release();   // it is the pointer's turn
+        if (g_store.keys.browsing) {
+            // A click on the shortcut-open island keeps it open under the pointer.
+            if (g_store.view.shortcutExpanded) g_store.view.clickExpanded = true;
+            IslandKeys::Release();
+        }
 
         SetCapture(hwnd);   // a press whose release never came, as when the screen is locked, is lost here
         press_ = Press{.on = HitAt(x, y), .pill = g_onIsland.PillAt(static_cast<float>(x)), .x = x, .y = y, .at = GetTickCount64(), .seconds = NowSeconds()};

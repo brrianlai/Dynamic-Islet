@@ -80,6 +80,47 @@ void WhatShowsOverAFullScreenApp() {
     CHECK(DecideShowing({.fullscreen = true, .appHidden = true, .revealed = true}) == Showing::Yes);
     CHECK(DecideShowing({.fullscreen = true, .pinned = true}) == Showing::Yes);
 }
+void ExpansionKeepsItsReasonsSeparate() {
+    const IslandExpansion approaching = DecideExpansion({.pointing = true, .onHover = true});
+    CHECK(approaching.opening && !approaching.hover && !approaching.open);
+    CHECK(DecideExpansion({.pointed = true, .onHover = true}).open);
+    CHECK(!DecideExpansion({.pointed = true}).open);
+    CHECK(DecideExpansion({.pointed = true, .clicked = true}).open);
+    CHECK(!DecideExpansion({.clicked = true}).open);
+    CHECK(DecideExpansion({.clicked = true, .keyboard = true}).open);
+    CHECK(!DecideExpansion({.keyboard = true}).open);
+    CHECK(DecideExpansion({.shortcut = true}).open);   // the menu can have the keyboard meanwhile
+    CHECK(!DecideExpansion({.shortcut = true, .holdClosed = true}).open);
+    const IslandExpansion pinned = DecideExpansion({.pinned = true, .holdClosed = true});
+    CHECK(pinned.pinned && !pinned.open && !pinned.hover);
+    const IslandExpansion hidden = DecideExpansion({.hidden = true, .pointed = true, .pointing = true, .onHover = true,
+                                                    .clicked = true, .shortcut = true, .keyboard = true, .pinned = true});
+    CHECK(!hidden.hover && !hidden.open && !hidden.pinned && !hidden.opening);
+
+    CHECK(DecideExpansionShortcut(false, false, false, false) == ExpansionShortcut::Open);
+    CHECK(DecideExpansionShortcut(false, false, false, true) == ExpansionShortcut::Ignore);
+    CHECK(DecideExpansionShortcut(true, true, false, false) == ExpansionShortcut::Ignore);
+    CHECK(DecideExpansionShortcut(false, true, false, true) == ExpansionShortcut::Close);
+    CHECK(DecideExpansionShortcut(false, false, true, false) == ExpansionShortcut::Close);
+}
+void AHiddenIslandWakesForWhatCanShow() {
+    CHECK(AwayAfterWake(Away::FullScreen, {.byHand = true}) == Away::ByHand);
+    CHECK(AwayAfterWake(Away::ByHand, {.fullscreen = true}) == Away::No);   // manual reveal brings the window back first
+    CHECK(AwayAfterWake(Away::FullScreen, {.idle = true}) == Away::Idle);
+    CHECK(AwayAfterWake(Away::Idle, {.fullscreen = true, .idle = true, .covered = true}) == Away::FullScreen);
+    CHECK(AwayAfterWake(Away::Idle, {.fullscreen = true, .pinned = true, .idle = true}) == Away::Idle);
+    CHECK(AwayAfterWake(Away::Idle, {.fullscreen = true, .pinned = true, .idle = true, .covered = true}) == Away::No);
+    CHECK(AwayAfterWake(Away::FullScreen, {.fullscreen = true, .appHidden = true, .alert = true}) == Away::FullScreen);
+    CHECK(AwayAfterWake(Away::FullScreen, {.fullscreen = true, .alert = true}) == Away::No);
+    CHECK(AwayAfterWake(Away::FullScreen, {.fullscreen = true, .revealed = true}) == Away::No);
+
+    CHECK(AwayAfterShrink({.byHand = true}, false, false, false) == Away::No);
+    CHECK(AwayAfterShrink({.byHand = true}, false, true, true) == Away::ByHand);
+    CHECK(AwayAfterShrink({.fullscreen = true}, true, true, false) == Away::No);
+    CHECK(AwayAfterShrink({.fullscreen = true}, false, true, false) == Away::FullScreen);
+    CHECK(AwayAfterShrink({.idle = true}, false, true, true) == Away::No);
+    CHECK(AwayAfterShrink({.idle = true}, false, true, false) == Away::Idle);
+}
 void ItDimsAndHidesWhenNobodyIsThere() {
     const auto is = [](double seconds, int dim, int hide, UserIdle idle) { return IdleAfter(seconds, dim, hide) == idle; };
     CHECK(is(1e6, 0, 0, UserIdle::No));
@@ -492,7 +533,9 @@ int main() {
     PausedMusicGivesWayToTheClock();
     TheClockTakesOverOnceTheMusicHasFaded();
     AnAlertThatGoesLeavesItClosed();
+    ExpansionKeepsItsReasonsSeparate();
     WhatShowsOverAFullScreenApp();
+    AHiddenIslandWakesForWhatCanShow();
     ItDimsAndHidesWhenNobodyIsThere();
     PretendingToBeAwayEndsWithTheNextInput();
     ALargeAlertOpensInPlace();

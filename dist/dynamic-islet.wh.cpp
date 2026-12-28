@@ -3218,11 +3218,12 @@ class Drawn {
 struct IslandStore {
 	struct View {
 		Drawn<bool> clickExpanded{false};
+		Drawn<bool> shortcutExpanded{false};
 		Drawn<double> openUntil{0.0};                    // in NowSeconds, or until the pointer comes to it
 		Drawn<bool> manuallyHidden{false};               // menu or hotkey
 		bool autoHiddenParked = false;                   // over a full-screen or hidden app
 		bool foregroundAppHidden = false;
-		bool open = false;                               // as of the loop's last pass, by the pointer or pinned
+		bool open = false;                               // as of the loop's last pass
 		bool opening = false;                            // the pointer is on the closed island, which is about to open
 		double lastNudgeTime = 0.0;
 		// Other threads read these too: BehindFullScreen.
@@ -6838,6 +6839,42 @@ class HoverIntent {
 	double changedAt_ = 0.0;
 };
 
+struct ExpansionFacts {
+	bool hidden = false;
+	bool pointed = false;       // settled hover, held pointer, or a timed opening
+	bool pointing = false;      // raw hover, before it settles
+	bool onHover = false;
+	bool clicked = false;
+	bool shortcut = false;
+	bool keyboard = false;      // a form or keyboard navigation holds the hover
+	bool pinned = false;
+	bool holdClosed = false;
+};
+
+struct IslandExpansion {
+	bool hover = false;
+	bool open = false;
+	bool pinned = false;
+	bool opening = false;
+};
+
+IslandExpansion DecideExpansion(const ExpansionFacts& facts) {
+	if (facts.hidden) return {};
+	const bool hover = facts.pointed || facts.keyboard || facts.shortcut;
+	return {.hover = hover,
+			.open = !facts.holdClosed && (facts.shortcut || (hover && (facts.onHover || facts.clicked))),
+			.pinned = facts.pinned,
+			.opening = facts.pointing && facts.onHover && !facts.holdClosed};
+}
+
+enum class ExpansionShortcut { Ignore, Open, Close };
+
+ExpansionShortcut DecideExpansionShortcut(bool menu, bool shortcut, bool keyboard, bool blocked) {
+	if (menu) return ExpansionShortcut::Ignore;
+	if (shortcut || keyboard) return ExpansionShortcut::Close;
+	return blocked ? ExpansionShortcut::Ignore : ExpansionShortcut::Open;
+}
+
 // The open island can be narrower than the closed pill was, so the pointer could be off the island by opening it, again
 // and again. Where the pill was counts until the pointer has left.
 class OpenedFrom {
@@ -6919,12 +6956,30 @@ struct ScreenFacts {
 	bool covered = false;      // any alert is up, also one that doesn't show over a full-screen app
 };
 enum class Showing { Yes, Suppressed };
+enum class Away { No, ByHand, FullScreen, Idle };
+
+bool IdleKeepsAway(const ScreenFacts& facts) { return facts.idle && !facts.covered; }
 
 Showing DecideShowing(const ScreenFacts& f) {
-	if (f.byHand) return Showing::Suppressed;
-	if (f.idle && !f.covered) return Showing::Suppressed;
+	if (f.byHand || IdleKeepsAway(f)) return Showing::Suppressed;
 	if (!f.fullscreen || f.revealed || f.pinned) return Showing::Yes;
 	return f.alert && !f.appHidden && !f.newTrack ? Showing::Yes : Showing::Suppressed;
+}
+
+// While parked, check whether an alert or the user's return can bring the window back.
+Away AwayAfterWake(Away before, const ScreenFacts& facts) {
+	if (facts.byHand) return Away::ByHand;
+	if (IdleKeepsAway(facts)) return Away::Idle;
+	if (before != Away::ByHand && DecideShowing(facts) == Showing::Suppressed) return Away::FullScreen;
+	return Away::No;
+}
+
+// The visible window shrinks before it parks. An alert that waited for it to close gets its turn first.
+Away AwayAfterShrink(const ScreenFacts& facts, bool open, bool gone, bool heldAlert) {
+	if (!gone || open || DecideShowing(facts) == Showing::Yes) return Away::No;
+	if (facts.byHand) return Away::ByHand;
+	if (!facts.idle) return Away::FullScreen;
+	return heldAlert ? Away::No : Away::Idle;
 }
 // @source src/island/springs.cpp
 // The timer's or stopwatch's small pill. `rest`: its height at rest. `centered`: 0 level with the end of the main pill
@@ -7783,11 +7838,12 @@ void Take() {
 	if (active) previous = front;
 	else Wh_Log(L"Windows kept the keyboard with another window");
 }
-// The user went to another window: nothing to hand back.
-void Lost() {
+// A menu only borrows the keyboard. Any other window ends the shortcut opening.
+void Lost(bool toMenu = false) {
 	active = false;
 	previous = nullptr;
 	g_store.keys.browsing = false;
+	if (!toMenu) g_store.view.shortcutExpanded = false;
 }
 // Back to typing after the island's menu, which had the keyboard for a moment.
 void Resume(HWND before) {
@@ -7797,11 +7853,20 @@ void Resume(HWND before) {
 	previous = active ? before : nullptr;
 }
 void Release() {
+	g_store.view.shortcutExpanded = false;
 	g_store.keys.browsing = false;
 	if (!active) return;
 	active = false;
 	HWND back = std::exchange(previous, nullptr);
 	if (back && IsWindow(back) && GetForegroundWindow() == g_hwnd) SetForegroundWindow(back);
+}
+
+bool TakeForShortcut() {
+	Take();
+	const bool acquired = active;
+	g_store.keys.browsing = acquired;
+	g_store.view.shortcutExpanded = acquired;
+	return acquired;
 }
 }
 // @source src/platform/foreground.cpp
@@ -24413,6 +24478,7 @@ class MenuWindow {
    public:
 	bool Open() const { return hwnd_ && !closing_; }   // false as soon as it starts to close
 	bool Here() const { return hwnd_ != nullptr; }      // until it has gone
+	bool OwnsFocus(HWND window) const { return Open() && hwnd_ == window; }
 
 	void Show(Renderer& renderer, POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
 		CloseNow();
@@ -24479,24 +24545,25 @@ class MenuWindow {
 	}
 
 	// Gives the keyboard back straight away.
-	void Close() {
+	void Close(bool resumeTyping = true) {
 		if (!Open()) return;
 		closing_ = true;
 		goneAt_ = NowSeconds() + Menu::kLeaveTime / SpeedSet();
 		for (const PanelView& view : views_) Compose::Spring(view.group, L"Scale", Sized(kGoScale), Springs::kQuick.response, 1.0f);
 		if (visuals_.root) Compose::Spring(visuals_.root, L"Opacity", 0.0f, Springs::kQuick.response, 1.0f);
 		if (GetForegroundWindow() == hwnd_) {
-			if (typing_ && (browsing_ || Tools::OnToolForm())) {
+			if (resumeTyping && typing_ && (browsing_ || Tools::OnToolForm())) {
 				IslandKeys::Resume(previous_);
 				g_store.keys.browsing = browsing_ && IslandKeys::active;
 			}
 			else if (previous_ && IsWindow(previous_) && previous_ != g_hwnd) SetForegroundWindow(previous_);
 		}
+		if (typing_ && !IslandKeys::active) g_store.view.shortcutExpanded = false;
 		if (auto closed = std::exchange(closed_, {})) closed();
 	}
 	// The island is being hidden, or the graphics device is gone.
-	void CloseNow() {
-		Close();
+	void CloseNow(bool resumeTyping = true) {
+		Close(resumeTyping);
 		views_.clear();
 		gone_.clear();
 		visuals_.Detach();
@@ -25005,7 +25072,11 @@ class PointerInput {
 		const bool menu = g_menu.Open();
 		g_menu.Close();
 		if (menu) return;
-		if (g_store.keys.browsing) IslandKeys::Release();   // it is the pointer's turn
+		if (g_store.keys.browsing) {
+			// A click on the shortcut-open island keeps it open under the pointer.
+			if (g_store.view.shortcutExpanded) g_store.view.clickExpanded = true;
+			IslandKeys::Release();
+		}
 
 		SetCapture(hwnd);   // a press whose release never came, as when the screen is locked, is lost here
 		press_ = Press{.on = HitAt(x, y), .pill = g_onIsland.PillAt(static_cast<float>(x)), .x = x, .y = y, .at = GetTickCount64(), .seconds = NowSeconds()};
@@ -25527,19 +25598,18 @@ void StartBrowsing(int by) {
 // sight, or has an alert or its menu up.
 void OpenOrCloseWithKeys() {
 	IslandStore::View& view = g_store.view;
-	if (IslandKeys::active) {
-		view.clickExpanded = false;
-		IslandKeys::Release();
-		return;
+	const bool blocked = view.manuallyHidden || view.screenOff || (view.isFullscreen && !view.fullscreenOverrideVisible) || g_onIsland.Covered();
+	switch (DecideExpansionShortcut(g_menu.Open(), view.shortcutExpanded, IslandKeys::active, blocked)) {
+		case ExpansionShortcut::Ignore: return;
+		case ExpansionShortcut::Close:
+			view.clickExpanded = false;
+			IslandKeys::Release();
+			return;
+		case ExpansionShortcut::Open: break;
 	}
-	if (view.manuallyHidden || (view.isFullscreen && !view.fullscreenOverrideVisible) || g_onIsland.Covered() || g_menu.Open()) return;
 	g_store.keys.held = g_store.keys.volume = false;
 	g_store.keys.on = Spot{};   // Tab begins at the first button
-	IslandKeys::Take();
-	g_store.keys.browsing = IslandKeys::active.Value();
-	if (!g_store.keys.browsing) return;
-	view.clickExpanded = true;   // for when pointing doesn't expand it
-	Tools::g_ui.holdClosed = false;
+	if (IslandKeys::TakeForShortcut()) Tools::g_ui.holdClosed = false;
 }
 // @source src/window/window_proc.cpp
 // Which message goes where.
@@ -25645,7 +25715,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			RequestFrame();
 			if (KeyPressed(msg, wParam, (lParam & (1 << 30)) != 0, settings)) return 0;
 			break;
-		case WM_KILLFOCUS: IslandKeys::Lost(); return 0;
+		case WM_KILLFOCUS: IslandKeys::Lost(g_menu.OwnsFocus(reinterpret_cast<HWND>(wParam))); return 0;
 		case WM_HOTKEY:
 			RequestFrame();
 			if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);
@@ -25879,12 +25949,13 @@ class IslandLoop {
 		Activity main;
 		std::optional<Activity> beside;
 		const ActivityProvider* provider = nullptr;   // of the main pill
-		bool hover = false;      // the pointer means it, or something is being typed
-		bool open = false;       // because of the pointer
+		bool hover = false;      // pointer or keyboard interaction
+		bool open = false;       // besides pinning
 		bool pinned = false;
 		bool newTrack = false;   // a song that just changed holds it open
 		bool pushed = false;
 		bool moved = false;      // looks different for a reason of its own, whatever the state says
+		ScreenFacts screen;
 		Showing showing = Showing::Yes;
 
 		bool Opened() const { return open || pinned; }
@@ -25938,19 +26009,44 @@ class IslandLoop {
 	//
 	// Hidden with the hotkey, or parked while a full-screen app is in front or nobody is there. The window is gone and
 	// nothing is drawn; the thread sleeps until a message or the next timer. With the screen off, it sleeps too.
-	enum class Away { No, ByHand, FullScreen, Idle };
-
 	bool Hidden() {
 		if (HiddenWithDisplayOff()) return true;
 		inputBeforeOff_.reset();
 		if (HiddenByHand()) return true;
 		if (std::exchange(rangUnseen_, false)) TriggerNudge(true);   // over a full-screen app too
 		if (HiddenWhileParked()) return true;
-		if (away_ == Away::Idle) LookWhileIdle();
-		if (away_ != Away::No) TellIfBlocked();
-		if (StaysHiddenWhileIdle() || StaysHiddenByFullScreen()) return true;
-		g_store.view.autoHiddenParked = false;
-		if (away_ != Away::No) ComeBack();
+		if (away_ == Away::No) return false;
+		if (away_ == Away::Idle && PollTimers()) TriggerNudge(true);
+		// Which activity comes first depends on full screen. Waking considers the saved pin, which the scene only
+		// applies when the user is present.
+		const auto look = [this] {
+			const ActivityProvider& provider = ProviderFor(ChooseActivities(*state_, SettingsHere(), now_).front());
+			return ShowingFacts(provider, g_store.view.isFullscreen, g_store.view.pinnedExpanded);
+		};
+		ScreenFacts facts = look();
+		if (away_ == Away::Idle && !IdleKeepsAway(facts)) {
+			// The app in front may have changed while the island was idle.
+			g_store.view.isFullscreen = ShouldSuppressForForeground(hwnd_);
+			facts = look();
+		}
+		TellIfBlocked();
+		switch (AwayAfterWake(away_, facts)) {
+			case Away::Idle:
+				away_ = Away::Idle;
+				arrived_ = false;   // old news by the time somebody is back
+				Sleep(kBackSec);
+				return true;
+			case Away::FullScreen:
+				away_ = Away::FullScreen;
+				g_store.view.autoHiddenParked = true;
+				arrived_ = false;
+				return true;
+			case Away::ByHand: return true;   // already handled by HiddenByHand
+			case Away::No:
+				g_store.view.autoHiddenParked = false;
+				ComeBack();
+				return false;
+		}
 		return false;
 	}
 
@@ -25961,7 +26057,10 @@ class IslandLoop {
 		compositor_.SetBoost(false);
 		RequestFullRepaint();
 		rangUnseen_ |= PollTimers();
-		if (!inputBeforeOff_) inputBeforeOff_ = LastInputTick();
+		if (!inputBeforeOff_) {
+			inputBeforeOff_ = LastInputTick();
+			EndInteraction();
+		}
 		// Any input turns the display on, even if Windows never said so.
 		if (LastInputTick() != *inputBeforeOff_) g_store.view.screenOff = false;
 		else Sleep(10.0);
@@ -25997,30 +26096,6 @@ class IslandLoop {
 		return true;
 	}
 
-	void LookWhileIdle() {
-		if (PollTimers()) TriggerNudge(true);
-		// The app in front may have changed meanwhile, and what shows goes by that.
-		if (!StaysAwayIdle()) g_store.view.isFullscreen.store(ShouldSuppressForForeground(hwnd_), std::memory_order_relaxed);
-	}
-
-	// Full screen may also end while nobody is there: the island stays away.
-	bool StaysHiddenWhileIdle() {
-		if (away_ == Away::No || !StaysAwayIdle()) return false;
-		away_ = Away::Idle;
-		arrived_ = false;   // old news by the time somebody is back
-		Sleep(kBackSec);
-		return true;
-	}
-
-	// Woken for something that doesn't show over a full-screen app: the window doesn't come up even for a moment.
-	bool StaysHiddenByFullScreen() {
-		if ((away_ != Away::FullScreen && away_ != Away::Idle) || ShowsOverWhatIsInFront()) return false;
-		away_ = Away::FullScreen;
-		g_store.view.autoHiddenParked = true;
-		arrived_ = false;   // nor is it news once that app is gone
-		return true;
-	}
-
 	// Back on screen, by hand or for something new. The rest of the pass decides whether it stays.
 	void ComeBack() {
 		away_ = Away::No;
@@ -26035,30 +26110,32 @@ class IslandLoop {
 		springs_.Bloom();   // from nothing, instead of jumping to its size
 	}
 
-	// A parked island tests whether the next activity can wake it; an active scene also accounts for hiding.
-	ScreenFacts ShowingFacts(const Scene* scene = nullptr) const {
+	ScreenFacts ShowingFacts(const ActivityProvider& provider, bool fullscreen, bool pinned, bool newTrack = false) const {
 		const IslandStore::View& view = g_store.view;
-		const ActivityProvider& provider = scene ? *scene->provider : ProviderFor(ChooseActivities(*state_, SettingsHere(), now_).front());
-		return {.fullscreen = scene ? fullscreen_ : view.isFullscreen.load(),
+		return {.fullscreen = fullscreen,
 				.appHidden = view.foregroundAppHidden,
 				.revealed = view.fullscreenOverrideVisible.load(),
-				.pinned = scene ? scene->pinned : view.pinnedExpanded.load(),
+				.pinned = pinned,
 				.alert = provider.OverFullScreen(SettingsHere()),
-				.newTrack = scene && scene->newTrack,
-				.byHand = scene && view.manuallyHidden,
-				.idle = scene && HidesIdle(),
-				.covered = scene && !provider.HasTabs()};
+				.newTrack = newTrack,
+				.byHand = view.manuallyHidden,
+				.idle = HidesIdle(),
+				.covered = !provider.HasTabs()};
 	}
-	bool ShowsOverWhatIsInFront() const { return DecideShowing(ShowingFacts()) == Showing::Yes; }
 	static constexpr double kBackSec = 0.1;   // how often it looks whether somebody is back
-	// Only an alert brings it up then.
-	bool StaysAwayIdle() const { return HidesIdle() && ProviderFor(ChooseActivities(*state_, SettingsHere(), now_).front()).HasTabs(); }
-	void GoAway(Away how) {
-		away_ = how;
-		g_menu.CloseNow();
-		if (g_store.keys.browsing) IslandKeys::Release();
+	void EndInteraction() {
+		g_menu.CloseNow(false);
+		IslandKeys::Release();
+		g_store.view.clickExpanded = false;
+		g_store.view.openUntil = 0.0;
+		g_store.keys.ready = false;
 		RouteDashboardWheel(false);
 		Tools::LetGoOfKeys();
+	}
+	void GoAway(Away how) {
+		away_ = how;
+		g_store.view.autoHiddenParked = how == Away::FullScreen;
+		EndInteraction();
 		compositor_.SetBoost(false);
 		ShowWindow(hwnd_, SW_HIDE);
 		RequestFullRepaint();
@@ -26151,13 +26228,8 @@ class IslandLoop {
 		g_menu.Frame(now_);
 
 		// Parked only once the island has shrunk away.
-		if (scene.showing == Showing::Suppressed && !scene.open && springs_.Gone()) {
-			if (!HidesIdle()) {
-				g_store.view.autoHiddenParked = true;
-				return GoAway(Away::FullScreen);
-			}
-			if (!state_->alerts->held) return GoAway(Away::Idle);   // an alert that waited for the open island to close comes up first (HoldAlerts)
-		}
+		const Away away = AwayAfterShrink(scene.screen, scene.open, springs_.Gone(), state_->alerts->held);
+		if (away != Away::No) return GoAway(away);
 		const Pace pace = DecidePace(changed, resizing ? Motion::Full : g_animating, std::min(checks_.Next(), g_drawAgainAt),
 									 placement_.RefreshRate(), cap, now_);
 		compositor_.SetBoost(pace.draw && pace.boost);
@@ -26229,9 +26301,9 @@ class IslandLoop {
 		StepIdleMusic();
 		Scene scene = ChooseScene();
 		FindPill();
-		StepHover(scene);
+		const bool pointing = StepHover(scene);
 		StepKeyboard();
-		StepOpen(scene);
+		StepOpen(scene, pointing);
 		StepNewTrack(scene);
 		SizeUp(scene);
 		StepPointedPill(scene);
@@ -26288,7 +26360,7 @@ class IslandLoop {
 		const ActivityProvider& shown = ProviderFor(kinds[0]);
 		g_onIsland.item = shown.Item(*state_);
 		g_onIsland.alert = AlertToDismiss(shown.kind, *state_);
-		Scene scene{.provider = &shown, .pinned = g_store.view.pinnedExpanded.load() && !Leaves()};
+		Scene scene{.provider = &shown};
 		if (kinds.size() >= 2) scene.beside = ActivityForKind(kinds[1], Context(), true);
 		// A push, but only for something new, and not on an open island.
 		bool push = std::exchange(arrived_, false);
@@ -26302,9 +26374,9 @@ class IslandLoop {
 
 	// Whether the pointer means it, or something else holds it open. It stays as it was with a menu open, and open with
 	// a slider in hand. Sets openUntil and holdClosed.
-	void StepHover(const Scene& scene) {
+	bool StepHover(const Scene& scene) {
 		const bool menuOpen = g_menu.Open(), wasMeant = hover_.Meant();
-		if (menuOpen && Leaves()) g_menu.Close();
+		if (menuOpen && Leaves()) g_menu.Close(false);
 		if (pointerOver_ && !menuOpen) g_store.view.openUntil = 0.0;   // it has come: from here on, it is as always
 		const double openUntil = g_store.view.openUntil;
 		heldOpen_ = now_ < openUntil && !Leaves();
@@ -26320,8 +26392,7 @@ class IslandLoop {
 		openedFrom_.Step(rests && !alert, hover_.Meant(), pillRect_);
 		if (ProviderFor(std::exchange(shownBefore_, scene.provider->kind)).MadeWay(*state_, now_)) stayClosed_.MadeWay();
 		Tools::g_ui.holdClosed = stayClosed_.Step(Tools::g_ui.holdClosed, alert, hover_.Meant() || over, wasOpen_);
-		// Something small that comes just now would only flash by.
-		g_store.view.opening = SettingsHere().expandOnHover && !alert && over && !menuOpen && !Tools::g_ui.holdClosed;
+		return !alert && over && !menuOpen;
 	}
 
 	// The keyboard goes back as soon as the island isn't open on the form any more. An alert only covers the form:
@@ -26332,18 +26403,32 @@ class IslandLoop {
 
 	// Everything the pointer sets off follows the decided hover, so it all starts together. Sets clickExpanded and what
 	// the pointer is on.
-	void StepOpen(Scene& scene) {
-		scene.hover = !Leaves() && (hover_.Meant() || heldOpen_ || IslandKeys::active);
+	void StepOpen(Scene& scene, bool pointing) {
+		auto& view = g_store.view;
+		const IslandExpansion expanded = DecideExpansion({.hidden = Leaves(),
+														  .pointed = hover_.Meant() || heldOpen_,
+														  .pointing = pointing,
+														  .onHover = SettingsHere().expandOnHover,
+														  .clicked = view.clickExpanded,
+														  .shortcut = view.shortcutExpanded,
+														  .keyboard = IslandKeys::active,
+														  .pinned = view.pinnedExpanded,
+														  .holdClosed = Tools::g_ui.holdClosed});
+		scene.hover = expanded.hover;
+		scene.open = expanded.open;
+		scene.pinned = expanded.pinned;
+		// Something small that comes just now would only flash by.
+		view.opening = expanded.opening;
 		if (!scene.hover) {
-			g_store.view.clickExpanded = false;
+			view.clickExpanded = false;
 			const HitKind on = g_store.pointer.hovered.Value().kind;
 			if (on == HitKind::Transport || on == HitKind::Scrubber) g_store.pointer.hovered = Spot{};
 		}
-		scene.open = scene.hover && !Tools::g_ui.holdClosed && (SettingsHere().expandOnHover || g_store.view.clickExpanded);
+		scene.moved |= wasOpen_ != scene.open;
 		scene.moved |= std::exchange(wasHover_, scene.hover) != scene.hover;
 		scene.moved |= std::exchange(wasPinned_, scene.pinned) != scene.pinned;
 		wasOpen_ = scene.open;
-		g_store.view.open = scene.Opened();
+		view.open = scene.Opened();
 		const TabProvider* tab = ProviderFor(CurrentTab(SettingsHere()));
 		// After a click on the open island, Esc, Tab, Page Up, Page Down, and Space are for it. Any other key means
 		// that somebody types elsewhere, and it is over (WM_APP_OTHER_KEY). A click just before it opens counts too,
@@ -26382,7 +26467,8 @@ class IslandLoop {
 			(scene.Opened() || g_store.view.clickExpanded)) {
 			scene.beside.reset();
 		}
-		scene.showing = DecideShowing(ShowingFacts(&scene));
+		scene.screen = ShowingFacts(*scene.provider, fullscreen_, scene.pinned, scene.newTrack);
+		scene.showing = DecideShowing(scene.screen);
 		if (scene.showing == Showing::Suppressed || placement_.Leaving()) {
 			scene.main.width = scene.main.height = 0.0f;
 			scene.beside.reset();
