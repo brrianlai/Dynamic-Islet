@@ -35,7 +35,11 @@ bool IsWindowFullscreen(HWND front, HWND island) {
     MONITORINFO info = {.cbSize = sizeof(info)};
     if (monitor != GetAnchorMonitor() || !GetMonitorInfoW(monitor, &info)) return false;
     const RECT& screen = info.rcMonitor;
-    if (area.left > screen.left || area.top > screen.top || area.right < screen.right || area.bottom < screen.bottom) return false;
+    // Chromium's browsers and apps make their full-screen window a pixel shorter while another window has the keyboard,
+    // such as the island. One with a title bar has left full screen.
+    const bool wasFullscreen = front == g_store.view.suppressionWindow && (GetWindowLongPtrW(front, GWL_STYLE) & WS_CAPTION) != WS_CAPTION;
+    const LONG bottom = screen.bottom - (wasFullscreen ? 1 : 0);
+    if (area.left > screen.left || area.top > screen.top || area.right < screen.right || area.bottom < bottom) return false;
 
     // Which program it is comes last: that takes the longest to find out, and most windows don't get here.
     const std::wstring kind = WindowClass(front);

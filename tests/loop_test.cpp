@@ -787,6 +787,7 @@ void ClosingWithTheShortcutStaysOverAFullScreenApp() {
     s_game = game.window;
     OnWindow([] { IslandKeys::previous = s_game; });
     g_pretendFront = g_hwnd.load();   // as Windows has it while the island has the keyboard
+    SetWindowPos(game.window, nullptr, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) - 1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);   // browsers do this without the keyboard
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
     CHECK(Within(2.0, tall));
@@ -796,6 +797,10 @@ void ClosingWithTheShortcutStaysOverAFullScreenApp() {
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
     CHECK(Within(2.0, shortPill));
+    SetWindowPos(game.window, nullptr, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);   // only once it has the keyboard again
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    CHECK(!Within(1.0, [] { return !IsWindowVisible(g_hwnd); }));
     CHECK(g_store.view.fullscreenOverrideVisible.load() && IsWindowVisible(g_hwnd));
     const AnotherAppsWindow ordinary({40, 40, 480, 320});
     g_pretendFront = ordinary.window;
