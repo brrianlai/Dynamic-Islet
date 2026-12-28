@@ -76,15 +76,3 @@ std::wstring NameOfApp(const std::wstring& id) {
     wil::unique_cotaskmem_string name;
     return app && SUCCEEDED(app->GetDisplayName(SIGDN_NORMALDISPLAY, &name)) && name ? std::wstring(name.get()) : std::wstring();
 }
-
-// By name: the program that is called that, else a window that says so.
-PixelsRef FindAppIconByName(const std::wstring& name) {
-    const std::wstring lower = ToLowerCopy(name), key = AppKey(name);
-    if (key.empty()) return {};
-    HWND found = FindWindowThat([&](HWND hwnd) {
-        const std::wstring program = AppKey(ProgramName(ProgramPath(hwnd)));
-        return program == key || (std::min(program.size(), key.size()) >= 5 && (program.starts_with(key) || key.starts_with(program)));
-    });
-    if (!found) found = FindWindowThat([&](HWND hwnd) { return HasWords(ToLowerCopy(WindowTitle(hwnd)), lower); });
-    return found ? IconOfWindow(found) : PixelsRef();
-}

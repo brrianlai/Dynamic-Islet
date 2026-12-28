@@ -216,7 +216,7 @@ class NotificationWatch {
         for (const auto& [aumid, sender] : apps) {
             if (!g_bannersEnabled.load() || Tasks::Stopping()) break;
             PixelsRef icon = co_await Logo(sender.info);
-            if (!icon && sender.name != kNoName) icon = FindAppIconByName(sender.name);
+            if (!icon) icon = IconOfApp(aumid);   // never by name, which another app may share
             if (!icon) continue;
             if (icons_.size() >= kMostIcons) icons_.clear();
             icons_.emplace(aumid, icon);

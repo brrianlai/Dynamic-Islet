@@ -28,6 +28,7 @@
 - A reminder time typed without AM or PM takes whichever comes first
 - The keyboard highlight stays with its button as the island closes
 - Notifications from different apps with the same name stay separate
+- A notification without a logo no longer borrows another app's icon
 - A volume or mute change no longer lands on a newly picked output
 - Hovering an alert no longer lifts the timer beside it
 - Quick toggles stay up to date while open

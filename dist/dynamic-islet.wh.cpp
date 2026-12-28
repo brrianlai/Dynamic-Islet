@@ -9086,18 +9086,6 @@ std::wstring NameOfApp(const std::wstring& id) {
 	wil::unique_cotaskmem_string name;
 	return app && SUCCEEDED(app->GetDisplayName(SIGDN_NORMALDISPLAY, &name)) && name ? std::wstring(name.get()) : std::wstring();
 }
-
-// By name: the program that is called that, else a window that says so.
-PixelsRef FindAppIconByName(const std::wstring& name) {
-	const std::wstring lower = ToLowerCopy(name), key = AppKey(name);
-	if (key.empty()) return {};
-	HWND found = FindWindowThat([&](HWND hwnd) {
-		const std::wstring program = AppKey(ProgramName(ProgramPath(hwnd)));
-		return program == key || (std::min(program.size(), key.size()) >= 5 && (program.starts_with(key) || key.starts_with(program)));
-	});
-	if (!found) found = FindWindowThat([&](HWND hwnd) { return HasWords(ToLowerCopy(WindowTitle(hwnd)), lower); });
-	return found ? IconOfWindow(found) : PixelsRef();
-}
 // @source src/media/known_players.cpp
 // What players are called, their letters without an icon, and which of them are browsers.
 namespace Media {
@@ -10057,7 +10045,7 @@ class NotificationWatch {
 		for (const auto& [aumid, sender] : apps) {
 			if (!g_bannersEnabled.load() || Tasks::Stopping()) break;
 			PixelsRef icon = co_await Logo(sender.info);
-			if (!icon && sender.name != kNoName) icon = FindAppIconByName(sender.name);
+			if (!icon) icon = IconOfApp(aumid);   // never by name, which another app may share
 			if (!icon) continue;
 			if (icons_.size() >= kMostIcons) icons_.clear();
 			icons_.emplace(aumid, icon);

@@ -52,7 +52,7 @@ void WindowsAreAsked() {
     const std::wstring own = ProgramPath(GetCurrentProcessId());
     CHECK(own.ends_with(L".exe") && ProgramPath(DWORD{0}).empty() && ProgramPath(HWND{nullptr}).empty());
     CHECK(FindWindowThat([](HWND) { return false; }) == nullptr && WindowTitle(nullptr).empty());
-    CHECK(!FindAppIconByName(L"") && !IconOfApp(L"Not.There_x!App") && NameOfApp(L"Not.There_x!App").empty());
+    CHECK(!IconOfApp(L"") && !IconOfApp(L"Not.There_x!App") && NameOfApp(L"Not.There_x!App").empty());
     CHECK(IconOfWindow(nullptr)->width >= 16);   // the one for any program
     wchar_t folder[MAX_PATH] = {};
     GetWindowsDirectoryW(folder, ARRAYSIZE(folder));
