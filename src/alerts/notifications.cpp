@@ -4,30 +4,26 @@ using NotificationListener = winrt::Windows::UI::Notifications::Management::User
 
 // A notification was sent, and the ones in the notification center changed.
 constexpr ULONG64 kWnfToastPublished = 0xD83063EA3BD0035ULL, kWnfNotifications = 0xD83063EA3BC1035ULL;
-Wnf::Subscription g_toastPublished, g_toastChanged;
-std::atomic<bool> g_toastEvents{false};   // Windows says when one arrives
-
 Wnf::Status NTAPI WnfToastCallback(ULONG64, ULONG, void*, void*, const void*, ULONG) {
     g_notificationsWake.Set();
     return 0;
 }
 
-void SubscribeNotificationEvents() {
-    DoNotDisturbWatch::Subscribe();
-    if (!Wnf::CanSubscribe()) return;
-    // Reading the notifications is slow work for Windows, so it waits for a new one.
-    g_toastPublished = Wnf::Subscribe(kWnfToastPublished, WnfToastCallback);
-    g_toastEvents = static_cast<bool>(g_toastPublished);
-    g_toastChanged = Wnf::Subscribe(kWnfNotifications, WnfToastCallback);
-    g_notificationsWake.Set();
-}
+class NotificationSubscriptions {
+   public:
+    explicit NotificationSubscriptions(const Wnf::Functions& functions = Wnf::Native())
+        : doNotDisturb_(DoNotDisturbWatch::Subscribe(functions)),
+          toastPublished_(Wnf::Subscribe(functions, kWnfToastPublished, WnfToastCallback)),
+          notificationCenter_(Wnf::Subscribe(functions, kWnfNotifications, WnfToastCallback)) {}
 
-void UnsubscribeNotificationEvents() {
-    DoNotDisturbWatch::Unsubscribe();
-    g_toastPublished.reset();
-    g_toastChanged.reset();
-    g_toastEvents = false;
-}
+    // The publication subscription determines whether WNF can back the slower poll.
+    bool HasToastPublicationEvents() const { return static_cast<bool>(toastPublished_); }
+
+   private:
+    Wnf::Subscription doNotDisturb_;
+    Wnf::Subscription toastPublished_;
+    Wnf::Subscription notificationCenter_;
+};
 
 void RemoveNotifications(std::vector<uint32_t> ids) {
     g_slowWork.Post([ids = std::move(ids)] {
@@ -84,6 +80,8 @@ class NotificationWatch {
     using AppDisplayInfo = winrt::Windows::ApplicationModel::AppDisplayInfo;
 
    public:
+    explicit NotificationWatch(bool hasToastPublicationEvents) : hasToastPublicationEvents_(hasToastPublicationEvents) {}
+
     // They were off: what came meanwhile isn't news.
     void StartFromNow() { baseline_ = winrt::clock::now(); }
 
@@ -117,22 +115,21 @@ class NotificationWatch {
 
    private:
     Task<> ReadUntilOff(const NotificationListener& listener) {
-        // Some processes can read notifications but only receive the events from SubscribeNotificationEvents.
+        // Some processes can read notifications but only receive the WNF events.
         NotificationListener::NotificationChanged_revoker subscription;
-        bool subscribed = false;
+        bool hasArrivalEvents = hasToastPublicationEvents_;
         try {
             subscription = listener.NotificationChanged(winrt::auto_revoke, [](auto const&, auto const&) { g_notificationsWake.Set(); });
-            subscribed = true;
+            hasArrivalEvents = true;
         } catch (...) {
-            static bool logged = false;
-            if (!std::exchange(logged, true) && !g_toastEvents) Wh_Log(L"Windows doesn't tell of new notifications; they are looked for every moment.");
+            if (!hasArrivalEvents && !std::exchange(noEventsLogged_, true)) Wh_Log(L"Windows doesn't tell of new notifications; they are looked for every moment.");
         }
         bool followUp = false, missed = false;   // one arrived and no event said so: don't count on them
         for (bool woken = true; g_bannersEnabled.load() && !Tasks::Stopping();) {
             missed |= co_await ReadNew(listener, woken);
             if (!g_bannersEnabled.load()) StartFromNow();
             const bool again = followUp;
-            followUp = co_await g_notificationsWake.Wait(NotificationsWaitMs(followUp, (subscribed || g_toastEvents) && !missed));
+            followUp = co_await g_notificationsWake.Wait(NotificationsWaitMs(followUp, hasArrivalEvents && !missed));
             woken = followUp || again;
         }
     }
@@ -243,11 +240,13 @@ class NotificationWatch {
     std::set<Key> seen_, wordless_;   // wordless_: their words may still come
     winrt::clock::time_point baseline_ = winrt::clock::now();
     std::unordered_map<std::wstring, PixelsRef> icons_;   // by app
+    const bool hasToastPublicationEvents_;
     bool troubleLogged_ = false;
+    bool noEventsLogged_ = false;
 };
 
-Task<> NotificationsTask() {
-    NotificationWatch watch;
+Task<> NotificationsTask(bool hasToastPublicationEvents) {
+    NotificationWatch watch(hasToastPublicationEvents);
     while (!Tasks::Stopping()) {
         if (!g_bannersEnabled.load()) {
             co_await g_notificationsWake.Wait();

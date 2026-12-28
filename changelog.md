@@ -57,3 +57,4 @@
 - The player reads the locked and temporary source choices together
 - Sun calculations and time zone conversions are separate from weather descriptions and time formatting
 - Battery warnings and charging alerts have their own events and drawing code
+- Windows notification subscriptions start and stop together

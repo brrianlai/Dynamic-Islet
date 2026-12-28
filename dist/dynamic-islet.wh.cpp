@@ -9610,14 +9610,14 @@ const Functions& Native() {
 	return functions;
 }
 
-void Unsubscribe(void* subscription) { Native().unsubscribe(subscription); }
-using Subscription = wil::unique_any<void*, decltype(&Unsubscribe), Unsubscribe>;
+using Subscription = std::unique_ptr<void, UnsubscribeFn>;
 
-bool CanSubscribe() { return Native().subscribe && Native().unsubscribe; }
-
-Subscription Subscribe(ULONG64 stateName, Callback callback) {
-	Subscription subscription;
-	if (CanSubscribe() && Native().subscribe(subscription.put(), stateName, 0, callback, nullptr, nullptr, 0, 0) != 0) subscription.reset();
+Subscription Subscribe(const Functions& functions, ULONG64 stateName, Callback callback) {
+	if (!functions.subscribe || !functions.unsubscribe) return {nullptr, nullptr};
+	void* handle = nullptr;
+	const Status status = functions.subscribe(&handle, stateName, 0, callback, nullptr, nullptr, 0, 0);
+	Subscription subscription{handle, functions.unsubscribe};
+	if (status != 0) subscription.reset();
 	return subscription;
 }
 
@@ -9635,7 +9635,6 @@ void ShowMode(StatusKind kind, bool on) {
 namespace DoNotDisturbWatch {
 constexpr ULONG64 kActiveProfileChanged = 0xD83063EA3BF1C75ULL;
 std::atomic<bool> initialized{false};
-Wnf::Subscription subscription;
 
 Wnf::Status NTAPI Changed(ULONG64 stateName, ULONG, void*, void*, const void* buffer, ULONG bufferSize) {
 	if (stateName != kActiveProfileChanged || !buffer || bufferSize < sizeof(int)) return 0;
@@ -9650,20 +9649,14 @@ Wnf::Status NTAPI Changed(ULONG64 stateName, ULONG, void*, void*, const void* bu
 	return 0;
 }
 
-void Subscribe() {
-	initialized.store(false);
-	if (const auto query = Wnf::Native().query) {
-		ULONG stamp = 0, size = sizeof(int);
-		int val = 0;
-		if (query(&kActiveProfileChanged, nullptr, nullptr, &stamp, &val, &size) == 0 && size >= sizeof(int)) {
-			g_isDnDActive.store(val != 0);
-			initialized.store(true);
-		}
-	}
-	subscription = Wnf::Subscribe(kActiveProfileChanged, Changed);
+Wnf::Subscription Subscribe(const Wnf::Functions& functions) {
+	ULONG stamp = 0, size = sizeof(int);
+	int val = 0;
+	const bool queried = functions.query && functions.query(&kActiveProfileChanged, nullptr, nullptr, &stamp, &val, &size) == 0 && size >= sizeof(int);
+	g_isDnDActive.store(queried && val != 0);
+	initialized.store(queried);
+	return Wnf::Subscribe(functions, kActiveProfileChanged, Changed);
 }
-
-void Unsubscribe() { subscription.reset(); }
 
 }
 }
@@ -9674,30 +9667,26 @@ using NotificationListener = winrt::Windows::UI::Notifications::Management::User
 
 // A notification was sent, and the ones in the notification center changed.
 constexpr ULONG64 kWnfToastPublished = 0xD83063EA3BD0035ULL, kWnfNotifications = 0xD83063EA3BC1035ULL;
-Wnf::Subscription g_toastPublished, g_toastChanged;
-std::atomic<bool> g_toastEvents{false};   // Windows says when one arrives
-
 Wnf::Status NTAPI WnfToastCallback(ULONG64, ULONG, void*, void*, const void*, ULONG) {
 	g_notificationsWake.Set();
 	return 0;
 }
 
-void SubscribeNotificationEvents() {
-	DoNotDisturbWatch::Subscribe();
-	if (!Wnf::CanSubscribe()) return;
-	// Reading the notifications is slow work for Windows, so it waits for a new one.
-	g_toastPublished = Wnf::Subscribe(kWnfToastPublished, WnfToastCallback);
-	g_toastEvents = static_cast<bool>(g_toastPublished);
-	g_toastChanged = Wnf::Subscribe(kWnfNotifications, WnfToastCallback);
-	g_notificationsWake.Set();
-}
+class NotificationSubscriptions {
+   public:
+	explicit NotificationSubscriptions(const Wnf::Functions& functions = Wnf::Native())
+		: doNotDisturb_(DoNotDisturbWatch::Subscribe(functions)),
+		  toastPublished_(Wnf::Subscribe(functions, kWnfToastPublished, WnfToastCallback)),
+		  notificationCenter_(Wnf::Subscribe(functions, kWnfNotifications, WnfToastCallback)) {}
 
-void UnsubscribeNotificationEvents() {
-	DoNotDisturbWatch::Unsubscribe();
-	g_toastPublished.reset();
-	g_toastChanged.reset();
-	g_toastEvents = false;
-}
+	// The publication subscription determines whether WNF can back the slower poll.
+	bool HasToastPublicationEvents() const { return static_cast<bool>(toastPublished_); }
+
+   private:
+	Wnf::Subscription doNotDisturb_;
+	Wnf::Subscription toastPublished_;
+	Wnf::Subscription notificationCenter_;
+};
 
 void RemoveNotifications(std::vector<uint32_t> ids) {
 	g_slowWork.Post([ids = std::move(ids)] {
@@ -9754,6 +9743,8 @@ class NotificationWatch {
 	using AppDisplayInfo = winrt::Windows::ApplicationModel::AppDisplayInfo;
 
    public:
+	explicit NotificationWatch(bool hasToastPublicationEvents) : hasToastPublicationEvents_(hasToastPublicationEvents) {}
+
 	// They were off: what came meanwhile isn't news.
 	void StartFromNow() { baseline_ = winrt::clock::now(); }
 
@@ -9787,22 +9778,21 @@ class NotificationWatch {
 
    private:
 	Task<> ReadUntilOff(const NotificationListener& listener) {
-		// Some processes can read notifications but only receive the events from SubscribeNotificationEvents.
+		// Some processes can read notifications but only receive the WNF events.
 		NotificationListener::NotificationChanged_revoker subscription;
-		bool subscribed = false;
+		bool hasArrivalEvents = hasToastPublicationEvents_;
 		try {
 			subscription = listener.NotificationChanged(winrt::auto_revoke, [](auto const&, auto const&) { g_notificationsWake.Set(); });
-			subscribed = true;
+			hasArrivalEvents = true;
 		} catch (...) {
-			static bool logged = false;
-			if (!std::exchange(logged, true) && !g_toastEvents) Wh_Log(L"Windows doesn't tell of new notifications; they are looked for every moment.");
+			if (!hasArrivalEvents && !std::exchange(noEventsLogged_, true)) Wh_Log(L"Windows doesn't tell of new notifications; they are looked for every moment.");
 		}
 		bool followUp = false, missed = false;   // one arrived and no event said so: don't count on them
 		for (bool woken = true; g_bannersEnabled.load() && !Tasks::Stopping();) {
 			missed |= co_await ReadNew(listener, woken);
 			if (!g_bannersEnabled.load()) StartFromNow();
 			const bool again = followUp;
-			followUp = co_await g_notificationsWake.Wait(NotificationsWaitMs(followUp, (subscribed || g_toastEvents) && !missed));
+			followUp = co_await g_notificationsWake.Wait(NotificationsWaitMs(followUp, hasArrivalEvents && !missed));
 			woken = followUp || again;
 		}
 	}
@@ -9913,11 +9903,13 @@ class NotificationWatch {
 	std::set<Key> seen_, wordless_;   // wordless_: their words may still come
 	winrt::clock::time_point baseline_ = winrt::clock::now();
 	std::unordered_map<std::wstring, PixelsRef> icons_;   // by app
+	const bool hasToastPublicationEvents_;
 	bool troubleLogged_ = false;
+	bool noEventsLogged_ = false;
 };
 
-Task<> NotificationsTask() {
-	NotificationWatch watch;
+Task<> NotificationsTask(bool hasToastPublicationEvents) {
+	NotificationWatch watch(hasToastPublicationEvents);
 	while (!Tasks::Stopping()) {
 		if (!g_bannersEnabled.load()) {
 			co_await g_notificationsWake.Wait();
@@ -26598,6 +26590,8 @@ DWORD WINAPI RenderThreadProc(void*) {
 	return 0;
 }
 // @source src/app/lifecycle.cpp
+std::optional<Alerts::NotificationSubscriptions> g_notificationSubscriptions;
+
 bool StartThreads() {
 	g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
 	if (!g_stopEvent) return false;
@@ -26605,6 +26599,7 @@ bool StartThreads() {
 	g_renderThread = CreateThread(nullptr, 0, RenderThreadProc, nullptr, 0, nullptr);
 	if (!g_renderThread) return false;
 
+	auto& notificationSubscriptions = g_notificationSubscriptions.emplace();
 	// Audio capture and input get threads of their own: neither can wait its turn. While the pointer is on the open
 	// island, every turn of the wheel on the PC passes through the input hook.
 	g_audioThread = CreateThread(nullptr, 0, AudioThreadProc, nullptr, 0, nullptr);
@@ -26615,17 +26610,16 @@ bool StartThreads() {
 	Media::Start();
 	Weather::Start();
 	Tasks::Run(Lyrics::LyricsTask());
-	Tasks::Run(Alerts::NotificationsTask());
+	Tasks::Run(Alerts::NotificationsTask(notificationSubscriptions.HasToastPublicationEvents()));
 	Tasks::Run(Alerts::BluetoothWatch::Start());
 	Tasks::Run(Alerts::UsbWatch::Follow());
 	Tasks::Run(Alerts::AirplaneWatch::Follow());
 	Tasks::Run(Devices::Brightness::Follow());
-	Alerts::SubscribeNotificationEvents();
 	return true;
 }
 
 void StopThreads() {
-	Alerts::UnsubscribeNotificationEvents();
+	g_notificationSubscriptions.reset();
 	if (g_inputThreadId != 0) PostThreadMessageW(g_inputThreadId, WM_QUIT, 0, 0);
 	if (g_stopEvent) SetEvent(g_stopEvent);
 	Tools::StopToolSound();

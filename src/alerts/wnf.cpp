@@ -26,14 +26,14 @@ const Functions& Native() {
     return functions;
 }
 
-void Unsubscribe(void* subscription) { Native().unsubscribe(subscription); }
-using Subscription = wil::unique_any<void*, decltype(&Unsubscribe), Unsubscribe>;
+using Subscription = std::unique_ptr<void, UnsubscribeFn>;
 
-bool CanSubscribe() { return Native().subscribe && Native().unsubscribe; }
-
-Subscription Subscribe(ULONG64 stateName, Callback callback) {
-    Subscription subscription;
-    if (CanSubscribe() && Native().subscribe(subscription.put(), stateName, 0, callback, nullptr, nullptr, 0, 0) != 0) subscription.reset();
+Subscription Subscribe(const Functions& functions, ULONG64 stateName, Callback callback) {
+    if (!functions.subscribe || !functions.unsubscribe) return {nullptr, nullptr};
+    void* handle = nullptr;
+    const Status status = functions.subscribe(&handle, stateName, 0, callback, nullptr, nullptr, 0, 0);
+    Subscription subscription{handle, functions.unsubscribe};
+    if (status != 0) subscription.reset();
     return subscription;
 }
 

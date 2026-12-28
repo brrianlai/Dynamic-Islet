@@ -1,3 +1,5 @@
+std::optional<Alerts::NotificationSubscriptions> g_notificationSubscriptions;
+
 bool StartThreads() {
     g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (!g_stopEvent) return false;
@@ -5,6 +7,7 @@ bool StartThreads() {
     g_renderThread = CreateThread(nullptr, 0, RenderThreadProc, nullptr, 0, nullptr);
     if (!g_renderThread) return false;
 
+    auto& notificationSubscriptions = g_notificationSubscriptions.emplace();
     // Audio capture and input get threads of their own: neither can wait its turn. While the pointer is on the open
     // island, every turn of the wheel on the PC passes through the input hook.
     g_audioThread = CreateThread(nullptr, 0, AudioThreadProc, nullptr, 0, nullptr);
@@ -15,17 +18,16 @@ bool StartThreads() {
     Media::Start();
     Weather::Start();
     Tasks::Run(Lyrics::LyricsTask());
-    Tasks::Run(Alerts::NotificationsTask());
+    Tasks::Run(Alerts::NotificationsTask(notificationSubscriptions.HasToastPublicationEvents()));
     Tasks::Run(Alerts::BluetoothWatch::Start());
     Tasks::Run(Alerts::UsbWatch::Follow());
     Tasks::Run(Alerts::AirplaneWatch::Follow());
     Tasks::Run(Devices::Brightness::Follow());
-    Alerts::SubscribeNotificationEvents();
     return true;
 }
 
 void StopThreads() {
-    Alerts::UnsubscribeNotificationEvents();
+    g_notificationSubscriptions.reset();
     if (g_inputThreadId != 0) PostThreadMessageW(g_inputThreadId, WM_QUIT, 0, 0);
     if (g_stopEvent) SetEvent(g_stopEvent);
     Tools::StopToolSound();

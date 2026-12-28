@@ -10,7 +10,6 @@ void ShowMode(StatusKind kind, bool on) {
 namespace DoNotDisturbWatch {
 constexpr ULONG64 kActiveProfileChanged = 0xD83063EA3BF1C75ULL;
 std::atomic<bool> initialized{false};
-Wnf::Subscription subscription;
 
 Wnf::Status NTAPI Changed(ULONG64 stateName, ULONG, void*, void*, const void* buffer, ULONG bufferSize) {
     if (stateName != kActiveProfileChanged || !buffer || bufferSize < sizeof(int)) return 0;
@@ -25,20 +24,14 @@ Wnf::Status NTAPI Changed(ULONG64 stateName, ULONG, void*, void*, const void* bu
     return 0;
 }
 
-void Subscribe() {
-    initialized.store(false);
-    if (const auto query = Wnf::Native().query) {
-        ULONG stamp = 0, size = sizeof(int);
-        int val = 0;
-        if (query(&kActiveProfileChanged, nullptr, nullptr, &stamp, &val, &size) == 0 && size >= sizeof(int)) {
-            g_isDnDActive.store(val != 0);
-            initialized.store(true);
-        }
-    }
-    subscription = Wnf::Subscribe(kActiveProfileChanged, Changed);
+Wnf::Subscription Subscribe(const Wnf::Functions& functions) {
+    ULONG stamp = 0, size = sizeof(int);
+    int val = 0;
+    const bool queried = functions.query && functions.query(&kActiveProfileChanged, nullptr, nullptr, &stamp, &val, &size) == 0 && size >= sizeof(int);
+    g_isDnDActive.store(queried && val != 0);
+    initialized.store(queried);
+    return Wnf::Subscribe(functions, kActiveProfileChanged, Changed);
 }
-
-void Unsubscribe() { subscription.reset(); }
 
 }
 }

@@ -41,6 +41,84 @@ void NotificationsAreReadWhenOneArrives() {
     CHECK(Alerts::CameUnannounced(false, false, seconds(9)) && !Alerts::CameUnannounced(true, false, seconds(9)) && !Alerts::CameUnannounced(false, false, seconds(1)));
     CHECK(!Alerts::CameUnannounced(false, true, seconds(9)));   // one that stays without words says nothing about the events
 }
+
+namespace TestWnf {
+using namespace Alerts;
+struct Registration {
+    ULONG64 name;
+    bool succeeds = false;
+    bool leavesHandle = false;
+    Wnf::Callback callback = nullptr;
+    int released = 0;
+};
+Registration dnd{DoNotDisturbWatch::kActiveProfileChanged};
+Registration published{kWnfToastPublished};
+Registration center{kWnfNotifications};
+
+Wnf::Status NTAPI Subscribe(void** handle, ULONG64 name, ULONG, Wnf::Callback callback, void*, const void*, ULONG, ULONG) {
+    for (auto* registration : {&dnd, &published, &center}) {
+        if (registration->name != name) continue;
+        if (registration->succeeds || registration->leavesHandle) *handle = registration;
+        if (!registration->succeeds) return -1;
+        registration->callback = callback;
+        return 0;
+    }
+    return -1;
+}
+
+Wnf::Status NTAPI Unsubscribe(void* handle) {
+    auto& registration = *static_cast<Registration*>(handle);
+    ++registration.released;
+    registration.callback = nullptr;
+    return 0;
+}
+
+Wnf::Status NTAPI Query(const ULONG64* name, const void*, const void*, ULONG*, void* buffer, ULONG* size) {
+    if (*name != dnd.name || *size < sizeof(int)) return -1;
+    const int profile = 1;
+    std::memcpy(buffer, &profile, sizeof(profile));
+    *size = sizeof(profile);
+    return 0;
+}
+}
+
+void NotificationSubscriptionsReleasePartialSetup() {
+    using namespace TestWnf;
+    g_notificationsWake.Clear();
+    dnd.succeeds = true;
+    published.leavesHandle = true;
+    center.succeeds = true;
+    {
+        const NotificationSubscriptions subscriptions({Subscribe, Unsubscribe, Query});
+        CHECK(g_isDnDActive && DoNotDisturbWatch::initialized);
+        CHECK(!subscriptions.HasToastPublicationEvents() && center.callback);
+        CHECK(published.released == 1 && dnd.released == 0 && center.released == 0);
+        if (center.callback) center.callback(center.name, 0, nullptr, nullptr, nullptr, 0);
+        CHECK(WaitForSingleObject(g_notificationsWake.Handle(), 0) == WAIT_OBJECT_0);
+    }
+    CHECK(dnd.released == 1 && published.released == 1 && center.released == 1);
+    CHECK(!dnd.callback && !published.callback && !center.callback);
+
+    dnd.succeeds = false;
+    published.succeeds = true;
+    published.leavesHandle = false;
+    center.succeeds = false;
+    {
+        const NotificationSubscriptions subscriptions({Subscribe, Unsubscribe});
+        CHECK(subscriptions.HasToastPublicationEvents());
+        CHECK(!g_isDnDActive && !DoNotDisturbWatch::initialized);
+    }
+    CHECK(dnd.released == 1 && published.released == 2 && center.released == 1);
+    {
+        const NotificationSubscriptions subscriptions({Subscribe, nullptr, Query});
+        CHECK(!subscriptions.HasToastPublicationEvents() && !published.callback);
+        CHECK(g_isDnDActive && DoNotDisturbWatch::initialized);
+    }
+    CHECK(published.released == 2);
+    g_isDnDActive = false;
+    DoNotDisturbWatch::initialized = false;
+}
+
 void ANotificationHasTwoLines() {
     using namespace Alerts;
     const auto lines = [](const wchar_t* app, const wchar_t* title, std::wstring body = L"") {
@@ -168,6 +246,7 @@ int main() {
     PlayersSayWhenSomethingChanges();
     BehindMeansNobodySeesIt();
     NotificationsAreReadWhenOneArrives();
+    NotificationSubscriptionsReleasePartialSetup();
     ANotificationHasTwoLines();
     LyricsAreLookedUpWhenTheyShow();
     Tasks::Stop(3000);
