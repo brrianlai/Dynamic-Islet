@@ -15251,24 +15251,17 @@ class GlidingTexts {
 	bool moving_ = false;
 };
 // @source src/ui/rolling_text.cpp
-// A text that a setting writes in another way: "3 PM" and "15:00". The old one rolls out as the new one rolls in. Any
-// other change is there at once.
+// A text that rolls out as the new one rolls in. A key can restrict rolls to changes of format or state;
+// ordinary changes, such as the next minute, are there at once.
 class RollingText {
    public:
 	// Once a frame. `written`: how the setting has it. Says whether it is on its way.
 	bool Step(const std::wstring& to, int written) {
-		const bool here = seen_.Here(), other = std::exchange(written_, written) != written;
-		if (!here) {
-			at_ = -10.0;
-		} else if (other && to != text_) {
-			from_ = Turn(0.0f).alpha;
-			before_ = text_;
-			at_ = g_frame.now;
-		}
-		text_ = to;
-		if (Rolls()) KeepAnimating();
-		return Rolls();
+		return StepChange(to, std::exchange(written_, written) != written);
 	}
+	// For a label where every change is a transition.
+	bool Step(const std::wstring& to) { return StepChange(to, true); }
+
 	// Before a Step: whatever it says next rolls in, with nothing rolling out.
 	void Enter() {
 		text_.clear();
@@ -15294,6 +15287,19 @@ class RollingText {
 	}
 
    private:
+	bool StepChange(const std::wstring& to, bool other) {
+		const bool here = seen_.Here();
+		if (!here) {
+			at_ = -10.0;
+		} else if (other && to != text_) {
+			from_ = Turn(0.0f).alpha;
+			before_ = text_;
+			at_ = g_frame.now;
+		}
+		text_ = to;
+		if (Rolls()) KeepAnimating();
+		return Rolls();
+	}
 	TextTurn Turn(float px) const { return TextTurn::At(MotionSince(at_, g_frame.now), px); }
 
 	std::wstring text_, before_;
@@ -18562,12 +18568,19 @@ class View {
 		const bool here = seen_.Here();
 		Arrange(shows, here, now);
 		std::array<Stat, kStats> stats = Describe(st, layout_);
-		if (st.battery >= 0) battery_ = stats[kBattery], plugged_ = st.plugged;
-		else stats[kBattery] = battery_;   // it leaves with its last numbers
+		if (st.battery >= 0) {
+			if (battery_.state != stats[kBattery].state) {
+				batteryFrom_ = battery_;
+				pluggedFrom_ = plugged_;
+			}
+			battery_ = stats[kBattery];
+			plugged_ = st.plugged;
+		} else stats[kBattery] = battery_;   // it leaves with its last numbers
 		// The first numbers fade in over dashes, while the bars grow.
 		const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, Fades::kLight.sec);
 		const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}, layout_) : stats;
 		Choose(ShownView(views), here, now);
+		if (tab_ != kBattery + 1 || !here) batteryStatus_ = {};
 		switch_.Step(views, tab_);
 		const Box title = TitleBox();
 		const float open = std::clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, Springs::kOpen, 0.0005f), 0.0f, 1.0f);
@@ -18972,7 +18985,14 @@ class View {
 		DrawName(ui, o, titleRoom - kBackIndent * back_);
 		const float unitEnd = DrawFigure(ui, o);
 		if (o.old) DrawNote(ui, o, *o.old, st.plugged, unitEnd, o.leaving);
-		DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
+		// The battery status and its remaining-time line have to move together when the status changes rows.
+		if (tab_ == kBattery + 1 && !o.s.state.empty() && batteryStatus_.Step(o.s.state)) {
+			batteryStatus_.Draw(13.0f, [&](const std::wstring& state, float alpha, float dy) {
+				const bool current = state == o.s.state;
+				const Transformed roll(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, dy));
+				DrawNote(ui, o, current ? o.s : batteryFrom_, current ? plugged_ : pluggedFrom_, unitEnd, o.arriving * alpha);
+			});
+		} else DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
 	}
 
 	// The font has a cut of its own for small text, so scaling alone would jump as it lands. Both cuts are drawn to one
@@ -19160,8 +19180,9 @@ class View {
 	double layoutAt_ = -10.0;           // when it did
 	float layoutFrom_ = 1.0f;           // how much there was to see of the layout before
 	Animated back_;                     // the arrow, and the room for it
-	Stat battery_;                      // as it was last
-	bool plugged_ = false;
+	Stat battery_, batteryFrom_;        // as it was last, and before its status changed
+	RollingText batteryStatus_;
+	bool plugged_ = false, pluggedFrom_ = false;
 	bool unitTurns_ = false;   // another one was picked, with a figure and unit of its own
 	Animated hover_[kBack + 1], press_[kBack + 1];
 	Animated fill_[kStats];             // carried on from where they were, so the bars slide to their new places

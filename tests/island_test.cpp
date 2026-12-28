@@ -339,6 +339,36 @@ void TheSmallPillNeverJumps() {
     }
 }
 
+void StatusTextRollsOnlyOnChanges() {
+    RollingText status;
+    BeginFrame(1000.0);
+    CHECK(!status.Step(L"On battery"));
+    BeginFrame(1000.01);
+    CHECK(status.Step(L"Charging"));
+    BeginFrame(1000.11);
+    CHECK(status.Step(L"Charging"));
+    float out = 0.0f, in = 0.0f;
+    status.Draw(13.0f, [&](const std::wstring& text, float alpha, float dy) {
+        if (text == L"On battery") out = dy;
+        if (text == L"Charging") in = dy;
+        CHECK(alpha > 0.0f);
+    });
+    CHECK(out > 0.0f && in > 0.0f);   // the old text drops; the new text rises into place
+    BeginFrame(1000.21);
+    CHECK(status.Step(L"On battery"));
+    CHECK(status.Before() == L"Charging");
+    BeginFrame(1001.0);
+    CHECK(!status.Step(L"On battery"));
+    // With animations off, the new text fades in and the old text fades out in place.
+    g_reduceMotion = true;
+    BeginFrame(1001.01);
+    CHECK(status.Step(L"Charging"));
+    BeginFrame(1001.11);
+    CHECK(status.Step(L"Charging"));
+    status.Draw(13.0f, [](const std::wstring&, float, float dy) { CHECK(dy == 0.0f); });
+    g_reduceMotion = false;
+}
+
 // Windows' "Animation effects" off: things are simply where they belong, while fades keep their time.
 void WithAnimationsOffNothingTravels() {
     g_reduceMotion = true;
@@ -565,6 +595,7 @@ int main() {
     TheSmallPillGetsNoTallerThanMusic();
     TheSmallPillNeverJumps();
     WithAnimationsOffNothingTravels();
+    StatusTextRollsOnlyOnChanges();
     ASpeedMovesEverythingAlike();
     std::printf(g_failures ? "%d check(s) failed\n" : "all island tests passed\n", g_failures);
     return g_failures ? 1 : 0;

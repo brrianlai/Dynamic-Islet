@@ -96,6 +96,16 @@ void TheSystemMovesEvenly() {
     MovesEvenly({"system_goes_on_twice", {{0, stat(3)}, {6, stat(4)}}}, system(2));
     MovesEvenly({"system_goes_on_thrice", {{0, stat(3)}, {12, stat(4)}, {18, stat(6)}}}, system(2));
     MovesEvenly({"system_goes_on_and_back", {{0, stat(3)}, {8, stat(2)}}}, system(2));
+    const auto charging = [](bool on) {
+        return [on] {
+            auto& readings = g_state.system.Edit();
+            readings.plugged = readings.charging = on;
+        };
+    };
+    const auto battery = [&](bool on) { return [&, on] { ALaptop(); system(6)(); charging(on)(); }; };
+    MovesEvenly({"battery_starts_charging", {{0, charging(true)}}}, battery(false));
+    MovesEvenly({"battery_stops_charging", {{0, charging(false)}}}, battery(true));
+    MovesEvenly({"battery_charge_reverses", {{0, charging(true)}, {10, charging(false)}}}, battery(false));
     System::shown = 0;
 }
 // The hours' times are the same in every mode. Drawn twice while it changes, their edges would get brighter for a moment.

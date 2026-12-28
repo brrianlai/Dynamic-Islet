@@ -19,12 +19,19 @@ class View {
         const bool here = seen_.Here();
         Arrange(shows, here, now);
         std::array<Stat, kStats> stats = Describe(st, layout_);
-        if (st.battery >= 0) battery_ = stats[kBattery], plugged_ = st.plugged;
-        else stats[kBattery] = battery_;   // it leaves with its last numbers
+        if (st.battery >= 0) {
+            if (battery_.state != stats[kBattery].state) {
+                batteryFrom_ = battery_;
+                pluggedFrom_ = plugged_;
+            }
+            battery_ = stats[kBattery];
+            plugged_ = st.plugged;
+        } else stats[kBattery] = battery_;   // it leaves with its last numbers
         // The first numbers fade in over dashes, while the bars grow.
         const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, Fades::kLight.sec);
         const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}, layout_) : stats;
         Choose(ShownView(views), here, now);
+        if (tab_ != kBattery + 1 || !here) batteryStatus_ = {};
         switch_.Step(views, tab_);
         const Box title = TitleBox();
         const float open = std::clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, Springs::kOpen, 0.0005f), 0.0f, 1.0f);
@@ -429,7 +436,14 @@ class View {
         DrawName(ui, o, titleRoom - kBackIndent * back_);
         const float unitEnd = DrawFigure(ui, o);
         if (o.old) DrawNote(ui, o, *o.old, st.plugged, unitEnd, o.leaving);
-        DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
+        // The battery status and its remaining-time line have to move together when the status changes rows.
+        if (tab_ == kBattery + 1 && !o.s.state.empty() && batteryStatus_.Step(o.s.state)) {
+            batteryStatus_.Draw(13.0f, [&](const std::wstring& state, float alpha, float dy) {
+                const bool current = state == o.s.state;
+                const Transformed roll(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, dy));
+                DrawNote(ui, o, current ? o.s : batteryFrom_, current ? plugged_ : pluggedFrom_, unitEnd, o.arriving * alpha);
+            });
+        } else DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
     }
 
     // The font has a cut of its own for small text, so scaling alone would jump as it lands. Both cuts are drawn to one
@@ -617,8 +631,9 @@ class View {
     double layoutAt_ = -10.0;           // when it did
     float layoutFrom_ = 1.0f;           // how much there was to see of the layout before
     Animated back_;                     // the arrow, and the room for it
-    Stat battery_;                      // as it was last
-    bool plugged_ = false;
+    Stat battery_, batteryFrom_;        // as it was last, and before its status changed
+    RollingText batteryStatus_;
+    bool plugged_ = false, pluggedFrom_ = false;
     bool unitTurns_ = false;   // another one was picked, with a figure and unit of its own
     Animated hover_[kBack + 1], press_[kBack + 1];
     Animated fill_[kStats];             // carried on from where they were, so the bars slide to their new places

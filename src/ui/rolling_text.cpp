@@ -1,21 +1,14 @@
-// A text that a setting writes in another way: "3 PM" and "15:00". The old one rolls out as the new one rolls in. Any
-// other change is there at once.
+// A text that rolls out as the new one rolls in. A key can restrict rolls to changes of format or state;
+// ordinary changes, such as the next minute, are there at once.
 class RollingText {
    public:
     // Once a frame. `written`: how the setting has it. Says whether it is on its way.
     bool Step(const std::wstring& to, int written) {
-        const bool here = seen_.Here(), other = std::exchange(written_, written) != written;
-        if (!here) {
-            at_ = -10.0;
-        } else if (other && to != text_) {
-            from_ = Turn(0.0f).alpha;
-            before_ = text_;
-            at_ = g_frame.now;
-        }
-        text_ = to;
-        if (Rolls()) KeepAnimating();
-        return Rolls();
+        return StepChange(to, std::exchange(written_, written) != written);
     }
+    // For a label where every change is a transition.
+    bool Step(const std::wstring& to) { return StepChange(to, true); }
+
     // Before a Step: whatever it says next rolls in, with nothing rolling out.
     void Enter() {
         text_.clear();
@@ -41,6 +34,19 @@ class RollingText {
     }
 
    private:
+    bool StepChange(const std::wstring& to, bool other) {
+        const bool here = seen_.Here();
+        if (!here) {
+            at_ = -10.0;
+        } else if (other && to != text_) {
+            from_ = Turn(0.0f).alpha;
+            before_ = text_;
+            at_ = g_frame.now;
+        }
+        text_ = to;
+        if (Rolls()) KeepAnimating();
+        return Rolls();
+    }
     TextTurn Turn(float px) const { return TextTurn::At(MotionSince(at_, g_frame.now), px); }
 
     std::wstring text_, before_;

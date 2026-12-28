@@ -36,6 +36,7 @@
 - Volume and mute controls reconnect when the audio output stops responding
 - The quick alert duration setting mentions Num Lock
 - The expand shortcut opens and collapses the revealed island over a full-screen app and remains usable if keyboard focus changes
+- The battery page rolls its status when charging starts or stops
 - Do Not Disturb and airplane mode replace earlier lock-key and output alerts
 
 ### Performance
