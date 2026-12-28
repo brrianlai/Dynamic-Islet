@@ -749,6 +749,8 @@ void RunToolHit(int id, const Settings& settings) {
     else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
     else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
     else if (in(kUpcoming, kUpcomingCount)) {
+        const std::vector<Reminder> list = UpcomingReminders(Latest());
+        if (const size_t row = id - kUpcoming; row < list.size()) g_ui.found = {list[row].id};
         LeadTo([] {
             g_ui.page = ToolPage::kReminders;
             GoToTab(Tab::Control);

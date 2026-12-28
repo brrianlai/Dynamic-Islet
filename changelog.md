@@ -19,6 +19,7 @@
 - The system pages are named CPU and GPU
 - Clearer names in the settings and the right-click menu
 - Back, Esc, and the mouse's back button return to the tab that a page was opened from
+- A reminder clicked beside the calendar lights up on the reminders page
 
 ### Fixed
 

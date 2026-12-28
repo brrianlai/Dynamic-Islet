@@ -92,6 +92,8 @@ struct Ui {
     TimerDial dial;
     Drawn<int> page{ToolPage::kGrid};
     ScrollList lapScroll, reminderScroll;
+    struct Found { int64_t id = 0; double since = -1.0; };   // since: when its row was first drawn
+    Found found;               // the reminder that was clicked beside the calendar
     bool holdClosed = false;   // an alert was answered: stay small until the pointer has left
     int visitPage = 0, pageBehind = -1;   // the page that pointing at the timer led to, and the one it replaced, or -1
     int entryPage = 0;         // the page that another tab led to: see g_store.tabs.backTo

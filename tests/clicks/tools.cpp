@@ -170,6 +170,24 @@ void ManyRemindersScroll() {
     Tools::g_ui.page = Tools::ToolPage::kGrid;
 }
 
+// The reminder that was clicked beside the calendar is lit on its page for a moment, and then no more.
+void AReminderFoundFromTheCalendarLightsUp() {
+    AppState state;
+    const auto kept = ToolsNow().reminders;
+    ToolsNow().reminders = {{1, UnixNowSeconds() + 3000, L"One"}};
+    state.tools = StateStore::app.tools;
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kReminders;
+    Tools::g_ui.found = {1};
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    g_testNow += 0.02, Draw(state, open, std::nullopt);
+    CHECK(Tools::g_ui.found.id == 1 && Tools::g_ui.found.since >= 0.0);
+    for (int i = 0; i < 120; ++i) g_testNow += 0.02, Draw(state, open, std::nullopt);
+    CHECK(Tools::g_ui.found.id == 0);
+    ToolsNow().reminders = kept;
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+}
+
 // The end time is added up from two clocks: their jitter must not move it, but more time must.
 void TheEndHoldsStill() {
     CHECK(Tools::TimerPage::SteadyEnd(60000, 59984) == 60000 && Tools::TimerPage::SteadyEnd(60000, 60016) == 60000);

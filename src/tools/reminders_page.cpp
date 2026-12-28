@@ -122,9 +122,10 @@ class RemindersPage : ToolPart {
                 ListHit(view, id, box, RenderCore::Whole(box, kRowRound));
                 if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->partOf = id;
             }
+            const float found = r.id == g_ui.found.id ? StepFound(scroll, static_cast<float>(i) * kReminderRowH) : 0.0f;
             if (y > view.bottom || y + kReminderRowH < view.top) continue;
             const auto [ticked, a] = Ticking(tools, r, row, now);
-            DrawRow(ui, r, row, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings);
+            DrawRow(ui, r, row, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings, found);
         }
         rows_.Done();
     }
@@ -132,8 +133,8 @@ class RemindersPage : ToolPart {
     // The same on its page and beside the calendar: the circle, the name, and when it is due. Once that is soon, how
     // long until then is at the right. `all`: what lights up.
     struct RowIds { int row, tick; };
-    void DrawRow(IslandUI::Ui& ui, const Reminder& r, Row& row, const RowIds& ids, const Box& all, D2D1_POINT_2F circle, const Box& words, float ticked, float alpha, const std::wstring& due, const Settings& settings) {
-        const float lit = kit_.Hover(ids.row, ids.tick), press = kit_.Press(ids.row);
+    void DrawRow(IslandUI::Ui& ui, const Reminder& r, Row& row, const RowIds& ids, const Box& all, D2D1_POINT_2F circle, const Box& words, float ticked, float alpha, const std::wstring& due, const Settings& settings, float found = 0.0f) {
+        const float lit = std::max(found, kit_.Hover(ids.row, ids.tick)), press = kit_.Press(ids.row);
         if (lit > 0.003f || press > 0.003f) core_.FillRound(all, kRowRound, IslandUI::White((Fill::kCard * lit + 0.03f * press) * alpha));
         DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);
         const D2D1_COLOR_F gray = SystemColor::A(SystemColor::kSecondaryLabel, alpha);
@@ -145,6 +146,23 @@ class RemindersPage : ToolPart {
         kit_.RollLabel(ui, row.when, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
         const Box aside{words.left, words.top, std::min(words.right, all.right - 6.0f), words.bottom};
         kit_.Label(ui, wait, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f), SystemColor::A(SystemColor::kOrange, alpha * (1.0f - ticked)), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+    }
+
+    // The row of the reminder that was clicked beside the calendar, `top` down the list: scrolled to, and lit for a
+    // moment. Returns how lit.
+    float StepFound(ScrollList& scroll, float top) {
+        constexpr double kHold = 1.2;
+        Ui::Found& found = g_ui.found;
+        if (found.since < 0.0) found.since = g_frame.now, scroll.Show(top, top + kReminderRowH);
+        const double since = g_frame.now - found.since;
+        if (since < kHold) {
+            DrawAgainAt(found.since + kHold);
+            return 1.0f;
+        }
+        const float left = 1.0f - SmoothStep01(static_cast<float>(since - kHold) / Fades::kRow.sec);
+        if (left > 0.0f) KeepAnimating();
+        else found = {};
+        return left;
     }
 
     Ticked Ticking(const State& tools, const Reminder& r, Row& row, double now) {
