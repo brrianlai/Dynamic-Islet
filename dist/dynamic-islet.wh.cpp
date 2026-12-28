@@ -1702,6 +1702,10 @@ constexpr float kMonthLeft = 146.0f, kMonthDayPx = 11.5f, kWeekdayPx = 10.5f;
 
 constexpr float kPillTextPx = 13.0f;   // the time and the weather on the closed island
 
+// A scrolling text's rest before it sets off, and the title's pace (px a second).
+constexpr double kMarqueeHold = 3.0;
+constexpr float kTitleSpeed = 28.0f;
+
 // The spring's period in seconds, and its damping (1 = no overshoot).
 struct Spring { float response, damping = 1.0f; };
 namespace Springs {
@@ -12289,51 +12293,6 @@ void ShowContextMenu(POINT at, std::function<MenuItems()> page) {
 	const bool alert = AnAlertIsUp(*CurrentSettings());
 	OpenMenu(at, [page = std::move(page), alert, screens = NamedScreens()] { return ContextMenuItems(page, alert, screens); });
 }
-// @source src/render/measure.cpp
-struct MarqueeLayoutCache {
-	std::wstring text;
-	IDWriteTextFormat* format = nullptr;
-	int fontsMade = 0;         // a font made again can sit where the old one was
-	float wrapWidth = 0.0f;
-	ComPtr<IDWriteTextLayout> layout;
-	DWRITE_TEXT_METRICS metrics{};
-	double startedAt = -1.0;   // when its rest and glide began
-	float offset = 0.0f;       // where it was when last drawn: this far to the left,
-	float scrolls = 0.0f;      // 1 if it is too long and goes round, 0 if all of it fits
-	float moved = 0.0f;        // 1 once it has left its start
-	bool forward = false;      // it is on its way to the start that comes round, not back to the first
-};
-
-// From IdleStrip::Measure. The loop uses totalWidth to size the island; IdleStrip::Draw uses the widths of the parts.
-struct IdleStripMetrics {
-	float clockWidth = 0.0f;
-	float dateWidth = 0.0f;
-	float dateShown[2] = {};       // 0..1, how much of its room it has before the clock, and after it
-	float weatherWidth = 0.0f;     // icon + gap + temperature
-	float weatherIconWidth = 0.0f;
-	float weatherTempWidth = 0.0f;
-	float rainWidth = 0.0f;        // of the rain that is coming, beside it
-	float batteryWidth = 0.0f;     // the same with its charge
-	float batteryTextWidth = 0.0f;
-	float weatherShown = 0.0f;     // 0..1, how much of that room it has
-	float rainShown = 0.0f;
-	float batteryShown = 0.0f;
-	float totalWidth = IdleStripLayout::kMinWidth;
-};
-
-// Every digit as a 0, the widest one: the pill keeps its width as the time changes.
-std::wstring WidestDigitForm(std::wstring text) {
-	for (wchar_t& c : text) {
-		if (c >= L'0' && c <= L'9') {
-			c = L'0';
-		}
-	}
-	return text;
-}
-
-// A scrolling text's rest before it sets off, and the title's pace (px a second).
-constexpr double kMarqueeHold = 3.0;
-constexpr float kTitleSpeed = 28.0f;
 // @source src/media/pill.cpp
 namespace Media {
 
@@ -12895,6 +12854,16 @@ class GpuSurface {
 	ComPtr<ID2D1DeviceContext> target_;
 };
 // @source src/render/fonts.cpp
+// Every digit as a 0, the widest one: the pill keeps its width as the time changes.
+std::wstring WidestDigitForm(std::wstring text) {
+	for (wchar_t& c : text) {
+		if (c >= L'0' && c <= L'9') {
+			c = L'0';
+		}
+	}
+	return text;
+}
+
 // The fonts of the pill and the player, and how wide their texts are.
 class Fonts {
    public:
@@ -13091,13 +13060,204 @@ class IslandShadow {
 	}
 	std::vector<Slice> sprites_;
 };
-// @source src/render/canvas.cpp
+// @source src/render/canvas_hits.cpp
 // The light over the button that the keys are on. Not orange: that already means that something is picked.
 namespace KeyLight { constexpr float kReach = 4.0f, kStrength = 0.26f; }
 
-// What everything on the island is drawn with: brushes, layers, and shapes that are kept between frames, the island's
-// own surface, and the click areas.
-class Canvas : public GpuSurface, public Fonts {
+// The click areas and keyboard outlines recorded for a frame, in window coordinates.
+class CanvasHits : public GpuSurface {
+   public:
+	// Recorded while this frame draws, published once it is presented.
+	std::vector<HitRegion> frameHits_;
+	float frameScrubL_ = 0.0f, frameScrubR_ = 0.0f;
+	bool frameScrubValid_ = false;
+	// What could be clicked by some point in the frame, to go back to when what was drawn since is on its way out.
+	struct HitMark { size_t count; bool scrubValid; };
+	HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_}; }
+	void ForgetHitsSince(const HitMark& mark) {
+		frameHits_.resize(mark.count);
+		frameScrubValid_ = mark.scrubValid;
+	}
+	bool hitsEnabled_ = true;   // off while the expanded content is too small or faded to click
+
+	D2D1_POINT_2F ToClient(float x, float y) const {
+		D2D1_MATRIX_3X2_F m;
+		target_->GetTransform(&m);
+		return D2D1::Point2F(x * m._11 + y * m._21 + m._31, x * m._12 + y * m._22 + m._32);
+	}
+	// A page that may give way to another, as it is in this frame. The keyboard light is drawn after all pages, and
+	// moves and fades by this. 0: on no page.
+	struct Page { int id = 0; D2D1::Matrix3x2F place = D2D1::Matrix3x2F::Identity(); float alpha = 1.0f; };
+	std::vector<Page> framePages_{1};
+	int page_ = 0;
+	const Page* PageOf(int id) const {
+		const auto page = std::ranges::find(framePages_, id, &Page::id);
+		return page == framePages_.end() ? nullptr : &*page;
+	}
+	// While one of these is alive, what is drawn is on that page, which can be one inside another. `alpha`: how much there is to see of it.
+	class OnPage {
+	   public:
+		OnPage(CanvasHits& canvas, int number, float alpha = 1.0f) : canvas_(canvas), outer_(canvas.page_) {
+			const Page* outer = canvas.PageOf(outer_);
+			Page page{.id = outer_ * kMostPages + number + 1, .alpha = alpha * (outer ? outer->alpha : 1.0f)};
+			canvas.target_->GetTransform(&page.place);
+			canvas.framePages_.push_back(page);
+			canvas.page_ = page.id;
+		}
+		~OnPage() { canvas_.page_ = outer_; }
+		OnPage(const OnPage&) = delete;
+		OnPage& operator=(const OnPage&) = delete;
+
+	   private:
+		static constexpr int kMostPages = 100;
+		CanvasHits& canvas_;
+		int outer_;
+	};
+	// The shape of a button, for the keyboard light. Without one: a circle in a square area, else the area with round
+	// corners.
+	struct Outline { D2D1_RECT_F box; float radius; int page = 0; };   // `page`: as in HitRegion
+	static Outline Round(D2D1_POINT_2F c, float r) { return {D2D1::RectF(c.x - r, c.y - r, c.x + r, c.y + r), r}; }
+	static Outline Pill(const Box& box) { return {box, std::min(box.W(), box.H()) * 0.5f}; }
+	// For what fills all of its area, like a card.
+	static Outline Whole(const Box& box, float r) { return {box.Inset(KeyLight::kReach, KeyLight::kReach), std::max(0.0f, r - KeyLight::kReach)}; }
+	Outline InClient(const Outline& o) const {
+		const D2D1_POINT_2F from = ToClient(o.box.left, o.box.top), to = ToClient(o.box.right, o.box.bottom);
+		return {{from.x, from.y, to.x, to.y}, o.radius * (o.box.right > o.box.left ? (to.x - from.x) / (o.box.right - o.box.left) : 1.0f), page_};
+	}
+	// A form's button that the keys are on. (Elsewhere that is one of the click areas.)
+	void KeysAreOn(const Outline& outline) {
+		if (hitsEnabled_ && target_) frameKeys_ = InClient(outline);
+	}
+	std::optional<Outline> frameKeys_;
+	// Records `local` (in the current drawing space) as a click area.
+	// Returns it, for what else there is to say about it, or nullptr while nothing can be clicked.
+	HitRegion* AddHit(HitKind kind, int index, D2D1_RECT_F local, int priority = 0, std::optional<Outline> outline = {}) {
+		if (!hitsEnabled_ || !target_) return nullptr;
+		const D2D1_POINT_2F a = ToClient(local.left, local.top), b = ToClient(local.right, local.bottom);
+		HitRegion r;
+		r.kind = kind;
+		r.index = index;
+		r.priority = priority;
+		r.l = std::min(a.x, b.x);
+		r.t = std::min(a.y, b.y);
+		r.r = std::max(a.x, b.x);
+		r.b = std::max(a.y, b.y);
+		if (!outline) {
+			const float w = local.right - local.left, h = local.bottom - local.top;
+			outline = std::fabs(w - h) < 2.0f && h < 50.0f ? Round({(local.left + local.right) * 0.5f, (local.top + local.bottom) * 0.5f}, h * 0.5f - 4.0f) : Outline{local, 9.0f};
+		}
+		const Outline shape = InClient(*outline);
+		r.outline = shape.box;
+		r.radius = shape.radius;
+		r.page = shape.page;
+		return &frameHits_.emplace_back(r);
+	}
+	void BeginHits() {
+		frameHits_.clear();
+		frameKeys_.reset();
+		framePages_.assign(1, {});
+		frameScrubValid_ = false;
+		hitsEnabled_ = true;
+	}
+	void PublishHits() {
+		g_store.hits.regions.swap(frameHits_);
+		g_store.hits.scrubL = frameScrubL_;
+		g_store.hits.scrubR = frameScrubR_;
+		g_store.hits.scrubValid = frameScrubValid_;
+	}
+};
+// @source src/render/rounded_shapes.cpp
+// The island's continuous corners and the cache of rounded shapes.
+class RoundedShapes {
+   public:
+	// Cached by rect + radius. Ref-counted, so a caller holding it is safe even if the entry is evicted meanwhile.
+	ComPtr<ID2D1Geometry> Get(ID2D1Factory* factory, D2D1_RECT_F rect, float radius) {
+		const ShapeKey key{rect.left, rect.top, rect.right, rect.bottom, radius};
+		const auto found = std::ranges::find_if(entries_, [&](const ShapeEntry& entry) { return entry.geom && entry.key == key; });
+		if (found != entries_.end()) {
+			found->lastUsed = ++clock_;
+			return found->geom;
+		}
+
+		ComPtr<ID2D1Geometry> geom;
+		if (ComPtr<ID2D1PathGeometry> path = CreateContinuousShape(factory, rect, radius)) path.As(&geom);
+		if (!geom) {  // path creation failed: plain rounded rect
+			ComPtr<ID2D1RoundedRectangleGeometry> rr;
+			if (SUCCEEDED(factory->CreateRoundedRectangleGeometry(
+					D2D1::RoundedRect(rect, radius, radius), &rr)) && rr) {
+				rr.As(&geom);
+			}
+		}
+		if (!geom) return nullptr;
+
+		// Empty entries have lastUsed == 0, so they go first.
+		auto victim = std::ranges::min_element(entries_, {}, &ShapeEntry::lastUsed);
+		*victim = {key, geom, ++clock_};
+		return geom;
+	}
+
+   private:
+	struct ShapeKey {
+		float l = 0, t = 0, r = 0, b = 0, radius = 0;
+		bool operator==(const ShapeKey&) const = default;
+	};
+	struct ShapeEntry {
+		ShapeKey key;
+		ComPtr<ID2D1Geometry> geom;
+		uint64_t lastUsed = 0;
+	};
+	static constexpr size_t kShapeCacheSize = 32;
+
+	// `smooth`: from a circular corner (0) to a continuous one (1), which a capsule has no room for.
+	static void AddContinuousCorner(ID2D1GeometrySink* sink, D2D1_POINT_2F c, D2D1_POINT_2F u,
+									D2D1_POINT_2F v, float r, float smooth) {
+		static constexpr std::array<D2D1_POINT_2F, 10> kCont{{
+			{1.52866483f, 0.0f}, {1.08849323f, 0.0f}, {0.86840689f, 0.0f}, {0.66993427f, 0.06549600f},
+			{0.37282150f, 0.15470054f}, {0.15470054f, 0.37282150f}, {0.06549600f, 0.66993427f},
+			{0.0f, 0.86840689f}, {0.0f, 1.08849323f}, {0.0f, 1.52866483f}}};
+		static constexpr std::array<D2D1_POINT_2F, 10> kCirc{{
+			{1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f},
+			{0.44771525f, 0.0f}, {0.0f, 0.44771525f}, {0.0f, 1.0f},
+			{0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 1.0f}}};
+		std::array<D2D1_POINT_2F, kCont.size()> p;
+		for (size_t i = 0; i < p.size(); ++i) {
+			const float a = kCirc[i].x + (kCont[i].x - kCirc[i].x) * smooth;
+			const float b = kCirc[i].y + (kCont[i].y - kCirc[i].y) * smooth;
+			p[i] = D2D1::Point2F(c.x + (u.x * a + v.x * b) * r, c.y + (u.y * a + v.y * b) * r);
+		}
+		sink->AddLine(p[0]);
+		sink->AddBezier(D2D1::BezierSegment(p[1], p[2], p[3]));
+		sink->AddBezier(D2D1::BezierSegment(p[4], p[5], p[6]));
+		sink->AddBezier(D2D1::BezierSegment(p[7], p[8], p[9]));
+	}
+
+	static ComPtr<ID2D1PathGeometry> CreateContinuousShape(ID2D1Factory* factory, D2D1_RECT_F rect, float radius) {
+		ComPtr<ID2D1PathGeometry> geom;
+		if (!factory || FAILED(factory->CreatePathGeometry(&geom))) return nullptr;
+		ComPtr<ID2D1GeometrySink> sink;
+		if (FAILED(geom->Open(&sink))) return nullptr;
+		const float w = rect.right - rect.left;
+		const float h = rect.bottom - rect.top;
+		const float limit = std::max(0.0f, std::min(w * 0.5f, h * 0.5f));
+		const float r = std::clamp(radius, 0.0f, limit);
+		const float smooth = r > 0.01f ? std::clamp((limit / r - 1.0f) / 0.52866483f, 0.0f, 1.0f) : 0.0f;
+		sink->BeginFigure(D2D1::Point2F(rect.left + r * (1.0f + 0.52866483f * smooth), rect.top),
+						  D2D1_FIGURE_BEGIN_FILLED);
+		AddContinuousCorner(sink.Get(), D2D1::Point2F(rect.right, rect.top), D2D1::Point2F(-1, 0), D2D1::Point2F(0, 1), r, smooth);
+		AddContinuousCorner(sink.Get(), D2D1::Point2F(rect.right, rect.bottom), D2D1::Point2F(0, -1), D2D1::Point2F(-1, 0), r, smooth);
+		AddContinuousCorner(sink.Get(), D2D1::Point2F(rect.left, rect.bottom), D2D1::Point2F(1, 0), D2D1::Point2F(0, -1), r, smooth);
+		AddContinuousCorner(sink.Get(), D2D1::Point2F(rect.left, rect.top), D2D1::Point2F(0, 1), D2D1::Point2F(1, 0), r, smooth);
+		sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+		if (FAILED(sink->Close())) return nullptr;
+		return geom;
+	}
+
+	std::array<ShapeEntry, kShapeCacheSize> entries_{};
+	uint64_t clock_ = 0;
+};
+// @source src/render/canvas.cpp
+// Drawing tools shared by the views: brushes, layers, and the island's surface.
+class Canvas : public CanvasHits, public Fonts {
    public:
 	// The tabs are laid out on a card of 380 by 184. While one of these is alive, that card fills `rect`.
 	struct CardSpace : Transformed {
@@ -13155,19 +13315,6 @@ class Canvas : public GpuSurface, public Fonts {
 	//
 	// Nothing below is created per frame once it has warmed up. Window thread only.
 	struct LinearGradientSlot { ComPtr<ID2D1LinearGradientBrush> brush; uint64_t key = 0; };
-	struct ShapeKey {
-		float l = 0, t = 0, r = 0, b = 0, radius = 0;
-		bool operator==(const ShapeKey& o) const {
-			return l == o.l && t == o.t && r == o.r && b == o.b &&
-				   radius == o.radius;
-		}
-	};
-	struct ShapeEntry {
-		ShapeKey key;
-		ComPtr<ID2D1Geometry> geom;
-		uint64_t lastUsed = 0;
-	};
-	static constexpr size_t kShapeCacheSize = 32;
 	static uint32_t PackColor8(const D2D1_COLOR_F& c) {
 		auto q = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f); };
 		return (q(c.a) << 24) | (q(c.r) << 16) | (q(c.g) << 8) | q(c.b);
@@ -13300,79 +13447,8 @@ class Canvas : public GpuSurface, public Fonts {
 		ID2D1Layer* layer_ = nullptr;
 	};
 
-	// Cached by rect + radius. Ref-counted, so a caller holding it is safe even if the entry is evicted meanwhile.
 	ComPtr<ID2D1Geometry> GetShapeGeometry(D2D1_RECT_F rect, float radius) {
-		const ShapeKey key{rect.left, rect.top, rect.right, rect.bottom, radius};
-		ShapeEntry* victim = &shapeCache_[0];
-		for (ShapeEntry& e : shapeCache_) {
-			if (e.geom && e.key == key) {
-				e.lastUsed = ++shapeClock_;
-				return e.geom;
-			}
-			if (e.lastUsed < victim->lastUsed) {
-				victim = &e;  // empty entries have lastUsed == 0, so they go first
-			}
-		}
-
-		ComPtr<ID2D1Geometry> geom;
-		if (ComPtr<ID2D1PathGeometry> path = CreateContinuousShape(rect, radius)) path.As(&geom);
-		if (!geom) {  // path creation failed: plain rounded rect
-			ComPtr<ID2D1RoundedRectangleGeometry> rr;
-			if (SUCCEEDED(d2dFactory_->CreateRoundedRectangleGeometry(
-					D2D1::RoundedRect(rect, radius, radius), &rr)) && rr) {
-				rr.As(&geom);
-			}
-		}
-		if (!geom) return nullptr;
-
-		victim->key = key;
-		victim->geom = geom;
-		victim->lastUsed = ++shapeClock_;
-		return geom;
-	}
-
-	// `smooth`: from a circular corner (0) to a continuous one (1), which a capsule has no room for.
-	static void AddContinuousCorner(ID2D1GeometrySink* sink, D2D1_POINT_2F c, D2D1_POINT_2F u,
-									D2D1_POINT_2F v, float r, float smooth) {
-		static const float kCont[10][2] = {
-			{1.52866483f, 0.0f}, {1.08849323f, 0.0f}, {0.86840689f, 0.0f}, {0.66993427f, 0.06549600f},
-			{0.37282150f, 0.15470054f}, {0.15470054f, 0.37282150f}, {0.06549600f, 0.66993427f},
-			{0.0f, 0.86840689f}, {0.0f, 1.08849323f}, {0.0f, 1.52866483f}};
-		static const float kCirc[10][2] = {
-			{1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.0f},
-			{0.44771525f, 0.0f}, {0.0f, 0.44771525f}, {0.0f, 1.0f},
-			{0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 1.0f}};
-		D2D1_POINT_2F p[10];
-		for (int i = 0; i < 10; ++i) {
-			const float a = kCirc[i][0] + (kCont[i][0] - kCirc[i][0]) * smooth;
-			const float b = kCirc[i][1] + (kCont[i][1] - kCirc[i][1]) * smooth;
-			p[i] = D2D1::Point2F(c.x + (u.x * a + v.x * b) * r, c.y + (u.y * a + v.y * b) * r);
-		}
-		sink->AddLine(p[0]);
-		sink->AddBezier(D2D1::BezierSegment(p[1], p[2], p[3]));
-		sink->AddBezier(D2D1::BezierSegment(p[4], p[5], p[6]));
-		sink->AddBezier(D2D1::BezierSegment(p[7], p[8], p[9]));
-	}
-
-	ComPtr<ID2D1PathGeometry> CreateContinuousShape(D2D1_RECT_F rect, float radius) {
-		ComPtr<ID2D1PathGeometry> geom;
-		if (!d2dFactory_ || FAILED(d2dFactory_->CreatePathGeometry(&geom))) return nullptr;
-		ComPtr<ID2D1GeometrySink> sink;
-		if (FAILED(geom->Open(&sink))) return nullptr;
-		const float w = rect.right - rect.left;
-		const float h = rect.bottom - rect.top;
-		const float limit = std::max(0.0f, std::min(w * 0.5f, h * 0.5f));
-		const float r = std::clamp(radius, 0.0f, limit);
-		const float smooth = r > 0.01f ? std::clamp((limit / r - 1.0f) / 0.52866483f, 0.0f, 1.0f) : 0.0f;
-		sink->BeginFigure(D2D1::Point2F(rect.left + r * (1.0f + 0.52866483f * smooth), rect.top),
-						  D2D1_FIGURE_BEGIN_FILLED);
-		AddContinuousCorner(sink.Get(), D2D1::Point2F(rect.right, rect.top), D2D1::Point2F(-1, 0), D2D1::Point2F(0, 1), r, smooth);
-		AddContinuousCorner(sink.Get(), D2D1::Point2F(rect.right, rect.bottom), D2D1::Point2F(0, -1), D2D1::Point2F(-1, 0), r, smooth);
-		AddContinuousCorner(sink.Get(), D2D1::Point2F(rect.left, rect.bottom), D2D1::Point2F(1, 0), D2D1::Point2F(0, -1), r, smooth);
-		AddContinuousCorner(sink.Get(), D2D1::Point2F(rect.left, rect.top), D2D1::Point2F(0, 1), D2D1::Point2F(1, 0), r, smooth);
-		sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-		if (FAILED(sink->Close())) return nullptr;
-		return geom;
+		return shapes_.Get(d2dFactory_.Get(), rect, radius);
 	}
 
 	void FillIslandShape(D2D1_RECT_F rect, float radius, ID2D1Brush* brush) {
@@ -13465,105 +13541,6 @@ class Canvas : public GpuSurface, public Fonts {
 		if (ID2D1SolidColorBrush* b = AcquireBrush(color)) target_->FillEllipse(D2D1::Ellipse(c, radius, radius), b);
 	}
 
-	// Recorded while this frame draws, published once it is presented.
-	std::vector<HitRegion> frameHits_;
-	float frameScrubL_ = 0.0f, frameScrubR_ = 0.0f;
-	bool frameScrubValid_ = false;
-	// What could be clicked by some point in the frame, to go back to when what was drawn since is on its way out.
-	struct HitMark { size_t count; bool scrubValid; };
-	HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_}; }
-	void ForgetHitsSince(const HitMark& mark) {
-		frameHits_.resize(mark.count);
-		frameScrubValid_ = mark.scrubValid;
-	}
-	bool hitsEnabled_ = true;   // off while the expanded content is too small or faded to click
-
-	D2D1_POINT_2F ToClient(float x, float y) const {
-		D2D1_MATRIX_3X2_F m;
-		target_->GetTransform(&m);
-		return D2D1::Point2F(x * m._11 + y * m._21 + m._31, x * m._12 + y * m._22 + m._32);
-	}
-	// A page that may give way to another, as it is in this frame. The keyboard light is drawn after all pages, and
-	// moves and fades by this. 0: on no page.
-	struct Page { int id = 0; D2D1::Matrix3x2F place = D2D1::Matrix3x2F::Identity(); float alpha = 1.0f; };
-	std::vector<Page> framePages_{1};
-	int page_ = 0;
-	const Page* PageOf(int id) const {
-		const auto page = std::ranges::find(framePages_, id, &Page::id);
-		return page == framePages_.end() ? nullptr : &*page;
-	}
-	// While one of these is alive, what is drawn is on that page, which can be one inside another. `alpha`: how much there is to see of it.
-	class OnPage {
-	   public:
-		OnPage(Canvas& canvas, int number, float alpha = 1.0f) : canvas_(canvas), outer_(canvas.page_) {
-			const Page* outer = canvas.PageOf(outer_);
-			Page page{.id = outer_ * kMostPages + number + 1, .alpha = alpha * (outer ? outer->alpha : 1.0f)};
-			canvas.target_->GetTransform(&page.place);
-			canvas.framePages_.push_back(page);
-			canvas.page_ = page.id;
-		}
-		~OnPage() { canvas_.page_ = outer_; }
-		OnPage(const OnPage&) = delete;
-		OnPage& operator=(const OnPage&) = delete;
-
-	   private:
-		static constexpr int kMostPages = 100;
-		Canvas& canvas_;
-		int outer_;
-	};
-	// The shape of a button, for the keyboard light. Without one: a circle in a square area, else the area with round
-	// corners.
-	struct Outline { D2D1_RECT_F box; float radius; int page = 0; };   // `page`: as in HitRegion
-	static Outline Round(D2D1_POINT_2F c, float r) { return {D2D1::RectF(c.x - r, c.y - r, c.x + r, c.y + r), r}; }
-	static Outline Pill(const Box& box) { return {box, std::min(box.W(), box.H()) * 0.5f}; }
-	// For what fills all of its area, like a card.
-	static Outline Whole(const Box& box, float r) { return {box.Inset(KeyLight::kReach, KeyLight::kReach), std::max(0.0f, r - KeyLight::kReach)}; }
-	Outline InClient(const Outline& o) const {
-		const D2D1_POINT_2F from = ToClient(o.box.left, o.box.top), to = ToClient(o.box.right, o.box.bottom);
-		return {{from.x, from.y, to.x, to.y}, o.radius * (o.box.right > o.box.left ? (to.x - from.x) / (o.box.right - o.box.left) : 1.0f), page_};
-	}
-	// A form's button that the keys are on. (Elsewhere that is one of the click areas.)
-	void KeysAreOn(const Outline& outline) {
-		if (hitsEnabled_ && target_) frameKeys_ = InClient(outline);
-	}
-	std::optional<Outline> frameKeys_;
-	// Records `local` (in the current drawing space) as a click area.
-	// Returns it, for what else there is to say about it, or nullptr while nothing can be clicked.
-	HitRegion* AddHit(HitKind kind, int index, D2D1_RECT_F local, int priority = 0, std::optional<Outline> outline = {}) {
-		if (!hitsEnabled_ || !target_) return nullptr;
-		const D2D1_POINT_2F a = ToClient(local.left, local.top), b = ToClient(local.right, local.bottom);
-		HitRegion r;
-		r.kind = kind;
-		r.index = index;
-		r.priority = priority;
-		r.l = std::min(a.x, b.x);
-		r.t = std::min(a.y, b.y);
-		r.r = std::max(a.x, b.x);
-		r.b = std::max(a.y, b.y);
-		if (!outline) {
-			const float w = local.right - local.left, h = local.bottom - local.top;
-			outline = std::fabs(w - h) < 2.0f && h < 50.0f ? Round({(local.left + local.right) * 0.5f, (local.top + local.bottom) * 0.5f}, h * 0.5f - 4.0f) : Outline{local, 9.0f};
-		}
-		const Outline shape = InClient(*outline);
-		r.outline = shape.box;
-		r.radius = shape.radius;
-		r.page = shape.page;
-		return &frameHits_.emplace_back(r);
-	}
-	void BeginHits() {
-		frameHits_.clear();
-		frameKeys_.reset();
-		framePages_.assign(1, {});
-		frameScrubValid_ = false;
-		hitsEnabled_ = true;
-	}
-	void PublishHits() {
-		g_store.hits.regions.swap(frameHits_);
-		g_store.hits.scrubL = frameScrubL_;
-		g_store.hits.scrubR = frameScrubR_;
-		g_store.hits.scrubValid = frameScrubValid_;
-	}
-
 	// In *content* space: DrawPill scales it afterward, so this must not be scaled.
 	static constexpr float kMaxRadius = 44.0f;
 	float ContentIslandRadius(float contentHeight) const {
@@ -13595,8 +13572,7 @@ class Canvas : public GpuSurface, public Fonts {
 	size_t brushPoolUsed_ = 0;
 	std::vector<ComPtr<ID2D1Layer>> layerPool_;
 	size_t layerPoolUsed_ = 0;
-	ShapeEntry shapeCache_[kShapeCacheSize];
-	uint64_t shapeClock_ = 0;
+	RoundedShapes shapes_;
 	IslandShadow shadow_;
 };
 // @source src/render/glyphs.cpp
@@ -13692,6 +13668,20 @@ class Glyphs {
 	Canvas& canvas_;
 };
 // @source src/render/scrolling_text.cpp
+struct MarqueeLayoutCache {
+	std::wstring text;
+	IDWriteTextFormat* format = nullptr;
+	int fontsMade = 0;         // a font made again can sit where the old one was
+	float wrapWidth = 0.0f;
+	ComPtr<IDWriteTextLayout> layout;
+	DWRITE_TEXT_METRICS metrics{};
+	double startedAt = -1.0;   // when its rest and glide began
+	float offset = 0.0f;       // where it was when last drawn: this far to the left,
+	float scrolls = 0.0f;      // 1 if it is too long and goes round, 0 if all of it fits
+	float moved = 0.0f;        // 1 once it has left its start
+	bool forward = false;      // it is on its way to the start that comes round, not back to the first
+};
+
 // Titles that are too long, and the change from one song to the next
 //
 // Every place that shows the title asks here, so they scroll in step and change together.
@@ -13861,17 +13851,138 @@ class ScrollingText {
 	Canvas::LinearGradientSlot marqueeEdgeGrad_;
 	Canvas& canvas_;
 };
-// @source src/render/cover_art.cpp
+// @source src/render/bitmap_drawing.cpp
 // Pixels on the GPU, and which ones they are.
 struct CachedBitmap {
 	ComPtr<ID2D1Bitmap> bitmap;
 	uint64_t generation = 0;
 };
 
+// Bitmap uploads, cropping, and drawing shared by views.
+class BitmapDrawing {
+   public:
+	explicit BitmapDrawing(Canvas& canvas) : canvas_(canvas) {}
+
+	// A centered crop that fills dst without changing the image's aspect ratio.
+	static D2D1_RECT_F CoverSourceRect(ID2D1Bitmap* bitmap, const D2D1_RECT_F& dst) {
+		const D2D1_SIZE_F srcSize = bitmap->GetSize();
+		const float dstW = dst.right - dst.left;
+		const float dstH = dst.bottom - dst.top;
+		if (srcSize.width <= 0.0f || srcSize.height <= 0.0f || dstW <= 0.0f || dstH <= 0.0f) {
+			return D2D1::RectF(0.0f, 0.0f, srcSize.width, srcSize.height);
+		}
+		const float srcAspect = srcSize.width / srcSize.height;
+		const float dstAspect = dstW / dstH;
+		if (srcAspect > dstAspect) {
+			const float cropW = srcSize.height * dstAspect;
+			const float x = (srcSize.width - cropW) * 0.5f;
+			return D2D1::RectF(x, 0.0f, x + cropW, srcSize.height);
+		}
+		const float cropH = srcSize.width / dstAspect;
+		const float y = (srcSize.height - cropH) * 0.5f;
+		return D2D1::RectF(0.0f, y, srcSize.width, y + cropH);
+	}
+
+	void DrawBitmapPixels(const BitmapPixels& pixels, D2D1_RECT_F rect,
+						  CachedBitmap& cache,
+						  float opacity = 1.0f, bool trimMargins = false) {
+		if (pixels.bgra.empty()) {
+			return;
+		}
+
+		EnsureBitmap(pixels, cache);
+		if (!cache.bitmap) return;
+		if (!trimMargins) {
+			canvas_.target_->DrawBitmap(cache.bitmap.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+			return;
+		}
+		// The square around the icon's visible pixels, so the icon, not its transparent margin, fills `rect`.
+		if (trimGeneration_ != pixels.generation) {
+			trimGeneration_ = pixels.generation;
+			UINT x0 = pixels.width, y0 = pixels.height, x1 = 0, y1 = 0;
+			for (UINT y = 0; y < pixels.height; ++y)
+				for (UINT x = 0; x < pixels.width; ++x)
+					if (pixels.bgra[(size_t(y) * pixels.width + x) * 4 + 3] > 12) {
+						x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x + 1); y1 = std::max(y1, y + 1);
+					}
+			if (x1 <= x0 || y1 <= y0) {
+				trimSrc_ = D2D1::RectF(0, 0, float(pixels.width), float(pixels.height));
+			} else {
+				const float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f, h = std::max(x1 - x0, y1 - y0) * 0.5f;
+				trimSrc_ = D2D1::RectF(cx - h, cy - h, cx + h, cy + h);
+			}
+		}
+		canvas_.target_->DrawBitmap(cache.bitmap.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &trimSrc_);
+	}
+	// Fills a rounded-rect badge, with a small inset.
+	void DrawRoundedBitmapPixels(const BitmapPixels& pixels, D2D1_RECT_F badge,
+								 float cornerRadius,
+								 CachedBitmap& cache,
+								 float opacity = 1.0f) {
+		if (pixels.bgra.empty()) return;
+
+		const float pad = 2.0f;
+		D2D1_RECT_F iconRect = D2D1::RectF(badge.left + pad, badge.top + pad,
+										   badge.right - pad, badge.bottom - pad);
+		const float innerR = std::max(0.0f, cornerRadius - pad);
+
+		auto mask = canvas_.GetShapeGeometry(iconRect, innerR);
+		ID2D1Layer* layer = canvas_.AcquireLayer();
+
+		if (mask && layer) {
+			canvas_.target_->PushLayer(
+				D2D1::LayerParameters(iconRect, mask.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE),
+				layer);
+			DrawBitmapPixels(pixels, iconRect, cache, opacity);
+			canvas_.target_->PopLayer();
+		} else {
+			DrawBitmapPixels(pixels, iconRect, cache, opacity);
+		}
+	}
+
+	void DrawCircularBitmapPixels(const BitmapPixels& pixels, D2D1_POINT_2F center, float radius,
+								  CachedBitmap& cache,
+								  float opacity = 1.0f) {
+		if (pixels.bgra.empty()) {
+			return;
+		}
+
+		EnsureBitmap(pixels, cache);
+		if (!cache.bitmap) return;
+		const D2D1_SIZE_F size = cache.bitmap->GetSize();
+		const D2D1_MATRIX_3X2_F place =
+			D2D1::Matrix3x2F::Scale(2.0f * radius / std::max(1.0f, size.width), 2.0f * radius / std::max(1.0f, size.height)) *
+			D2D1::Matrix3x2F::Translation(center.x - radius, center.y - radius);
+		ComPtr<ID2D1BitmapBrush> brush;
+		canvas_.target_->CreateBitmapBrush(cache.bitmap.Get(),
+								   D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
+															   D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
+								   D2D1::BrushProperties(opacity, place), &brush);
+		if (brush) canvas_.target_->FillEllipse(D2D1::Ellipse(center, radius, radius), brush.Get());
+	}
+
+   private:
+	// Uploads `pixels` to the GPU unless `cache` holds them already.
+	void EnsureBitmap(const BitmapPixels& pixels, CachedBitmap& cache) {
+		if (cache.generation != pixels.generation || !cache.bitmap) {
+			D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
+				D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+			canvas_.target_->CreateBitmap(D2D1::SizeU(pixels.width, pixels.height),
+								  pixels.bgra.data(), pixels.width * 4,
+								  &props, &cache.bitmap);
+			cache.generation = pixels.generation;
+		}
+	}
+
+	Canvas& canvas_;
+	std::optional<uint64_t> trimGeneration_;
+	D2D1_RECT_F trimSrc_{};
+};
+// @source src/render/cover_art.cpp
 // The cover, the app's icon on it, and the colors the island takes from it.
 class CoverArt {
    public:
-	explicit CoverArt(Canvas& canvas) : canvas_(canvas) {}
+	CoverArt(Canvas& canvas, BitmapDrawing& images) : canvas_(canvas), images_(images) {}
 
 	void StepAccent(const AppState& state) {
 		// From the cover (contrast-corrected when it was decoded), or a neutral cyan with nothing playing.
@@ -13898,25 +14009,6 @@ class CoverArt {
 				currentAccent2_ = Canvas::WithAlpha(targetAccent2, 1.0f);
 			}
 		}
-	}
-
-	static D2D1_RECT_F ComputeCoverSourceRect(ID2D1Bitmap* bitmap, const D2D1_RECT_F& dst) {
-		const D2D1_SIZE_F srcSize = bitmap->GetSize();
-		const float dstW = dst.right - dst.left;
-		const float dstH = dst.bottom - dst.top;
-		if (srcSize.width <= 0.0f || srcSize.height <= 0.0f || dstW <= 0.0f || dstH <= 0.0f) {
-			return D2D1::RectF(0.0f, 0.0f, srcSize.width, srcSize.height);
-		}
-		const float srcAspect = srcSize.width / srcSize.height;
-		const float dstAspect = dstW / dstH;
-		if (srcAspect > dstAspect) {
-			const float cropW = srcSize.height * dstAspect;
-			const float x = (srcSize.width - cropW) * 0.5f;
-			return D2D1::RectF(x, 0.0f, x + cropW, srcSize.height);
-		}
-		const float cropH = srcSize.width / dstAspect;
-		const float y = (srcSize.height - cropH) * 0.5f;
-		return D2D1::RectF(0.0f, y, srcSize.width, y + cropH);
 	}
 
 	// Album art
@@ -13985,7 +14077,7 @@ class CoverArt {
 				const float onScreen = std::hypot(old._11, old._12) * std::min(rect.right - rect.left, rect.bottom - rect.top);
 				const CoverImage::Copy& copy = *it->second.For(onScreen);
 				ID2D1BitmapBrush* brush = copy.brush.Get();
-				const D2D1_RECT_F src = ComputeCoverSourceRect(copy.bitmap.Get(), rect);
+				const D2D1_RECT_F src = BitmapDrawing::CoverSourceRect(copy.bitmap.Get(), rect);
 				const float sx = (rect.right - rect.left) / std::max(1.0f, src.right - src.left);
 				const float sy = (rect.bottom - rect.top) / std::max(1.0f, src.bottom - src.top);
 				brush->SetTransform(D2D1::Matrix3x2F::Scale(sx, sy) *
@@ -14015,7 +14107,7 @@ class CoverArt {
 			// The icon's visible part fills about 56% of the cover, at any size, so it reads in the compact pill too.
 			const float half = std::min(rect.right - rect.left, rect.bottom - rect.top) * 0.28f;
 			const float x = (rect.left + rect.right) * 0.5f, y = (rect.top + rect.bottom) * 0.5f;
-			DrawBitmapPixels(*media.sourceIcon, D2D1::RectF(x - half, y - half, x + half, y + half), sourceIcon_, 0.95f * alpha, true);
+			images_.DrawBitmapPixels(*media.sourceIcon, D2D1::RectF(x - half, y - half, x + half, y + half), sourceIcon_, 0.95f * alpha, true);
 		} else if (ID2D1SolidColorBrush* white = canvas_.AcquireBrush(IslandUI::White(0.96f * alpha))) {
 			const std::wstring badge = media.sourceBadge.empty() ? std::wstring(L"\u25b6") : media.sourceBadge;
 			const float width = rect.right - rect.left, height = rect.bottom - rect.top;
@@ -14063,105 +14155,12 @@ class CoverArt {
 	}
 	void DrawBadge(BadgeImage& image, D2D1_POINT_2F c, float radius, float alpha) {
 		if (image.pixels) {
-			DrawCircularBitmapPixels(*image.pixels, c, radius, image.onGpu, 0.98f * alpha);
+			images_.DrawCircularBitmapPixels(*image.pixels, c, radius, image.onGpu, 0.98f * alpha);
 			return;
 		}
 		canvas_.FillCircle(c, radius, IslandUI::Black(0.72f * alpha));
 		IslandUI::Text(canvas_.Kit(), image.letter, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(c.x - 13.0f, c.y - 13.0f, c.x + 13.0f, c.y + 13.0f),
 					   IslandUI::White(0.92f * alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
-	}
-
-	// Uploads `pixels` to the GPU unless `cache` holds them already.
-	void EnsureBitmap(const BitmapPixels& pixels, CachedBitmap& cache) {
-		if (cache.generation != pixels.generation || !cache.bitmap) {
-			D2D1_BITMAP_PROPERTIES props = D2D1::BitmapProperties(
-				D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-			canvas_.target_->CreateBitmap(D2D1::SizeU(pixels.width, pixels.height),
-								  pixels.bgra.data(), pixels.width * 4,
-								  &props, &cache.bitmap);
-			cache.generation = pixels.generation;
-		}
-	}
-
-	void DrawBitmapPixels(const BitmapPixels& pixels, D2D1_RECT_F rect,
-						  CachedBitmap& cache,
-						  float opacity = 1.0f, bool trimMargins = false) {
-		if (pixels.bgra.empty()) {
-			return;
-		}
-
-		EnsureBitmap(pixels, cache);
-		if (!cache.bitmap) return;
-		if (!trimMargins) {
-			canvas_.target_->DrawBitmap(cache.bitmap.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-			return;
-		}
-		// The square around the icon's visible pixels, so the icon, not its transparent margin, fills `rect`.
-		if (trimGeneration_ != pixels.generation) {
-			trimGeneration_ = pixels.generation;
-			UINT x0 = pixels.width, y0 = pixels.height, x1 = 0, y1 = 0;
-			for (UINT y = 0; y < pixels.height; ++y)
-				for (UINT x = 0; x < pixels.width; ++x)
-					if (pixels.bgra[(size_t(y) * pixels.width + x) * 4 + 3] > 12) {
-						x0 = std::min(x0, x); y0 = std::min(y0, y); x1 = std::max(x1, x + 1); y1 = std::max(y1, y + 1);
-					}
-			if (x1 <= x0 || y1 <= y0) {
-				trimSrc_ = D2D1::RectF(0, 0, float(pixels.width), float(pixels.height));
-			} else {
-				const float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f, h = std::max(x1 - x0, y1 - y0) * 0.5f;
-				trimSrc_ = D2D1::RectF(cx - h, cy - h, cx + h, cy + h);
-			}
-		}
-		canvas_.target_->DrawBitmap(cache.bitmap.Get(), rect, opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &trimSrc_);
-	}
-	uint64_t trimGeneration_ = ~0ull;
-	D2D1_RECT_F trimSrc_{};
-
-	// Fills a rounded-rect badge, with a small inset.
-	void DrawRoundedBitmapPixels(const BitmapPixels& pixels, D2D1_RECT_F badge,
-								 float cornerRadius,
-								 CachedBitmap& cache,
-								 float opacity = 1.0f) {
-		if (pixels.bgra.empty()) return;
-
-		const float pad = 2.0f;
-		D2D1_RECT_F iconRect = D2D1::RectF(badge.left + pad, badge.top + pad,
-										   badge.right - pad, badge.bottom - pad);
-		const float innerR = std::max(0.0f, cornerRadius - pad);
-
-		auto mask = canvas_.GetShapeGeometry(iconRect, innerR);
-		ID2D1Layer* layer = canvas_.AcquireLayer();
-
-		if (mask && layer) {
-			canvas_.target_->PushLayer(
-				D2D1::LayerParameters(iconRect, mask.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE),
-				layer);
-			DrawBitmapPixels(pixels, iconRect, cache, opacity);
-			canvas_.target_->PopLayer();
-		} else {
-			DrawBitmapPixels(pixels, iconRect, cache, opacity);
-		}
-	}
-
-	void DrawCircularBitmapPixels(const BitmapPixels& pixels, D2D1_POINT_2F center, float radius,
-								  CachedBitmap& cache,
-								  float opacity = 1.0f) {
-		if (pixels.bgra.empty()) {
-			return;
-		}
-
-		EnsureBitmap(pixels, cache);
-		if (!cache.bitmap) return;
-		const D2D1_SIZE_F size = cache.bitmap->GetSize();
-		const D2D1_MATRIX_3X2_F place =
-			D2D1::Matrix3x2F::Scale(2.0f * radius / std::max(1.0f, size.width), 2.0f * radius / std::max(1.0f, size.height)) *
-			D2D1::Matrix3x2F::Translation(center.x - radius, center.y - radius);
-		ComPtr<ID2D1BitmapBrush> brush;
-		canvas_.target_->CreateBitmapBrush(cache.bitmap.Get(),
-								   D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP,
-															   D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
-								   D2D1::BrushProperties(opacity, place), &brush);
-		if (brush) canvas_.target_->FillEllipse(D2D1::Ellipse(center, radius, radius), brush.Get());
 	}
 
 	CoverColors Colors() const { return {currentAccent_, currentAccent2_}; }
@@ -14185,6 +14184,7 @@ class CoverArt {
 	}
 	Animated     artBadgeAlpha_ = 1.0f; // on the expanded cover
 	Canvas& canvas_;
+	BitmapDrawing& images_;
 };
 // @source src/render/wave_bars.cpp
 class WaveBars {
@@ -14249,7 +14249,8 @@ class RenderCore : public Canvas {
    public:
 	Glyphs glyphs_{*this};
 	ScrollingText titles_{*this};
-	CoverArt cover_{*this};
+	BitmapDrawing images_{*this};
+	CoverArt cover_{*this, images_};
 	WaveBars wave_{*this};
 
 	Animated pillText_;                    // 1 while a title or the lyrics are in the pill
@@ -17091,7 +17092,7 @@ class View : public Lyrics::View {
 			} else {
 				const SourceInfo& src = (*state.mediaSources)[srcIdx];
 				if (src.icon) {
-					core_.cover_.DrawCircularBitmapPixels(*src.icon, c, MediaLayout::kDockIcon * 0.5f,
+					core_.images_.DrawCircularBitmapPixels(*src.icon, c, MediaLayout::kDockIcon * 0.5f,
 											 dock_[i].icon, opacity);
 				} else {
 					IslandUI::Text(core_.Kit(), src.badge, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kLabel, opacity),
@@ -17656,7 +17657,7 @@ class View {
 			std::optional<RenderCore::CutOut> gap;
 			if (n.count > 1) gap.emplace(core_, Around({icon.right - 2.0f, icon.top + 2.0f}, bw * 0.5f + kGap, bh * 0.5f + kGap), bh * 0.5f + kGap, popped);
 			if (n.icon) {
-				core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
+				core_.images_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
 			} else {
 				core_.FillRound(icon, iconR, IslandUI::White(Fill::kButton));
 				core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, cy), iconSz * 0.58f,
@@ -22567,6 +22568,23 @@ class TabStrip {
 	Canvas& canvas_;
 };
 // @source src/render/idle_strip.cpp
+// From IdleStrip::Measure. The loop uses totalWidth to size the island; IdleStrip::Draw uses the widths of the parts.
+struct IdleStripMetrics {
+	float clockWidth = 0.0f;
+	float dateWidth = 0.0f;
+	float dateShown[2] = {};       // 0..1, how much of its room it has before the clock, and after it
+	float weatherWidth = 0.0f;     // icon + gap + temperature
+	float weatherIconWidth = 0.0f;
+	float weatherTempWidth = 0.0f;
+	float rainWidth = 0.0f;        // of the rain that is coming, beside it
+	float batteryWidth = 0.0f;     // the same with its charge
+	float batteryTextWidth = 0.0f;
+	float weatherShown = 0.0f;     // 0..1, how much of that room it has
+	float rainShown = 0.0f;
+	float batteryShown = 0.0f;
+	float totalWidth = IdleStripLayout::kMinWidth;
+};
+
 // The clock, the date, the weather, and the battery on the closed island.
 class IdleStrip {
    public:

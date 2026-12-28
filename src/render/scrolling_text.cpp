@@ -1,3 +1,17 @@
+struct MarqueeLayoutCache {
+    std::wstring text;
+    IDWriteTextFormat* format = nullptr;
+    int fontsMade = 0;         // a font made again can sit where the old one was
+    float wrapWidth = 0.0f;
+    ComPtr<IDWriteTextLayout> layout;
+    DWRITE_TEXT_METRICS metrics{};
+    double startedAt = -1.0;   // when its rest and glide began
+    float offset = 0.0f;       // where it was when last drawn: this far to the left,
+    float scrolls = 0.0f;      // 1 if it is too long and goes round, 0 if all of it fits
+    float moved = 0.0f;        // 1 once it has left its start
+    bool forward = false;      // it is on its way to the start that comes round, not back to the first
+};
+
 // Titles that are too long, and the change from one song to the next
 //
 // Every place that shows the title asks here, so they scroll in step and change together.

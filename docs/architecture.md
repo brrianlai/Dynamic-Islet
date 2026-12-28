@@ -79,13 +79,14 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 - `RollingText` (`src/ui/rolling_text.cpp`) rolls a time over when a setting writes it in another way, such as 3 PM and 15:00. Any other change, such as the next minute, is there at once.
 - `LargeNumber` (`src/ui/figures.cpp`) is the large number on the weather and system pages: it counts to the next one, and moves its decimals and unit.
 - `GlidingSwitch` (`src/ui/figures.cpp`) is a page's switch whose segments can come and go, by a setting or with a battery.
-- A page that moves as it gives way to another is drawn inside `OnPage` (`src/render/canvas.cpp`), as `TabStrip` and `PageTurn` do. The light on the button that Tab has reached is drawn last, and goes by that to move and fade with its page.
+- A page that moves as it gives way to another is drawn inside `OnPage` (`src/render/canvas_hits.cpp`), as `TabStrip` and `PageTurn` do. The light on the button that Tab has reached is drawn last, and goes by that to move and fade with its page.
 - `ReduceMotion()` follows Windows' "Animation effects". With those off, things fade but don't travel.
 
 The renderer is a few layers, each in its own file in `src/render`:
 
 - `gpu_surface.cpp` has the graphics device and the swap chain, `fonts.cpp` the fonts and how wide their texts are.
-- `canvas.cpp` is what everything is drawn with: brushes, layers, and shapes that are kept between frames, the island's surface and shadow, and the click areas.
+- `canvas.cpp` keeps brushes and layers between frames and draws the island's surface and shadow. `rounded_shapes.cpp` builds and caches the rounded paths. `canvas_hits.cpp` records click areas and keyboard outlines in the same coordinate system as the drawing.
+- `bitmap_drawing.cpp` draws shared images. `cover_art.cpp` handles album art, its colors and the source badge.
 - On that stand the parts that several views use: `glyphs.cpp` (icons), `scrolling_text.cpp` (long titles, and one song giving way to the next), `cover_art.cpp`, `wave_bars.cpp`, and `pill_slot.cpp` (how something comes and goes on the collapsed pill, and how one text there fades into another). `RenderCore` holds them, and the views reach them through it (`core_.cover_`).
 - `renderer.cpp` sets a frame up and shows it. What is on the pills is in `island_pill.cpp`, `idle_strip.cpp`, `music_island.cpp` and `tab_strip.cpp`. When the whole island goes away or comes back, `Vanish` (`view_state.cpp`) fades and shrinks what is on it, whatever that is, so the views do nothing for it themselves.
 

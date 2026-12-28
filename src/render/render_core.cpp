@@ -3,7 +3,8 @@ class RenderCore : public Canvas {
    public:
     Glyphs glyphs_{*this};
     ScrollingText titles_{*this};
-    CoverArt cover_{*this};
+    BitmapDrawing images_{*this};
+    CoverArt cover_{*this, images_};
     WaveBars wave_{*this};
 
     Animated pillText_;                    // 1 while a title or the lyrics are in the pill

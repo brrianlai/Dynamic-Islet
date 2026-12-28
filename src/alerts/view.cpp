@@ -56,7 +56,7 @@ class View {
             std::optional<RenderCore::CutOut> gap;
             if (n.count > 1) gap.emplace(core_, Around({icon.right - 2.0f, icon.top + 2.0f}, bw * 0.5f + kGap, bh * 0.5f + kGap), bh * 0.5f + kGap, popped);
             if (n.icon) {
-                core_.cover_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
+                core_.images_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
             } else {
                 core_.FillRound(icon, iconR, IslandUI::White(Fill::kButton));
                 core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, cy), iconSz * 0.58f,

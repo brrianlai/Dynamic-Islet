@@ -1,3 +1,20 @@
+// From IdleStrip::Measure. The loop uses totalWidth to size the island; IdleStrip::Draw uses the widths of the parts.
+struct IdleStripMetrics {
+    float clockWidth = 0.0f;
+    float dateWidth = 0.0f;
+    float dateShown[2] = {};       // 0..1, how much of its room it has before the clock, and after it
+    float weatherWidth = 0.0f;     // icon + gap + temperature
+    float weatherIconWidth = 0.0f;
+    float weatherTempWidth = 0.0f;
+    float rainWidth = 0.0f;        // of the rain that is coming, beside it
+    float batteryWidth = 0.0f;     // the same with its charge
+    float batteryTextWidth = 0.0f;
+    float weatherShown = 0.0f;     // 0..1, how much of that room it has
+    float rainShown = 0.0f;
+    float batteryShown = 0.0f;
+    float totalWidth = IdleStripLayout::kMinWidth;
+};
+
 // The clock, the date, the weather, and the battery on the closed island.
 class IdleStrip {
    public:

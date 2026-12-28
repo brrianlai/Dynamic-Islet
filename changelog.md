@@ -44,3 +44,4 @@
 - The weather and system tabs share one counting large number
 - The click tests are split by theme, and the loop tests run after the others
 - Monitor placement and visibility checks are separate from the main steps of the island loop
+- Drawing helpers for click areas, rounded shapes, bitmaps and text measurements live beside what uses them

@@ -109,7 +109,6 @@ src/lyrics/menu.cpp
 src/media/menu.cpp
 src/menus/pick_items.cpp
 src/menus/popups_and_context_menu.cpp
-src/render/measure.cpp
 src/media/pill.cpp
 src/lyrics/karaoke_timing.cpp
 src/render/view_state.cpp
@@ -117,9 +116,12 @@ src/render/compositor.cpp
 src/render/gpu_surface.cpp
 src/render/fonts.cpp
 src/render/shadow.cpp
+src/render/canvas_hits.cpp
+src/render/rounded_shapes.cpp
 src/render/canvas.cpp
 src/render/glyphs.cpp
 src/render/scrolling_text.cpp
+src/render/bitmap_drawing.cpp
 src/render/cover_art.cpp
 src/render/wave_bars.cpp
 src/render/render_core.cpp

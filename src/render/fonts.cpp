@@ -1,3 +1,13 @@
+// Every digit as a 0, the widest one: the pill keeps its width as the time changes.
+std::wstring WidestDigitForm(std::wstring text) {
+    for (wchar_t& c : text) {
+        if (c >= L'0' && c <= L'9') {
+            c = L'0';
+        }
+    }
+    return text;
+}
+
 // The fonts of the pill and the player, and how wide their texts are.
 class Fonts {
    public:

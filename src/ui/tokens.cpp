@@ -35,6 +35,10 @@ constexpr float kMonthLeft = 146.0f, kMonthDayPx = 11.5f, kWeekdayPx = 10.5f;
 
 constexpr float kPillTextPx = 13.0f;   // the time and the weather on the closed island
 
+// A scrolling text's rest before it sets off, and the title's pace (px a second).
+constexpr double kMarqueeHold = 3.0;
+constexpr float kTitleSpeed = 28.0f;
+
 // The spring's period in seconds, and its damping (1 = no overshoot).
 struct Spring { float response, damping = 1.0f; };
 namespace Springs {

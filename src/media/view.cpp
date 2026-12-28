@@ -181,7 +181,7 @@ class View : public Lyrics::View {
             } else {
                 const SourceInfo& src = (*state.mediaSources)[srcIdx];
                 if (src.icon) {
-                    core_.cover_.DrawCircularBitmapPixels(*src.icon, c, MediaLayout::kDockIcon * 0.5f,
+                    core_.images_.DrawCircularBitmapPixels(*src.icon, c, MediaLayout::kDockIcon * 0.5f,
                                              dock_[i].icon, opacity);
                 } else {
                     IslandUI::Text(core_.Kit(), src.badge, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, slotRect, SystemColor::A(SystemColor::kLabel, opacity),
