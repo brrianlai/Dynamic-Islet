@@ -13,6 +13,7 @@ struct NotificationSnapshot {
     double arrivedAt = 0.0;
     double shownAt = 0.0;
     double expiresAt = 0.0;
+    uint64_t revision = 0;
 };
 // Counted from when it is shown. It may have waited for the island to close.
 inline std::wstring NotificationAge(double seconds) {
@@ -25,6 +26,7 @@ struct OutputSnapshot {
     std::wstring name;
     double changedAt = 0.0;
     double expiresAt = 0.0;
+    uint64_t revision = 0;
 };
 
 enum class StatusKind : uint8_t { BatteryLow, LowPower, Charging, Charged, Bluetooth, Usb, DoNotDisturb, Airplane };
@@ -41,6 +43,7 @@ struct StatusSnapshot {
     double changedAt = 0.0;
     double expiresAt = 0.0;
     bool on = false;              // for the modes
+    uint64_t revision = 0;
 };
 
 inline std::wstring BatteryTitle(int percent) { return std::format(L"{}% Battery", percent); }
@@ -53,6 +56,7 @@ struct LockKeySnapshot {
     double changedAt = 0.0;
     double expiresAt = 0.0;
     LockKey key = LockKey::Caps;
+    uint64_t revision = 0;
 };
 
 // The low battery alert's beat, `age` seconds after it came up. Only as many beats as fit before the alert goes.
@@ -94,12 +98,17 @@ struct State {
     double pausedUntil = 0.0;   // in NowSeconds. 0: not paused
     bool yields = false;   // what waited is pointed at: the island is wanted back, so the rest waits again
     Battery battery;
+    uint64_t lastRevision = 0;
 };
 
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
 struct NotificationIconFound { std::wstring app; PixelsRef icon; };
-struct NotificationDismissed {};   // by the person, as when flicked away or clicked
-struct QuickDismissed { bool lockKey = false, output = false, status = false; };   // which of these was dismissed
+enum class AlertKind { Notification, LockKey, Output, Status };
+struct AlertDismissed {
+    AlertKind kind;
+    uint64_t revision;
+    bool operator==(const AlertDismissed&) const = default;
+};
 struct QuickPassed {};              // the island is open: what only confirms something isn't shown any more
 struct AlertsHeld { bool held = false; };   // the island has opened, or closed again
 struct AlertPointed { bool on = false, yields = false; };     // the pointer has come onto the alert, or left it
@@ -117,6 +126,6 @@ struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
 struct RemoveFromWindows { std::vector<uint32_t> ids; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }

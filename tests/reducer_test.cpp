@@ -6,6 +6,10 @@ Outcome Send(AppState& app, StateEvent e, double now) {
     return std::visit([&](auto& ev) { return Reducer::Apply(app, std::move(ev), now); }, e);
 }
 
+Alerts::AlertDismissed ShownNotification(const AppState& app) {
+    return {Alerts::AlertKind::Notification, app.alerts->notification.revision};
+}
+
 template <typename T>
 const T* Asked(const Outcome& out) {
     for (const Effect& e : out.effects) if (const T* found = std::get_if<T>(&e)) return found;
@@ -217,7 +221,7 @@ void NotificationsFoldAndQueue() {
     CHECK(Reducer::Expire(app, 4.5));
     CHECK(app.alerts->notification.app == L"Chat");
     CHECK(app.alerts->notification.expiresAt == 4.5 + Alerts::Times{}.toRead);
-    CHECK(Send(app, Alerts::NotificationDismissed{}, 5).changed);
+    CHECK(Send(app, ShownNotification(app), 5).changed);
     CHECK(!app.alerts->notification.active);
 }
 // While the island is open, they wait, however long that is, and then come one after another.
@@ -240,7 +244,7 @@ void NotificationsWaitForAnOpenIsland() {
     CHECK(!app.alerts->notification.active && app.alerts->toasts.size() == 1);
     Send(app, AlertsHeld{false}, 600);
     CHECK(app.alerts->notification.body == L"3");
-    Send(app, NotificationDismissed{}, 601);
+    Send(app, ShownNotification(app), 601);
     Send(app, AlertsHeld{true}, 602);
     CHECK(Send(app, AlertsHeld{false}, 603).wake == Wake::None && !app.alerts->notification.active);
     // Cleared while they wait, they are gone.
@@ -498,11 +502,22 @@ void DismissedNotificationsLeaveWindows() {
         return out.effects.empty() ? std::vector<uint32_t>{} : std::get<RemoveFromWindows>(out.effects.front()).ids;
     };
     Send(app, mail(1), 0);
+    const AlertDismissed beforeFold = ShownNotification(app);
     Send(app, mail(2), 1);
-    CHECK((removed(Send(app, NotificationDismissed{}, 2)) == std::vector<uint32_t>{1, 2}));
+    const Outcome stale = Send(app, beforeFold, 2);
+    CHECK(!stale.changed && stale.effects.empty());
+    CHECK((removed(Send(app, ShownNotification(app), 2)) == std::vector<uint32_t>{1, 2}));
     Send(app, mail(3), 3);
-    CHECK((removed(Send(app, AlertsDismissed{}, 4)) == std::vector<uint32_t>{3}));
+    const auto beforeNext = ShownNotification(app);
+    CHECK((removed(Send(app, beforeNext, 4)) == std::vector<uint32_t>{3}));
     Send(app, mail(4), 5);
+    CHECK(!Send(app, beforeNext, 5).changed);
+    for (const auto kind : {StatusKind::BatteryLow, StatusKind::LowPower}) {
+        Send(app, StatusRaised{.kind = kind, .percent = 10}, 5);
+        const Outcome warning = Send(app, AlertDismissed{AlertKind::Status, app.alerts->status.revision}, 5.5);
+        CHECK(warning.changed && warning.effects.empty() && !app.alerts->status.active);
+        CHECK(app.alerts->notification.active && (app.alerts->notification.windowsIds == std::vector<uint32_t>{4}));
+    }
     Send(app, LockKeyPressed{true}, 6);   // covers it
     CHECK(Send(app, AlertsDismissed{}, 7).effects.empty());
     Send(app, mail(5), 8);
@@ -511,6 +526,27 @@ void DismissedNotificationsLeaveWindows() {
     Send(app, mail(6), 11);
     const Outcome cleared = Send(app, NotificationsCleared{}, 12);
     CHECK(cleared.effects.empty());
+}
+
+void ALongBurstKeepsOnlyTheNewestWindowsIds() {
+    using namespace Alerts;
+    AppState app;
+    Send(app, AlertsHeld{true}, 0);
+    constexpr uint32_t burst = 500;
+    AppState published;
+    for (uint32_t id = 1; id <= burst; ++id) {
+        NotificationSnapshot n = Toast(L"Mail", L"Hello");
+        n.windowsIds = {id};
+        Send(app, NotificationsArrived{{std::move(n)}}, id);
+        CHECK(app.alerts->toasts.size() == 1 && app.alerts->toasts.front().windowsIds.size() <= kMaxToastIds);
+        if (id == 10) published = app;
+    }
+    CHECK(published.alerts->toasts.front().windowsIds.size() == 10);
+    Send(app, AlertsHeld{false}, burst + 1);
+    CHECK(app.alerts->notification.count == burst);
+    const Outcome outcome = Send(app, ShownNotification(app), burst + 2);
+    const auto* removal = Asked<RemoveFromWindows>(outcome);
+    CHECK(removal && std::ranges::equal(removal->ids, std::views::iota(burst - static_cast<uint32_t>(kMaxToastIds) + 1, burst + 1)));
 }
 void TheSameOutputIsAnnouncedOnce() {
     AppState app;
@@ -594,19 +630,20 @@ void WhatWasUnderAFlickedAlertGetsItsTime() {
     Send(app, StatusRaised{.kind = StatusKind::BatteryLow, .percent = 9}, 1);
     Send(app, AlertsHeld{false}, 10);
     CHECK(app.alerts->notification.expiresAt > 20.0);
-    CHECK(Send(app, QuickDismissed{.status = true}, 11).wake == Wake::Pop);
+    const Outcome dismissed = Send(app, AlertDismissed{AlertKind::Status, app.alerts->status.revision}, 11);
+    CHECK(dismissed.wake == Wake::Pop && dismissed.effects.empty());
     CHECK(!app.alerts->status.active && std::fabs(app.alerts->notification.expiresAt - 17.0) < 0.01);
-    CHECK(Send(app, NotificationDismissed{}, 12).wake == Wake::None);
+    CHECK(Send(app, ShownNotification(app), 12).wake == Wake::None);
     // One that was nearly over is still there for long enough to be seen.
     Send(app, NotificationsArrived{{Toast(L"Mail", L"2")}}, 20);
     Send(app, LockKeyPressed{true}, 25);
-    Send(app, QuickDismissed{.lockKey = true}, 26);
+    Send(app, AlertDismissed{AlertKind::LockKey, app.alerts->lockKey.revision}, 26);
     CHECK(std::fabs(app.alerts->notification.expiresAt - 28.0) < 0.01);
     Send(app, NotificationsArrived{{Toast(L"Chat", L"3")}}, 26.5);
-    CHECK(Send(app, NotificationDismissed{}, 27).wake == Wake::Pop && app.alerts->notification.active);
-    Send(app, NotificationDismissed{}, 28);
+    CHECK(Send(app, ShownNotification(app), 27).wake == Wake::Pop && app.alerts->notification.active);
+    Send(app, ShownNotification(app), 28);
     Send(app, LockKeyPressed{true}, 30);
-    CHECK(Send(app, QuickDismissed{.lockKey = true}, 31).wake == Wake::None);
+    CHECK(Send(app, AlertDismissed{AlertKind::LockKey, app.alerts->lockKey.revision}, 31).wake == Wake::None);
 }
 
 int main() {
@@ -643,6 +680,7 @@ int main() {
     PausedAlertsStayAway();
     DismissingTakesEveryAlertDown();
     DismissedNotificationsLeaveWindows();
+    ALongBurstKeepsOnlyTheNewestWindowsIds();
     TheSameOutputIsAnnouncedOnce();
     OneAlertAtATime();
     EveryAlertStaysAsLongAsTheSettingsSay();

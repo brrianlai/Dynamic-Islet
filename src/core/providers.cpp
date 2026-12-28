@@ -44,7 +44,6 @@ class ActivityProvider {
     // True when that is all the click does.
     virtual bool OnClick(const AppState&, const Settings&, bool /*beside*/) const { return false; }
     virtual bool MadeWay(const AppState&, double /*now*/) const { return false; }   // an alert that is still up, but not over an open island
-    virtual void Dismiss() const {}   // flicked away. A timer that is up waits for its answer
 };
 
 // The highest priority first.

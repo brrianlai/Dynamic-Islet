@@ -3769,6 +3769,7 @@ struct NotificationSnapshot {
 	double arrivedAt = 0.0;
 	double shownAt = 0.0;
 	double expiresAt = 0.0;
+	uint64_t revision = 0;
 };
 // Counted from when it is shown. It may have waited for the island to close.
 inline std::wstring NotificationAge(double seconds) {
@@ -3781,6 +3782,7 @@ struct OutputSnapshot {
 	std::wstring name;
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
+	uint64_t revision = 0;
 };
 
 enum class StatusKind : uint8_t { BatteryLow, LowPower, Charging, Charged, Bluetooth, Usb, DoNotDisturb, Airplane };
@@ -3797,6 +3799,7 @@ struct StatusSnapshot {
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
 	bool on = false;              // for the modes
+	uint64_t revision = 0;
 };
 
 inline std::wstring BatteryTitle(int percent) { return std::format(L"{}% Battery", percent); }
@@ -3809,6 +3812,7 @@ struct LockKeySnapshot {
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
 	LockKey key = LockKey::Caps;
+	uint64_t revision = 0;
 };
 
 // The low battery alert's beat, `age` seconds after it came up. Only as many beats as fit before the alert goes.
@@ -3850,12 +3854,17 @@ struct State {
 	double pausedUntil = 0.0;   // in NowSeconds. 0: not paused
 	bool yields = false;   // what waited is pointed at: the island is wanted back, so the rest waits again
 	Battery battery;
+	uint64_t lastRevision = 0;
 };
 
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
 struct NotificationIconFound { std::wstring app; PixelsRef icon; };
-struct NotificationDismissed {};   // by the person, as when flicked away or clicked
-struct QuickDismissed { bool lockKey = false, output = false, status = false; };   // which of these was dismissed
+enum class AlertKind { Notification, LockKey, Output, Status };
+struct AlertDismissed {
+	AlertKind kind;
+	uint64_t revision;
+	bool operator==(const AlertDismissed&) const = default;
+};
 struct QuickPassed {};              // the island is open: what only confirms something isn't shown any more
 struct AlertsHeld { bool held = false; };   // the island has opened, or closed again
 struct AlertPointed { bool on = false, yields = false; };     // the pointer has come onto the alert, or left it
@@ -3873,7 +3882,7 @@ struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
 struct RemoveFromWindows { std::vector<uint32_t> ids; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, NotificationDismissed, QuickDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }
 // @source src/system/state.cpp
@@ -5313,6 +5322,7 @@ Outcome Apply(AppState& app, Devices::BrightnessDragged&& e, double now) {
 // enough to read.
 constexpr double kQueuedNotificationSeconds = 2.5;
 constexpr size_t kMaxQueuedToasts = 5;
+constexpr size_t kMaxToastIds = 64;   // older notifications stay in Windows
 constexpr double kReturnSeconds = 2.0;   // at least, for an alert that comes back after another covered it
 
 namespace Reducer {
@@ -5332,16 +5342,22 @@ void AdvanceToast(Alerts::State& alerts, double now) {
 	alerts.toasts.pop_front();
 	alerts.notification.shownAt = now;
 	alerts.notification.expiresAt = now + NotificationTime(alerts);
+	alerts.notification.revision = ++alerts.lastRevision;
 }
 
 // Shortens the current banner only when another is waiting.
 void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double now) {
 	Alerts::NotificationSnapshot& current = alerts.notification;
 	next.arrivedAt = now;
+	next.revision = ++alerts.lastRevision;
+	if (next.windowsIds.size() > kMaxToastIds) next.windowsIds.erase(next.windowsIds.begin(), next.windowsIds.end() - kMaxToastIds);
 	// Several from one app fold into one banner: the newest message shows, with a count badge.
 	auto fold = [&next](Alerts::NotificationSnapshot& into) {
 		next.count = into.count + 1;
-		next.windowsIds.insert(next.windowsIds.begin(), into.windowsIds.begin(), into.windowsIds.end());
+		const size_t total = into.windowsIds.size() + next.windowsIds.size();
+		if (total > kMaxToastIds) into.windowsIds.erase(into.windowsIds.begin(), into.windowsIds.begin() + (total - kMaxToastIds));
+		into.windowsIds.insert(into.windowsIds.end(), next.windowsIds.begin(), next.windowsIds.end());
+		next.windowsIds = std::move(into.windowsIds);
 		if (!next.icon) next.icon = into.icon;
 		next.shownAt = into.shownAt;
 		next.expiresAt = into.expiresAt;
@@ -5398,9 +5414,10 @@ Outcome Apply(AppState& app, Alerts::NotificationsArrived&& e, double now) {
 		return !item.aumid.empty() && item.aumid == app.media->sourceAppUserModelId && app.media->FromMusicPlayer();
 	});
 	if (e.items.empty() || Paused(app, now)) return {};
-	for (Alerts::NotificationSnapshot& item : e.items) QueueToast(app.alerts.Edit(), std::move(item), now);
-	LetCoveredWait(app.alerts.Edit(), now);
-	return {.changed = true, .wake = app.alerts->held ? Wake::None : Wake::Pop};
+	Alerts::State& alerts = app.alerts.Edit();
+	for (Alerts::NotificationSnapshot& item : e.items) QueueToast(alerts, std::move(item), now);
+	LetCoveredWait(alerts, now);
+	return {.changed = true, .wake = alerts.held ? Wake::None : Wake::Pop};
 }
 
 Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now);
@@ -5450,26 +5467,20 @@ Outcome Apply(AppState& app, Alerts::NotificationIconFound&& e, double) {
 	return {.changed = true};
 }
 
-// Takes the notification that is up out of Windows too.
-void RemoveShown(const Alerts::State& alerts, Outcome& out) {
-	if (!alerts.notification.windowsIds.empty()) out.effects.push_back(Alerts::RemoveFromWindows{alerts.notification.windowsIds});
-}
-
-Outcome Apply(AppState& app, Alerts::NotificationDismissed&&, double now) {
+Outcome DismissNotification(Alerts::State& alerts, double now) {
 	Outcome out{.changed = true};
-	RemoveShown(*app.alerts, out);
-	AdvanceToast(app.alerts.Edit(), now);
-	if (app.alerts->notification.active) out.wake = Wake::Pop;
+	if (!alerts.notification.windowsIds.empty()) out.effects.push_back(Alerts::RemoveFromWindows{std::move(alerts.notification.windowsIds)});
+	AdvanceToast(alerts, now);
+	if (alerts.notification.active) out.wake = Wake::Pop;
 	return out;
 }
 
-Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
-	Alerts::State& alerts = app.alerts.Edit();
+Outcome DismissQuick(Alerts::State& alerts, Alerts::AlertKind kind, double now) {
 	double left = 0.0;   // what is under it no longer waits for this long
 	const auto putAway = [&](bool it, auto& alert) { if (it && std::exchange(alert.active, false)) left = std::max(left, alert.expiresAt - now); };
-	putAway(e.lockKey, alerts.lockKey);
-	putAway(e.output, alerts.output);
-	putAway(e.status, alerts.status);
+	putAway(kind == Alerts::AlertKind::LockKey, alerts.lockKey);
+	putAway(kind == Alerts::AlertKind::Output, alerts.output);
+	putAway(kind == Alerts::AlertKind::Status, alerts.status);
 	bool more = false;
 	const auto comesUp = [&](auto& alert) {
 		if (!alert.active || now >= alert.expiresAt) return;
@@ -5481,6 +5492,18 @@ Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
 	comesUp(alerts.notification);
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = more ? Wake::Pop : Wake::None};
+}
+
+Outcome Apply(AppState& app, Alerts::AlertDismissed&& e, double now) {
+	const Alerts::State& alerts = *app.alerts;
+	const auto matches = [&](const auto& alert) { return alert.active && now < alert.expiresAt && e.revision == alert.revision; };
+	switch (e.kind) {
+		case Alerts::AlertKind::Notification: return matches(alerts.notification) ? DismissNotification(app.alerts.Edit(), now) : Outcome{};
+		case Alerts::AlertKind::LockKey: if (!matches(alerts.lockKey)) return {}; break;
+		case Alerts::AlertKind::Output: if (!matches(alerts.output)) return {}; break;
+		case Alerts::AlertKind::Status: if (!matches(alerts.status)) return {}; break;
+	}
+	return DismissQuick(app.alerts.Edit(), e.kind, now);
 }
 
 bool QuickIsUp(const Alerts::State& alerts) { return alerts.lockKey.active || alerts.output.active || (alerts.status.active && !IsLow(alerts.status.kind)); }
@@ -5501,13 +5524,11 @@ Outcome Apply(AppState& app, Alerts::NotificationsCleared&&, double) {
 
 Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
 	Alerts::State& alerts = app.alerts.Edit();
-	Outcome out{.changed = true, .wake = Wake::Pop};
-	if (!QuickIsUp(alerts)) RemoveShown(alerts, out);   // the ones that wait, or are covered, haven't been seen
 	alerts.toasts.clear();
 	alerts.notification = {};
 	alerts.lowBattery.reset();
 	alerts.lockKey.active = alerts.output.active = alerts.status.active = false;
-	return out;
+	return {.changed = true, .wake = Wake::Pop};
 }
 
 Outcome Apply(AppState& app, Alerts::AlertsPaused&& e, double now) {
@@ -5530,6 +5551,7 @@ Outcome Apply(AppState& app, Alerts::LockKeyPressed&& e, double now) {
 	if (fresh) lock.shownAt = now;
 	lock.changedAt = now;
 	lock.expiresAt = now + alerts.times.quick;
+	lock.revision = ++alerts.lastRevision;
 	alerts.output.active = false;   // both only confirm what was just done: the latest wins
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = up ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
@@ -5540,7 +5562,7 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
 	Alerts::State& alerts = app.alerts.Edit();
 	Alerts::OutputSnapshot& output = alerts.output;
 	if (output.active && output.name == e.name) return {};
-	output = {.active = true, .name = std::move(e.name), .changedAt = now, .expiresAt = now + alerts.times.quick};
+	output = {.active = true, .name = std::move(e.name), .changedAt = now, .expiresAt = now + alerts.times.quick, .revision = ++alerts.lastRevision};
 	alerts.lockKey.active = false;
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = Wake::Pop};
@@ -5567,7 +5589,7 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
 					  ((IsLow(alerts.status.kind) && IsLow(e.kind)) || (IsMode(e.kind) && alerts.status.kind == e.kind));
 	alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
 					 .percent = e.percent, .changedAt = same ? alerts.status.changedAt : now,
-					 .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick), .on = e.on};
+					 .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick), .on = e.on, .revision = ++alerts.lastRevision};
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
 }
@@ -6662,7 +6684,6 @@ class ActivityProvider {
 	// True when that is all the click does.
 	virtual bool OnClick(const AppState&, const Settings&, bool /*beside*/) const { return false; }
 	virtual bool MadeWay(const AppState&, double /*now*/) const { return false; }   // an alert that is still up, but not over an open island
-	virtual void Dismiss() const {}   // flicked away. A timer that is up waits for its answer
 };
 
 // The highest priority first.
@@ -6734,19 +6755,34 @@ Activity ActivityForKind(IslandKind kind, const PillContext& c, bool beside = fa
 	return {.kind = kind, .width = size.width * SizeScale(c.settings), .height = size.height * SizeScale(c.settings)};
 }
 
+std::optional<Alerts::AlertDismissed> AlertToDismiss(IslandKind kind, const AppState& state) {
+	using Alerts::AlertDismissed;
+	using Alerts::AlertKind;
+	const Alerts::State& alerts = *state.alerts;
+	switch (kind) {
+		case IslandKind::Notification: return AlertDismissed{AlertKind::Notification, alerts.notification.revision};
+		case IslandKind::LockKey: return AlertDismissed{AlertKind::LockKey, alerts.lockKey.revision};
+		case IslandKind::Output: return AlertDismissed{AlertKind::Output, alerts.output.revision};
+		case IslandKind::Status: return AlertDismissed{AlertKind::Status, alerts.status.revision};
+		default: return {};
+	}
+}
+
 // What the island shows, as of the loop's last pass. Clicks, the cursor and the menus go by this, not by newer state.
 // Window thread only.
 struct ShownPill {
 	IslandKind kind = IslandKind::Idle;
 	double item = 0.0;   // which of its alerts it is (ActivityProvider::Item)
+	std::optional<Alerts::AlertDismissed> alert;
 	bool operator==(const ShownPill&) const = default;
 };
 struct OnIsland {
 	std::vector<IslandKind> kinds{IslandKind::Idle};   // the main pill, then what sits beside it. Never empty
 	double item = 0.0;                                 // of the main one
 	float split = 0.0f;                                // the client x between the two, 0 while there is only one
+	std::optional<Alerts::AlertDismissed> alert;
 	bool IsBeside(float x) const { return kinds.size() > 1 && split > 0.0f && x > split; }
-	ShownPill PillAt(float x) const { return IsBeside(x) ? ShownPill{kinds[1]} : ShownPill{kinds[0], item}; }
+	ShownPill PillAt(float x) const { return IsBeside(x) ? ShownPill{kinds[1]} : ShownPill{kinds[0], item, alert}; }
 	const ActivityProvider& At(float x) const { return ProviderFor(PillAt(x).kind); }
 	bool Covered() const { return !ProviderFor(kinds.front()).HasTabs(); }   // by an alert that hides the pages
 } g_onIsland;
@@ -12239,14 +12275,6 @@ void OpenWindhawk() {
 	}
 }
 
-// On the island, or waiting for it to close.
-bool AnAlertIsUp(const Settings& settings) {
-	const auto state = CurrentState();
-	const double now = NowSeconds();
-	const auto& all = ActivityProviders();
-	return std::ranges::any_of(all, [&](const ActivityProvider* a) { return a->Passing() && a->Active(*state, settings, now); });
-}
-
 // Asked for once, as a menu opens, so its rows stay as they are.
 struct NamedScreen { std::wstring id, name; };
 std::vector<NamedScreen> NamedScreens() {
@@ -12284,8 +12312,8 @@ MenuItem ShowOnItem(const std::vector<NamedScreen>& screens) {
 }
 
 
-// What `page` has, then what is there everywhere. `alert`: there is one to dismiss. `screens`: to choose from.
-MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = false, const std::vector<NamedScreen>& screens = {}) {
+// What `page` has, then what is there everywhere. `alert` is the one that was shown when the menu opened.
+MenuItems ContextMenuItems(const std::function<MenuItems()>& page, std::optional<Alerts::AlertDismissed> alert = {}, const std::vector<NamedScreen>& screens = {}) {
 	MenuItems items;
 	if (page) items = page();
 	if (!items.empty()) items.push_back(MenuLine());
@@ -12302,8 +12330,8 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
 	items.push_back(Alerts::PauseItem());
 	if (screens.size() > 1) items.push_back(ShowOnItem(screens));
 	if (alert) {
-		items.push_back({.label = L"Dismiss alert", .run = [] {
-			PostEvent(Alerts::AlertsDismissed{});
+		items.push_back({.label = L"Dismiss alert", .run = [target = *alert] {
+			PostEvent(target);
 			g_store.view.clickExpanded = false;
 		}});
 	}
@@ -12314,7 +12342,7 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
 }
 void ShowContextMenu(POINT at, std::function<MenuItems()> page) {
 	// Settled when the menu opens: an alert that ends meanwhile must not change its rows.
-	const bool alert = AnAlertIsUp(*CurrentSettings());
+	const auto alert = g_onIsland.alert;
 	OpenMenu(at, [page = std::move(page), alert, screens = NamedScreens()] { return ContextMenuItems(page, alert, screens); });
 }
 // @source src/media/pill.cpp
@@ -23791,7 +23819,6 @@ const struct LockKeyActivity : PassingAlert {
 	double Item(const AppState& state) const override { return static_cast<double>(state.alerts->lockKey.key); }
 	bool Pops(const AppState& state) const override { return state.alerts->lockKey.on; }   // only when it turns on
 	bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->lockKey, now); }
-	void Dismiss() const override { Send(QuickDismissed{.lockKey = true}); }
 } g_lockKeyActivity;
 
 const struct OutputActivity : PassingAlert {
@@ -23803,7 +23830,6 @@ const struct OutputActivity : PassingAlert {
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawOutputPill(c.state, rect); }
 	double Item(const AppState& state) const override { return state.alerts->output.changedAt; }
 	bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->output, now); }
-	void Dismiss() const override { Send(QuickDismissed{.output = true}); }
 } g_outputActivity;
 
 const struct StatusActivity : PassingAlert {
@@ -23834,7 +23860,6 @@ const struct StatusActivity : PassingAlert {
 	double Item(const AppState& state) const override { return state.alerts->status.changedAt; }
 	bool Pops(const AppState& state) const override { return !IsMode(Kind(state)) || state.alerts->status.on; }   // a mode only when it turns on
 	bool MadeWay(const AppState& state, double now) const override { return InTheWay() && !IsLow(Kind(state)) && Up(state.alerts->status, now); }
-	void Dismiss() const override { Send(QuickDismissed{.status = true}); }
 	bool Clickable(const AppState& state) const override { return IsLow(Kind(state)); }
 	// Opens Windows' settings for the battery or the energy saver. Without a battery, that one is among those for
 	// power.
@@ -23855,7 +23880,6 @@ const struct NotificationActivity : PassingAlert {
 	D2D1_SIZE_F Size(const PillContext&, bool) const override { return {360.0f, 58.0f}; }
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawNotification(c.state, rect); }
 	double Item(const AppState& state) const override { return state.alerts->notification.shownAt; }
-	void Dismiss() const override { Send(NotificationDismissed{}); }
 	bool Clickable(const AppState&) const override { return true; }
 	// A click opens the sender.
 	bool OnClick(const AppState& state, const Settings&, bool beside) const override {
@@ -23866,7 +23890,7 @@ const struct NotificationActivity : PassingAlert {
 			OpenNotificationApp(id, app);
 			co_return;
 		}(from.aumid, from.app));
-		Send(NotificationDismissed{});
+		Send(AlertDismissed{AlertKind::Notification, from.revision});
 		g_store.view.clickExpanded = false;
 		return true;
 	}
@@ -24967,7 +24991,7 @@ class PointerInput {
 		} else if (press->on.kind == HitKind::Tool) {
 			if (Same(press->on, hit)) RunTool(hit, x, settings);
 		} else if (g_onIsland.Covered() && Moved(*press, x, y, settings)) {
-			if (FlickedAway(*press, x, y, settings)) g_onIsland.At(static_cast<float>(press->x)).Dismiss();
+			if (press->pill.alert && FlickedAway(*press, x, y, settings)) Send(*press->pill.alert);
 		} else if (const int step = Swipe(*press, x, y); step != 0) {
 			if (ActiveTabCount(settings) > 1) StepIdleTab(step);
 		} else if (!ClickPill(*press, x, settings)) {
@@ -25086,6 +25110,7 @@ class PointerInput {
 		const ShownPill now = g_onIsland.PillAt(static_cast<float>(x));
 		const ActivityProvider &was = ProviderFor(press.pill.kind), &pill = ProviderFor(now.kind);
 		if (now != press.pill && !(was.HasTabs() && pill.HasTabs())) return false;
+		if (now.alert != AlertToDismiss(now.kind, state)) return false;
 		return pill.Active(state, settings, NowSeconds()) && pill.Item(state) == now.item && (now.item <= 0.0 || press.seconds - now.item >= kTooSoon);
 	}
 	// True when that is all the click does.
@@ -26192,6 +26217,7 @@ class IslandLoop {
 		g_store.tabs.mediaViewActive = Media::HasPlayer(*state_, SettingsHere());
 		const ActivityProvider& shown = ProviderFor(kinds[0]);
 		g_onIsland.item = shown.Item(*state_);
+		g_onIsland.alert = AlertToDismiss(shown.kind, *state_);
 		Scene scene{.provider = &shown, .pinned = g_store.view.pinnedExpanded.load() && !Leaves()};
 		if (kinds.size() >= 2) scene.beside = ActivityForKind(kinds[1], Context(), true);
 		// A push, but only for something new, and not on an open island.

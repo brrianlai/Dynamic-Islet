@@ -31,14 +31,6 @@ void OpenWindhawk() {
     }
 }
 
-// On the island, or waiting for it to close.
-bool AnAlertIsUp(const Settings& settings) {
-    const auto state = CurrentState();
-    const double now = NowSeconds();
-    const auto& all = ActivityProviders();
-    return std::ranges::any_of(all, [&](const ActivityProvider* a) { return a->Passing() && a->Active(*state, settings, now); });
-}
-
 // Asked for once, as a menu opens, so its rows stay as they are.
 struct NamedScreen { std::wstring id, name; };
 std::vector<NamedScreen> NamedScreens() {
@@ -82,8 +74,8 @@ MenuItems AnimationSpeedItems();
 MenuItem EnterIdleItem();
 // @end testing
 
-// What `page` has, then what is there everywhere. `alert`: there is one to dismiss. `screens`: to choose from.
-MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = false, const std::vector<NamedScreen>& screens = {}) {
+// What `page` has, then what is there everywhere. `alert` is the one that was shown when the menu opened.
+MenuItems ContextMenuItems(const std::function<MenuItems()>& page, std::optional<Alerts::AlertDismissed> alert = {}, const std::vector<NamedScreen>& screens = {}) {
     MenuItems items;
     if (page) items = page();
     if (!items.empty()) items.push_back(MenuLine());
@@ -100,8 +92,8 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
     items.push_back(Alerts::PauseItem());
     if (screens.size() > 1) items.push_back(ShowOnItem(screens));
     if (alert) {
-        items.push_back({.label = L"Dismiss alert", .run = [] {
-            PostEvent(Alerts::AlertsDismissed{});
+        items.push_back({.label = L"Dismiss alert", .run = [target = *alert] {
+            PostEvent(target);
             g_store.view.clickExpanded = false;
         }});
     }
@@ -118,6 +110,6 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, bool alert = 
 }
 void ShowContextMenu(POINT at, std::function<MenuItems()> page) {
     // Settled when the menu opens: an alert that ends meanwhile must not change its rows.
-    const bool alert = AnAlertIsUp(*CurrentSettings());
+    const auto alert = g_onIsland.alert;
     OpenMenu(at, [page = std::move(page), alert, screens = NamedScreens()] { return ContextMenuItems(page, alert, screens); });
 }

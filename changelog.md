@@ -33,11 +33,13 @@
 - On ignored sites, media keys are no longer listened for
 - The time a timer ends at no longer flickers
 - A long-paused player no longer comes back when the one that was playing closes
+- Dismiss alert acts only on the alert the menu opened on
 
 ### Performance
 
 - The system graph is cheaper to draw by reusing its gradient and finding points on its curve in fewer steps
 - Each label looks up its text layout once, and the date picker asks for the first day of the week once, instead of over and over
+- Grouped banners keep the latest 64 notification IDs, leaving older messages in Windows
 
 ### Code, tests, and docs
 

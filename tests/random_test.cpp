@@ -141,7 +141,7 @@ void AnAlert() {
         }
         case 4: PostEvent(Alerts::AlertsDismissed{}); break;
         case 5: PostEvent(Alerts::BatteryRead{{OneOfThese({-1, 0, 50, 100}), Chance(50), Chance(50)}}); break;
-        case 6: PostEvent(Alerts::NotificationDismissed{}); break;
+        case 6: PostEvent(Alerts::AlertDismissed{Alerts::AlertKind::Notification, CurrentState()->alerts->notification.revision}); break;
         case 7: PostEvent(Alerts::AlertTimesSet{{OneOfThese({0.3, 3.5}), OneOfThese({0.5, 6.0})}}); break;
         case 8: PostEvent(Alerts::AlertsPaused{OneOfThese({0.0, NowSeconds() + 0.2, NowSeconds() + 1.0})}); break;
     }

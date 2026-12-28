@@ -524,17 +524,35 @@ void AClickAfterItsAlertIsGoneDoesNothing() {
 
 // There is only something to dismiss while an alert is up, whichever kind it is.
 void DismissAlertComesWithAnAlert() {
-    auto offered = [] {
-        const MenuItems items = ContextMenuItems({}, AnAlertIsUp(g_testSettings));
-        return std::any_of(items.begin(), items.end(), [](const MenuItem& i) { return i.label == L"Dismiss alert"; });
+    const auto action = [] {
+        const MenuItems items = ContextMenuItems({}, g_onIsland.alert);
+        const auto row = std::ranges::find(items, L"Dismiss alert", &MenuItem::label);
+        return row == items.end() ? std::function<void()>{} : row->run;
     };
-    CHECK(!offered());
+    Send(Alerts::AlertsDismissed{});
+    ShowNow(g_testSettings);
+    CHECK(!action());
     Send(Alerts::OutputChanged{L"Headset"});
-    CHECK(offered());
+    ShowNow(g_testSettings);
+    const auto oldMenu = action();
+    CHECK(oldMenu);
     Send(Alerts::AlertsDismissed{});
-    CHECK(!offered());
-    Send(Alerts::StatusRaised{Alerts::StatusKind::Charging, L"Charging", L"64%", 64});
-    CHECK(offered());
+    ShowNow(g_testSettings);
+    CHECK(!action());
+    Send(Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .windowsIds = {17}}}});
+    if (oldMenu) oldMenu();
+    ApplyEvents();
+    CHECK(CurrentState()->alerts->notification.active);
+    for (auto kind : {Alerts::StatusKind::BatteryLow, Alerts::StatusKind::LowPower}) {
+        Send(Alerts::StatusRaised{.kind = kind, .percent = 10});
+        ShowNow(g_testSettings);
+        CHECK(g_onIsland.kinds.front() == IslandKind::Status);
+        if (const auto dismiss = action()) dismiss();
+        ApplyEvents();
+        CHECK(!CurrentState()->alerts->status.active);
+        CHECK((CurrentState()->alerts->notification.windowsIds == std::vector<uint32_t>{17}));
+    }
     Send(Alerts::AlertsDismissed{});
-    CHECK(!offered());
+    ShowNow(g_testSettings);
+    CHECK(!action());
 }

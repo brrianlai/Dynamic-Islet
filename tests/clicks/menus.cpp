@@ -90,7 +90,7 @@ void RemindersClearFromTheirMenu() {
 void TheScreensAreInTheMenu() {
     const std::shared_ptr<const Settings> before = g_publishedSettings;
     const auto ticked = [](const std::vector<NamedScreen>& screens) {
-        const MenuItems items = ContextMenuItems({}, false, screens);
+        const MenuItems items = ContextMenuItems({}, {}, screens);
         const auto on = std::ranges::find(items, L"Show on", &MenuItem::label);
         if (on == items.end()) return std::wstring(L"none");
         CHECK(std::ranges::count_if(on->sub, &MenuItem::checked) == 1);

@@ -26,19 +26,34 @@ Activity ActivityForKind(IslandKind kind, const PillContext& c, bool beside = fa
     return {.kind = kind, .width = size.width * SizeScale(c.settings), .height = size.height * SizeScale(c.settings)};
 }
 
+std::optional<Alerts::AlertDismissed> AlertToDismiss(IslandKind kind, const AppState& state) {
+    using Alerts::AlertDismissed;
+    using Alerts::AlertKind;
+    const Alerts::State& alerts = *state.alerts;
+    switch (kind) {
+        case IslandKind::Notification: return AlertDismissed{AlertKind::Notification, alerts.notification.revision};
+        case IslandKind::LockKey: return AlertDismissed{AlertKind::LockKey, alerts.lockKey.revision};
+        case IslandKind::Output: return AlertDismissed{AlertKind::Output, alerts.output.revision};
+        case IslandKind::Status: return AlertDismissed{AlertKind::Status, alerts.status.revision};
+        default: return {};
+    }
+}
+
 // What the island shows, as of the loop's last pass. Clicks, the cursor and the menus go by this, not by newer state.
 // Window thread only.
 struct ShownPill {
     IslandKind kind = IslandKind::Idle;
     double item = 0.0;   // which of its alerts it is (ActivityProvider::Item)
+    std::optional<Alerts::AlertDismissed> alert;
     bool operator==(const ShownPill&) const = default;
 };
 struct OnIsland {
     std::vector<IslandKind> kinds{IslandKind::Idle};   // the main pill, then what sits beside it. Never empty
     double item = 0.0;                                 // of the main one
     float split = 0.0f;                                // the client x between the two, 0 while there is only one
+    std::optional<Alerts::AlertDismissed> alert;
     bool IsBeside(float x) const { return kinds.size() > 1 && split > 0.0f && x > split; }
-    ShownPill PillAt(float x) const { return IsBeside(x) ? ShownPill{kinds[1]} : ShownPill{kinds[0], item}; }
+    ShownPill PillAt(float x) const { return IsBeside(x) ? ShownPill{kinds[1]} : ShownPill{kinds[0], item, alert}; }
     const ActivityProvider& At(float x) const { return ProviderFor(PillAt(x).kind); }
     bool Covered() const { return !ProviderFor(kinds.front()).HasTabs(); }   // by an alert that hides the pages
 } g_onIsland;

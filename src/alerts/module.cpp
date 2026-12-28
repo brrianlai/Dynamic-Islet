@@ -35,7 +35,6 @@ const struct LockKeyActivity : PassingAlert {
     double Item(const AppState& state) const override { return static_cast<double>(state.alerts->lockKey.key); }
     bool Pops(const AppState& state) const override { return state.alerts->lockKey.on; }   // only when it turns on
     bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->lockKey, now); }
-    void Dismiss() const override { Send(QuickDismissed{.lockKey = true}); }
 } g_lockKeyActivity;
 
 const struct OutputActivity : PassingAlert {
@@ -47,7 +46,6 @@ const struct OutputActivity : PassingAlert {
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawOutputPill(c.state, rect); }
     double Item(const AppState& state) const override { return state.alerts->output.changedAt; }
     bool MadeWay(const AppState& state, double now) const override { return InTheWay() && Up(state.alerts->output, now); }
-    void Dismiss() const override { Send(QuickDismissed{.output = true}); }
 } g_outputActivity;
 
 const struct StatusActivity : PassingAlert {
@@ -78,7 +76,6 @@ const struct StatusActivity : PassingAlert {
     double Item(const AppState& state) const override { return state.alerts->status.changedAt; }
     bool Pops(const AppState& state) const override { return !IsMode(Kind(state)) || state.alerts->status.on; }   // a mode only when it turns on
     bool MadeWay(const AppState& state, double now) const override { return InTheWay() && !IsLow(Kind(state)) && Up(state.alerts->status, now); }
-    void Dismiss() const override { Send(QuickDismissed{.status = true}); }
     bool Clickable(const AppState& state) const override { return IsLow(Kind(state)); }
     // Opens Windows' settings for the battery or the energy saver. Without a battery, that one is among those for
     // power.
@@ -99,7 +96,6 @@ const struct NotificationActivity : PassingAlert {
     D2D1_SIZE_F Size(const PillContext&, bool) const override { return {360.0f, 58.0f}; }
     void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawNotification(c.state, rect); }
     double Item(const AppState& state) const override { return state.alerts->notification.shownAt; }
-    void Dismiss() const override { Send(NotificationDismissed{}); }
     bool Clickable(const AppState&) const override { return true; }
     // A click opens the sender.
     bool OnClick(const AppState& state, const Settings&, bool beside) const override {
@@ -110,7 +106,7 @@ const struct NotificationActivity : PassingAlert {
             OpenNotificationApp(id, app);
             co_return;
         }(from.aumid, from.app));
-        Send(NotificationDismissed{});
+        Send(AlertDismissed{AlertKind::Notification, from.revision});
         g_store.view.clickExpanded = false;
         return true;
     }

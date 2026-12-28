@@ -496,6 +496,7 @@ class IslandLoop {
         g_store.tabs.mediaViewActive = Media::HasPlayer(*state_, SettingsHere());
         const ActivityProvider& shown = ProviderFor(kinds[0]);
         g_onIsland.item = shown.Item(*state_);
+        g_onIsland.alert = AlertToDismiss(shown.kind, *state_);
         Scene scene{.provider = &shown, .pinned = g_store.view.pinnedExpanded.load() && !Leaves()};
         if (kinds.size() >= 2) scene.beside = ActivityForKind(kinds[1], Context(), true);
         // A push, but only for something new, and not on an open island.

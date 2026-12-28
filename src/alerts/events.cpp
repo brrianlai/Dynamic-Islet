@@ -2,6 +2,7 @@
 // enough to read.
 constexpr double kQueuedNotificationSeconds = 2.5;
 constexpr size_t kMaxQueuedToasts = 5;
+constexpr size_t kMaxToastIds = 64;   // older notifications stay in Windows
 constexpr double kReturnSeconds = 2.0;   // at least, for an alert that comes back after another covered it
 
 namespace Reducer {
@@ -21,16 +22,22 @@ void AdvanceToast(Alerts::State& alerts, double now) {
     alerts.toasts.pop_front();
     alerts.notification.shownAt = now;
     alerts.notification.expiresAt = now + NotificationTime(alerts);
+    alerts.notification.revision = ++alerts.lastRevision;
 }
 
 // Shortens the current banner only when another is waiting.
 void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double now) {
     Alerts::NotificationSnapshot& current = alerts.notification;
     next.arrivedAt = now;
+    next.revision = ++alerts.lastRevision;
+    if (next.windowsIds.size() > kMaxToastIds) next.windowsIds.erase(next.windowsIds.begin(), next.windowsIds.end() - kMaxToastIds);
     // Several from one app fold into one banner: the newest message shows, with a count badge.
     auto fold = [&next](Alerts::NotificationSnapshot& into) {
         next.count = into.count + 1;
-        next.windowsIds.insert(next.windowsIds.begin(), into.windowsIds.begin(), into.windowsIds.end());
+        const size_t total = into.windowsIds.size() + next.windowsIds.size();
+        if (total > kMaxToastIds) into.windowsIds.erase(into.windowsIds.begin(), into.windowsIds.begin() + (total - kMaxToastIds));
+        into.windowsIds.insert(into.windowsIds.end(), next.windowsIds.begin(), next.windowsIds.end());
+        next.windowsIds = std::move(into.windowsIds);
         if (!next.icon) next.icon = into.icon;
         next.shownAt = into.shownAt;
         next.expiresAt = into.expiresAt;
@@ -87,9 +94,10 @@ Outcome Apply(AppState& app, Alerts::NotificationsArrived&& e, double now) {
         return !item.aumid.empty() && item.aumid == app.media->sourceAppUserModelId && app.media->FromMusicPlayer();
     });
     if (e.items.empty() || Paused(app, now)) return {};
-    for (Alerts::NotificationSnapshot& item : e.items) QueueToast(app.alerts.Edit(), std::move(item), now);
-    LetCoveredWait(app.alerts.Edit(), now);
-    return {.changed = true, .wake = app.alerts->held ? Wake::None : Wake::Pop};
+    Alerts::State& alerts = app.alerts.Edit();
+    for (Alerts::NotificationSnapshot& item : e.items) QueueToast(alerts, std::move(item), now);
+    LetCoveredWait(alerts, now);
+    return {.changed = true, .wake = alerts.held ? Wake::None : Wake::Pop};
 }
 
 Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now);
@@ -139,26 +147,20 @@ Outcome Apply(AppState& app, Alerts::NotificationIconFound&& e, double) {
     return {.changed = true};
 }
 
-// Takes the notification that is up out of Windows too.
-void RemoveShown(const Alerts::State& alerts, Outcome& out) {
-    if (!alerts.notification.windowsIds.empty()) out.effects.push_back(Alerts::RemoveFromWindows{alerts.notification.windowsIds});
-}
-
-Outcome Apply(AppState& app, Alerts::NotificationDismissed&&, double now) {
+Outcome DismissNotification(Alerts::State& alerts, double now) {
     Outcome out{.changed = true};
-    RemoveShown(*app.alerts, out);
-    AdvanceToast(app.alerts.Edit(), now);
-    if (app.alerts->notification.active) out.wake = Wake::Pop;
+    if (!alerts.notification.windowsIds.empty()) out.effects.push_back(Alerts::RemoveFromWindows{std::move(alerts.notification.windowsIds)});
+    AdvanceToast(alerts, now);
+    if (alerts.notification.active) out.wake = Wake::Pop;
     return out;
 }
 
-Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
-    Alerts::State& alerts = app.alerts.Edit();
+Outcome DismissQuick(Alerts::State& alerts, Alerts::AlertKind kind, double now) {
     double left = 0.0;   // what is under it no longer waits for this long
     const auto putAway = [&](bool it, auto& alert) { if (it && std::exchange(alert.active, false)) left = std::max(left, alert.expiresAt - now); };
-    putAway(e.lockKey, alerts.lockKey);
-    putAway(e.output, alerts.output);
-    putAway(e.status, alerts.status);
+    putAway(kind == Alerts::AlertKind::LockKey, alerts.lockKey);
+    putAway(kind == Alerts::AlertKind::Output, alerts.output);
+    putAway(kind == Alerts::AlertKind::Status, alerts.status);
     bool more = false;
     const auto comesUp = [&](auto& alert) {
         if (!alert.active || now >= alert.expiresAt) return;
@@ -170,6 +172,18 @@ Outcome Apply(AppState& app, Alerts::QuickDismissed&& e, double now) {
     comesUp(alerts.notification);
     LetCoveredWait(alerts, now);
     return {.changed = true, .wake = more ? Wake::Pop : Wake::None};
+}
+
+Outcome Apply(AppState& app, Alerts::AlertDismissed&& e, double now) {
+    const Alerts::State& alerts = *app.alerts;
+    const auto matches = [&](const auto& alert) { return alert.active && now < alert.expiresAt && e.revision == alert.revision; };
+    switch (e.kind) {
+        case Alerts::AlertKind::Notification: return matches(alerts.notification) ? DismissNotification(app.alerts.Edit(), now) : Outcome{};
+        case Alerts::AlertKind::LockKey: if (!matches(alerts.lockKey)) return {}; break;
+        case Alerts::AlertKind::Output: if (!matches(alerts.output)) return {}; break;
+        case Alerts::AlertKind::Status: if (!matches(alerts.status)) return {}; break;
+    }
+    return DismissQuick(app.alerts.Edit(), e.kind, now);
 }
 
 bool QuickIsUp(const Alerts::State& alerts) { return alerts.lockKey.active || alerts.output.active || (alerts.status.active && !IsLow(alerts.status.kind)); }
@@ -190,13 +204,11 @@ Outcome Apply(AppState& app, Alerts::NotificationsCleared&&, double) {
 
 Outcome Apply(AppState& app, Alerts::AlertsDismissed&&, double) {
     Alerts::State& alerts = app.alerts.Edit();
-    Outcome out{.changed = true, .wake = Wake::Pop};
-    if (!QuickIsUp(alerts)) RemoveShown(alerts, out);   // the ones that wait, or are covered, haven't been seen
     alerts.toasts.clear();
     alerts.notification = {};
     alerts.lowBattery.reset();
     alerts.lockKey.active = alerts.output.active = alerts.status.active = false;
-    return out;
+    return {.changed = true, .wake = Wake::Pop};
 }
 
 Outcome Apply(AppState& app, Alerts::AlertsPaused&& e, double now) {
@@ -219,6 +231,7 @@ Outcome Apply(AppState& app, Alerts::LockKeyPressed&& e, double now) {
     if (fresh) lock.shownAt = now;
     lock.changedAt = now;
     lock.expiresAt = now + alerts.times.quick;
+    lock.revision = ++alerts.lastRevision;
     alerts.output.active = false;   // both only confirm what was just done: the latest wins
     LetCoveredWait(alerts, now);
     return {.changed = true, .wake = up ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
@@ -229,7 +242,7 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
     Alerts::State& alerts = app.alerts.Edit();
     Alerts::OutputSnapshot& output = alerts.output;
     if (output.active && output.name == e.name) return {};
-    output = {.active = true, .name = std::move(e.name), .changedAt = now, .expiresAt = now + alerts.times.quick};
+    output = {.active = true, .name = std::move(e.name), .changedAt = now, .expiresAt = now + alerts.times.quick, .revision = ++alerts.lastRevision};
     alerts.lockKey.active = false;
     LetCoveredWait(alerts, now);
     return {.changed = true, .wake = Wake::Pop};
@@ -256,7 +269,7 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
                       ((IsLow(alerts.status.kind) && IsLow(e.kind)) || (IsMode(e.kind) && alerts.status.kind == e.kind));
     alerts.status = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
                      .percent = e.percent, .changedAt = same ? alerts.status.changedAt : now,
-                     .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick), .on = e.on};
+                     .expiresAt = now + (IsLow(e.kind) ? alerts.times.toRead : alerts.times.quick), .on = e.on, .revision = ++alerts.lastRevision};
     LetCoveredWait(alerts, now);
     return {.changed = true, .wake = same ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
 }

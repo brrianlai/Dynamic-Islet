@@ -83,7 +83,7 @@ class PointerInput {
         } else if (press->on.kind == HitKind::Tool) {
             if (Same(press->on, hit)) RunTool(hit, x, settings);
         } else if (g_onIsland.Covered() && Moved(*press, x, y, settings)) {
-            if (FlickedAway(*press, x, y, settings)) g_onIsland.At(static_cast<float>(press->x)).Dismiss();
+            if (press->pill.alert && FlickedAway(*press, x, y, settings)) Send(*press->pill.alert);
         } else if (const int step = Swipe(*press, x, y); step != 0) {
             if (ActiveTabCount(settings) > 1) StepIdleTab(step);
         } else if (!ClickPill(*press, x, settings)) {
@@ -202,6 +202,7 @@ class PointerInput {
         const ShownPill now = g_onIsland.PillAt(static_cast<float>(x));
         const ActivityProvider &was = ProviderFor(press.pill.kind), &pill = ProviderFor(now.kind);
         if (now != press.pill && !(was.HasTabs() && pill.HasTabs())) return false;
+        if (now.alert != AlertToDismiss(now.kind, state)) return false;
         return pill.Active(state, settings, NowSeconds()) && pill.Item(state) == now.item && (now.item <= 0.0 || press.seconds - now.item >= kTooSoon);
     }
     // True when that is all the click does.

@@ -14,11 +14,13 @@ void Draw(AppState state, const Activity& main, const std::optional<Activity>& s
         g_testRenderer->Render(state, g_testSettings, main, side, side ? 1.0f : 0.0f, main.width, main.height, false, false, g_testNow);
     }
     g_onIsland.kinds = side ? std::vector{main.kind, side->kind} : std::vector{main.kind};   // as the loop does
+    g_onIsland.alert = AlertToDismiss(main.kind, state);
 }
 // The same without drawing, for what is in the state now.
 void ShowNow(const Settings& settings) {
     g_onIsland = {.kinds = ChooseActivities(StateStore::app, settings, NowSeconds())};
     g_onIsland.item = ProviderFor(g_onIsland.kinds.front()).Item(StateStore::app);
+    g_onIsland.alert = AlertToDismiss(g_onIsland.kinds.front(), StateStore::app);
 }
 bool Click(int id) {
     for (const HitRegion& r : std::vector<HitRegion>(g_store.hits.regions)) {
