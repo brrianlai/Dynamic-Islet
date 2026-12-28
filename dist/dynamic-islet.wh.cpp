@@ -1114,14 +1114,12 @@ std::wstring_view Trimmed(std::wstring_view text, std::wstring_view also = {}) {
 	while (!text.empty() && goes(text.back())) text.remove_suffix(1);
 	return text;
 }
-// @source src/weather/conditions.cpp
-// Weather math with no Windows or mod dependencies: where the sun is (NOAA solar position equations), and what the
-// weather code and measurements add up to.
+// @source src/weather/sun.cpp
+// NOAA solar position equations, and the time of day they imply.
 namespace IslandWeather {
 
-constexpr double kPi = 3.14159265358979323846;
-inline double Rad(double d) { return d * kPi / 180.0; }
-inline double Deg(double r) { return r * 180.0 / kPi; }
+inline double Rad(double d) { return d * std::numbers::pi / 180.0; }
+inline double Deg(double r) { return r * 180.0 / std::numbers::pi; }
 
 struct Sun {
 	double elevation = 0.0;   // degrees above the horizon (no refraction correction)
@@ -1183,17 +1181,10 @@ inline DayPhase PhaseOf(const Sun& s) {
 
 inline bool IsDark(DayPhase p) { return p == DayPhase::Night || p == DayPhase::Dawn || p == DayPhase::Dusk; }
 
-// "06:25 AM" -> 385 minutes after midnight; -1 for anything unparseable.
-inline int ClockMinutes(const std::string& text) {
-	int h = 0, m = 0;
-	char ampm[3] = {};
-	if (std::sscanf(text.c_str(), "%d:%d %2s", &h, &m, ampm) < 2 || h < 0 || h > 23 || m < 0 || m > 59) return -1;
-	const bool pm = (ampm[0] == 'P' || ampm[0] == 'p'), am = (ampm[0] == 'A' || ampm[0] == 'a');
-	if ((pm || am) && (h < 1 || h > 12)) return -1;
-	if (pm && h != 12) h += 12;
-	if (am && h == 12) h = 0;
-	return h * 60 + m;
 }
+// @source src/weather/conditions.cpp
+// What the weather code and measurements add up to.
+namespace IslandWeather {
 
 enum class Scene { Clear, PartlyCloudy, Cloudy, Overcast, Fog, Mist, Haze, Drizzle, Rain, Showers, Thunderstorm,
 				   ThunderNearby, Snow, Sleet };
@@ -7212,35 +7203,6 @@ void StepIdleTab(int direction, bool passing = false) {
 	GoToTab(tabs[next]);
 }
 // @source src/ui/time_format.cpp
-// "Tokyo Standard Time", daylight saving included. False if Windows doesn't know the zone.
-bool TimeInZone(const std::wstring& zoneId, SYSTEMTIME* out) {
-	// The clock tab asks in every frame, and Windows reads its list from the registry. So every zone is looked up once,
-	// and how far off it is once a minute.
-	struct Zone {
-		DYNAMIC_TIME_ZONE_INFORMATION rules{};
-		bool known = false;
-		int64_t minute = -1, ahead = 0;   // when that was worked out, and the answer in FILETIME's ticks
-	};
-	static std::unordered_map<std::wstring, Zone> zones;
-	const auto [at, isNew] = zones.try_emplace(zoneId);
-	Zone& zone = at->second;
-	if (isNew) {
-		for (DWORD i = 0; !zone.known && EnumDynamicTimeZoneInformation(i, &zone.rules) == ERROR_SUCCESS; ++i) zone.known = _wcsicmp(zone.rules.TimeZoneKeyName, zoneId.c_str()) == 0;
-	}
-	if (!zone.known) return false;
-	SYSTEMTIME utc;
-	GetSystemTime(&utc);
-	const int64_t now = TicksOf(utc), minute = now / kTicksPerMinute;
-	if (minute != zone.minute) {
-		SYSTEMTIME there;
-		if (!SystemTimeToTzSpecificLocalTimeEx(&zone.rules, &utc, &there)) return false;
-		zone.minute = minute;
-		zone.ahead = TicksOf(there) - now;
-	}
-	const FILETIME f = FileTimeOf(now + zone.ahead);
-	return FileTimeToSystemTime(&f, out) != FALSE;
-}
-
 // Windows has two, which can be set apart: the short one is what the taskbar shows.
 std::wstring SystemTimePattern(bool seconds) {
 	wchar_t pattern[80] = {};
@@ -7945,7 +7907,36 @@ void ReadSettingValues(const Source& from, SettingValues& s) {
 }
 
 // @source src/core/time_zones.cpp
-// The other time zones, from what is typed: a city, a zone's name, or a word of it.
+// The other time zones: what was typed and what time it is there.
+
+// "Tokyo Standard Time", daylight saving included. False if Windows doesn't know the zone.
+bool TimeInZone(const std::wstring& zoneId, SYSTEMTIME* out) {
+	// The clock tab asks in every frame, and Windows reads its list from the registry. So every zone is looked up once,
+	// and how far off it is once a minute.
+	struct Zone {
+		DYNAMIC_TIME_ZONE_INFORMATION rules{};
+		bool known = false;
+		int64_t minute = -1, ahead = 0;   // when that was worked out, and the answer in FILETIME's ticks
+	};
+	static std::unordered_map<std::wstring, Zone> zones;
+	const auto [at, isNew] = zones.try_emplace(zoneId);
+	Zone& zone = at->second;
+	if (isNew) {
+		for (DWORD i = 0; !zone.known && EnumDynamicTimeZoneInformation(i, &zone.rules) == ERROR_SUCCESS; ++i) zone.known = _wcsicmp(zone.rules.TimeZoneKeyName, zoneId.c_str()) == 0;
+	}
+	if (!zone.known) return false;
+	SYSTEMTIME utc;
+	GetSystemTime(&utc);
+	const int64_t now = TicksOf(utc), minute = now / kTicksPerMinute;
+	if (minute != zone.minute) {
+		SYSTEMTIME there;
+		if (!SystemTimeToTzSpecificLocalTimeEx(&zone.rules, &utc, &there)) return false;
+		zone.minute = minute;
+		zone.ahead = TicksOf(there) - now;
+	}
+	const FILETIME f = FileTimeOf(now + zone.ahead);
+	return FileTimeToSystemTime(&f, out) != FALSE;
+}
 
 struct CityZone {
 	const wchar_t* city;
@@ -10171,6 +10162,31 @@ Snapshot::Hour ReadHour(const Json& from, int minutes) {
 			.pressureHpa = Read(from, "pressure", 800, 1100)};
 }
 
+// "06:25 AM" -> 385 minutes after midnight.
+int ClockMinutes(const std::string& clock) {
+	std::string_view text(clock.c_str());
+	const auto skipSpace = [&] { text.remove_prefix(std::min(text.find_first_not_of(" \t\n\r\f\v"), text.size())); };
+	const auto readNumber = [&](int& value) {
+		skipSpace();
+		if (text.starts_with('+') && text.size() > 1 && text[1] >= '0' && text[1] <= '9') text.remove_prefix(1);
+		const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+		text.remove_prefix(static_cast<size_t>(end - text.data()));
+		return error == std::errc{};
+	};
+	int hour = 0, minute = 0;
+	if (!readNumber(hour) || !text.starts_with(':')) return -1;
+	text.remove_prefix(1);
+	if (!readNumber(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) return -1;
+	skipSpace();
+	if (!text.empty()) {
+		const bool pm = text.front() == 'P' || text.front() == 'p', am = text.front() == 'A' || text.front() == 'a';
+		if ((pm || am) && (hour < 1 || hour > 12)) return -1;
+		if (pm && hour != 12) hour += 12;
+		if (am && hour == 12) hour = 0;
+	}
+	return hour * 60 + minute;
+}
+
 // In minutes. wttr.in doesn't say it, but it does say when the sun rises there, by that clock; when it rises by UTC is
 // math. The two may disagree by some minutes, and clocks go by quarters of an hour.
 int ZoneOf(int sunriseMin, double lat, double lon, double nowUtc) {
@@ -10215,8 +10231,8 @@ bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc
 	w->maxTempC = Read(days[0], "maxtempC", -90, 70, -999);
 	w->minTempC = Read(days[0], "mintempC", -90, 70, -999);
 	if (const Json* sun = days[0].First("astronomy")) {
-		w->sunriseMin = IslandWeather::ClockMinutes(sun->Str("sunrise"));
-		w->sunsetMin = IslandWeather::ClockMinutes(sun->Str("sunset"));
+		w->sunriseMin = ClockMinutes(sun->Str("sunrise"));
+		w->sunsetMin = ClockMinutes(sun->Str("sunset"));
 	}
 	if (w->sunriseMin >= 0 && !std::isnan(w->lat) && !std::isnan(w->lon)) w->utcOffsetMin = ZoneOf(w->sunriseMin, w->lat, w->lon, nowUtc);
 	const PlaceTime there = TimeThere(w->utcOffsetMin != INT_MIN ? w->utcOffsetMin : utcOffsetMin);

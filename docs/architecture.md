@@ -71,6 +71,8 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 
 - `src/tools/forms.cpp` holds the forms and date picker. In the same folder, `clicks.cpp` handles button actions, `menu.cpp` builds the menus and `shortcut_keys.cpp` manages keyboard shortcuts.
 - In `src/alerts`, `wnf.cpp` manages Windows subscriptions, `do_not_disturb.cpp` tracks Do Not Disturb and `notifications.cpp` reads banners.
+- `src/core/time_zones.cpp` resolves zones and converts times. `src/ui/time_format.cpp` formats the dates and times that appear on the island.
+- `src/weather/sun.cpp` works out the sun's position and the time of day. `conditions.cpp` describes the weather.
 
 ## Drawing
 

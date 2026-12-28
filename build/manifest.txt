@@ -8,6 +8,7 @@ src/util/dates.cpp
 src/util/words.cpp
 src/core/pages.cpp
 src/util/text.cpp
+src/weather/sun.cpp
 src/weather/conditions.cpp
 src/weather/symbols.cpp
 src/ui/text_cache.cpp

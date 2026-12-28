@@ -1,32 +1,3 @@
-// "Tokyo Standard Time", daylight saving included. False if Windows doesn't know the zone.
-bool TimeInZone(const std::wstring& zoneId, SYSTEMTIME* out) {
-    // The clock tab asks in every frame, and Windows reads its list from the registry. So every zone is looked up once,
-    // and how far off it is once a minute.
-    struct Zone {
-        DYNAMIC_TIME_ZONE_INFORMATION rules{};
-        bool known = false;
-        int64_t minute = -1, ahead = 0;   // when that was worked out, and the answer in FILETIME's ticks
-    };
-    static std::unordered_map<std::wstring, Zone> zones;
-    const auto [at, isNew] = zones.try_emplace(zoneId);
-    Zone& zone = at->second;
-    if (isNew) {
-        for (DWORD i = 0; !zone.known && EnumDynamicTimeZoneInformation(i, &zone.rules) == ERROR_SUCCESS; ++i) zone.known = _wcsicmp(zone.rules.TimeZoneKeyName, zoneId.c_str()) == 0;
-    }
-    if (!zone.known) return false;
-    SYSTEMTIME utc;
-    GetSystemTime(&utc);
-    const int64_t now = TicksOf(utc), minute = now / kTicksPerMinute;
-    if (minute != zone.minute) {
-        SYSTEMTIME there;
-        if (!SystemTimeToTzSpecificLocalTimeEx(&zone.rules, &utc, &there)) return false;
-        zone.minute = minute;
-        zone.ahead = TicksOf(there) - now;
-    }
-    const FILETIME f = FileTimeOf(now + zone.ahead);
-    return FileTimeToSystemTime(&f, out) != FALSE;
-}
-
 // Windows has two, which can be set apart: the short one is what the taskbar shows.
 std::wstring SystemTimePattern(bool seconds) {
     wchar_t pattern[80] = {};

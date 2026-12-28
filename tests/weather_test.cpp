@@ -54,6 +54,14 @@ void OnlyGoodJsonIsRead() {
     CHECK(numbers->Number("plain", 0, 10) == 5.0 && numbers->Number("text", 0, 10) == 5.5 && !numbers->Number("plain", 6, 10));
     CHECK(!numbers->Number("words", 0, 10) && !numbers->Number("huge", 0, 1e308) && !numbers->Number("none", 0, 10));
 }
+void AstronomyTimesAreRead() {
+    using Weather::Wttr::ClockMinutes;
+    CHECK(ClockMinutes("06:25 AM") == 385 && ClockMinutes("06:25 pm") == 1105);
+    CHECK(ClockMinutes("12:00 AM") == 0 && ClockMinutes("12:00 PM") == 720);
+    CHECK(ClockMinutes("19:08") == 1148 && ClockMinutes(" +6:\t+25 am") == 385);
+    CHECK(ClockMinutes("0:00 AM") == -1 && ClockMinutes("6:60 PM") == -1);
+    CHECK(ClockMinutes("06:") == -1 && ClockMinutes("4294967302:25 AM") == -1);
+}
 void ThePlaceTellsItsClock() {
     // 19 March 2025, with the time the sun rose in each place.
     const auto zone = [](double lat, double lon, int sunrise) { return Weather::Wttr::ZoneOf(sunrise, lat, lon, 1742342400.0); };
@@ -125,6 +133,7 @@ int main() {
     TheReadingsComeThrough();
     WhatIsMissingIsUnknown();
     OnlyGoodJsonIsRead();
+    AstronomyTimesAreRead();
     ThePlaceTellsItsClock();
     TheRestOfTheDayIsAhead();
     std::printf(g_failures ? "%d check(s) failed\n" : "all weather tests passed\n", g_failures);

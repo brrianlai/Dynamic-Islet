@@ -49,3 +49,4 @@
 - Drawing helpers for click areas, rounded shapes, bitmaps and text measurements live beside what uses them
 - Do Not Disturb and notification events have separate watchers with automatic cleanup
 - The player reads the locked and temporary source choices together
+- Sun calculations and time zone conversions are separate from weather descriptions and time formatting

@@ -52,6 +52,31 @@ Snapshot::Hour ReadHour(const Json& from, int minutes) {
             .pressureHpa = Read(from, "pressure", 800, 1100)};
 }
 
+// "06:25 AM" -> 385 minutes after midnight.
+int ClockMinutes(const std::string& clock) {
+    std::string_view text(clock.c_str());
+    const auto skipSpace = [&] { text.remove_prefix(std::min(text.find_first_not_of(" \t\n\r\f\v"), text.size())); };
+    const auto readNumber = [&](int& value) {
+        skipSpace();
+        if (text.starts_with('+') && text.size() > 1 && text[1] >= '0' && text[1] <= '9') text.remove_prefix(1);
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+        text.remove_prefix(static_cast<size_t>(end - text.data()));
+        return error == std::errc{};
+    };
+    int hour = 0, minute = 0;
+    if (!readNumber(hour) || !text.starts_with(':')) return -1;
+    text.remove_prefix(1);
+    if (!readNumber(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) return -1;
+    skipSpace();
+    if (!text.empty()) {
+        const bool pm = text.front() == 'P' || text.front() == 'p', am = text.front() == 'A' || text.front() == 'a';
+        if ((pm || am) && (hour < 1 || hour > 12)) return -1;
+        if (pm && hour != 12) hour += 12;
+        if (am && hour == 12) hour = 0;
+    }
+    return hour * 60 + minute;
+}
+
 // In minutes. wttr.in doesn't say it, but it does say when the sun rises there, by that clock; when it rises by UTC is
 // math. The two may disagree by some minutes, and clocks go by quarters of an hour.
 int ZoneOf(int sunriseMin, double lat, double lon, double nowUtc) {
@@ -96,8 +121,8 @@ bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc
     w->maxTempC = Read(days[0], "maxtempC", -90, 70, -999);
     w->minTempC = Read(days[0], "mintempC", -90, 70, -999);
     if (const Json* sun = days[0].First("astronomy")) {
-        w->sunriseMin = IslandWeather::ClockMinutes(sun->Str("sunrise"));
-        w->sunsetMin = IslandWeather::ClockMinutes(sun->Str("sunset"));
+        w->sunriseMin = ClockMinutes(sun->Str("sunrise"));
+        w->sunsetMin = ClockMinutes(sun->Str("sunset"));
     }
     if (w->sunriseMin >= 0 && !std::isnan(w->lat) && !std::isnan(w->lon)) w->utcOffsetMin = ZoneOf(w->sunriseMin, w->lat, w->lon, nowUtc);
     const PlaceTime there = TimeThere(w->utcOffsetMin != INT_MIN ? w->utcOffsetMin : utcOffsetMin);
