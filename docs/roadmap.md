@@ -1,27 +1,17 @@
 # Roadmap
 
-The phases describe implementation order. Prototype work can run alongside the fixes. The four detailed plans are local links into the ignored `prototypes/` folder and are only available in the working copy that contains them.
+The phases describe implementation order. Prototype work can run alongside the fixes. All plans are in [docs/plans](plans/).
 
 ## Phase 1 - Fix current behaviour and verify the release
 
-### Opus to-do
+### Remaining fixes in priority order
 
-1. Review the [release checks](#release-verification) and [test coverage](#test-coverage). Automate settings reload first. Consider a developer menu command that queues a notification five seconds later and can be triggered repeatedly to test stacking.
-2. Build the [interactive prototypes](#prototypes) from the local `prototypes/islet-concepts.html` and review them before changing the live UI.
+1. **Audio output.** Discard a volume or mute request if the default output changes during binding. Test a change after the version is sampled and before the new endpoint is returned.
+2. **Keyboard highlight.** Apply the Control Center page fade once. Check brightness halfway through a page change and when reversing it.
+3. **Reminder time.** Treat a pasted `00:30` as half past midnight in either clock format. Keep the next-occurrence rule for ambiguous hours.
+4. **Notification icons.** If Windows supplies no logo, avoid attaching another app's icon based on its display name alone.
 
-### Fixes
-
-[Local fixes plan](../prototypes/fixes.md)
-
-- Group notifications only by reliable app identity. Dismissing one banner must leave other apps' notifications intact.
-- Trace Bluetooth and default-output events on real headphones. Announce a connection once and report ordinary output switches immediately.
-- Prevent queued volume and mute writes from reaching the previous default output, even when it remains connected.
-- Make the keyboard highlight shrink with the island through interrupted transitions.
-- Offer appropriate right-click actions on timers, stopwatches and reminders, including snooze and dismiss where applicable.
-
-### Test coverage
-
-Find redundant or unnecessary tests. Map each candidate to the failure it detects, check what other coverage would remain and document whether to keep, merge or remove it. Preserve distinct event orders, platform checks and regression cases. See the [local review procedure](../prototypes/code-conventions.md#review-the-test-suite).
+Use the [fixes plan](plans/fixes.md) for reproductions and regression tests, then run the [release checks](#release-verification).
 
 ### Release verification
 
@@ -29,36 +19,40 @@ Only outstanding checks are listed. Run desktop checks in Windows and repeat aff
 
 | Check | Exercise | Expected result |
 | --- | --- | --- |
-| Settings reload (manual check blocked) | Automate a Windhawk settings change with Weather or System's Show pages submenu open. Focusing Windhawk manually closes it. | No crash, damaged menu or unintended page change. |
-| Bluetooth (known issue) | Connect headphones with and without automatic selection. Switch away and back, disable Bluetooth alerts and try unrelated outputs. | One connection announcement. Ordinary switches appear immediately. |
-| Notification identity | Send from different apps with identical names and from unknown senders. Dismiss one banner. | Unrelated notifications remain in Windows. |
-| Covered notification | Cover a notification with a low-battery or low-power warning and dismiss the warning by right-clicking. | The original notification remains in Windows. |
-| Stale menu | Leave a notification menu open until the banner changes. Choose Dismiss alert. Repeat with the same app. | The replacement survives. |
+| Bluetooth | Connect real headphones with and without automatic selection. Check classic and LE, reconnects, two same-name devices, unrelated switches and Bluetooth alerts off. | One announcement per connection when enabled. Ordinary switches appear immediately. Check container IDs if a repeat remains. |
+| Notification identity | Send from different apps with identical names and from unknown senders. Dismiss one banner. | Unrelated notifications remain in Windows, and each banner has its own app's icon. |
+| Full-screen shortcut | Over a full-screen browser, reveal with Ctrl+Alt+D, expand and collapse with Ctrl+Alt+I twice, then repeat after focus changes. | The revealed island stays visible after collapse. |
 | Subscriptions | Toggle Do Not Disturb, receive and dismiss notifications, disable and re-enable the mod, then repeat. | Prompt updates, no duplicates or callbacks after shutdown. |
 | Audio reconnection | Disconnect and reconnect the default output during adjustment. Also switch between two connected outputs. | Volume and mute recover and affect only the current output. |
 | Battery roll | Plug and unplug on the Battery page, interrupt a transition and repeat with motion off. | Old status and icon roll down, new ones rise. Remaining time aligns. With motion off, text fades in place. |
 | Mode priority | Trigger Caps Lock, Num Lock or an output change, then toggle Do Not Disturb or airplane mode. | The mode alert replaces the earlier alert immediately and the earlier alert stays gone. |
-| Interaction parity | Expand, dismiss, move across monitors and leave idle. | Placement, timing, click areas and idle frame counts match the baseline. |
+| Interaction parity | Compare with 0.9.0: expand, dismiss, move across monitors, and leave idle. | Placement, timing, click areas, and idle frame counts match 0.9.0, apart from the changes in the changelog. |
 
 ## Phase 2 - Simplify ownership and measure performance
 
 ### Architecture
 
-[Local architecture plan](../prototypes/architecture.md) · [Current architecture](architecture.md)
+[Architecture plan](plans/architecture.md) · [Current architecture](architecture.md)
 
 Separate visibility and suppression, input handling and scheduling in the island loop. Give audio subscriptions, menus and render caches explicit owners. Keep app data in the reducer and interaction state on the window thread. Compare frames and pictures after each extraction.
 
 ### Performance
 
-[Local performance plan](../prototypes/performance.md)
+[Performance plan](plans/performance.md)
+
+*Put on hold for now.*
 
 Capture baselines before refactoring. Measure idle, playback, lyrics, menus, System and long sessions. Reuse System descriptions, evaluate bounded collections and share settings snapshots where measurements justify the change.
 
 ### Code conventions
 
-[Local code conventions plan](../prototypes/code-conventions.md)
+[Code conventions plan](plans/code-conventions.md)
 
 Use tabs, explicit state changes, descriptive names, distinct types for easily confused values and RAII for resource lifetimes. Preserve the manifest and single-file build. Apply conventions as code changes and extend boundary checks.
+
+### Test coverage
+
+Find redundant or unnecessary tests. Map each candidate to the failure it detects, check what other coverage would remain and document whether to keep, merge or remove it. Preserve distinct event orders, platform checks and regression cases. See the [review procedure](plans/code-conventions.md#review-the-test-suite).
 
 ## Phase 3 - Prototype navigation and redesign tools
 
@@ -88,28 +82,25 @@ Implement the selected navigation, tools and timer designs. Give the finished ti
 
 ### Calendar and privacy
 
-Show public holidays with a coloured dot and a name on hover using [Nager.Date](https://date.nager.at). Document each new service in both readmes' privacy tables and respect **Block network access**.
+Follow the [calendar and privacy plan](plans/calendar-and-privacy.md) for optional public holiday dots and names on hover or keyboard focus. Verify regional coverage, document the service in both readmes and enforce **Block network access**.
 
 ## Phase 5 - Add alerts and device indicators
 
 ### Alerts
 
-Announce focus session start and end. Show a microphone or camera indicator with the app using it. For supported Bluetooth devices and controllers, show charge on connection and warn when low. Omit unavailable readings.
+Follow the [alerts plan](plans/alerts.md) to announce Windows Focus sessions and indicate microphone and camera use. Verify each signal independently in Windhawk before showing app names.
 
-### Device battery research
+### Device battery
 
-Validate these candidates on real hardware before committing to support.
+Windows documents Bluetooth LE and classic headset battery reporting. Individual devices and drivers still need testing. Start with Windows device properties, then try direct LE reads and controller reports. XInput supplies four levels only. Keep undocumented headset properties and AirPods component readings experimental.
 
-- Bluetooth LE [Battery Service](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.genericattributeprofile.gattserviceuuids.battery) for percentages.
-- Controller [TryGetBatteryReport](https://learn.microsoft.com/en-us/uwp/api/windows.gaming.input.gamepad.trygetbatteryreport) or [XInput](https://learn.microsoft.com/en-us/windows/win32/api/xinput/nf-xinput-xinputgetbatteryinformation) for four levels.
-- [System.Devices.BatteryLife](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-devices-batterylife) may be [empty for classic audio](https://github.com/Favisya/battery-tray). Investigate the [undocumented headset property](https://github.com/fredle/battery-tray) `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2` separately.
-- [AirPods and Beats advertisements](https://github.com/krisgfx9/Wireless-Device-Battery-Monitor/pull/130) may provide left, right and case readings in roughly 10% steps. Require reliable pairing identification. Signal strength alone can select a stranger's device.
+Follow the [device battery plan](plans/device-battery.md) to validate hardware, add charge to the existing connection alert without delaying it and prevent duplicate low-battery warnings.
 
 ## Phase 6 - Extend appearance and settings
 
 ### Appearance
 
-Follow the [light mode and acrylic plan](plans/light-mode.md) for both themes and the [dimmed acrylic plan](plans/acrylic-while-dimmed.md). After [acrylic](plans/light-mode.md#acrylic), experiment with a faint blurred border.
+Start with [solid light and dark themes](plans/light-mode.md) and check accent contrast. The island currently fades as one solid picture. Prototype [acrylic while dimmed](plans/acrylic-while-dimmed.md) before offering [acrylic while awake](plans/light-mode.md#acrylic) or experimenting with a blurred border.
 
 ### Controls
 
