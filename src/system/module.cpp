@@ -17,8 +17,8 @@ std::vector<int> StatsNow() {
 const struct SystemTab : TabProvider {
     SystemTab() : TabProvider(Tab::System, L"system") {}
     bool Enabled(const Settings& settings) const override { return settings.systemTab; }
-    MenuItems Menu(const Settings&) const override {
-        return {ShowPagesItem(kSystemPages, StatsNow())};
+    MenuItems Menu(const Settings& settings) const override {
+        return {ShowPagesItem(kSystemPages, settings, StatsNow())};
     }
     bool CanGoBack() const override {
         const std::vector<int> views = ViewsOf(PagesShown(CurrentSettings()->systemPages, StatsNow()));

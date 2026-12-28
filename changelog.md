@@ -34,6 +34,8 @@
 - The time a timer ends at no longer flickers
 - A long-paused player no longer comes back when the one that was playing closes
 - Dismiss alert acts only on the alert the menu opened on
+- The weather and system page menus keep their settings while Windhawk reloads them
+- The quick alert duration setting mentions Num Lock
 
 ### Performance
 

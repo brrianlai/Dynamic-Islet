@@ -371,7 +371,7 @@
 - Alerts:
   - QuickTime: '3.5'              #> quickAlertSec 1..30
     $name: Quick alerts stay for
-    $description: Caps Lock, Do Not Disturb, airplane mode, audio output, Bluetooth, USB, charging, and charged.
+    $description: Caps Lock, Num Lock, Do Not Disturb, airplane mode, audio output, Bluetooth, USB, charging, and charged.
     $options:
       - '2.0': 2 seconds
       - '2.5': 2.5 seconds

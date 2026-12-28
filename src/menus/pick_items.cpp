@@ -26,8 +26,8 @@ MenuItem ShowSecondsItem() {
 MenuItem UnitsItem() { return PickItem(L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
 
 // `there`: the ones there are now. The last one that shows can't be hidden.
-MenuItem ShowPagesItem(const PageList& list, const std::vector<int>& there) {
-    const std::vector<int>& chosen = (*CurrentSettings()).*list.pages;
+MenuItem ShowPagesItem(const PageList& list, const Settings& settings, const std::vector<int>& there) {
+    const std::vector<int>& chosen = settings.*list.pages;
     const std::vector<int> shown = PagesShown(chosen, there);
     MenuItem item{.label = L"Show pages", .detail = std::format(L"{} of {}", shown.size(), there.size())};
     for (const int page : there) {

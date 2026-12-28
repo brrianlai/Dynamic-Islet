@@ -542,7 +542,7 @@ Dynamic Islet is available under the [MIT license](https://github.com/brrianlai/
 - Alerts:
   - QuickTime: '3.5'
     $name: Quick alerts stay for
-    $description: Caps Lock, Do Not Disturb, airplane mode, audio output, Bluetooth, USB, charging, and charged.
+    $description: Caps Lock, Num Lock, Do Not Disturb, airplane mode, audio output, Bluetooth, USB, charging, and charged.
     $options:
       - '2.0': 2 seconds
       - '2.5': 2.5 seconds
@@ -12224,8 +12224,8 @@ MenuItem ShowSecondsItem() {
 MenuItem UnitsItem() { return PickItem(L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
 
 // `there`: the ones there are now. The last one that shows can't be hidden.
-MenuItem ShowPagesItem(const PageList& list, const std::vector<int>& there) {
-	const std::vector<int>& chosen = (*CurrentSettings()).*list.pages;
+MenuItem ShowPagesItem(const PageList& list, const Settings& settings, const std::vector<int>& there) {
+	const std::vector<int>& chosen = settings.*list.pages;
 	const std::vector<int> shown = PagesShown(chosen, there);
 	MenuItem item{.label = L"Show pages", .detail = std::format(L"{} of {}", shown.size(), there.size())};
 	for (const int page : there) {
@@ -23999,8 +23999,8 @@ std::vector<int> StatsNow() {
 const struct SystemTab : TabProvider {
 	SystemTab() : TabProvider(Tab::System, L"system") {}
 	bool Enabled(const Settings& settings) const override { return settings.systemTab; }
-	MenuItems Menu(const Settings&) const override {
-		return {ShowPagesItem(kSystemPages, StatsNow())};
+	MenuItems Menu(const Settings& settings) const override {
+		return {ShowPagesItem(kSystemPages, settings, StatsNow())};
 	}
 	bool CanGoBack() const override {
 		const std::vector<int> views = ViewsOf(PagesShown(CurrentSettings()->systemPages, StatsNow()));
@@ -24121,9 +24121,9 @@ void Woke() {
 const struct WeatherTab : TabProvider {
 	WeatherTab() : TabProvider(Tab::Weather, L"weather") {}
 	bool Enabled(const Settings& settings) const override { return settings.weather; }
-	MenuItems Menu(const Settings&) const override {
+	MenuItems Menu(const Settings& settings) const override {
 		static const std::vector<int> all = PagesIn(L"", kModeNames);
-		return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(), ShowPagesItem(kWeatherPages, all)};
+		return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(), ShowPagesItem(kWeatherPages, settings, all)};
 	}
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		c.renderer.weather_.Draw(c.state, rect, c.settings, c.now, 1.0f);

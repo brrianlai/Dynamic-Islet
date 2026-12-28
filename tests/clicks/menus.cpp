@@ -368,13 +368,18 @@ void SettingsCanBePicked() {
     CHECK(CurrentSettings()->own.baseSizeScale == 1.0f && !CurrentSettings()->own.weatherFahrenheit);   // Windhawk's own stay as they are
 
     // Pages are ticked on and off, down to the last one.
-    const auto pages = [] { return ShowPagesItem(kSystemPages, {0, 1, 2, 3, 4}); };   // no battery here
+    const auto pages = [] { return ShowPagesItem(kSystemPages, *CurrentSettings(), {0, 1, 2, 3, 4}); };   // no battery here
     CHECK(pages().detail == L"5 of 5" && pages().sub.size() == 5);
     for (const size_t i : {0, 1, 3, 4}) pages().sub[i].run();
     CHECK(pages().detail == L"1 of 5" && ticked(pages()) == L"Memory" && !pages().sub[2].enabled && pages().sub[0].enabled);
     CHECK((CurrentSettings()->systemPages == std::vector<int>{2, 5}));   // the battery stays as it was
     pages().sub[0].run();
     CHECK(pages().detail == L"2 of 5" && pages().sub[2].enabled && (CurrentSettings()->systemPages == std::vector<int>{0, 2, 5}));
+    const auto snapshot = CurrentSettings();
+    g_publishedSettings = std::make_shared<Settings>();
+    CHECK(ProviderFor(Tab::System)->Menu(*snapshot).front().detail ==
+          ShowPagesItem(kSystemPages, *snapshot, System::StatsNow()).detail);
+    CHECK(ProviderFor(Tab::System)->Menu(*snapshot).front().detail != ProviderFor(Tab::System)->Menu(*CurrentSettings()).front().detail);
     g_publishedSettings = before;
 }
 
