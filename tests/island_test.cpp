@@ -87,6 +87,7 @@ void ExpansionKeepsItsReasonsSeparate() {
     CHECK(!DecideExpansion({.pointed = true}).open);
     CHECK(DecideExpansion({.pointed = true, .clicked = true}).open);
     CHECK(!DecideExpansion({.clicked = true}).open);
+    CHECK(DecideExpansion({.pointing = true, .clicked = true}).open);   // clicked before the pointer has rested there
     CHECK(DecideExpansion({.clicked = true, .keyboard = true}).open);
     CHECK(!DecideExpansion({.keyboard = true}).open);
     CHECK(DecideExpansion({.shortcut = true}).open);   // the menu can have the keyboard meanwhile

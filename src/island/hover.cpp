@@ -38,7 +38,8 @@ struct IslandExpansion {
 
 IslandExpansion DecideExpansion(const ExpansionFacts& facts) {
     if (facts.hidden) return {};
-    const bool hover = facts.pointed || facts.keyboard || facts.shortcut;
+    const bool meant = facts.pointed || (facts.pointing && facts.clicked);   // a click needs no rest
+    const bool hover = meant || facts.keyboard || facts.shortcut;
     return {.hover = hover,
             .open = !facts.holdClosed && (facts.shortcut || (hover && (facts.onHover || facts.clicked))),
             .pinned = facts.pinned,
