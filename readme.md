@@ -76,7 +76,7 @@ Windhawk loads each mod from a single source file. To keep the code manageable, 
 | `src/` | The source code |
 | `build/` | The build scripts, and `manifest.txt`, which sets the order the files are combined in |
 | `tests/` | The tests |
-| `docs/` | The architecture guide, the roadmap, plans, and the images used in the readmes |
+| `docs/` | The architecture guide, plans, and the images used in the readmes |
 | `dist/` | The built mod, ready to download |
 
 Python and Windhawk need to be installed, since the checks and tests use Windhawk's compiler.
