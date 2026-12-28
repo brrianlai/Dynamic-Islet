@@ -96,6 +96,27 @@ void TheTwelveHourClock() {
     CHECK(Tools::g_form.HourOfDay() == 0);
     Tools::CloseForm();
 }
+// A time typed without AM or PM is the next one that the clock shows, and a chosen half stays.
+void ATypedTimeTakesTheSoonerHalf() {
+    Settings s;
+    s.clockFollowSystem = false;
+    s.use24HourClock = false;
+    for (const int ahead : {1, 13 * 60}) {   // in a minute, and after the clock has been round once
+        Tools::OpenReminderForm(0, s);
+        const SYSTEMTIME at = LocalFromUnix(UnixNowSeconds() + ahead * 60);
+        Tools::FocusField(Tools::ToolHit::kFieldHours);
+        Type(std::format(L"{:02}{:02}", at.wHour % 12 == 0 ? 12 : at.wHour % 12, at.wMinute).c_str());
+        Tools::g_form.typedAt = -10.0;
+        Tools::g_form.Tidy();
+        const int64_t wait = Tools::g_form.Due() - UnixNowSeconds();
+        CHECK(wait > 0 && wait <= (ahead % 720) * 60);
+        Tools::SwapHalf();
+        Tools::g_form.typedAt = -10.0;
+        Tools::g_form.Tidy();
+        CHECK(Tools::g_form.Due() - UnixNowSeconds() > 11 * 3600);
+        Tools::CloseForm();
+    }
+}
 int64_t FirstReminder() {
     const std::vector<Tools::Reminder> list = Tools::UpcomingReminders(ToolsNow());
     return list.empty() ? 0 : list[0].id;
@@ -1141,6 +1162,7 @@ int main() {
     ATimerIsTyped();
     TheDialFollowsThePointer();
     TheTwelveHourClock();
+    ATypedTimeTakesTheSoonerHalf();
     AReminderIsSavedChangedAndDeleted();
     AFullListTakesNoMore();
     TheIslandOpensWhereItWasLeft();

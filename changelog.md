@@ -25,6 +25,7 @@
 
 - Connecting Bluetooth headphones is announced once
 - A page picked while the settings reload is kept
+- A reminder time typed without AM or PM takes whichever comes first
 - The keyboard highlight stays with its button as the island closes
 - Notifications from different apps with the same name stay separate
 - A volume or mute change no longer lands on a newly picked output
