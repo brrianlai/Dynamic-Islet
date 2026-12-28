@@ -35,6 +35,22 @@ void ANewStartMovesOnFromAStoppedSource() {
     p.Observe({{A, true}, {B, false}}, A, 20);
     CHECK(p.Choose(kNone) == A);
 }
+void APausedSourceKeepsItsTimeWhenItIsShownAgain() {
+    Media::SourcePicker p;
+    p.Observe({{A, true}}, A, 0);
+    p.Observe({{A, false}, {B, true}}, B, 10);
+    p.Observe({{A, false}, {B, true}}, B, 500);
+    CHECK(p.IdleSince(A) == 10 && p.IdleSince(B) == -1);
+    p.Observe({{A, false}}, A, 600);
+    CHECK(p.Choose(kNone) == A && p.IdleSince(A) == 10);
+}
+void PickingAPausedSourceStartsItsTimeAnew() {
+    Media::SourcePicker p;
+    p.Observe({{A, false}, {B, true}}, B, 0);
+    p.Restart(A, 500);
+    p.Restart(B, 500);
+    CHECK(p.IdleSince(A) == 500 && p.IdleSince(B) == -1);
+}
 void ClosingTheShownSourcePrefersOneThatPlays() {
     Media::SourcePicker p;
     p.Observe({{A, true}}, A, 0);
@@ -102,6 +118,8 @@ int main() {
     TheNewestStartIsShown();
     StoppingTheShownSourceKeepsIt();
     ANewStartMovesOnFromAStoppedSource();
+    APausedSourceKeepsItsTimeWhenItIsShownAgain();
+    PickingAPausedSourceStartsItsTimeAnew();
     ClosingTheShownSourcePrefersOneThatPlays();
     AGapBetweenSongsIsNotAStart();
     APickHoldsUntilSomethingStarts();

@@ -473,7 +473,7 @@ class IslandLoop {
     void StepIdleMusic() {
         const Media::State& media = *state_->media;
         const int minutes = settings_->mediaIdleClockMin;
-        const bool idle = idleMusic_.Step(media.available, media.playing.reported, minutes, now_);
+        const bool idle = idleMusic_.Step(media.available, media.playing.reported, media.pausedSince, minutes, now_);
         checks_.At(kIdleMusic, idle ? kForever : idleMusic_.DueAt(minutes));
         Media::g_ui.idle = idle;
         Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.pinnedExpanded, springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,

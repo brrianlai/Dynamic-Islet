@@ -149,6 +149,7 @@ class PlayerWatch {
         const PlaybackInfo playback = session.GetPlaybackInfo();
         if (!properties || !playback) co_return;
         ReadSong(session, properties, playback, next);
+        if (!next.playing.reported) next.pausedSince = picker_.IdleSince(next.sourceAppUserModelId);
         ReadTimeline(session, poll);
         NoteStart(next);
         const double now = NowSeconds();
@@ -162,6 +163,7 @@ class PlayerWatch {
         if (const unsigned picks = g_dockOverrideRev.load(); std::exchange(picksSeen_, picks) != picks) {
             std::lock_guard lock(g_mediaSourceMutex);
             picker_.Pick(g_dockOverrideAumid);
+            picker_.Restart(g_dockOverrideAumid.empty() ? locked : g_dockOverrideAumid, NowSeconds());   // from the switcher, or the menu
         }
         return picker_.Choose(locked);
     }

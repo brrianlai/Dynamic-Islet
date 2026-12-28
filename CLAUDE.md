@@ -57,6 +57,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 
 ## Commits
 
+- Before committing, show me the draft commit message and changelog update, and wait for my OK.
 - Give each fix or feature its own commit, with its tests, docs, and changelog line.
 - Bundle small changes, such as wording, labels, and changelog edits. Leave them uncommitted until there is enough to group, or I ask, or a push needs them.
 - Unpushed commits may be regrouped or amended to fold in a follow-up. Never rewrite pushed commits.

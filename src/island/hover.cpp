@@ -32,11 +32,13 @@ class OpenedFrom {
     RECT was_ = {};
 };
 
-// Music that has been paused for some minutes gives the pill back to the clock, until it plays again.
+// Music that has been paused for some minutes gives the pill back to the clock, until it plays again. `since`: when its
+// source stopped, so one that was passed over for another doesn't start its minutes anew. -1: not known.
 class IdleMusic {
    public:
-    bool Step(bool available, bool playing, int minutes, double now) {
+    bool Step(bool available, bool playing, double since, int minutes, double now) {
         if (!available || playing) pausedAt_ = -1.0;
+        else if (since >= 0.0) pausedAt_ = since;
         else if (pausedAt_ < 0.0) pausedAt_ = now;
         return now >= DueAt(minutes);
     }

@@ -41,12 +41,14 @@ void AWidePillStaysOpenUnderThePointer() {
 }
 void PausedMusicGivesWayToTheClock() {
     IdleMusic m;
-    CHECK(!m.Step(true, true, 2, 0.0) && m.DueAt(2) > 1e8);
-    CHECK(!m.Step(true, false, 2, 10.0) && Near(m.DueAt(2), 130.0));
-    CHECK(!m.Step(true, false, 2, 129.9) && m.Step(true, false, 2, 130.0));
-    CHECK(!m.Step(true, true, 2, 131.0));
-    CHECK(!m.Step(true, false, 0, 200.0) && !m.Step(true, false, 0, 9999.0) && m.DueAt(0) > 1e8);   // never
-    CHECK(!m.Step(false, false, 2, 99999.0));
+    CHECK(!m.Step(true, true, -1.0, 2, 0.0) && m.DueAt(2) > 1e8);
+    CHECK(!m.Step(true, false, -1.0, 2, 10.0) && Near(m.DueAt(2), 130.0));
+    CHECK(!m.Step(true, false, -1.0, 2, 129.9) && m.Step(true, false, -1.0, 2, 130.0));
+    CHECK(!m.Step(true, true, -1.0, 2, 131.0));
+    CHECK(!m.Step(true, false, -1.0, 0, 200.0) && !m.Step(true, false, -1.0, 0, 9999.0) && m.DueAt(0) > 1e8);   // never
+    CHECK(!m.Step(false, false, -1.0, 2, 99999.0));
+    // A source paused long ago, shown again because the one that played has closed: it does not come back.
+    CHECK(!m.Step(true, true, -1.0, 2, 100000.0) && m.Step(true, false, 90000.0, 2, 100001.0));
 }
 void TheClockTakesOverOnceTheMusicHasFaded() {
     CHECK(ClockTakesOver(true, false, 36.0f, 1.0f, false, false));

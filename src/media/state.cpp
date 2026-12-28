@@ -24,6 +24,7 @@ struct State {
     double artChangedAt = 0.0;
     double titleChangedAt = 0.0;   // or it started playing again
     double songStartedAt = -1.0;   // < 0: not heard yet
+    double pausedSince = -1.0;     // < 0: it plays, or it isn't known since when it doesn't
     int64_t positionTicks = 0;
     int64_t endTicks = 0;
     int64_t lastUpdatedTicks = 0;

@@ -32,6 +32,7 @@
 - The right-click menu's size fits the sound device in use
 - On ignored sites, media keys are no longer listened for
 - The time a timer ends at no longer flickers
+- A long-paused player no longer comes back when the one that was playing closes
 
 ### Performance
 

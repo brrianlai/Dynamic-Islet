@@ -3686,6 +3686,7 @@ struct State {
 	double artChangedAt = 0.0;
 	double titleChangedAt = 0.0;   // or it started playing again
 	double songStartedAt = -1.0;   // < 0: not heard yet
+	double pausedSince = -1.0;     // < 0: it plays, or it isn't known since when it doesn't
 	int64_t positionTicks = 0;
 	int64_t endTicks = 0;
 	int64_t lastUpdatedTicks = 0;
@@ -6367,6 +6368,7 @@ class SourcePicker {
 		bool playing = false;
 		uint64_t started = 0;        // when it last started, as a running count; 0 = not seen playing
 		double stoppedAt = -1e9;
+		double idleSince = -1.0;     // since when it has not played, as far as was seen; -1 = it plays
 	};
 	// Players drop out for a moment between songs. Back within this long is the same playback, not a new start.
 	static constexpr double kGapSec = 2.0;
@@ -6388,8 +6390,15 @@ class SourcePicker {
 			}
 			if (!playing && s->playing) s->stoppedAt = now;
 			s->playing = playing;
+			if (playing) s->idleSince = -1.0;
+			else if (s->idleSince < 0.0) s->idleSince = now;
 		}
 		if (startedCurrent) startedCurrent->started = ++starts_;
+	}
+
+	// The user has picked this one: paused, its time counts from now. One the island falls back on keeps its own.
+	void Restart(const std::wstring& aumid, double now) {
+		if (Source* s = Find(aumid); s && s->idleSince >= 0.0) s->idleSince = now;
 	}
 
 	// Empty goes back to Auto, which then chooses afresh.
@@ -6412,6 +6421,11 @@ class SourcePicker {
 			if (!best || std::pair(s.playing, s.started) > std::pair(best->playing, best->started)) best = &s;
 		}
 		return Show(best && best->started ? best->aumid : std::wstring());
+	}
+
+	double IdleSince(const std::wstring& aumid) const {
+		const auto it = std::ranges::find(sources_, aumid, &Source::aumid);
+		return it == sources_.end() ? -1.0 : it->idleSince;
 	}
 
 	// First seen first, so the switcher's icons keep their places.
@@ -6763,11 +6777,13 @@ class OpenedFrom {
 	RECT was_ = {};
 };
 
-// Music that has been paused for some minutes gives the pill back to the clock, until it plays again.
+// Music that has been paused for some minutes gives the pill back to the clock, until it plays again. `since`: when its
+// source stopped, so one that was passed over for another doesn't start its minutes anew. -1: not known.
 class IdleMusic {
    public:
-	bool Step(bool available, bool playing, int minutes, double now) {
+	bool Step(bool available, bool playing, double since, int minutes, double now) {
 		if (!available || playing) pausedAt_ = -1.0;
+		else if (since >= 0.0) pausedAt_ = since;
 		else if (pausedAt_ < 0.0) pausedAt_ = now;
 		return now >= DueAt(minutes);
 	}
@@ -9365,6 +9381,7 @@ class PlayerWatch {
 		const PlaybackInfo playback = session.GetPlaybackInfo();
 		if (!properties || !playback) co_return;
 		ReadSong(session, properties, playback, next);
+		if (!next.playing.reported) next.pausedSince = picker_.IdleSince(next.sourceAppUserModelId);
 		ReadTimeline(session, poll);
 		NoteStart(next);
 		const double now = NowSeconds();
@@ -9378,6 +9395,7 @@ class PlayerWatch {
 		if (const unsigned picks = g_dockOverrideRev.load(); std::exchange(picksSeen_, picks) != picks) {
 			std::lock_guard lock(g_mediaSourceMutex);
 			picker_.Pick(g_dockOverrideAumid);
+			picker_.Restart(g_dockOverrideAumid.empty() ? locked : g_dockOverrideAumid, NowSeconds());   // from the switcher, or the menu
 		}
 		return picker_.Choose(locked);
 	}
@@ -25979,7 +25997,7 @@ class IslandLoop {
 	void StepIdleMusic() {
 		const Media::State& media = *state_->media;
 		const int minutes = settings_->mediaIdleClockMin;
-		const bool idle = idleMusic_.Step(media.available, media.playing.reported, minutes, now_);
+		const bool idle = idleMusic_.Step(media.available, media.playing.reported, media.pausedSince, minutes, now_);
 		checks_.At(kIdleMusic, idle ? kForever : idleMusic_.DueAt(minutes));
 		Media::g_ui.idle = idle;
 		Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.pinnedExpanded, springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,
