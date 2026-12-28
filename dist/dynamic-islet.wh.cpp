@@ -3888,7 +3888,7 @@ struct State {
 };
 
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
-struct NotificationIconFound { std::wstring app; PixelsRef icon; };
+struct NotificationIconFound { std::wstring aumid; PixelsRef icon; };   // never for an empty id
 enum class AlertKind { Notification, LockKey, Output, Status, Battery };
 struct AlertDismissed {
 	AlertKind kind;
@@ -5354,6 +5354,7 @@ Outcome Apply(AppState& app, Devices::BrightnessDragged&& e, double now) {
 // enough to read.
 constexpr double kQueuedNotificationSeconds = 2.5;
 constexpr size_t kMaxQueuedToasts = 5;
+constexpr size_t kMaxQueuedUnknown = 2;   // of those places, for senders without an app id
 constexpr size_t kMaxToastIds = 64;   // older notifications stay in Windows
 constexpr double kReturnSeconds = 2.0;   // at least, for an alert that comes back after another covered it
 
@@ -5377,6 +5378,20 @@ void AdvanceToast(Alerts::State& alerts, double now) {
 	alerts.notification.revision = ++alerts.lastRevision;
 }
 
+// Two apps can have the same name, so only the app id says that two are from one. Without it, none is.
+bool SameSender(const Alerts::NotificationSnapshot& a, const Alerts::NotificationSnapshot& b) { return !a.aumid.empty() && a.aumid == b.aumid; }
+
+// Unknown senders don't fold, so a noisy one could fill the queue. The oldest makes way.
+void PushToast(std::deque<Alerts::NotificationSnapshot>& toasts, Alerts::NotificationSnapshot next) {
+	const auto unknown = [](const Alerts::NotificationSnapshot& toast) { return toast.aumid.empty(); };
+	if (unknown(next) && static_cast<size_t>(std::ranges::count_if(toasts, unknown)) >= kMaxQueuedUnknown) {
+		toasts.erase(std::ranges::find_if(toasts, unknown));
+	} else if (toasts.size() >= kMaxQueuedToasts) {
+		toasts.pop_front();
+	}
+	toasts.push_back(std::move(next));
+}
+
 // Shortens the current banner only when another is waiting.
 void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double now) {
 	Alerts::NotificationSnapshot& current = alerts.notification;
@@ -5396,22 +5411,21 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		into = std::move(next);
 	};
 	if (alerts.held) {   // many can come meanwhile: only the latest of each app is kept
-		const auto same = std::ranges::find_if(alerts.toasts, [&](const auto& waiting) { return waiting.app == next.app; });
+		const auto same = std::ranges::find_if(alerts.toasts, [&](const auto& waiting) { return SameSender(waiting, next); });
 		if (same != alerts.toasts.end()) {
 			fold(*same);
 			std::rotate(same, same + 1, alerts.toasts.end());
 			return;
 		}
-		if (alerts.toasts.size() >= kMaxQueuedToasts) alerts.toasts.pop_front();
-		alerts.toasts.push_back(std::move(next));
+		PushToast(alerts.toasts, std::move(next));
 		return;
 	}
-	if (current.active && current.expiresAt > now && current.app == next.app) {
+	if (current.active && current.expiresAt > now && SameSender(current, next)) {
 		fold(current);
 		current.expiresAt = now + NotificationTime(alerts);
 		return;
 	}
-	if (!alerts.toasts.empty() && alerts.toasts.back().app == next.app) {
+	if (!alerts.toasts.empty() && SameSender(alerts.toasts.back(), next)) {
 		fold(alerts.toasts.back());
 		return;
 	}
@@ -5422,8 +5436,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		return;
 	}
 	current.expiresAt = std::min(current.expiresAt, now + kQueuedNotificationSeconds);
-	if (alerts.toasts.size() >= kMaxQueuedToasts) alerts.toasts.pop_front();
-	alerts.toasts.push_back(std::move(next));
+	PushToast(alerts.toasts, std::move(next));
 }
 
 // One passing alert shows at a time, in this order (see ChooseActivities). The ones underneath wait.
@@ -5495,9 +5508,9 @@ Outcome Apply(AppState& app, Alerts::AlertPointed&& e, double now) {
 Outcome Apply(AppState& app, Alerts::NotificationIconFound&& e, double) {
 	Alerts::State& alerts = app.alerts.Edit();
 	for (Alerts::NotificationSnapshot& waiting : alerts.toasts) {
-		if (waiting.app == e.app) waiting.icon = e.icon;
+		if (waiting.aumid == e.aumid) waiting.icon = e.icon;
 	}
-	if (alerts.notification.app != e.app) return {};
+	if (alerts.notification.aumid != e.aumid) return {};
 	alerts.notification.icon = std::move(e.icon);
 	return {.changed = true};
 }
@@ -9873,6 +9886,7 @@ Toast FinishText(NotificationSnapshot& toast) {
 class NotificationWatch {
 	using UserNotification = winrt::Windows::UI::Notifications::UserNotification;
 	using AppDisplayInfo = winrt::Windows::ApplicationModel::AppDisplayInfo;
+	struct Iconless { std::wstring name; AppDisplayInfo info; };
 
    public:
 	explicit NotificationWatch(bool hasToastPublicationEvents) : hasToastPublicationEvents_(hasToastPublicationEvents) {}
@@ -9935,7 +9949,7 @@ class NotificationWatch {
 		if (!all) co_return false;
 		std::set<Key> now, wordless;
 		std::vector<std::pair<int64_t, NotificationSnapshot>> fresh;   // by the time they came
-		std::unordered_map<std::wstring, AppDisplayInfo> iconless;
+		std::unordered_map<std::wstring, Iconless> iconless;   // by app id
 		bool missed = false;
 		for (uint32_t i = 0; i < all.Size(); ++i) {
 			Key key{};
@@ -9954,7 +9968,7 @@ class NotificationWatch {
 				AppDisplayInfo app{nullptr};
 				what = Read(notification, toast, app);
 				if (what == Toast::Show) {
-					if (!toast.icon && toast.app != kNoName) iconless.emplace(toast.app, app);
+					if (!toast.icon && !toast.aumid.empty()) iconless.emplace(toast.aumid, Iconless{toast.app, app});
 					fresh.emplace_back(key.second, std::move(toast));
 				}
 			} catch (const winrt::hresult_error& e) {
@@ -9991,7 +10005,7 @@ class NotificationWatch {
 			// Some desktop programs have no such information.
 		}
 		if (FromAConsole(toast.app) || !FromAChosenApp(CurrentSettings()->notificationApps, toast.app, toast.aumid)) return Toast::Leave;
-		if (const auto icon = icons_.find(toast.app); icon != icons_.end()) toast.icon = icon->second;
+		if (const auto icon = icons_.find(toast.aumid); icon != icons_.end()) toast.icon = icon->second;
 		const auto notification = from.Notification();
 		if (!notification) return Toast::NotYet;
 		const auto visual = notification.Visual();
@@ -10006,15 +10020,15 @@ class NotificationWatch {
 		return FinishText(toast);
 	}
 
-	Task<> FindIcons(const std::unordered_map<std::wstring, AppDisplayInfo>& apps) {
-		for (const auto& [name, info] : apps) {
+	Task<> FindIcons(const std::unordered_map<std::wstring, Iconless>& apps) {
+		for (const auto& [aumid, sender] : apps) {
 			if (!g_bannersEnabled.load() || Tasks::Stopping()) break;
-			PixelsRef icon = co_await Logo(info);
-			if (!icon && !name.empty()) icon = FindAppIconByName(name);
+			PixelsRef icon = co_await Logo(sender.info);
+			if (!icon && sender.name != kNoName) icon = FindAppIconByName(sender.name);
 			if (!icon) continue;
 			if (icons_.size() >= kMostIcons) icons_.clear();
-			icons_.emplace(name, icon);
-			PostEvent(NotificationIconFound{name, icon});
+			icons_.emplace(aumid, icon);
+			PostEvent(NotificationIconFound{aumid, icon});
 		}
 	}
 	static Task<PixelsRef> Logo(AppDisplayInfo app) {
@@ -10034,7 +10048,7 @@ class NotificationWatch {
 	static constexpr size_t kMostIcons = 64;
 	std::set<Key> seen_, wordless_;   // wordless_: their words may still come
 	winrt::clock::time_point baseline_ = winrt::clock::now();
-	std::unordered_map<std::wstring, PixelsRef> icons_;   // by app
+	std::unordered_map<std::wstring, PixelsRef> icons_;   // by app id
 	const bool hasToastPublicationEvents_;
 	bool troubleLogged_ = false;
 	bool noEventsLogged_ = false;

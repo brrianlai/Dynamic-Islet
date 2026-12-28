@@ -188,7 +188,7 @@ void AlertsFadeInAndOut() {
 // Another message from the same app takes the place of the one that is up. The old words fade out before the new ones come.
 void AnotherMessageFadesIn() {
     AppState state;
-    Reducer::Apply(state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .title = L"Alex", .body = L"See you at six?"}}}, g_testNow);
+    Reducer::Apply(state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .aumid = L"Mail.App", .title = L"Alex", .body = L"See you at six?"}}}, g_testNow);
     const Activity note = ActivityForKind(IslandKind::Notification, {*g_testRenderer, state, g_testSettings, g_testNow});
     FrameChange change;
     const auto frames = [&](int count, bool hover) {
@@ -202,7 +202,7 @@ void AnotherMessageFadesIn() {
     };
     frames(60, false);
     const std::vector<uint8_t> first = change.before;
-    Reducer::Apply(state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .title = L"Kim", .body = L"The report is done"}}}, g_testNow);
+    Reducer::Apply(state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .aumid = L"Mail.App", .title = L"Kim", .body = L"The report is done"}}}, g_testNow);
     const float most = frames(60, false);
     int64_t all = 0;
     for (size_t i = 0; i < first.size(); ++i) all += std::abs(int(change.before[i]) - int(first[i]));

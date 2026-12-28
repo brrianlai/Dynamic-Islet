@@ -23,6 +23,7 @@
 ### Fixed
 
 - Connecting Bluetooth headphones is announced once
+- Notifications from different apps with the same name stay separate
 - Hovering an alert no longer lifts the timer beside it
 - Quick toggles stay up to date while open
 - Alarm sounds are no longer held up by drawing

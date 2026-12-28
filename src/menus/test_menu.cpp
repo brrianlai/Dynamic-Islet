@@ -39,7 +39,7 @@ MenuItems TestAlertItems() {
     add(L"USB connected", settings->usbAlerts, [] { Alerts::ShowStatusPill(StatusKind::Usb, L"Connected", L"Card Reader"); });
     add(L"Audio output changed", settings->outputPill, [] { PostEvent(Alerts::OutputChanged{L"Speakers"}); });
     add(L"Notification", settings->notificationBanners, [] {
-        PostEvent(Alerts::NotificationsArrived{{{.active = true, .app = L"Messages", .title = L"Alex", .body = L"See you at six?"}}});
+        PostEvent(Alerts::NotificationsArrived{{{.active = true, .app = L"Messages", .aumid = L"DynamicIslet.Test", .title = L"Alex", .body = L"See you at six?"}}});
     });
     items.push_back(MenuLine());
     add(L"Timer finished", settings->controlCenter, [] { Tools::Do(Tools::AlertTried{true}); });

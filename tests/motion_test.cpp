@@ -388,7 +388,7 @@ void NothingIsPaintedBlack() {
 void TheCountPopsIn() {
     WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
         const auto arrives = [](const wchar_t* text) {
-            return [text] { Reducer::Apply(g_state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .title = L"Somebody", .body = text}}}, g_now); };
+            return [text] { Reducer::Apply(g_state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .aumid = L"Mail", .title = L"Somebody", .body = text}}}, g_now); };
         };
         const auto first = [&] { base(), g_state.alerts.Edit().notification = {}, arrives(L"The first message")(); };
         MovesEvenly({.name = "count_second", .acts = {{3, arrives(L"The second one")}}, .kind = IslandKind::Notification, .closed = true}, first);

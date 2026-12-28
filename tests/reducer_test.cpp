@@ -205,6 +205,7 @@ Alerts::NotificationSnapshot Toast(const wchar_t* app, const wchar_t* body) {
     Alerts::NotificationSnapshot n;
     n.active = true;
     n.app = app;
+    n.aumid = app;
     n.body = body;
     return n;
 }
@@ -331,6 +332,56 @@ void ThePlayersOwnNotificationsAreLeftOut() {
     AppState browsing;
     browsing.media.Edit().sourceAppUserModelId = L"Music.App";
     CHECK(Send(browsing, Alerts::NotificationsArrived{{song}}, 0).changed);
+}
+// Names can be shared, and some senders have no app id: neither folds, and each is removed from Windows by itself.
+void OnlyOneAppFoldsIntoABanner() {
+    using namespace Alerts;
+    const auto from = [](const wchar_t* aumid, uint32_t id) {
+        NotificationSnapshot n = Toast(L"Mail", L"Hello");
+        n.aumid = aumid;
+        n.windowsIds = {id};
+        return NotificationsArrived{{n}};
+    };
+    const auto ids = [](const NotificationSnapshot& n) { return n.windowsIds; };
+    for (const wchar_t* other : {L"Other.Mail", L""}) {
+        const wchar_t* first = *other ? L"Mail.App" : L"";
+        // Up
+        AppState app;
+        Send(app, from(first, 1), 0);
+        Send(app, from(other, 2), 1);
+        CHECK(app.alerts->notification.count == 1 && app.alerts->toasts.size() == 1);
+        const Outcome out = Send(app, ShownNotification(app), 2);
+        CHECK(Asked<RemoveFromWindows>(out) && Asked<RemoveFromWindows>(out)->ids == std::vector<uint32_t>{1});
+        CHECK(ids(app.alerts->notification) == std::vector<uint32_t>{2});
+        // Last in line
+        app = {};
+        Send(app, from(L"Chat", 0), 0);
+        Send(app, from(first, 1), 0);
+        Send(app, from(other, 2), 0);
+        CHECK(app.alerts->toasts.size() == 2 && ids(app.alerts->toasts[0]) == std::vector<uint32_t>{1} && ids(app.alerts->toasts[1]) == std::vector<uint32_t>{2});
+        // Waiting for the open island
+        app = {};
+        Send(app, AlertsHeld{true}, 0);
+        Send(app, from(first, 1), 0);
+        Send(app, from(other, 2), 0);
+        CHECK(app.alerts->toasts.size() == 2);
+    }
+    // Unknown senders have only a few of the places, and don't push out the others.
+    AppState app;
+    Send(app, AlertsHeld{true}, 0);
+    for (const wchar_t* known : {L"A", L"B", L"C"}) Send(app, from(known, 1), 0);
+    for (uint32_t id = 10; id < 20; ++id) Send(app, from(L"", id), 0);
+    CHECK(app.alerts->toasts.size() == kMaxQueuedToasts && app.alerts->toasts[0].aumid == L"A" && app.alerts->toasts[2].aumid == L"C");
+    CHECK(ids(app.alerts->toasts[3]) == std::vector<uint32_t>{18} && ids(app.alerts->toasts[4]) == std::vector<uint32_t>{19});
+    // An icon goes to its own app's banners.
+    app = {};
+    Send(app, from(L"Mail.App", 1), 0);
+    Send(app, from(L"Other.Mail", 2), 0);
+    Send(app, from(L"", 3), 0);
+    BitmapPixels picture;
+    picture.bgra = {0, 0, 0, 0};
+    Send(app, NotificationIconFound{L"Other.Mail", PixelsRef(std::move(picture))}, 0);
+    CHECK(!app.alerts->notification.icon && app.alerts->toasts[0].icon && !app.alerts->toasts[1].icon);
 }
 void TheQueueIsBounded() {
     AppState app;
@@ -736,6 +787,7 @@ int main() {
     ALowBatteryWaitsForAnOpenIsland();
     AnAlertIsThereForThePointer();
     ThePlayersOwnNotificationsAreLeftOut();
+    OnlyOneAppFoldsIntoABanner();
     TheQueueIsBounded();
     CapsLockPopsOnceAndFollowsPresses();
     TheOtherLockKeyTakesOver();

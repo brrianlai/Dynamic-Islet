@@ -78,6 +78,7 @@ Toast FinishText(NotificationSnapshot& toast) {
 class NotificationWatch {
     using UserNotification = winrt::Windows::UI::Notifications::UserNotification;
     using AppDisplayInfo = winrt::Windows::ApplicationModel::AppDisplayInfo;
+    struct Iconless { std::wstring name; AppDisplayInfo info; };
 
    public:
     explicit NotificationWatch(bool hasToastPublicationEvents) : hasToastPublicationEvents_(hasToastPublicationEvents) {}
@@ -140,7 +141,7 @@ class NotificationWatch {
         if (!all) co_return false;
         std::set<Key> now, wordless;
         std::vector<std::pair<int64_t, NotificationSnapshot>> fresh;   // by the time they came
-        std::unordered_map<std::wstring, AppDisplayInfo> iconless;
+        std::unordered_map<std::wstring, Iconless> iconless;   // by app id
         bool missed = false;
         for (uint32_t i = 0; i < all.Size(); ++i) {
             Key key{};
@@ -159,7 +160,7 @@ class NotificationWatch {
                 AppDisplayInfo app{nullptr};
                 what = Read(notification, toast, app);
                 if (what == Toast::Show) {
-                    if (!toast.icon && toast.app != kNoName) iconless.emplace(toast.app, app);
+                    if (!toast.icon && !toast.aumid.empty()) iconless.emplace(toast.aumid, Iconless{toast.app, app});
                     fresh.emplace_back(key.second, std::move(toast));
                 }
             } catch (const winrt::hresult_error& e) {
@@ -196,7 +197,7 @@ class NotificationWatch {
             // Some desktop programs have no such information.
         }
         if (FromAConsole(toast.app) || !FromAChosenApp(CurrentSettings()->notificationApps, toast.app, toast.aumid)) return Toast::Leave;
-        if (const auto icon = icons_.find(toast.app); icon != icons_.end()) toast.icon = icon->second;
+        if (const auto icon = icons_.find(toast.aumid); icon != icons_.end()) toast.icon = icon->second;
         const auto notification = from.Notification();
         if (!notification) return Toast::NotYet;
         const auto visual = notification.Visual();
@@ -211,15 +212,15 @@ class NotificationWatch {
         return FinishText(toast);
     }
 
-    Task<> FindIcons(const std::unordered_map<std::wstring, AppDisplayInfo>& apps) {
-        for (const auto& [name, info] : apps) {
+    Task<> FindIcons(const std::unordered_map<std::wstring, Iconless>& apps) {
+        for (const auto& [aumid, sender] : apps) {
             if (!g_bannersEnabled.load() || Tasks::Stopping()) break;
-            PixelsRef icon = co_await Logo(info);
-            if (!icon && !name.empty()) icon = FindAppIconByName(name);
+            PixelsRef icon = co_await Logo(sender.info);
+            if (!icon && sender.name != kNoName) icon = FindAppIconByName(sender.name);
             if (!icon) continue;
             if (icons_.size() >= kMostIcons) icons_.clear();
-            icons_.emplace(name, icon);
-            PostEvent(NotificationIconFound{name, icon});
+            icons_.emplace(aumid, icon);
+            PostEvent(NotificationIconFound{aumid, icon});
         }
     }
     static Task<PixelsRef> Logo(AppDisplayInfo app) {
@@ -239,7 +240,7 @@ class NotificationWatch {
     static constexpr size_t kMostIcons = 64;
     std::set<Key> seen_, wordless_;   // wordless_: their words may still come
     winrt::clock::time_point baseline_ = winrt::clock::now();
-    std::unordered_map<std::wstring, PixelsRef> icons_;   // by app
+    std::unordered_map<std::wstring, PixelsRef> icons_;   // by app id
     const bool hasToastPublicationEvents_;
     bool troubleLogged_ = false;
     bool noEventsLogged_ = false;

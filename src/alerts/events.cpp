@@ -2,6 +2,7 @@
 // enough to read.
 constexpr double kQueuedNotificationSeconds = 2.5;
 constexpr size_t kMaxQueuedToasts = 5;
+constexpr size_t kMaxQueuedUnknown = 2;   // of those places, for senders without an app id
 constexpr size_t kMaxToastIds = 64;   // older notifications stay in Windows
 constexpr double kReturnSeconds = 2.0;   // at least, for an alert that comes back after another covered it
 
@@ -25,6 +26,20 @@ void AdvanceToast(Alerts::State& alerts, double now) {
     alerts.notification.revision = ++alerts.lastRevision;
 }
 
+// Two apps can have the same name, so only the app id says that two are from one. Without it, none is.
+bool SameSender(const Alerts::NotificationSnapshot& a, const Alerts::NotificationSnapshot& b) { return !a.aumid.empty() && a.aumid == b.aumid; }
+
+// Unknown senders don't fold, so a noisy one could fill the queue. The oldest makes way.
+void PushToast(std::deque<Alerts::NotificationSnapshot>& toasts, Alerts::NotificationSnapshot next) {
+    const auto unknown = [](const Alerts::NotificationSnapshot& toast) { return toast.aumid.empty(); };
+    if (unknown(next) && static_cast<size_t>(std::ranges::count_if(toasts, unknown)) >= kMaxQueuedUnknown) {
+        toasts.erase(std::ranges::find_if(toasts, unknown));
+    } else if (toasts.size() >= kMaxQueuedToasts) {
+        toasts.pop_front();
+    }
+    toasts.push_back(std::move(next));
+}
+
 // Shortens the current banner only when another is waiting.
 void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double now) {
     Alerts::NotificationSnapshot& current = alerts.notification;
@@ -44,22 +59,21 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
         into = std::move(next);
     };
     if (alerts.held) {   // many can come meanwhile: only the latest of each app is kept
-        const auto same = std::ranges::find_if(alerts.toasts, [&](const auto& waiting) { return waiting.app == next.app; });
+        const auto same = std::ranges::find_if(alerts.toasts, [&](const auto& waiting) { return SameSender(waiting, next); });
         if (same != alerts.toasts.end()) {
             fold(*same);
             std::rotate(same, same + 1, alerts.toasts.end());
             return;
         }
-        if (alerts.toasts.size() >= kMaxQueuedToasts) alerts.toasts.pop_front();
-        alerts.toasts.push_back(std::move(next));
+        PushToast(alerts.toasts, std::move(next));
         return;
     }
-    if (current.active && current.expiresAt > now && current.app == next.app) {
+    if (current.active && current.expiresAt > now && SameSender(current, next)) {
         fold(current);
         current.expiresAt = now + NotificationTime(alerts);
         return;
     }
-    if (!alerts.toasts.empty() && alerts.toasts.back().app == next.app) {
+    if (!alerts.toasts.empty() && SameSender(alerts.toasts.back(), next)) {
         fold(alerts.toasts.back());
         return;
     }
@@ -70,8 +84,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
         return;
     }
     current.expiresAt = std::min(current.expiresAt, now + kQueuedNotificationSeconds);
-    if (alerts.toasts.size() >= kMaxQueuedToasts) alerts.toasts.pop_front();
-    alerts.toasts.push_back(std::move(next));
+    PushToast(alerts.toasts, std::move(next));
 }
 
 // One passing alert shows at a time, in this order (see ChooseActivities). The ones underneath wait.
@@ -143,9 +156,9 @@ Outcome Apply(AppState& app, Alerts::AlertPointed&& e, double now) {
 Outcome Apply(AppState& app, Alerts::NotificationIconFound&& e, double) {
     Alerts::State& alerts = app.alerts.Edit();
     for (Alerts::NotificationSnapshot& waiting : alerts.toasts) {
-        if (waiting.app == e.app) waiting.icon = e.icon;
+        if (waiting.aumid == e.aumid) waiting.icon = e.icon;
     }
-    if (alerts.notification.app != e.app) return {};
+    if (alerts.notification.aumid != e.aumid) return {};
     alerts.notification.icon = std::move(e.icon);
     return {.changed = true};
 }

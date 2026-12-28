@@ -114,7 +114,7 @@ struct State {
 };
 
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
-struct NotificationIconFound { std::wstring app; PixelsRef icon; };
+struct NotificationIconFound { std::wstring aumid; PixelsRef icon; };   // never for an empty id
 enum class AlertKind { Notification, LockKey, Output, Status, Battery };
 struct AlertDismissed {
     AlertKind kind;

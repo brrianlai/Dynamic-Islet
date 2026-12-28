@@ -1520,7 +1520,7 @@ bool IsOpen() {
 }
 void AnswerTheTimer() { OnWindow([] { ToolsNow().alerts.clear(), PublishState(); }); }
 void ANotification(const wchar_t* title) {
-    PostEvent(Alerts::NotificationsArrived{{{.active = true, .app = L"Messages", .title = title, .body = L"See you at six?"}}});
+    PostEvent(Alerts::NotificationsArrived{{{.active = true, .app = L"Messages", .aumid = L"Messages", .title = title, .body = L"See you at six?"}}});
 }
 
 void WithNobodyThereItDimsThenHides() {
