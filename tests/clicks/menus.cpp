@@ -156,6 +156,27 @@ void IdleCardsStartFromTheirMenu() {
     g_pillClientRect = was;
     g_publishedSettings = before;
 }
+// A finished timer and a due reminder offer their two buttons on a right click, under the alerts' own words.
+void AToolAlertHasItsOwnMenu() {
+    const std::vector<IslandKind> kinds = std::exchange(g_onIsland.kinds, {IslandKind::ToolAlert});
+    const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 380.0f, 64.0f, true});
+    Settings settings = g_testSettings;
+    settings.snoozeMin = 5;
+    for (const bool timer : {true, false}) {
+        for (const size_t answer : {0, 1}) {
+            StateStore::app.tools.Edit() = {};
+            Tools::Do(Tools::AlertTried{timer});
+            const MenuItems items = MenuUnder({}, 10, settings)();
+            CHECK(items.size() == 2 && items[0].label == (timer ? L"+5 min" : L"Snooze") && items[1].label == (timer ? L"Stop" : L"Done"));
+            items[answer].run();
+            CHECK(ToolsNow().alerts.empty());
+            CHECK(!timer || (ToolsNow().timer.phase == Tools::TimerState::Phase::Running) == (answer == 0));
+        }
+    }
+    Tools::ResetTimer();
+    g_onIsland.kinds = kinds;
+    g_pillClientRect = was;
+}
 // Every page has its own items first, then a line, then the ones that are the same everywhere.
 void EachPageHasItsOwnMenu() {
     std::shared_ptr<const Settings> before = g_publishedSettings;

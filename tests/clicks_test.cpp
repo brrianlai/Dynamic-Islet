@@ -79,6 +79,7 @@ void TheMenusAndTheWindow() {
     ManyRemindersScroll();
     AStatOpensAndCloses();
     ALiveTimerHasItsOwnMenu();
+    AToolAlertHasItsOwnMenu();
     EachPageHasItsOwnMenu();
     TheScreensAreInTheMenu();
     SettingsCanBePicked();

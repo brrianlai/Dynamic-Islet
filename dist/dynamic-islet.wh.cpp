@@ -4021,7 +4021,13 @@ struct ToolAlertItem {
 	bool timer = false;
 	int64_t reminderId = 0;
 	std::wstring title, message;
+	uint64_t id = 0;   // a new one for each alert
 };
+// What an alert's two buttons say, on it and in its menu.
+std::wstring AnswerLabel(bool timer, bool snooze, int snoozeMin) {
+	if (!snooze) return timer ? L"Stop" : L"Done";
+	return timer ? std::format(L"+{} min", snoozeMin) : L"Snooze";
+}
 
 std::wstring Hundredths(ToolMs ms) { return std::format(L"{:02}", (ms.count() / 10) % 100); }
 std::wstring FormatDuration(ToolMs ms, bool hundredths = false) {
@@ -4046,6 +4052,7 @@ struct State {
 	StopwatchState stopwatch;
 	std::deque<ToolAlertItem> alerts;   // the first is on screen, the rest are queued
 	double alertShownAt = 0.0;
+	uint64_t lastAlert = 0;
 	double answerableAt = 0.0;          // until then, a click was meant for the one that was just there
 	std::vector<Reminder> reminders;
 	int64_t nextId = 1;
@@ -4072,7 +4079,11 @@ struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
 struct RemindersBroughtBack {};         // what was cleared last, while it is still there
 struct ReminderTicked { int64_t id = 0; };   // off, or back on
-struct AlertAnswered { bool snooze = false; int snoozeMin = 0; };
+struct AlertAnswered {
+	bool snooze = false;
+	int snoozeMin = 0;
+	uint64_t alert = 0;   // a menu says which one it opened on. 0: a button, which answers the one in front
+};
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };
 
@@ -6045,6 +6056,7 @@ Outcome Apply(State& s, ReminderTicked&& e, const ToolTime& now) {
 
 // A timer that is up goes in front of the reminders, because it rings until it is stopped.
 void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
+	alert.id = ++s.lastAlert;
 	const auto firstReminder = std::ranges::find_if(s.alerts, [](const ToolAlertItem& a) { return !a.timer; });
 	const auto at = alert.timer ? firstReminder : s.alerts.end();
 	if (at != s.alerts.begin()) {
@@ -6057,11 +6069,16 @@ void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
 }
 
 Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
-	if (s.alerts.empty() || now.seconds < s.answerableAt) return {};
-	const ToolAlertItem a = std::move(s.alerts.front());
-	s.alerts.pop_front();
-	s.alertShownAt = now.seconds;
-	if (!s.alerts.empty()) s.answerableAt = now.seconds + kNotThisOneSec;
+	// What a menu opened on may have been moved back in line by now, or be gone.
+	const auto answered = e.alert ? std::ranges::find(s.alerts, e.alert, &ToolAlertItem::id) : s.alerts.begin();
+	if (answered == s.alerts.end() || (!e.alert && now.seconds < s.answerableAt)) return {};
+	const bool front = answered == s.alerts.begin();
+	const ToolAlertItem a = std::move(*answered);
+	s.alerts.erase(answered);
+	if (front) {
+		s.alertShownAt = now.seconds;
+		if (!s.alerts.empty()) s.answerableAt = now.seconds + kNotThisOneSec;
+	}
 	const ToolMs again = std::chrono::minutes(e.snoozeMin);
 	if (a.timer && e.snooze) {   // runs it again for the snooze length
 		s.timer.phase = TimerState::Phase::Running;
@@ -6077,7 +6094,8 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
 			s.reminders.erase(it);
 		}
 	}
-	Outcome out{.changed = true, .effects = {Hush{}}};
+	Outcome out{.changed = true};
+	if (front) out.effects.push_back(Hush{});   // one behind it leaves the sound to what is up
 	if (!a.timer) out.effects.push_back(ToSave(s));
 	return out;
 }
@@ -20778,6 +20796,16 @@ MenuItems ToolPageItems(const Settings& settings) {
 			{.label = L"Stopwatch", .icon = FluentGlyphs::kStopwatch, .run = open(ToolPage::kStopwatch)}};
 }
 
+// On a finished timer or a due reminder: the alert's own two buttons, for the one that was there as the menu opened.
+MenuItems AlertItemsAt(int x, const Settings& settings) {
+	if (g_onIsland.PillAt(static_cast<float>(x)).kind != IslandKind::ToolAlert || Latest().alerts.empty()) return {};
+	const ToolAlertItem& alert = Latest().alerts.front();
+	const auto item = [&](bool snooze, const char* icon) {
+		return MenuItem{.label = AnswerLabel(alert.timer, snooze, settings.snoozeMin), .icon = icon, .run = [answer = AlertAnswered{snooze, settings.snoozeMin, alert.id}] { Do(answer); }};
+	};
+	return {item(true, alert.timer ? FluentGlyphs::kAdd : FluentGlyphs::kTimer), item(false, alert.timer ? FluentGlyphs::kDismiss : FluentGlyphs::kCheck)};
+}
+
 // On the card or the page of a timer or stopwatch that isn't going: starts it.
 MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
 	if (!IslandLooksOpen(settings) || CurrentTab(settings) != Tab::Control) return {};
@@ -21612,7 +21640,7 @@ class LiveView : ToolPart {
 			const float hv = kit_.Hover(id), sink = 1.4f * kit_.Press(id);
 			kit_.FillPill(box.Inset(sink, sink * 0.6f),
 						  k == 1 ? SystemColor::A(tint, (0.92f + 0.08f * hv) * appear) : IslandUI::White((Fill::kButton + Fill::kHover * hv) * appear));
-			const std::wstring word = a.timer ? (k == 0 ? std::format(L"+{} min", CurrentSettings()->snoozeMin) : L"Stop") : k == 0 ? L"Snooze" : L"Done";
+			const std::wstring word = AnswerLabel(a.timer, k == 0, CurrentSettings()->snoozeMin);
 			kit_.Label(ui, word, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, box,
 					   k == 1 ? IslandUI::Black(appear) : IslandUI::White(appear), DWRITE_TEXT_ALIGNMENT_CENTER);
 			core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box));
@@ -24419,6 +24447,7 @@ std::function<MenuItems()> MenuUnder(const HitRegion& hit, int x, const Settings
 			return items;
 		};
 	};
+	if (MenuItems items = Tools::AlertItemsAt(x, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
 	if (const Tools::LiveTool tool = Tools::LiveToolAt(hit, x, settings); tool != Tools::LiveTool::None) return withLyrics([tool] { return LiveToolItems(tool); });
 	if (MenuItems items = Tools::IdleToolItemsAt(hit, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
 	if (MenuItems items = Tools::ReminderItemsAt(hit, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });

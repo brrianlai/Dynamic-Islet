@@ -8,6 +8,7 @@
 - Icons in the right-click menu
 - Start timers and stopwatches by right-clicking their cards
 - New reminder option in the reminders' right-click menu
+- Snooze, dismiss, and add time in the right-click menu of a finished timer and a due reminder
 - Option to show notifications from chosen apps only
 - Keyboard shortcut to expand and collapse the island
 

@@ -138,6 +138,7 @@ Outcome Apply(State& s, ReminderTicked&& e, const ToolTime& now) {
 
 // A timer that is up goes in front of the reminders, because it rings until it is stopped.
 void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
+    alert.id = ++s.lastAlert;
     const auto firstReminder = std::ranges::find_if(s.alerts, [](const ToolAlertItem& a) { return !a.timer; });
     const auto at = alert.timer ? firstReminder : s.alerts.end();
     if (at != s.alerts.begin()) {
@@ -150,11 +151,16 @@ void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
 }
 
 Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
-    if (s.alerts.empty() || now.seconds < s.answerableAt) return {};
-    const ToolAlertItem a = std::move(s.alerts.front());
-    s.alerts.pop_front();
-    s.alertShownAt = now.seconds;
-    if (!s.alerts.empty()) s.answerableAt = now.seconds + kNotThisOneSec;
+    // What a menu opened on may have been moved back in line by now, or be gone.
+    const auto answered = e.alert ? std::ranges::find(s.alerts, e.alert, &ToolAlertItem::id) : s.alerts.begin();
+    if (answered == s.alerts.end() || (!e.alert && now.seconds < s.answerableAt)) return {};
+    const bool front = answered == s.alerts.begin();
+    const ToolAlertItem a = std::move(*answered);
+    s.alerts.erase(answered);
+    if (front) {
+        s.alertShownAt = now.seconds;
+        if (!s.alerts.empty()) s.answerableAt = now.seconds + kNotThisOneSec;
+    }
     const ToolMs again = std::chrono::minutes(e.snoozeMin);
     if (a.timer && e.snooze) {   // runs it again for the snooze length
         s.timer.phase = TimerState::Phase::Running;
@@ -170,7 +176,8 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
             s.reminders.erase(it);
         }
     }
-    Outcome out{.changed = true, .effects = {Hush{}}};
+    Outcome out{.changed = true};
+    if (front) out.effects.push_back(Hush{});   // one behind it leaves the sound to what is up
     if (!a.timer) out.effects.push_back(ToSave(s));
     return out;
 }

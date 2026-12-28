@@ -14,6 +14,7 @@ std::function<MenuItems()> MenuUnder(const HitRegion& hit, int x, const Settings
             return items;
         };
     };
+    if (MenuItems items = Tools::AlertItemsAt(x, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
     if (const Tools::LiveTool tool = Tools::LiveToolAt(hit, x, settings); tool != Tools::LiveTool::None) return withLyrics([tool] { return LiveToolItems(tool); });
     if (MenuItems items = Tools::IdleToolItemsAt(hit, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
     if (MenuItems items = Tools::ReminderItemsAt(hit, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });

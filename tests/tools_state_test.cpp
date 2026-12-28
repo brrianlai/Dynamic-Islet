@@ -74,6 +74,23 @@ void SnoozeRunsItAgain() {
     CHECK(b.Left() == minutes(10) && b.S().timer.duration == minutes(1));
     CHECK(!b.Send(Tools::AlertAnswered{true, 10}).changed);   // nothing left to answer
 }
+// A menu answers the alert it opened on, also once another has taken the front, and nothing once that one is gone.
+void AMenuAnswersItsOwnAlert() {
+    Bench b;
+    b.Send(Tools::ReminderSaved{0, b.now.unix + 60, L"a"});
+    b.Wait(60);
+    const uint64_t reminder = b.S().alerts.front().id;
+    b.Send(Tools::TimerStarted{minutes(1), L""});
+    b.Wait(60);
+    CHECK(b.S().alerts.size() == 2 && b.S().alerts.front().timer);
+    const double shown = b.S().alertShownAt;
+    const Outcome behind = b.Send(Tools::AlertAnswered{true, 10, reminder});
+    CHECK(behind.changed && Saved(behind) && !Asked<Tools::Hush>(behind) && b.S().alerts.size() == 1 && b.S().alertShownAt == shown);
+    CHECK(b.S().reminders.front().dueUnix == b.now.unix + 600 && !b.S().reminders.front().firing);
+    CHECK(!b.Send(Tools::AlertAnswered{false, 10, reminder}).changed && b.S().alerts.size() == 1);
+    const Outcome stopped = b.Send(Tools::AlertAnswered{false, 10, b.S().alerts.front().id});
+    CHECK(Asked<Tools::Hush>(stopped) && b.S().alerts.empty());
+}
 void TheStopwatchKeepsItsTime() {
     Bench b;
     b.Send(Tools::StopwatchToggled{});
@@ -257,6 +274,7 @@ int main() {
     TheDialSetsTheTimeLeft();
     ATimerWithoutAMessageSaysHowLong();
     SnoozeRunsItAgain();
+    AMenuAnswersItsOwnAlert();
     TheStopwatchKeepsItsTime();
     RemindersQueueUp();
     ATimerGoesBeforeReminders();

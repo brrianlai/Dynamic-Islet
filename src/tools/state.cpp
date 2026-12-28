@@ -50,7 +50,13 @@ struct ToolAlertItem {
     bool timer = false;
     int64_t reminderId = 0;
     std::wstring title, message;
+    uint64_t id = 0;   // a new one for each alert
 };
+// What an alert's two buttons say, on it and in its menu.
+std::wstring AnswerLabel(bool timer, bool snooze, int snoozeMin) {
+    if (!snooze) return timer ? L"Stop" : L"Done";
+    return timer ? std::format(L"+{} min", snoozeMin) : L"Snooze";
+}
 
 std::wstring Hundredths(ToolMs ms) { return std::format(L"{:02}", (ms.count() / 10) % 100); }
 std::wstring FormatDuration(ToolMs ms, bool hundredths = false) {
@@ -75,6 +81,7 @@ struct State {
     StopwatchState stopwatch;
     std::deque<ToolAlertItem> alerts;   // the first is on screen, the rest are queued
     double alertShownAt = 0.0;
+    uint64_t lastAlert = 0;
     double answerableAt = 0.0;          // until then, a click was meant for the one that was just there
     std::vector<Reminder> reminders;
     int64_t nextId = 1;
@@ -101,7 +108,11 @@ struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
 struct RemindersBroughtBack {};         // what was cleared last, while it is still there
 struct ReminderTicked { int64_t id = 0; };   // off, or back on
-struct AlertAnswered { bool snooze = false; int snoozeMin = 0; };
+struct AlertAnswered {
+    bool snooze = false;
+    int snoozeMin = 0;
+    uint64_t alert = 0;   // a menu says which one it opened on. 0: a button, which answers the one in front
+};
 // @testing
 struct AlertTried { bool timer = false; };   // from the test menu: only how it looks and sounds
 // @end testing

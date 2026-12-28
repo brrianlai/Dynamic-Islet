@@ -110,7 +110,7 @@ class LiveView : ToolPart {
             const float hv = kit_.Hover(id), sink = 1.4f * kit_.Press(id);
             kit_.FillPill(box.Inset(sink, sink * 0.6f),
                           k == 1 ? SystemColor::A(tint, (0.92f + 0.08f * hv) * appear) : IslandUI::White((Fill::kButton + Fill::kHover * hv) * appear));
-            const std::wstring word = a.timer ? (k == 0 ? std::format(L"+{} min", CurrentSettings()->snoozeMin) : L"Stop") : k == 0 ? L"Snooze" : L"Done";
+            const std::wstring word = AnswerLabel(a.timer, k == 0, CurrentSettings()->snoozeMin);
             kit_.Label(ui, word, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, box,
                        k == 1 ? IslandUI::Black(appear) : IslandUI::White(appear), DWRITE_TEXT_ALIGNMENT_CENTER);
             core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box));

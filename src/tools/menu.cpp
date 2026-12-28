@@ -40,6 +40,16 @@ MenuItems ToolPageItems(const Settings& settings) {
             {.label = L"Stopwatch", .icon = FluentGlyphs::kStopwatch, .run = open(ToolPage::kStopwatch)}};
 }
 
+// On a finished timer or a due reminder: the alert's own two buttons, for the one that was there as the menu opened.
+MenuItems AlertItemsAt(int x, const Settings& settings) {
+    if (g_onIsland.PillAt(static_cast<float>(x)).kind != IslandKind::ToolAlert || Latest().alerts.empty()) return {};
+    const ToolAlertItem& alert = Latest().alerts.front();
+    const auto item = [&](bool snooze, const char* icon) {
+        return MenuItem{.label = AnswerLabel(alert.timer, snooze, settings.snoozeMin), .icon = icon, .run = [answer = AlertAnswered{snooze, settings.snoozeMin, alert.id}] { Do(answer); }};
+    };
+    return {item(true, alert.timer ? FluentGlyphs::kAdd : FluentGlyphs::kTimer), item(false, alert.timer ? FluentGlyphs::kDismiss : FluentGlyphs::kCheck)};
+}
+
 // On the card or the page of a timer or stopwatch that isn't going: starts it.
 MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
     if (!IslandLooksOpen(settings) || CurrentTab(settings) != Tab::Control) return {};
