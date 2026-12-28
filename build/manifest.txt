@@ -149,6 +149,9 @@ src/alerts/battery_bluetooth.cpp
 src/alerts/usb.cpp
 src/alerts/airplane.cpp
 src/tools/forms.cpp
+src/tools/clicks.cpp
+src/tools/menu.cpp
+src/tools/shortcut_keys.cpp
 src/menus/clock_menu.cpp
 src/devices/view.cpp
 src/tools/tool_kit.cpp

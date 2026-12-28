@@ -19751,8 +19751,6 @@ Task<> Follow(HKEY root = HKEY_LOCAL_MACHINE, std::wstring path = kRadios) {
 }
 }
 // @source src/tools/forms.cpp
-// Keyboard
-//
 // The custom timer and the reminder editor. Window thread only. It all starts from a key, a click, or the wheel, and
 // the window procedure asks for a new frame after each of those.
 namespace Tools {
@@ -20358,6 +20356,10 @@ void FormChar(wchar_t c) {
 	}
 }
 
+}
+// @source src/tools/clicks.cpp
+namespace Tools {
+
 std::vector<Reminder> UpcomingReminders(const State& tools) {   // soonest first
 	std::vector<Reminder> list = tools.reminders;
 	std::ranges::stable_sort(list, {}, &Reminder::dueUnix);
@@ -20376,6 +20378,61 @@ void ShowLiveTool(const Settings& settings) {
 void SettleClosedPage() {
 	if (const int page = std::exchange(g_ui.pageBehind, -1); page >= 0 && g_ui.page == g_ui.visitPage) g_ui.page = page;
 }
+
+// Clicks
+//
+// A tap on a control center button or an alert's button. Window thread.
+void RunToolHit(int id, const Settings& settings) {
+	using namespace ToolHit;
+	auto in = [id](int first, int count) { return id >= first && id < first + count; };
+	if (id == kScreenshot || id == kCalculator) LaunchToolApp(id);
+	else if (id == kReminders) LoadReminders(), g_ui.page = ToolPage::kReminders;
+	else if (id == kTimer) g_ui.page = ToolPage::kTimer;
+	else if (id == kStopwatch) g_ui.page = ToolPage::kStopwatch;
+	else if (id == kBack) GoBack();
+	else if (in(kPresetFirst, kPresetCount)) SetTimer(std::chrono::minutes(kTimerPresetsMin[id - kPresetFirst]), L"");
+	else if (in(kAddFirst, 3)) AddTimerTime(std::chrono::minutes(kAddMin[id - kAddFirst]));
+	else if (id == kCustom) OpenTimerForm();
+	else if (IsTextField(id)) FocusField(id);
+	else if (id == kSubmit) SubmitForm();
+	else if (id == kDelete) DeleteFormReminder();
+	else if (in(kDayRow, kDayCount)) PickDay(AddDays(Today(), id - kDayRow));
+	else if (id == kDayLabel) OpenDatePicker();
+	else if (id == kMonthBack || id == kMonthNext) MovePickerMonth(id == kMonthNext ? 1 : -1);
+	else if (id == kMonthToday) PickFromPicker(Today());
+	else if (in(kDayFirst + 1, 31)) {
+		SYSTEMTIME day = g_form.picking;
+		day.wDay = static_cast<WORD>(id - kDayFirst);
+		PickFromPicker(day);
+	}
+	else if (id == kAmPm) SwapHalf();
+	else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
+	else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
+	else if (in(kUpcoming, kUpcomingCount)) {
+		const std::vector<Reminder> list = UpcomingReminders(Latest());
+		if (const size_t row = id - kUpcoming; row < list.size()) g_ui.found = {list[row].id};
+		LeadTo([] {
+			g_ui.page = ToolPage::kReminders;
+			GoToTab(Tab::Control);
+		});
+	}
+	else if (id >= kReminderFirst) {
+		const std::vector<Reminder> list = UpcomingReminders(Latest());
+		const size_t row = (id - kReminderFirst) % (kReminderTick - kReminderFirst);
+		if (row >= list.size()) return;
+		if (id >= kReminderTick) Do(ReminderTicked{list[row].id});
+		else if (list[row].tickedAt <= 0.0) OpenReminderForm(list[row].id, settings);
+	}
+	else if (id == kTimerStart) ToggleTimer();
+	else if (id == kTimerReset) ResetTimer();
+	else if (id == kSwStart) ToggleStopwatch();
+	else if (id == kSwLap) LapOrResetStopwatch();
+	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(id == kAlertSnooze, settings);
+}
+
+}
+// @source src/tools/menu.cpp
+namespace Tools {
 
 // A closed pill is never this tall.
 bool IslandLooksOpen(const Settings& settings) { return g_pillClientRect.bottom - g_pillClientRect.top > 100.0f * SizeScale(settings); }
@@ -20472,56 +20529,9 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 	return items;
 }
 
-// Clicks
-//
-// A tap on a control center button or an alert's button. Window thread.
-void RunToolHit(int id, const Settings& settings) {
-	using namespace ToolHit;
-	auto in = [id](int first, int count) { return id >= first && id < first + count; };
-	if (id == kScreenshot || id == kCalculator) LaunchToolApp(id);
-	else if (id == kReminders) LoadReminders(), g_ui.page = ToolPage::kReminders;
-	else if (id == kTimer) g_ui.page = ToolPage::kTimer;
-	else if (id == kStopwatch) g_ui.page = ToolPage::kStopwatch;
-	else if (id == kBack) GoBack();
-	else if (in(kPresetFirst, kPresetCount)) SetTimer(std::chrono::minutes(kTimerPresetsMin[id - kPresetFirst]), L"");
-	else if (in(kAddFirst, 3)) AddTimerTime(std::chrono::minutes(kAddMin[id - kAddFirst]));
-	else if (id == kCustom) OpenTimerForm();
-	else if (IsTextField(id)) FocusField(id);
-	else if (id == kSubmit) SubmitForm();
-	else if (id == kDelete) DeleteFormReminder();
-	else if (in(kDayRow, kDayCount)) PickDay(AddDays(Today(), id - kDayRow));
-	else if (id == kDayLabel) OpenDatePicker();
-	else if (id == kMonthBack || id == kMonthNext) MovePickerMonth(id == kMonthNext ? 1 : -1);
-	else if (id == kMonthToday) PickFromPicker(Today());
-	else if (in(kDayFirst + 1, 31)) {
-		SYSTEMTIME day = g_form.picking;
-		day.wDay = static_cast<WORD>(id - kDayFirst);
-		PickFromPicker(day);
-	}
-	else if (id == kAmPm) SwapHalf();
-	else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
-	else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
-	else if (in(kUpcoming, kUpcomingCount)) {
-		const std::vector<Reminder> list = UpcomingReminders(Latest());
-		if (const size_t row = id - kUpcoming; row < list.size()) g_ui.found = {list[row].id};
-		LeadTo([] {
-			g_ui.page = ToolPage::kReminders;
-			GoToTab(Tab::Control);
-		});
-	}
-	else if (id >= kReminderFirst) {
-		const std::vector<Reminder> list = UpcomingReminders(Latest());
-		const size_t row = (id - kReminderFirst) % (kReminderTick - kReminderFirst);
-		if (row >= list.size()) return;
-		if (id >= kReminderTick) Do(ReminderTicked{list[row].id});
-		else if (list[row].tickedAt <= 0.0) OpenReminderForm(list[row].id, settings);
-	}
-	else if (id == kTimerStart) ToggleTimer();
-	else if (id == kTimerReset) ResetTimer();
-	else if (id == kSwStart) ToggleStopwatch();
-	else if (id == kSwLap) LapOrResetStopwatch();
-	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(id == kAlertSnooze, settings);
 }
+// @source src/tools/shortcut_keys.cpp
+namespace Tools {
 
 // Keys the island takes without having the keyboard, only while the pointer is on an open island that was clicked. The
 // app in front keeps all the others.
@@ -21542,9 +21552,13 @@ class TimerPage : ToolPart {
 							   0, RenderCore::Outline{Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 1.0f}, 9.0f});
 	}
 
-	RollingText ends_;   // the note at the top: the time the timer ends at, or "Paused"
+	std::optional<std::wstring_view> EndRollingFrom() const {
+		if (ends_.Rolls()) return ends_.Before();
+		return std::nullopt;
+	}
 
    private:
+	RollingText ends_;   // the note at the top: the time the timer ends at, or "Paused"
 	static constexpr const wchar_t* kPausedNote = L"Paused";
 	static constexpr float kBell = 13.0f, kBellRoom = kBell + 3.0f;   // the icon, and with the space after it
 	int64_t endMs_ = 0;
@@ -21866,9 +21880,14 @@ class RemindersPage : ToolPart {
 		return hit;
 	}
 
-	RowSet rows_;   // on their page
+	std::optional<std::wstring_view> WaitRollingFrom(int64_t id) const {
+		const auto row = rows_.now.find(id);
+		if (row != rows_.now.end() && row->second.wait.Rolls()) return row->second.wait.Before();
+		return std::nullopt;
+	}
 
    private:
+	RowSet rows_;   // on their page
 	static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
 	RowSet upcoming_;   // beside the calendar
 	RollingText nextDue_;    // on the card

@@ -211,9 +211,14 @@ class RemindersPage : ToolPart {
         return hit;
     }
 
-    RowSet rows_;   // on their page
+    std::optional<std::wstring_view> WaitRollingFrom(int64_t id) const {
+        const auto row = rows_.now.find(id);
+        if (row != rows_.now.end() && row->second.wait.Rolls()) return row->second.wait.Before();
+        return std::nullopt;
+    }
 
    private:
+    RowSet rows_;   // on their page
     static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
     RowSet upcoming_;   // beside the calendar
     RollingText nextDue_;    // on the card

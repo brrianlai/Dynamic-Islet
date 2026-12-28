@@ -180,9 +180,13 @@ class TimerPage : ToolPart {
                                0, RenderCore::Outline{Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 1.0f}, 9.0f});
     }
 
-    RollingText ends_;   // the note at the top: the time the timer ends at, or "Paused"
+    std::optional<std::wstring_view> EndRollingFrom() const {
+        if (ends_.Rolls()) return ends_.Before();
+        return std::nullopt;
+    }
 
    private:
+    RollingText ends_;   // the note at the top: the time the timer ends at, or "Paused"
     static constexpr const wchar_t* kPausedNote = L"Paused";
     static constexpr float kBell = 13.0f, kBellRoom = kBell + 3.0f;   // the icon, and with the space after it
     int64_t endMs_ = 0;

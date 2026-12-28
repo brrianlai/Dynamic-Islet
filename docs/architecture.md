@@ -67,6 +67,10 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 - A tab: the same with `Tab` and `kTabCount`.
 - A module: the folder, its files in `build/manifest.txt`, its name in `MODULES` in `build/build.py`, its part in `AppState`.
 
+### Where to make changes
+
+- `src/tools/forms.cpp` holds the forms and date picker. In the same folder, `clicks.cpp` handles button actions, `menu.cpp` builds the menus and `shortcut_keys.cpp` manages keyboard shortcuts.
+
 ## Drawing
 
 - Views take their colors, sizes, and springs from the kit: `src/ui/tokens.cpp`, `src/ui/island_ui.cpp`. `--check` and `--test` stop on a color made in a view.

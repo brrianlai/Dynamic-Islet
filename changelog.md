@@ -44,4 +44,6 @@
 - The weather and system tabs share one counting large number
 - The click tests are split by theme, and the loop tests run after the others
 - Monitor placement and visibility checks are separate from the main steps of the island loop
+- Tool forms, clicks, menus and shortcuts have their own files
+- Timer and reminder tests read the rolling text without accessing the page internals
 - Drawing helpers for click areas, rounded shapes, bitmaps and text measurements live beside what uses them

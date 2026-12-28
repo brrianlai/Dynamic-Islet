@@ -185,12 +185,12 @@ void ANewTimersEndRollsIn() {
     const auto draw = [&] {
         for (int i = 0; i < 60; ++i) g_testNow += 0.02, Draw(state, open, std::nullopt);
     };
-    const auto& ends = g_testRenderer->tools_.timer_.ends_;
     for (int time = 0; time < 2; ++time) {
         draw();
         Tools::StartTimer(Tools::ToolMs(600000), L"");
         g_testNow += 0.02, Draw(state, open, std::nullopt);
-        CHECK(ends.Rolls() && ends.Before().empty());
+        const auto from = g_testRenderer->tools_.timer_.EndRollingFrom();
+        CHECK(from && from->empty());
         draw();
         Tools::ToggleTimer();
         draw();
@@ -215,8 +215,8 @@ void ATickedRemindersWaitRollsOut() {
     for (const bool ticked : {true, false}) {
         ToolsNow().reminders[0].tickedAt = ticked ? g_testNow : 0.0;
         draw(1);
-        const auto& wait = g_testRenderer->tools_.reminders_.rows_.now.at(1).wait;
-        CHECK(wait.Rolls() && wait.Before().empty() != ticked);
+        const auto from = g_testRenderer->tools_.reminders_.WaitRollingFrom(1);
+        CHECK(from && from->empty() != ticked);
         draw(60);
     }
     ToolsNow().reminders = kept;
