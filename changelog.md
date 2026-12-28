@@ -48,3 +48,4 @@
 - Timer and reminder tests read the rolling text without accessing the page internals
 - Drawing helpers for click areas, rounded shapes, bitmaps and text measurements live beside what uses them
 - Do Not Disturb and notification events have separate watchers with automatic cleanup
+- The player reads the locked and temporary source choices together

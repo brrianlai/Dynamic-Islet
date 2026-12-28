@@ -111,7 +111,7 @@ class PlayerWatch {
         }
         last_ = poll.media;
         const double now = NowSeconds();
-        poll.userSwitch = now - g_userSwitchAt.load() < 4.0;
+        poll.userSwitch = g_mediaSourceChoice.SwitchedRecently(now);
         PostEvent(std::move(poll));
         co_return MediaWaitMs({.reachable = manager_ != nullptr, .awaitingCover = cover_.Awaited(last_, now),
                                .titleFromWindow = titleFromWindow_, .coverCheckSec = cover_.NextLook(last_, now), .behind = BehindFullScreen()});
@@ -132,15 +132,13 @@ class PlayerWatch {
             const std::wstring id = IdOf(session);
             return !id.empty() && Ignored(looks_.NameOf(id), id);
         };
-        std::wstring chosen = GetPreferredMediaSource();
         if (ignored(current)) current = nullptr;
-        if (sessions) {
-            looks_.Forget(*sessions);
-            std::erase_if(*sessions, ignored);
-            chosen = Choose(*sessions, current, chosen);
-            poll.sources = Sources();   // else the switcher keeps what it has
-        }
-        return SessionToShow(sessions.value_or(std::vector<Session>()), current, chosen);
+        if (!sessions) return SessionToShow({}, current, GetPreferredMediaSource());   // the switcher keeps what it has
+        looks_.Forget(*sessions);
+        std::erase_if(*sessions, ignored);
+        const std::wstring chosen = Choose(*sessions, current);
+        poll.sources = Sources();
+        return SessionToShow(*sessions, current, chosen);
     }
     // Leaves `poll` as it is, without a player, if that one has just gone.
     Task<> ReadPlayer(const Session& session, Polled& poll) {
@@ -158,14 +156,14 @@ class PlayerWatch {
     }
 
    private:
-    std::wstring Choose(const std::vector<Session>& sessions, const Session& current, const std::wstring& locked) {
+    std::wstring Choose(const std::vector<Session>& sessions, const Session& current) {
         picker_.Observe(SourcesOf(sessions), IdOf(current), NowSeconds());
-        if (const unsigned picks = g_dockOverrideRev.load(); std::exchange(picksSeen_, picks) != picks) {
-            std::lock_guard lock(g_mediaSourceMutex);
-            picker_.Pick(g_dockOverrideAumid);
-            picker_.Restart(g_dockOverrideAumid.empty() ? locked : g_dockOverrideAumid, NowSeconds());   // from the switcher, or the menu
+        const auto pick = g_mediaSourceChoice.Current();
+        if (std::exchange(picksSeen_, pick.revision) != pick.revision) {
+            picker_.Pick(pick.temporary);
+            picker_.Restart(pick.temporary.empty() ? pick.preferred : pick.temporary, NowSeconds());
         }
-        return picker_.Choose(locked);
+        return picker_.Choose(pick.preferred);
     }
     std::vector<SourceInfo> Sources() {
         std::vector<SourceInfo> sources;
