@@ -35,6 +35,7 @@
 - Swapping the hide and expand shortcuts no longer leaves one unregistered
 - Volume and mute controls reconnect when the audio output stops responding
 - The quick alert duration setting mentions Num Lock
+- The expand shortcut opens and collapses the revealed island over a full-screen app and remains usable if keyboard focus changes
 
 ### Performance
 

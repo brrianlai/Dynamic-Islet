@@ -12,14 +12,22 @@ HWND FrontWindow() {
 
 // The app in front. The island taking the keyboard doesn't change which one that is: the one the keys came from.
 HWND AppInFront(HWND island) {
+    static HWND lastExternal = nullptr;   // window thread, including keyboard handoffs
     const HWND front = FrontWindow();
-    return front == island && IslandKeys::previous ? IslandKeys::previous : front;
+    const auto usable = [](HWND window) { return window && IsWindow(window) && IsWindowVisible(window) && !IsIconic(window); };
+    if ((front && island && (front == island || GetWindow(front, GW_OWNER) == island)) ||
+        (!front && g_store.view.fullscreenOverrideVisible)) {
+        const HWND before = IslandKeys::previous;
+        if (before != island && usable(before)) return before;
+        return usable(lastExternal) ? lastExternal : nullptr;
+    }
+    lastExternal = front;
+    return front;
 }
 
 // Whether it covers the whole screen that the island is on.
-bool IsForegroundFullscreen(HWND island) {
-    const HWND front = AppInFront(island);
-    if (!front || front == island || front == GetDesktopWindow() || front == GetShellWindow() || !IsWindowVisible(front)) return false;
+bool IsWindowFullscreen(HWND front, HWND island) {
+    if (!front || front == island || front == GetDesktopWindow() || front == GetShellWindow() || !IsWindowVisible(front) || IsIconic(front)) return false;
     RECT area = {};
     if (!GetClientRect(front, &area)) return false;
     MapWindowPoints(front, nullptr, reinterpret_cast<POINT*>(&area), 2);
@@ -64,21 +72,32 @@ bool HidesFor(const std::vector<std::wstring>& apps, const FrontApp& front) {
     });
 }
 
-bool IsForegroundAppHidden(HWND island) {
+bool IsAppHidden(HWND front, HWND island, const Settings& settings) {
     static HWND last = nullptr;   // window thread only
     static DWORD lastProcess = 0;
     static std::wstring path;
-    const auto settings = CurrentSettings();
-    if (settings->hiddenApps.empty()) return false;
-    const HWND front = AppInFront(island);
+    if (settings.hiddenApps.empty()) return false;
     const DWORD process = ProcessOf(front);
     if (front == island || !process || process == GetCurrentProcessId()) return false;
     if (std::exchange(last, front) != front || std::exchange(lastProcess, process) != process) path = ProgramPath(process);
-    return HidesFor(settings->hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
+    return HidesFor(settings.hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
 }
 
-bool ShouldSuppressForForeground(HWND island) {
-    const bool hidden = IsForegroundAppHidden(island);
-    g_store.view.foregroundAppHidden = hidden;
-    return hidden || (CurrentSettings()->autoHideFullscreen && IsForegroundFullscreen(island));
+// A reveal lasts for the same suppressed window. The island borrowing the keyboard does not end it.
+bool UpdateForegroundSuppression(IslandStore::View& view, HWND front, bool suppressed) {
+    const bool changed = view.isFullscreen.load() != suppressed;
+    if (!suppressed || view.suppressionWindow != front) view.fullscreenOverrideVisible = false;
+    view.suppressionWindow = suppressed ? front : nullptr;
+    view.isFullscreen = suppressed;
+    return changed;
+}
+
+bool RefreshForegroundSuppression(HWND island) {
+    const HWND front = AppInFront(island);
+    auto& view = g_store.view;
+    const auto settings = CurrentSettings();
+    view.foregroundAppHidden = IsAppHidden(front, island, *settings);
+    const bool changed = UpdateForegroundSuppression(view, front, view.foregroundAppHidden || (settings->autoHideFullscreen && IsWindowFullscreen(front, island)));
+    if (changed) RequestFullRepaint();   // DWM re-plans the surface as full-screen suppression changes
+    return changed;
 }

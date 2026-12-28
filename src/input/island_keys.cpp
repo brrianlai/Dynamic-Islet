@@ -1,5 +1,6 @@
 // The island only takes the keyboard while one of its text fields is typed in, or Tab goes through its buttons. Its
 // window then becomes the active one, and hands the keyboard back afterward.
+HWND AppInFront(HWND island);
 namespace IslandKeys {
 Drawn<bool> active{false};
 HWND previous = nullptr;
@@ -11,7 +12,8 @@ bool pretend = false;   // on the tests' desktop nobody gets the keyboard
 void Take() {
     HWND hwnd = g_hwnd;
     if (active || !hwnd) return;
-    HWND front = GetForegroundWindow();
+    HWND front = AppInFront(hwnd);
+    previous = front;   // remember it before Windows can send focus messages
     SetForegroundWindow(hwnd);
     SetFocus(hwnd);
     active = GetForegroundWindow() == hwnd;
@@ -19,14 +21,16 @@ void Take() {
     if (pretend) active = true;
     // @end testing
     if (active) previous = front;
-    else Wh_Log(L"Windows kept the keyboard with another window");
+    else {
+        previous = nullptr;
+        Wh_Log(L"Windows kept the keyboard with another window");
+    }
 }
-// A menu only borrows the keyboard. Any other window ends the shortcut opening.
-void Lost(bool toMenu = false) {
+// Losing focus stops keyboard navigation. The shortcut remains a separate opening reason.
+void Lost() {
     active = false;
     previous = nullptr;
     g_store.keys.browsing = false;
-    if (!toMenu) g_store.view.shortcutExpanded = false;
 }
 // Back to typing after the island's menu, which had the keyboard for a moment.
 void Resume(HWND before) {
@@ -45,10 +49,11 @@ void Release() {
 }
 
 bool TakeForShortcut() {
+    if (!g_hwnd) return false;
+    g_store.view.shortcutExpanded = true;
     Take();
     const bool acquired = active;
     g_store.keys.browsing = acquired;
-    g_store.view.shortcutExpanded = acquired;
-    return acquired;
+    return true;
 }
 }

@@ -157,11 +157,15 @@ void StartBrowsing(int by) {
 // sight, or has an alert or its menu up.
 void OpenOrCloseWithKeys() {
     IslandStore::View& view = g_store.view;
+    if (!g_hwnd) return;
+    RefreshForegroundSuppression(g_hwnd);
     const bool blocked = view.manuallyHidden || view.screenOff || (view.isFullscreen && !view.fullscreenOverrideVisible) || g_onIsland.Covered();
     switch (DecideExpansionShortcut(g_menu.Open(), view.shortcutExpanded, IslandKeys::active, blocked)) {
         case ExpansionShortcut::Ignore: return;
         case ExpansionShortcut::Close:
             view.clickExpanded = false;
+            view.openUntil = 0.0;
+            Tools::g_ui.holdClosed = true;   // do not immediately reopen under the pointer
             IslandKeys::Release();
             return;
         case ExpansionShortcut::Open: break;

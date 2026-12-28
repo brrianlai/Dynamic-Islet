@@ -101,7 +101,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             RequestFrame();
             if (KeyPressed(msg, wParam, (lParam & (1 << 30)) != 0, settings)) return 0;
             break;
-        case WM_KILLFOCUS: IslandKeys::Lost(g_menu.OwnsFocus(reinterpret_cast<HWND>(wParam))); return 0;
+        case WM_KILLFOCUS: IslandKeys::Lost(); return 0;
         case WM_HOTKEY:
             RequestFrame();
             if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);

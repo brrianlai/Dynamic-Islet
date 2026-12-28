@@ -27,7 +27,7 @@ class PointerInput {
         const bool menu = g_menu.Open();
         g_menu.Close();
         if (menu) return;
-        if (g_store.keys.browsing) {
+        if (g_store.keys.browsing || g_store.view.shortcutExpanded) {
             // A click on the shortcut-open island keeps it open under the pointer.
             if (g_store.view.shortcutExpanded) g_store.view.clickExpanded = true;
             IslandKeys::Release();

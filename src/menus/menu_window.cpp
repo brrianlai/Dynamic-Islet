@@ -16,7 +16,7 @@ class MenuWindow {
             return;
         }
         // The keys and a click elsewhere go to the window in front, so the menu has to be that.
-        const HWND front = GetForegroundWindow();
+        const HWND front = AppInFront(g_hwnd);
         typing_ = IslandKeys::active;
         browsing_ = g_store.keys.browsing;
         previous_ = typing_ ? IslandKeys::previous : front;
@@ -86,7 +86,7 @@ class MenuWindow {
             }
             else if (previous_ && IsWindow(previous_) && previous_ != g_hwnd) SetForegroundWindow(previous_);
         }
-        if (typing_ && !IslandKeys::active) g_store.view.shortcutExpanded = false;
+        if (!resumeTyping) g_store.view.shortcutExpanded = false;
         if (auto closed = std::exchange(closed_, {})) closed();
     }
     // The island is being hidden, or the graphics device is gone.

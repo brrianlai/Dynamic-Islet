@@ -3223,6 +3223,7 @@ struct IslandStore {
 		Drawn<bool> manuallyHidden{false};               // menu or hotkey
 		bool autoHiddenParked = false;                   // over a full-screen or hidden app
 		bool foregroundAppHidden = false;
+		HWND suppressionWindow = nullptr;               // the external window the reveal belongs to
 		bool open = false;                               // as of the loop's last pass
 		bool opening = false;                            // the pointer is on the closed island, which is about to open
 		double lastNudgeTime = 0.0;
@@ -7823,6 +7824,7 @@ double SecondsSinceInput() {
 // @source src/input/island_keys.cpp
 // The island only takes the keyboard while one of its text fields is typed in, or Tab goes through its buttons. Its
 // window then becomes the active one, and hands the keyboard back afterward.
+HWND AppInFront(HWND island);
 namespace IslandKeys {
 Drawn<bool> active{false};
 HWND previous = nullptr;
@@ -7831,19 +7833,22 @@ HWND previous = nullptr;
 void Take() {
 	HWND hwnd = g_hwnd;
 	if (active || !hwnd) return;
-	HWND front = GetForegroundWindow();
+	HWND front = AppInFront(hwnd);
+	previous = front;   // remember it before Windows can send focus messages
 	SetForegroundWindow(hwnd);
 	SetFocus(hwnd);
 	active = GetForegroundWindow() == hwnd;
 	if (active) previous = front;
-	else Wh_Log(L"Windows kept the keyboard with another window");
+	else {
+		previous = nullptr;
+		Wh_Log(L"Windows kept the keyboard with another window");
+	}
 }
-// A menu only borrows the keyboard. Any other window ends the shortcut opening.
-void Lost(bool toMenu = false) {
+// Losing focus stops keyboard navigation. The shortcut remains a separate opening reason.
+void Lost() {
 	active = false;
 	previous = nullptr;
 	g_store.keys.browsing = false;
-	if (!toMenu) g_store.view.shortcutExpanded = false;
 }
 // Back to typing after the island's menu, which had the keyboard for a moment.
 void Resume(HWND before) {
@@ -7862,11 +7867,12 @@ void Release() {
 }
 
 bool TakeForShortcut() {
+	if (!g_hwnd) return false;
+	g_store.view.shortcutExpanded = true;
 	Take();
 	const bool acquired = active;
 	g_store.keys.browsing = acquired;
-	g_store.view.shortcutExpanded = acquired;
-	return acquired;
+	return true;
 }
 }
 // @source src/platform/foreground.cpp
@@ -7878,14 +7884,22 @@ HWND FrontWindow() {
 
 // The app in front. The island taking the keyboard doesn't change which one that is: the one the keys came from.
 HWND AppInFront(HWND island) {
+	static HWND lastExternal = nullptr;   // window thread, including keyboard handoffs
 	const HWND front = FrontWindow();
-	return front == island && IslandKeys::previous ? IslandKeys::previous : front;
+	const auto usable = [](HWND window) { return window && IsWindow(window) && IsWindowVisible(window) && !IsIconic(window); };
+	if ((front && island && (front == island || GetWindow(front, GW_OWNER) == island)) ||
+		(!front && g_store.view.fullscreenOverrideVisible)) {
+		const HWND before = IslandKeys::previous;
+		if (before != island && usable(before)) return before;
+		return usable(lastExternal) ? lastExternal : nullptr;
+	}
+	lastExternal = front;
+	return front;
 }
 
 // Whether it covers the whole screen that the island is on.
-bool IsForegroundFullscreen(HWND island) {
-	const HWND front = AppInFront(island);
-	if (!front || front == island || front == GetDesktopWindow() || front == GetShellWindow() || !IsWindowVisible(front)) return false;
+bool IsWindowFullscreen(HWND front, HWND island) {
+	if (!front || front == island || front == GetDesktopWindow() || front == GetShellWindow() || !IsWindowVisible(front) || IsIconic(front)) return false;
 	RECT area = {};
 	if (!GetClientRect(front, &area)) return false;
 	MapWindowPoints(front, nullptr, reinterpret_cast<POINT*>(&area), 2);
@@ -7930,23 +7944,34 @@ bool HidesFor(const std::vector<std::wstring>& apps, const FrontApp& front) {
 	});
 }
 
-bool IsForegroundAppHidden(HWND island) {
+bool IsAppHidden(HWND front, HWND island, const Settings& settings) {
 	static HWND last = nullptr;   // window thread only
 	static DWORD lastProcess = 0;
 	static std::wstring path;
-	const auto settings = CurrentSettings();
-	if (settings->hiddenApps.empty()) return false;
-	const HWND front = AppInFront(island);
+	if (settings.hiddenApps.empty()) return false;
 	const DWORD process = ProcessOf(front);
 	if (front == island || !process || process == GetCurrentProcessId()) return false;
 	if (std::exchange(last, front) != front || std::exchange(lastProcess, process) != process) path = ProgramPath(process);
-	return HidesFor(settings->hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
+	return HidesFor(settings.hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
 }
 
-bool ShouldSuppressForForeground(HWND island) {
-	const bool hidden = IsForegroundAppHidden(island);
-	g_store.view.foregroundAppHidden = hidden;
-	return hidden || (CurrentSettings()->autoHideFullscreen && IsForegroundFullscreen(island));
+// A reveal lasts for the same suppressed window. The island borrowing the keyboard does not end it.
+bool UpdateForegroundSuppression(IslandStore::View& view, HWND front, bool suppressed) {
+	const bool changed = view.isFullscreen.load() != suppressed;
+	if (!suppressed || view.suppressionWindow != front) view.fullscreenOverrideVisible = false;
+	view.suppressionWindow = suppressed ? front : nullptr;
+	view.isFullscreen = suppressed;
+	return changed;
+}
+
+bool RefreshForegroundSuppression(HWND island) {
+	const HWND front = AppInFront(island);
+	auto& view = g_store.view;
+	const auto settings = CurrentSettings();
+	view.foregroundAppHidden = IsAppHidden(front, island, *settings);
+	const bool changed = UpdateForegroundSuppression(view, front, view.foregroundAppHidden || (settings->autoHideFullscreen && IsWindowFullscreen(front, island)));
+	if (changed) RequestFullRepaint();   // DWM re-plans the surface as full-screen suppression changes
+	return changed;
 }
 // @source src/platform/power.cpp
 
@@ -24488,7 +24513,7 @@ class MenuWindow {
 			return;
 		}
 		// The keys and a click elsewhere go to the window in front, so the menu has to be that.
-		const HWND front = GetForegroundWindow();
+		const HWND front = AppInFront(g_hwnd);
 		typing_ = IslandKeys::active;
 		browsing_ = g_store.keys.browsing;
 		previous_ = typing_ ? IslandKeys::previous : front;
@@ -24558,7 +24583,7 @@ class MenuWindow {
 			}
 			else if (previous_ && IsWindow(previous_) && previous_ != g_hwnd) SetForegroundWindow(previous_);
 		}
-		if (typing_ && !IslandKeys::active) g_store.view.shortcutExpanded = false;
+		if (!resumeTyping) g_store.view.shortcutExpanded = false;
 		if (auto closed = std::exchange(closed_, {})) closed();
 	}
 	// The island is being hidden, or the graphics device is gone.
@@ -25024,11 +25049,18 @@ void ApplyShortcuts() {
 // Over a full-screen app, it brings the island in front, or lets it go again.
 void HideOrShow() {
 	IslandStore::View& view = g_store.view;
-	const bool hidden = !IsWindowVisible(g_hwnd) || (view.isFullscreen ? !view.fullscreenOverrideVisible : view.manuallyHidden || view.autoHiddenParked);
+	RefreshForegroundSuppression(g_hwnd);
+	const bool hidden = view.isFullscreen ? !view.fullscreenOverrideVisible :
+						view.manuallyHidden || view.autoHiddenParked || !IsWindowVisible(g_hwnd);
 	view.fullscreenOverrideVisible = view.isFullscreen && hidden;
 	view.manuallyHidden = !view.isFullscreen && !hidden;
 	if (hidden || view.isFullscreen) view.autoHiddenParked = false;
-	if (hidden) ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
+	if (!hidden) {
+		IslandKeys::Release();
+		view.clickExpanded = false;
+		view.openUntil = 0.0;
+	}
+	// The loop shows the window after settling its visibility and starting the reveal animation.
 	PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
 }
 // @source src/input/sliders.cpp
@@ -25072,7 +25104,7 @@ class PointerInput {
 		const bool menu = g_menu.Open();
 		g_menu.Close();
 		if (menu) return;
-		if (g_store.keys.browsing) {
+		if (g_store.keys.browsing || g_store.view.shortcutExpanded) {
 			// A click on the shortcut-open island keeps it open under the pointer.
 			if (g_store.view.shortcutExpanded) g_store.view.clickExpanded = true;
 			IslandKeys::Release();
@@ -25598,11 +25630,15 @@ void StartBrowsing(int by) {
 // sight, or has an alert or its menu up.
 void OpenOrCloseWithKeys() {
 	IslandStore::View& view = g_store.view;
+	if (!g_hwnd) return;
+	RefreshForegroundSuppression(g_hwnd);
 	const bool blocked = view.manuallyHidden || view.screenOff || (view.isFullscreen && !view.fullscreenOverrideVisible) || g_onIsland.Covered();
 	switch (DecideExpansionShortcut(g_menu.Open(), view.shortcutExpanded, IslandKeys::active, blocked)) {
 		case ExpansionShortcut::Ignore: return;
 		case ExpansionShortcut::Close:
 			view.clickExpanded = false;
+			view.openUntil = 0.0;
+			Tools::g_ui.holdClosed = true;   // do not immediately reopen under the pointer
 			IslandKeys::Release();
 			return;
 		case ExpansionShortcut::Open: break;
@@ -25715,7 +25751,7 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			RequestFrame();
 			if (KeyPressed(msg, wParam, (lParam & (1 << 30)) != 0, settings)) return 0;
 			break;
-		case WM_KILLFOCUS: IslandKeys::Lost(g_menu.OwnsFocus(reinterpret_cast<HWND>(wParam))); return 0;
+		case WM_KILLFOCUS: IslandKeys::Lost(); return 0;
 		case WM_HOTKEY:
 			RequestFrame();
 			if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);
@@ -26026,7 +26062,7 @@ class IslandLoop {
 		ScreenFacts facts = look();
 		if (away_ == Away::Idle && !IdleKeepsAway(facts)) {
 			// The app in front may have changed while the island was idle.
-			g_store.view.isFullscreen = ShouldSuppressForForeground(hwnd_);
+			LookForFullScreen();
 			facts = look();
 		}
 		TellIfBlocked();
@@ -26089,9 +26125,8 @@ class IslandLoop {
 		// A due timer or reminder shows over the full-screen app.
 		if (PollTimers()) TriggerNudge(true);
 		NotePlacement(placement_.FollowMonitorWhileHidden());
-		const bool still = ShouldSuppressForForeground(hwnd_);
-		g_store.view.isFullscreen.store(still, std::memory_order_relaxed);
-		if (!still) g_store.view.fullscreenOverrideVisible = false;
+		LookForFullScreen();
+		const bool still = g_store.view.isFullscreen;
 		if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
 		return true;
 	}
@@ -26324,23 +26359,16 @@ class IslandLoop {
 	}
 
 	void LookForFullScreen() {
-		const bool fullscreen = ShouldSuppressForForeground(hwnd_);
-		if (std::exchange(fullscreen_, fullscreen) != fullscreen) {
-			// The next app hides it again, also when the hotkey brought it up this time.
-			g_store.view.fullscreenOverrideVisible = false;
-			// DWM re-plans the surface when a full-screen app starts or stops: never trust a partial update then.
-			RequestFullRepaint();
-		}
-		g_store.view.isFullscreen.store(fullscreen, std::memory_order_relaxed);
+		RefreshForegroundSuppression(hwnd_);
 	}
 
 	// Windows turns Do Not Disturb on for a full-screen app, maybe before that app has been noticed here. So an alert
 	// that is about to come up has a look first.
 	std::vector<IslandKind> Choose() {
 		std::vector<IslandKind> kinds = ChooseActivities(*state_, SettingsHere(), now_);
-		if (fullscreen_ || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
+		if (g_store.view.isFullscreen.load() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
 		LookForFullScreen();
-		return fullscreen_ ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
+		return g_store.view.isFullscreen.load() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
 	}
 
 	// Do Not Disturb is on, and its alert may not show over the app that is in front, or would be lost behind the
@@ -26405,7 +26433,7 @@ class IslandLoop {
 	// the pointer is on.
 	void StepOpen(Scene& scene, bool pointing) {
 		auto& view = g_store.view;
-		const IslandExpansion expanded = DecideExpansion({.hidden = Leaves(),
+		const IslandExpansion expanded = DecideExpansion({.hidden = Leaves() || BehindFullScreen(),
 														  .pointed = hover_.Meant() || heldOpen_,
 														  .pointing = pointing,
 														  .onHover = SettingsHere().expandOnHover,
@@ -26461,13 +26489,13 @@ class IslandLoop {
 
 	// How big the pills are at rest, and whether they show at all. The sound is captured while a waveform does.
 	void SizeUp(Scene& scene) {
-		scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !fullscreen_ && (scene.Opened() || scene.newTrack));
+		scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !BehindFullScreen() && (scene.Opened() || scene.newTrack));
 		// An open island has nothing beside it. An alert doesn't open.
 		if (scene.beside && scene.provider->HasTabs() && ProviderFor(scene.beside->kind).place == Place::Beside &&
 			(scene.Opened() || g_store.view.clickExpanded)) {
 			scene.beside.reset();
 		}
-		scene.screen = ShowingFacts(*scene.provider, fullscreen_, scene.pinned, scene.newTrack);
+		scene.screen = ShowingFacts(*scene.provider, g_store.view.isFullscreen.load(), scene.pinned, scene.newTrack);
 		scene.showing = DecideShowing(scene.screen);
 		if (scene.showing == Showing::Suppressed || placement_.Leaving()) {
 			scene.main.width = scene.main.height = 0.0f;
@@ -26523,7 +26551,7 @@ class IslandLoop {
 	void TakeInput(const Scene& scene) {
 		// Where the closed pill was may still count as on it (OpenedFrom), but a click there is for the app below.
 		SetClickThrough(hwnd_, !PtInRect(&pillRect_, cursor_) && GetCapture() != hwnd_);
-		const bool suppressed = fullscreen_ && !g_store.view.fullscreenOverrideVisible.load(std::memory_order_relaxed);
+		const bool suppressed = g_store.view.isFullscreen.load() && !g_store.view.fullscreenOverrideVisible.load(std::memory_order_relaxed);
 		RouteDashboardWheel(scene.hover && !heldOpen_ && !g_menu.Open() && !suppressed && scene.provider->HasTabs() &&
 							(scene.Opened() || g_store.view.clickExpanded));
 	}
@@ -26600,7 +26628,7 @@ class IslandLoop {
 	double steppedAt_ = NowSeconds(), nextFrame_ = 0.0, wheelAt_ = 0.0;
 	IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;
 	bool arrived_ = false;   // since the last pass
-	bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, fullscreen_ = false, behind_ = false, hasPlayer_ = false;
+	bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, behind_ = false, hasPlayer_ = false;
 	POINT cursor_ = {};
 	bool pointerOver_ = false, pointerMoved_ = false, besidePointed_ = false;
 	bool rangUnseen_ = false;   // a timer or reminder went off while the display was off

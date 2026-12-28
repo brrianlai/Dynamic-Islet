@@ -27,10 +27,17 @@ void ApplyShortcuts() {
 // Over a full-screen app, it brings the island in front, or lets it go again.
 void HideOrShow() {
     IslandStore::View& view = g_store.view;
-    const bool hidden = !IsWindowVisible(g_hwnd) || (view.isFullscreen ? !view.fullscreenOverrideVisible : view.manuallyHidden || view.autoHiddenParked);
+    RefreshForegroundSuppression(g_hwnd);
+    const bool hidden = view.isFullscreen ? !view.fullscreenOverrideVisible :
+                        view.manuallyHidden || view.autoHiddenParked || !IsWindowVisible(g_hwnd);
     view.fullscreenOverrideVisible = view.isFullscreen && hidden;
     view.manuallyHidden = !view.isFullscreen && !hidden;
     if (hidden || view.isFullscreen) view.autoHiddenParked = false;
-    if (hidden) ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
+    if (!hidden) {
+        IslandKeys::Release();
+        view.clickExpanded = false;
+        view.openUntil = 0.0;
+    }
+    // The loop shows the window after settling its visibility and starting the reveal animation.
     PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
 }

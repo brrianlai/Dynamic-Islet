@@ -103,6 +103,21 @@ void ExpansionKeepsItsReasonsSeparate() {
     CHECK(DecideExpansionShortcut(false, true, false, true) == ExpansionShortcut::Close);
     CHECK(DecideExpansionShortcut(false, false, true, false) == ExpansionShortcut::Close);
 }
+void FullscreenRevealFollowsTheExternalWindow() {
+    IslandStore::View view;
+    const HWND game = reinterpret_cast<HWND>(1), other = reinterpret_cast<HWND>(2);
+    CHECK(UpdateForegroundSuppression(view, game, true));
+    view.fullscreenOverrideVisible = true;
+    CHECK(!UpdateForegroundSuppression(view, game, true) && view.fullscreenOverrideVisible);
+    // Two full-screen windows are different suppression sessions, even though the boolean has not changed.
+    CHECK(!UpdateForegroundSuppression(view, other, true) && !view.fullscreenOverrideVisible);
+    view.fullscreenOverrideVisible = true;
+    CHECK(UpdateForegroundSuppression(view, other, false) && !view.fullscreenOverrideVisible && !view.suppressionWindow);
+    CHECK(DecideExpansion({.shortcut = true}).open);
+    CHECK(DecideExpansionShortcut(false, true, false, false) == ExpansionShortcut::Close);
+    CHECK(!DecideExpansion({.pointed = true, .onHover = true, .holdClosed = true}).open);
+}
+
 void AHiddenIslandWakesForWhatCanShow() {
     CHECK(AwayAfterWake(Away::FullScreen, {.byHand = true}) == Away::ByHand);
     CHECK(AwayAfterWake(Away::ByHand, {.fullscreen = true}) == Away::No);   // manual reveal brings the window back first
@@ -536,6 +551,7 @@ int main() {
     ExpansionKeepsItsReasonsSeparate();
     WhatShowsOverAFullScreenApp();
     AHiddenIslandWakesForWhatCanShow();
+    FullscreenRevealFollowsTheExternalWindow();
     ItDimsAndHidesWhenNobodyIsThere();
     PretendingToBeAwayEndsWithTheNextInput();
     ALargeAlertOpensInPlace();

@@ -438,7 +438,15 @@ struct AnotherAppsWindow {
         std::wstring line = std::format(L"\"{}\" --cover={},{},{},{}", std::wstring(exe), at.left, at.top, at.right, at.bottom), desktop = DesktopName();
         STARTUPINFOW start = {.cb = sizeof(start), .lpDesktop = desktop.data()};
         if (CreateProcessW(exe, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &process)) {
-            Within(5.0, [&] { return (window = FindWindowW(L"IslandCover", nullptr)) && IsWindowVisible(window); });
+            // By its process: another one may be up.
+            Within(5.0, [&] {
+                for (HWND found = nullptr; (found = FindWindowExW(nullptr, found, L"IslandCover", nullptr));) {
+                    DWORD owner = 0;
+                    GetWindowThreadProcessId(found, &owner);
+                    if (owner == process.dwProcessId && IsWindowVisible(found)) window = found;
+                }
+                return window != nullptr;
+            });
         }
     }
     ~AnotherAppsWindow() {
@@ -754,6 +762,17 @@ void AnAlertComesUpOverAFullScreenApp() {
 
 // Over a full-screen app, the keyboard going to the island and back leaves it as the hide/show shortcut left it.
 void ClosingWithTheShortcutStaysOverAFullScreenApp() {
+    OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; });
+    const auto tall = [] {
+        static bool expanded;
+        OnWindow([] { expanded = g_pillClientRect.bottom - g_pillClientRect.top > 100; });
+        return expanded;
+    };
+    const auto shortPill = [] {
+        static bool collapsed;
+        OnWindow([] { collapsed = g_pillClientRect.bottom - g_pillClientRect.top < 90; });
+        return collapsed;
+    };
     const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
     g_pretendFront = game.window;
     LookAgain(kFrontWindow);
@@ -770,14 +789,24 @@ void ClosingWithTheShortcutStaysOverAFullScreenApp() {
     g_pretendFront = g_hwnd.load();   // as Windows has it while the island has the keyboard
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
-    Sleep(500);
+    CHECK(Within(2.0, tall));
     CHECK(g_store.view.isFullscreen.load() && g_store.view.fullscreenOverrideVisible.load());
     press(ID_OPEN_HOTKEY);
     g_pretendFront = game.window;
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
-    Sleep(500);
+    CHECK(Within(2.0, shortPill));
     CHECK(g_store.view.fullscreenOverrideVisible.load() && IsWindowVisible(g_hwnd));
+    const AnotherAppsWindow ordinary({40, 40, 480, 320});
+    g_pretendFront = ordinary.window;
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    CHECK(Within(2.0, [] { return !g_store.view.isFullscreen.load(); }));
+    press(ID_OPEN_HOTKEY);
+    CHECK(Within(2.0, tall));
+    OnWindow([] { IslandKeys::Lost(); });   // Windows can reclaim keyboard focus
+    press(ID_OPEN_HOTKEY);
+    CHECK(Within(2.0, shortPill));
     OnWindow([] { IslandKeys::pretend = false; });
     g_pretendFront = nullptr;
     LookAgain(kFrontWindow);

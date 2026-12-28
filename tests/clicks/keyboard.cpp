@@ -42,7 +42,9 @@ void TheOpenShortcutFollowsKeyboardHandoff() {
 
     shortcut();
     lostTo(nullptr);
-    CHECK(!view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
+    CHECK(view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
+    shortcut();   // still collapses when Windows took focus away
+    CHECK(!view.shortcutExpanded && !IslandKeys::active && Tools::g_ui.holdClosed);
     IslandKeys::pretend = pretended;
     Tools::g_ui.holdClosed = wasClosed;
     g_onIsland.kinds = kinds;

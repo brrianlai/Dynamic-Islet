@@ -119,6 +119,7 @@ struct IslandStore {
         Drawn<bool> manuallyHidden{false};               // menu or hotkey
         bool autoHiddenParked = false;                   // over a full-screen or hidden app
         bool foregroundAppHidden = false;
+        HWND suppressionWindow = nullptr;               // the external window the reveal belongs to
         bool open = false;                               // as of the loop's last pass
         bool opening = false;                            // the pointer is on the closed island, which is about to open
         double lastNudgeTime = 0.0;
