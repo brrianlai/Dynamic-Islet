@@ -70,6 +70,7 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 ### Where to make changes
 
 - `src/tools/forms.cpp` holds the forms and date picker. In the same folder, `clicks.cpp` handles button actions, `menu.cpp` builds the menus and `shortcut_keys.cpp` manages keyboard shortcuts.
+- In `src/alerts`, `wnf.cpp` manages Windows subscriptions, `do_not_disturb.cpp` tracks Do Not Disturb and `notifications.cpp` reads banners.
 
 ## Drawing
 

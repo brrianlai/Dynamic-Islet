@@ -20,12 +20,12 @@ bool StartThreads() {
     Tasks::Run(Alerts::UsbWatch::Follow());
     Tasks::Run(Alerts::AirplaneWatch::Follow());
     Tasks::Run(Devices::Brightness::Follow());
-    Alerts::SubscribeDndNotification();
+    Alerts::SubscribeNotificationEvents();
     return true;
 }
 
 void StopThreads() {
-    Alerts::UnsubscribeDndNotification();
+    Alerts::UnsubscribeNotificationEvents();
     if (g_inputThreadId != 0) PostThreadMessageW(g_inputThreadId, WM_QUIT, 0, 0);
     if (g_stopEvent) SetEvent(g_stopEvent);
     Tools::StopToolSound();

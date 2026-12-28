@@ -1,118 +1,31 @@
 namespace Alerts {
 
-typedef LONG NTSTATUS;
-typedef NTSTATUS (NTAPI *PWNF_USER_CALLBACK)(
-    ULONG64 StateName,
-    ULONG ChangeStamp,
-    void* TypeId,
-    void* CallbackContext,
-    const void* Buffer,
-    ULONG BufferSize
-);
+using NotificationListener = winrt::Windows::UI::Notifications::Management::UserNotificationListener;
 
-typedef NTSTATUS(NTAPI* PFN_RtlSubscribeWnfStateChangeNotification)(
-    void** Subscription,
-    ULONG64 StateName,
-    ULONG ChangeStamp,
-    PWNF_USER_CALLBACK Callback,
-    void* CallbackContext,
-    const void* TypeId,
-    ULONG SerializationGroup,
-    ULONG Unknown
-);
-
-typedef NTSTATUS(NTAPI* PFN_RtlUnsubscribeWnfStateChangeNotification)(
-    void* Subscription
-);
-
-typedef NTSTATUS(NTAPI* PFN_NtQueryWnfStateData)(
-    const ULONG64* StateName,
-    const void* TypeId,
-    const void* ExplicitScope,
-    ULONG* ChangeStamp,
-    void* Buffer,
-    ULONG* BufferSize
-);
-
-constexpr ULONG64 kWnfQuietHoursActiveProfileChanged = 0xD83063EA3BF1C75ULL;
 // A notification was sent, and the ones in the notification center changed.
 constexpr ULONG64 kWnfToastPublished = 0xD83063EA3BD0035ULL, kWnfNotifications = 0xD83063EA3BC1035ULL;
+Wnf::Subscription g_toastPublished, g_toastChanged;
 std::atomic<bool> g_toastEvents{false};   // Windows says when one arrives
 
-std::atomic<bool> g_dndInitialized{false};
-void* g_wnfDndSubscription = nullptr;
-void* g_wnfToastSubscriptions[2] = {};
-
-void ShowMode(StatusKind kind, bool on) {
-    const auto settings = CurrentSettings();
-    const bool dnd = kind == StatusKind::DoNotDisturb;
-    if (dnd ? settings->dndAlerts : settings->airplaneAlerts) PostEvent(StatusRaised{.kind = kind, .title = dnd ? L"Do Not Disturb" : L"Airplane mode", .on = on});
-}
-
-NTSTATUS NTAPI WnfDndCallback(
-    ULONG64 stateName,
-    ULONG,
-    void*,
-    void*,
-    const void* buffer,
-    ULONG bufferSize
-) {
-    if (stateName != kWnfQuietHoursActiveProfileChanged) return 0;
-    if (!buffer || bufferSize < sizeof(int)) return 0;
-    int val = 0;
-    memcpy(&val, buffer, sizeof(val));
-    const bool active = (val != 0);
-    const bool prev = g_isDnDActive.exchange(active);
-    if (!g_dndInitialized.exchange(true) || prev == active) return 0;
-
-    if (active && g_respectDnd.load()) PostEvent(NotificationsCleared{});
-    ShowMode(StatusKind::DoNotDisturb, active);
-    return 0;
-}
-
-NTSTATUS NTAPI WnfToastCallback(ULONG64, ULONG, void*, void*, const void*, ULONG) {
+Wnf::Status NTAPI WnfToastCallback(ULONG64, ULONG, void*, void*, const void*, ULONG) {
     g_notificationsWake.Set();
     return 0;
 }
 
-void SubscribeDndNotification() {
-    g_dndInitialized.store(false);
-    HMODULE hNtdll = GetModuleHandleW(L"ntdll.dll");
-    if (!hNtdll) return;
-
-    auto pfnQuery = reinterpret_cast<PFN_NtQueryWnfStateData>(
-        GetProcAddress(hNtdll, "NtQueryWnfStateData"));
-    if (pfnQuery) {
-        ULONG stamp = 0;
-        ULONG size = sizeof(int);
-        int val = 0;
-        ULONG64 stateName = kWnfQuietHoursActiveProfileChanged;
-        if (pfnQuery(&stateName, nullptr, nullptr, &stamp, &val, &size) == 0 && size >= sizeof(int)) {
-            g_isDnDActive.store(val != 0);
-            g_dndInitialized.store(true);
-        }
-    }
-
-    auto pfnSubscribe = reinterpret_cast<PFN_RtlSubscribeWnfStateChangeNotification>(
-        GetProcAddress(hNtdll, "RtlSubscribeWnfStateChangeNotification"));
-    if (!pfnSubscribe) return;
-
-    pfnSubscribe(&g_wnfDndSubscription, kWnfQuietHoursActiveProfileChanged, 0,
-                 WnfDndCallback, nullptr, nullptr, 0, 0);
+void SubscribeNotificationEvents() {
+    DoNotDisturbWatch::Subscribe();
+    if (!Wnf::CanSubscribe()) return;
     // Reading the notifications is slow work for Windows, so it waits for a new one.
-    if (pfnSubscribe(&g_wnfToastSubscriptions[0], kWnfToastPublished, 0, WnfToastCallback, nullptr, nullptr, 0, 0) == 0) g_toastEvents = true;
-    pfnSubscribe(&g_wnfToastSubscriptions[1], kWnfNotifications, 0, WnfToastCallback, nullptr, nullptr, 0, 0);
+    g_toastPublished = Wnf::Subscribe(kWnfToastPublished, WnfToastCallback);
+    g_toastEvents = static_cast<bool>(g_toastPublished);
+    g_toastChanged = Wnf::Subscribe(kWnfNotifications, WnfToastCallback);
     g_notificationsWake.Set();
 }
 
-void UnsubscribeDndNotification() {
-    const HMODULE hNtdll = GetModuleHandleW(L"ntdll.dll");
-    const auto unsubscribe = hNtdll ? reinterpret_cast<PFN_RtlUnsubscribeWnfStateChangeNotification>(
-        GetProcAddress(hNtdll, "RtlUnsubscribeWnfStateChangeNotification")) : nullptr;
-    for (void** subscription : {&g_wnfDndSubscription, &g_wnfToastSubscriptions[0], &g_wnfToastSubscriptions[1]}) {
-        void* const old = std::exchange(*subscription, nullptr);
-        if (old && unsubscribe) unsubscribe(old);
-    }
+void UnsubscribeNotificationEvents() {
+    DoNotDisturbWatch::Unsubscribe();
+    g_toastPublished.reset();
+    g_toastChanged.reset();
     g_toastEvents = false;
 }
 
@@ -120,7 +33,7 @@ void RemoveNotifications(std::vector<uint32_t> ids) {
     g_slowWork.Post([ids = std::move(ids)] {
         for (const uint32_t id : ids) {
             try {
-                winrt::Windows::UI::Notifications::Management::UserNotificationListener::Current().RemoveNotification(id);
+                NotificationListener::Current().RemoveNotification(id);
             } catch (const winrt::hresult_error& e) {
                 Wh_Log(L"Couldn't remove a notification (0x%08X).", static_cast<uint32_t>(e.code()));
             }
@@ -167,7 +80,6 @@ Toast FinishText(NotificationSnapshot& toast) {
 
 // Reads the notifications of other apps through Windows' listener, and posts the new ones.
 class NotificationWatch {
-    using Listener = winrt::Windows::UI::Notifications::Management::UserNotificationListener;
     using UserNotification = winrt::Windows::UI::Notifications::UserNotification;
     using AppDisplayInfo = winrt::Windows::ApplicationModel::AppDisplayInfo;
 
@@ -179,7 +91,7 @@ class NotificationWatch {
     Task<int> Follow() {
         using Access = winrt::Windows::UI::Notifications::Management::UserNotificationListenerAccessStatus;
         try {
-            const Listener listener = Listener::Current();
+            const NotificationListener listener = NotificationListener::Current();
             const Access access = co_await listener.RequestAccessAsync();
             if (access != Access::Allowed) {
                 if (!std::exchange(troubleLogged_, true)) {
@@ -204,10 +116,9 @@ class NotificationWatch {
     }
 
    private:
-    Task<> ReadUntilOff(const Listener& listener) {
-        // Some processes may read them but not be told of new ones. (Our own event in SubscribeDndNotification may work
-        // then.)
-        Listener::NotificationChanged_revoker subscription;
+    Task<> ReadUntilOff(const NotificationListener& listener) {
+        // Some processes can read notifications but only receive the events from SubscribeNotificationEvents.
+        NotificationListener::NotificationChanged_revoker subscription;
         bool subscribed = false;
         try {
             subscription = listener.NotificationChanged(winrt::auto_revoke, [](auto const&, auto const&) { g_notificationsWake.Set(); });
@@ -227,7 +138,7 @@ class NotificationWatch {
     }
 
     // Posts the new ones. True if one of them came without an event.
-    Task<bool> ReadNew(const Listener& listener, bool woken) {
+    Task<bool> ReadNew(const NotificationListener& listener, bool woken) {
         const auto all = co_await Answered(listener.GetNotificationsAsync(winrt::Windows::UI::Notifications::NotificationKinds::Toast));
         if (!all) co_return false;
         std::set<Key> now, wordless;

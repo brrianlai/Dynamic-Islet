@@ -87,6 +87,8 @@ src/media/media_windows.cpp
 src/media/covers.cpp
 src/media/sessions.cpp
 src/media/session_task.cpp
+src/alerts/wnf.cpp
+src/alerts/do_not_disturb.cpp
 src/alerts/notifications.cpp
 src/alerts/open_app.cpp
 src/alerts/pause.cpp

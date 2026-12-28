@@ -218,8 +218,11 @@ void ModesAreNoticed() {
     RegCloseKey(key);
     RegDeleteKeyW(HKEY_CURRENT_USER, path.c_str());
 
-    const auto told = [](int profile) { WnfDndCallback(kWnfQuietHoursActiveProfileChanged, 0, nullptr, nullptr, &profile, sizeof(profile)); };
-    g_dndInitialized = true, g_isDnDActive = false;
+    const auto told = [](int profile) {
+        DoNotDisturbWatch::Changed(DoNotDisturbWatch::kActiveProfileChanged, 0, nullptr, nullptr, &profile, sizeof(profile));
+    };
+    DoNotDisturbWatch::initialized = true;
+    g_isDnDActive = false;
     for (const int profile : {1, 0, 2}) {                 // on, off, and alarms only
         told(profile);
         CHECK(Within(2.0, [&] { return shows(StatusKind::DoNotDisturb, profile != 0); }));
