@@ -383,6 +383,16 @@ void SettingsCanBePicked() {
     g_publishedSettings = before;
 }
 
+void ClickMenu(MenuWindow& menu, int level, int row) {
+    const HWND window = FindWindowW(L"DynamicIslet.Menu", nullptr);
+    RECT box = {};
+    GetWindowRect(window, &box);
+    const D2D1_POINT_2F at = menu.menu_.RowBox(menu.menu_.Panels()[static_cast<size_t>(level)], row).Center();
+    const LPARAM there = MAKELPARAM(static_cast<int>(at.x) - box.left, static_cast<int>(at.y) - box.top);
+    for (const UINT message : {WM_LBUTTONDOWN, WM_LBUTTONUP}) MenuWindow::Proc(window, message, 0, there);
+    menu.Frame(NowSeconds());
+}
+
 // What was picked shows in the open menu: its tick fades in, the text at the right rolls, and what gave way is gone after that.
 void TheMenuShowsWhatWasPicked() {
     static int s_picked;
@@ -399,15 +409,7 @@ void TheMenuShowsWhatWasPicked() {
         ++g_failures;
         return;
     }
-    const HWND window = FindWindowW(L"DynamicIslet.Menu", nullptr);
-    const auto click = [&](int level, int row) {
-        RECT box = {};
-        GetWindowRect(window, &box);
-        const D2D1_POINT_2F at = menu.menu_.RowBox(menu.menu_.Panels()[static_cast<size_t>(level)], row).Center();
-        const LPARAM there = MAKELPARAM(static_cast<int>(at.x) - box.left, static_cast<int>(at.y) - box.top);
-        for (const UINT message : {WM_LBUTTONDOWN, WM_LBUTTONUP}) MenuWindow::Proc(window, message, 0, there);
-        menu.Frame(NowSeconds());
-    };
+    const auto click = [&](int level, int row) { ClickMenu(menu, level, row); };
     click(0, 0);
     CHECK(menu.views_.size() == 2 && menu.views_[1].rows[0].checked && !menu.views_[1].rows[1].checked && menu.views_[1].rows[1].tick);
     click(1, 1);
@@ -416,6 +418,45 @@ void TheMenuShowsWhatWasPicked() {
     menu.Frame(NowSeconds() + 1.0);
     CHECK(menu.gone_.empty() && menu.Open());
     menu.CloseNow();
+}
+
+// Windhawk's thread reads the settings again while a Show pages submenu is open, and a page is picked in between. The menu
+// keeps its rows, and the pick stays.
+void APickDuringAReloadStays() {
+    const std::shared_ptr<const Settings> before = g_publishedSettings;
+    const float scale = g_screenScale;
+    static const HANDLE s_read = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    static const PageList* s_list;
+    for (const PageList* list : {&kWeatherPages, &kSystemPages}) {
+        s_list = list;
+        g_publishedSettings = std::make_shared<Settings>(g_testSettings);
+        MenuWindow menu;
+        if (!menu.Prepare(*g_testRenderer, {200, 200}, [] { return MenuItems{ShowPagesItem(*s_list, *CurrentSettings(), {0, 1, 2})}; }, {})) {
+            std::printf("menu test skipped: no compositor\n");
+            ++g_failures;
+            return;
+        }
+        ClickMenu(menu, 0, 0);
+        g_afterSettingsRead = [] {
+            SetEvent(s_read);
+            Sleep(100);   // long enough for the pick, if nothing holds it back
+        };
+        std::thread reload(LoadSettings);
+        CHECK(WaitForSingleObject(s_read, 10000) == WAIT_OBJECT_0);
+        ClickMenu(menu, 1, 0);   // hides the first page
+        reload.join();
+        g_afterSettingsRead = nullptr;
+        for (int again = 0; again < 2; ++again) {   // and a later reload finds it stored
+            menu.Frame(NowSeconds() + 1.0);
+            CHECK(menu.Open() && menu.views_.size() == 2 && menu.views_[1].rows.size() == 3);
+            CHECK(!menu.views_[1].rows[0].checked && menu.views_[1].rows[1].checked && menu.views_[1].rows[2].checked);
+            CHECK((PagesShown(CurrentSettings().get()->*list->pages, {0, 1, 2}) == std::vector<int>{1, 2}));
+            LoadSettings();
+        }
+        menu.CloseNow();
+    }
+    g_publishedSettings = before;
+    g_screenScale = scale;
 }
 
 // The island goes back on top when another app's window covers it, and its menu has to stay in front of it then.

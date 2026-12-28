@@ -38,6 +38,13 @@ std::vector<std::wstring> ReadHiddenApps() {
     return apps;
 }
 
+// A pick from the right-click menu and a reload of the settings go one after the other, or the reload could put back what
+// it read before the pick. Taken before g_settingsMutex, and never while waiting for another thread.
+std::mutex g_picksMutex;
+// @testing
+void (*g_afterSettingsRead)() = nullptr;   // called in between, for the tests
+// @end testing
+
 // What the right-click menu picks in place of a setting. It is forgotten once that setting is changed.
 namespace PickedOver {
 std::wstring Stored(int setting, const std::wstring& picked) { return std::format(L"{} {}", setting, picked); }
@@ -64,8 +71,11 @@ void ChangeSettings(F&& change) {
 
 // The island goes there on its next turn.
 void PickShowOn(const std::wstring& picked) {
-    ChangeSettings([&](Settings& s) { s.showOn = picked; });
-    Wh_SetStringValue(L"ShowOn", PickedOver::Stored(CurrentSettings()->targetMonitor, picked).c_str());
+    {
+        std::lock_guard picks(g_picksMutex);
+        ChangeSettings([&](Settings& s) { s.showOn = picked; });
+        Wh_SetStringValue(L"ShowOn", PickedOver::Stored(CurrentSettings()->targetMonitor, picked).c_str());
+    }
     LookAgain(kMonitors);
     RequestFrame();
 }
@@ -93,8 +103,11 @@ const Pickable kUnits{L"WeatherUnits", [](const SettingValues& s) -> int { retur
 const Pickable* const kAll[] = {&kCollapsedLyrics, &kPosition, &kSize, &kBorder, &kTimeFormat, &kSeconds, &kUnits};
 }
 void PickSetting(const Pickable& what, int value) {
-    ChangeSettings([&](Settings& s) { what.set(s, value); });
-    Wh_SetStringValue(what.stored, PickedOver::Stored(what.get(CurrentSettings()->own), std::to_wstring(value)).c_str());
+    {
+        std::lock_guard picks(g_picksMutex);
+        ChangeSettings([&](Settings& s) { what.set(s, value); });
+        Wh_SetStringValue(what.stored, PickedOver::Stored(what.get(CurrentSettings()->own), std::to_wstring(value)).c_str());
+    }
     if (&what == &Picks::kCollapsedLyrics) Lyrics::g_lyricsWake.Set();   // it may have to look them up
     RequestFrame();
 }
@@ -108,8 +121,11 @@ struct PageList {
 const PageList kWeatherPages{L"WeatherPages", &Settings::weatherPages, Weather::kModeNames};
 const PageList kSystemPages{L"SystemPages", &Settings::systemPages, System::kStatNames};
 void PickPages(const PageList& list, const std::vector<int>& pages) {
-    ChangeSettings([&](Settings& s) { s.*list.pages = pages; });
-    Wh_SetStringValue(list.stored, TextOfPages(pages, list.names).c_str());
+    {
+        std::lock_guard picks(g_picksMutex);
+        ChangeSettings([&](Settings& s) { s.*list.pages = pages; });
+        Wh_SetStringValue(list.stored, TextOfPages(pages, list.names).c_str());
+    }
     RequestFrame();
 }
 std::vector<int> ReadPages(const PageList& list) {
@@ -167,16 +183,20 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
 
 // At the start, before there is a window, and on Windhawk's thread after each change.
 void LoadSettings() {
-    Settings next = ReadSettings();
-    if (!g_islandOn) g_screenScale = GetMonitorDpiScale(GetAnchorMonitorFor(next));   // from then on, the loop does it
-    g_motionSpeed = next.motionSpeed;
-    Lyrics::LoadLyricsOffset();
-    g_bannersEnabled = next.notificationBanners;
-    g_respectDnd = next.notificationRespectDnD;
-
-    const auto now = std::make_shared<const Settings>(std::move(next));
-    std::shared_ptr<const Settings> before;
+    std::shared_ptr<const Settings> before, now;
     {
+        std::lock_guard picks(g_picksMutex);
+        Settings next = ReadSettings();
+        // @testing
+        if (g_afterSettingsRead) g_afterSettingsRead();
+        // @end testing
+        if (!g_islandOn) g_screenScale = GetMonitorDpiScale(GetAnchorMonitorFor(next));   // from then on, the loop does it
+        g_motionSpeed = next.motionSpeed;
+        Lyrics::LoadLyricsOffset();
+        g_bannersEnabled = next.notificationBanners;
+        g_respectDnd = next.notificationRespectDnD;
+
+        now = std::make_shared<const Settings>(std::move(next));
         std::lock_guard lock(g_settingsMutex);
         before = std::exchange(g_publishedSettings, now);
     }

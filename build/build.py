@@ -267,6 +267,8 @@ TIMED = {"tests/loop_test.cpp"}
 STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.cpp")
 # Those that look at what is drawn, which has the time on it: tests/fixed_clock.cpp stops the clock under the sources.
 FIXED_CLOCK = {"tests/shots_test.cpp", "tests/motion_test.cpp", "tests/clicks_test.cpp"}
+# Those that pick from the menu and read it back: tests/fake_storage.cpp keeps it, where Windhawk would.
+STORAGE = {"tests/clicks_test.cpp"}
 # What goes in front of the tests that draw the same made-up things.
 SCENE = {"tests/shots_test.cpp", "tests/motion_test.cpp"}
 # Tests in several files, which are compiled as one with the file they are listed under, in front of it.
@@ -278,7 +280,7 @@ PATIENCE = 180
 # Bad indexes and arithmetic stop these at once.
 CHECKED = {"tests/random_test.cpp"}
 # What is compiled ahead has neither that clock nor those checks.
-WHOLE = FIXED_CLOCK | CHECKED
+WHOLE = FIXED_CLOCK | STORAGE | CHECKED
 CHECKS = ["-fsanitize=undefined", "-fno-sanitize=vptr,function,alignment", "-fsanitize-trap=undefined",
           "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"]
 
@@ -329,8 +331,9 @@ def sources_for(test, last, stage=None):
     sources = sources[: sources.index(last) + 1]
     if stage:
         return f"namespace {{\n{joined(sources[sources.index(stage) + 1:], testing=True)}{test_text(test)}"
-    if test in FIXED_CLOCK:
-        sources.insert(sources.index("src/prelude/includes.cpp") + 1, "tests/fixed_clock.cpp")
+    for stand_in, tests in (("tests/fixed_clock.cpp", FIXED_CLOCK), ("tests/fake_storage.cpp", STORAGE)):
+        if test in tests:
+            sources.insert(sources.index("src/prelude/includes.cpp") + 1, stand_in)
     return f"{joined(sources, testing=True)}{test_text(test)}"
 
 

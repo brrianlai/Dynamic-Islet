@@ -101,6 +101,7 @@ void TheMenusAndTheWindow() {
     AnAlertIsFlickedAway();
     TheMenuStaysInFrontOfTheIsland();
     TheMenuShowsWhatWasPicked();
+    APickDuringAReloadStays();
     TheSizeChangesAsAWhole();
     TypingGoesOnUnderAnAlert();
     TheOpenShortcutFollowsKeyboardHandoff();
