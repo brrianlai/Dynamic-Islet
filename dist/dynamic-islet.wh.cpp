@@ -24012,7 +24012,11 @@ const struct StatusActivity : PassingAlert {
 	StatusActivity() : PassingAlert(IslandKind::Status, 50) {}
 	bool Showing(const AppState& state, const Settings& settings, double now) const override {
 		const StatusSnapshot& status = state.alerts->status;
-		return Wanted(status.kind, settings) && !InTheWay() && Up(status, now);
+		return Wanted(status.kind, settings) && !WindowsOwn(status) && !InTheWay() && Up(status, now);
+	}
+	// Windows turns Do Not Disturb on for a full-screen app, which is no news on an island brought up over it either.
+	static bool WindowsOwn(const StatusSnapshot& status) {
+		return status.kind == StatusKind::DoNotDisturb && status.on && g_store.view.isFullscreen;
 	}
 	static bool Wanted(StatusKind kind, const Settings& settings) {
 		switch (kind) {
@@ -26407,12 +26411,12 @@ class IslandLoop {
 		return g_store.view.isFullscreen.load() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
 	}
 
-	// Do Not Disturb is on, and its alert may not show over the app that is in front, or would be lost behind the
-	// Snipping Tool's overlay.
+	// Do Not Disturb is on, and its alert doesn't show: a full-screen app is in front, also with the island brought up
+	// over it, or it would be lost behind the Snipping Tool's overlay.
 	void TellIfBlocked() const {
 		const bool snipping = ClipUi::ClipUiActiveCached();
 		const Alerts::StatusSnapshot& status = state_->alerts->status;
-		if ((!BehindFullScreen() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
+		if ((!g_store.view.isFullscreen && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
 		Send(Alerts::DoNotDisturbBlocked{.seen = !snipping && shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
 	}
 

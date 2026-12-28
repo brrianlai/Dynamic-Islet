@@ -865,6 +865,23 @@ void DoNotDisturbLeavesTheHidingAlone() {
         CHECK(IsWindowVisible(g_hwnd) && !s_alert && s_pushed == 0.0f);
         if (s_alert || s_pushed > 0.0f) std::printf("    noticed %d: alert %d, pushed %.1f px as it came back\n", noticed, s_alert, s_pushed);
     }
+    // It can also come on once the island is hidden.
+    {
+        const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+        g_pretendFront = game.window;
+        LookAgain(kFrontWindow);
+        CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
+        PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = true});
+        Sleep(200);
+        end();
+        CHECK(Within(3.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
+        PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
+        CHECK(!Within(0.5, [] {
+            static bool s_shows;
+            OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
+            return s_shows;
+        }));
+    }
     // One that was seen before the app came is told of to the end.
     const auto shows = [] {
         static bool s_shows;
@@ -883,6 +900,52 @@ void DoNotDisturbLeavesTheHidingAlone() {
     PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
     CHECK(Within(1.0, shows));
     PostEvent(Alerts::QuickPassed{});
+}
+
+// Nor is it news when the island was brought up over the app: Windows turns it off and on again as the keyboard goes to the
+// island and back.
+void DoNotDisturbIsNoNewsOnARevealedIsland() {
+    Change([](Settings& s) { s.dndAlerts = true; });
+    const auto shows = [] {
+        static bool s_shows;
+        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
+        return s_shows;
+    };
+    const auto turn = [](bool on) { PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = on}); };
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
+    turn(true);
+    SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_HIDE_SHOW_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
+    CHECK(Within(3.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
+    for (const bool on : {false, true}) {
+        turn(on);
+        CHECK(!Within(0.5, shows));
+    }
+    // Any other alert still shows there.
+    PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::Usb, .title = L"USB", .detail = L"Drive"});
+    CHECK(Within(1.0, shows));
+    PostEvent(Alerts::QuickPassed{});
+    CHECK(Within(1.0, [&] { return !shows(); }));
+    turn(true);
+    CHECK(!Within(0.5, shows));
+    const AnotherAppsWindow ordinary({40, 40, 480, 320});
+    g_pretendFront = ordinary.window;
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    CHECK(Within(3.0, [] { return !g_store.view.isFullscreen.load(); }));
+    turn(false);
+    CHECK(!Within(0.5, shows));
+    // Turned on by hand without such an app, it is told of as always.
+    turn(true);
+    CHECK(Within(1.0, shows));
+    turn(false);
+    CHECK(Within(1.0, shows));
+    PostEvent(Alerts::QuickPassed{});
+    g_pretendFront = nullptr;
+    LookAgain(kFrontWindow);
 }
 
 // Windows turns Do Not Disturb on and off again around a screenshot: neither is news.
@@ -1901,7 +1964,7 @@ int main() {
     // Each in a run of its own (see PARTS in build.py), since they mostly wait.
     constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
                                     HiddenItSleepsAndATimerStillRings, [] { ShowLyricsKeepsItOpenForAWhile(true); }, TwoQuickChangesAreTwoFrames,
-                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, ClosingWithTheShortcutStaysOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, ASnipIsNoNewsOfDoNotDisturb, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
+                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, ClosingWithTheShortcutStaysOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, DoNotDisturbIsNoNewsOnARevealedIsland, ASnipIsNoNewsOfDoNotDisturb, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
                                     ALongTitleScrollsGently, ALongLyricLineSlidesGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
                                     AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
                                     WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,

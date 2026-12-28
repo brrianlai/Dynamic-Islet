@@ -38,6 +38,7 @@
 - The expand shortcut opens and collapses the revealed island over a full-screen app and remains usable if keyboard focus changes
 - The shortcut-opened island collapses when another app takes keyboard focus
 - The revealed island stays visible when it collapses over a full-screen browser
+- Do Not Disturb alerts are skipped when Windows turns it on and off for a full-screen app
 - The battery page rolls its status when charging starts or stops
 - Do Not Disturb and airplane mode replace earlier lock-key and output alerts
 

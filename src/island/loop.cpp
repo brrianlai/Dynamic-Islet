@@ -474,12 +474,12 @@ class IslandLoop {
         return g_store.view.isFullscreen.load() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
     }
 
-    // Do Not Disturb is on, and its alert may not show over the app that is in front, or would be lost behind the
-    // Snipping Tool's overlay.
+    // Do Not Disturb is on, and its alert doesn't show: a full-screen app is in front, also with the island brought up
+    // over it, or it would be lost behind the Snipping Tool's overlay.
     void TellIfBlocked() const {
         const bool snipping = ClipUi::ClipUiActiveCached();
         const Alerts::StatusSnapshot& status = state_->alerts->status;
-        if ((!BehindFullScreen() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
+        if ((!g_store.view.isFullscreen && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
         Send(Alerts::DoNotDisturbBlocked{.seen = !snipping && shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
     }
 
