@@ -349,6 +349,22 @@ void TheLightGoesWithItsPage() {
     Tools::g_ui.page = Tools::ToolPage::kGrid;
     for (int i = 0; i < 5; ++i) frame();
     CHECK(shown() > 0.05f && top() - from > 3.0f);
+    // A page that turns fades the light once: by the page's fade, not by the button's too.
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    GoToTab(Tab::Control);
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kBack};
+    rest();
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    g_store.keys.on = timer;
+    int halfThere = 0;
+    for (int i = 0; i < 40; ++i) {
+        frame();
+        const float page = g_testRenderer->lightPage_.alpha;
+        if (page < 0.1f || page > 0.9f || !RegionOf(g_store.hits.regions, timer)) continue;
+        ++halfThere;
+        CHECK(g_testRenderer->lightAlpha_ > 0.99f);
+    }
+    CHECK(halfThere > 2);
     // On a page that arrives, the light is on its button all the way.
     startOnTimer();
     StepIdleTab(1);

@@ -10,9 +10,10 @@ class Canvas : public CanvasHits, public Fonts {
     // While one of these is alive, what is drawn is that much see-through, as a whole.
     class Fade {
        public:
-        Fade(Canvas& canvas, float alpha)
+        // `ofPage`: it is a page's own, which the page counts (OnPage), not what is on it.
+        Fade(Canvas& canvas, float alpha, bool ofPage = false)
             : canvas_(canvas), outer_(canvas.alpha_), target_(canvas.target_.Get()), layer_(alpha < 0.999f ? canvas.AcquireLayer() : nullptr) {
-            canvas.alpha_ *= std::clamp(alpha, 0.0f, 1.0f);
+            if (!ofPage) canvas.alpha_ *= std::clamp(alpha, 0.0f, 1.0f);
             if (!layer_) return;
             target_->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), nullptr, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(),
                                                      std::clamp(alpha, 0.0f, 1.0f), nullptr, D2D1_LAYER_OPTIONS_NONE), layer_);

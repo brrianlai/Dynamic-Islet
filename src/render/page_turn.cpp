@@ -2,13 +2,13 @@
 
 // Fainter, and moved a little.
 template <typename Draw>
-void DrawFaded(RenderCore& core, float alpha, float dx, Draw&& draw, float dy = 0.0f) {
+void DrawFaded(RenderCore& core, float alpha, float dx, Draw&& draw, float dy = 0.0f, bool ofPage = false) {
     if (alpha <= 0.01f) return;
     D2D1_MATRIX_3X2_F to;
     core.target_->GetTransform(&to);
     const TextCache::Ahead rest({-dy * to._22}, true);
     const Transformed placed(core.target_.Get(), D2D1::Matrix3x2F::Translation(dx, dy));
-    const RenderCore::Fade fade(core, alpha);
+    const RenderCore::Fade fade(core, alpha, ofPage);
     draw();
 }
 
@@ -39,7 +39,7 @@ struct PageTurn {
             DrawFaded(core, alpha, sheet ? 0.0f : away, [&] {
                 const RenderCore::OnPage on(core, number, alpha);
                 draw(number, live);
-            }, sheet ? away : 0.0f);
+            }, sheet ? away : 0.0f, true);
         };
         drawPage(before, FadeOut(el, Fades::kOut), gone, false);
         drawPage(shown, FadeIn(el, Fades::kFollow), yet, true);
