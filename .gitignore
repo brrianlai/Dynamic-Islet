@@ -29,6 +29,3 @@ desktop.ini
 /prototypes/
 *.log
 *.tmp
-
-# The roadmap stays private
-/docs/roadmap.md
