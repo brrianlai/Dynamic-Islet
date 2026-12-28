@@ -16,7 +16,6 @@
 - Dismissing a notification on the island also removes it from Windows
 - Lyric timing is now set in the right-click menu
 - Weather and system pages are enabled or disabled in the right-click menu instead of the settings
-- The system pages are named CPU and GPU
 - Clearer names in the settings and the right-click menu
 - Back, Esc, and the mouse's back button return to the tab that a page was opened from
 - A reminder clicked beside the calendar lights up on the reminders page
@@ -29,9 +28,7 @@
 - Do Not Disturb alerts are skipped while the Snipping Tool is open
 - The system graph's time lines no longer flicker
 - The island no longer stops a pixel out of place after a slow frame
-- The right-click menu's size fits the sound device in use
 - On ignored sites, media keys are no longer listened for
-- The time a timer ends at no longer flickers
 - A long-paused player no longer comes back when the one that was playing closes
 - Dismiss alert acts only on the alert the menu opened on
 - The weather and system page menus keep their settings while Windhawk reloads them
