@@ -332,8 +332,8 @@ class View {
 
     // The lyrics button. Lit while the lyrics are open, dimmer when not. Fades in and out with the source, like shuffle
     // and repeat.
-    void DrawLyricsButton(D2D1_POINT_2F c, float mix, bool available) {
-        if (!glyphLyrics_) glyphLyrics_ = core_.glyphs_.BuildGridGlyph(FluentGlyphs::kLyrics, 17.0f / 24.0f);
+    void DrawLyricsButton(D2D1_POINT_2F c, float mix, bool open, bool available) {
+        if (!glyphLyrics_) glyphLyrics_ = core_.glyphs_.BuildGridGlyph(FluentGlyphs::kLyricsLetter, 17.0f / 24.0f);
         const bool pressed = g_store.pointer.Pressed(HitKind::LyricsButton) == 0;
         PointerMotion::Hover(lyricsBtnHover_, g_store.pointer.Hovered(HitKind::LyricsButton) == 0);
         PointerMotion::Press(lyricsBtnPress_, pressed);
@@ -350,7 +350,15 @@ class View {
         }
         const float rest = PointerMotion::AtRest(hover);
         const float opacity = (rest + (1.0f - rest) * std::clamp(mix, 0.0f, 1.0f)) * vis;
-        core_.glyphs_.FillTransportGlyph(glyphLyrics_.Get(), c, 1.0f - PointerMotion::kSink * press, opacity);
+        // In the icon's units: the bar is thin while the lyrics are off, and thickens about its middle. The whole icon
+        // moves down by what that takes off its foot, so that it stays centered.
+        constexpr float kThick = 7.0f, kThin = 2.0f * 24.0f / 17.0f;   // kThin: as the pill's divider is wide
+        const float on = lyricsBar_.To(open ? 1.0f : 0.0f, Springs::kSwell);
+        const float thick = std::max(1.0f, std::lerp(kThin, kThick, on));
+        const float unit = 17.0f / 24.0f * (1.0f - PointerMotion::kSink * press), down = (kThick - thick) * 0.25f * unit;
+        core_.glyphs_.FillTransportGlyph(glyphLyrics_.Get(), {c.x, c.y + down}, 1.0f - PointerMotion::kSink * press, opacity);
+        const float middle = c.y + down + (18.5f - 12.0f) * unit, half = 0.5f * thick * unit;
+        core_.FillRound(D2D1::RectF(c.x - 9.0f * unit, middle - half, c.x + 9.0f * unit, middle + half), std::min(2.25f * unit, half), IslandUI::White(opacity));
     }
 
     // The lyrics pane, below the small cover and the title: large lines, the current one lit, fading out at the top
@@ -637,6 +645,7 @@ class View {
     int collapsedLyricIdx_ = -2;             // -2 = nothing built yet (forces a snap)
     int fontsSeen_ = 0;
     RenderCore::LinearGradientSlot lyricsBottomMask_;
+    Animated lyricsBar_;             // 0 the lyrics are off .. 1 on
     Animated lyricsBtnShown_ = 1.0f;   // fades with FromMusicPlayer()
     LyricsLines sungLines_;
     double sungPace_ = 0.0;

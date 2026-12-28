@@ -631,7 +631,7 @@ class View : public Lyrics::View {
                 if (Lyrics::HasLyrics(state)) songHasLyrics_ = true;
                 else if (Lyrics::NoLyricsFor(state)) songHasLyrics_ = false;
                 const bool offered = wanted && (songHasLyrics_ || g_ui.lyricsOpen);   // the way back from them is always there
-                DrawLyricsButton(at, mix, offered);
+                DrawLyricsButton(at, mix, g_ui.lyricsOpen, offered);
                 if (offered) RowHit(HitKind::LyricsButton, 0, at, kBtnRadius + kBtnHitPad, MediaLayout::kSmallHaloRadius, covered);
             }
         }

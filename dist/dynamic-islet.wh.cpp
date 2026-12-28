@@ -2107,14 +2107,17 @@ inline constexpr const char* kSource =
 	"19 -22 L 5 -22 C 4.706 -22 4.439 -21.828 4.317 -21.56 C 4.195 -21.292 4.242 -20.978 4.436 -20.756 L "
 	"11.436 -12.756 C 11.578 -12.593 11.784 -12.5 12 -12.5 Z";
 // Lyrics, given as SVG
-inline constexpr const char* kLyrics =
-	"M 12 -1.5 C 12.411 -1.5 12.779 -1.751 12.93 -2.133 L 16.68 -11.633 C 16.882 -12.146 16.631 -12.727 "
-	"16.117 -12.93 C 15.604 -13.132 15.023 -12.881 14.82 -12.367 L 13.886 -10 L 10.114 -10 L 9.18 -12.367"
-	" C 8.977 -12.881 8.396 -13.132 7.883 -12.93 C 7.369 -12.727 7.118 -12.146 7.32 -11.633 L 11.07 "
-	"-2.133 L 11.137 -1.996 C 11.314 -1.692 11.641 -1.5 12 -1.5 Z M 10.903 -8 L 13.097 -8 L 12 -5.222 L "
-	"10.903 -8 Z M 18.75 -15 C 19.993 -15 21 -16.007 21 -17.25 L 21 -19.75 C 21 -20.993 19.993 -22 18.75 "
-	"-22 L 5.25 -22 C 4.007 -22 3 -20.993 3 -19.75 L 3 -17.25 C 3 -16.007 4.007 -15 5.25 -15 L 18.75 -15 "
-	"Z";
+// An A over a bar. The lyrics button draws the two apart, so that the bar can thicken.
+#define ISLET_LYRICS_LETTER \
+	"M 12 -1.5 C 12.411 -1.5 12.779 -1.751 12.93 -2.133 L 16.68 -11.633 C 16.882 -12.146 16.631 -12.727 " \
+	"16.117 -12.93 C 15.604 -13.132 15.023 -12.881 14.82 -12.367 L 13.886 -10 L 10.114 -10 L 9.18 " \
+	"-12.367 C 8.977 -12.881 8.396 -13.132 7.883 -12.93 C 7.369 -12.727 7.118 -12.146 7.32 -11.633 L " \
+	"11.07 -2.133 L 11.137 -1.996 C 11.314 -1.692 11.641 -1.5 12 -1.5 Z M 10.903 -8 L 13.097 -8 L 12 " \
+	"-5.222 L 10.903 -8 Z "
+inline constexpr const char* kLyricsLetter = ISLET_LYRICS_LETTER;
+inline constexpr const char* kLyrics = ISLET_LYRICS_LETTER \
+	"M 18.75 -15 C 19.993 -15 21 -16.007 21 -17.25 L 21 -19.75 C 21 -20.993 19.993 -22 18.75 -22 L 5.25 " \
+	"-22 C 4.007 -22 3 -20.993 3 -19.75 L 3 -17.25 C 3 -16.007 4.007 -15 5.25 -15 L 18.75 -15 Z";
 // The same with a settings gear in the corner, where the bar is cut back for it
 inline constexpr const char* kLyricsSettings =
 	"M 12 -1.5 C 12.411 -1.5 12.779 -1.751 12.93 -2.133 L 16.68 -11.633 C 16.882 -12.146 16.631 -12.727 "
@@ -16472,8 +16475,8 @@ class View {
 
 	// The lyrics button. Lit while the lyrics are open, dimmer when not. Fades in and out with the source, like shuffle
 	// and repeat.
-	void DrawLyricsButton(D2D1_POINT_2F c, float mix, bool available) {
-		if (!glyphLyrics_) glyphLyrics_ = core_.glyphs_.BuildGridGlyph(FluentGlyphs::kLyrics, 17.0f / 24.0f);
+	void DrawLyricsButton(D2D1_POINT_2F c, float mix, bool open, bool available) {
+		if (!glyphLyrics_) glyphLyrics_ = core_.glyphs_.BuildGridGlyph(FluentGlyphs::kLyricsLetter, 17.0f / 24.0f);
 		const bool pressed = g_store.pointer.Pressed(HitKind::LyricsButton) == 0;
 		PointerMotion::Hover(lyricsBtnHover_, g_store.pointer.Hovered(HitKind::LyricsButton) == 0);
 		PointerMotion::Press(lyricsBtnPress_, pressed);
@@ -16490,7 +16493,15 @@ class View {
 		}
 		const float rest = PointerMotion::AtRest(hover);
 		const float opacity = (rest + (1.0f - rest) * std::clamp(mix, 0.0f, 1.0f)) * vis;
-		core_.glyphs_.FillTransportGlyph(glyphLyrics_.Get(), c, 1.0f - PointerMotion::kSink * press, opacity);
+		// In the icon's units: the bar is thin while the lyrics are off, and thickens about its middle. The whole icon
+		// moves down by what that takes off its foot, so that it stays centered.
+		constexpr float kThick = 7.0f, kThin = 2.0f * 24.0f / 17.0f;   // kThin: as the pill's divider is wide
+		const float on = lyricsBar_.To(open ? 1.0f : 0.0f, Springs::kSwell);
+		const float thick = std::max(1.0f, std::lerp(kThin, kThick, on));
+		const float unit = 17.0f / 24.0f * (1.0f - PointerMotion::kSink * press), down = (kThick - thick) * 0.25f * unit;
+		core_.glyphs_.FillTransportGlyph(glyphLyrics_.Get(), {c.x, c.y + down}, 1.0f - PointerMotion::kSink * press, opacity);
+		const float middle = c.y + down + (18.5f - 12.0f) * unit, half = 0.5f * thick * unit;
+		core_.FillRound(D2D1::RectF(c.x - 9.0f * unit, middle - half, c.x + 9.0f * unit, middle + half), std::min(2.25f * unit, half), IslandUI::White(opacity));
 	}
 
 	// The lyrics pane, below the small cover and the title: large lines, the current one lit, fading out at the top
@@ -16777,6 +16788,7 @@ class View {
 	int collapsedLyricIdx_ = -2;             // -2 = nothing built yet (forces a snap)
 	int fontsSeen_ = 0;
 	RenderCore::LinearGradientSlot lyricsBottomMask_;
+	Animated lyricsBar_;             // 0 the lyrics are off .. 1 on
 	Animated lyricsBtnShown_ = 1.0f;   // fades with FromMusicPlayer()
 	LyricsLines sungLines_;
 	double sungPace_ = 0.0;
@@ -17511,7 +17523,7 @@ class View : public Lyrics::View {
 				if (Lyrics::HasLyrics(state)) songHasLyrics_ = true;
 				else if (Lyrics::NoLyricsFor(state)) songHasLyrics_ = false;
 				const bool offered = wanted && (songHasLyrics_ || g_ui.lyricsOpen);   // the way back from them is always there
-				DrawLyricsButton(at, mix, offered);
+				DrawLyricsButton(at, mix, g_ui.lyricsOpen, offered);
 				if (offered) RowHit(HitKind::LyricsButton, 0, at, kBtnRadius + kBtnHitPad, MediaLayout::kSmallHaloRadius, covered);
 			}
 		}
