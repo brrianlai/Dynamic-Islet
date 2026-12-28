@@ -536,7 +536,9 @@ class IslandLoop {
     // the pointer is on.
     void StepOpen(Scene& scene, bool pointing) {
         auto& view = g_store.view;
-        const IslandExpansion expanded = DecideExpansion({.hidden = Leaves() || BehindFullScreen(),
+        const IslandExpansion expanded = DecideExpansion({.hidden = Leaves(),
+                                                          .behind = BehindFullScreen(),
+                                                          .alert = !scene.provider->HasTabs(),
                                                           .pointed = hover_.Meant() || heldOpen_,
                                                           .pointing = pointing,
                                                           .onHover = SettingsHere().expandOnHover,

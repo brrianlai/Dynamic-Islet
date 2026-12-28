@@ -97,6 +97,8 @@ void ExpansionKeepsItsReasonsSeparate() {
     const IslandExpansion hidden = DecideExpansion({.hidden = true, .pointed = true, .pointing = true, .onHover = true,
                                                     .clicked = true, .shortcut = true, .keyboard = true, .pinned = true});
     CHECK(!hidden.hover && !hidden.open && !hidden.pinned && !hidden.opening);
+    CHECK(!DecideExpansion({.behind = true, .pointed = true, .onHover = true}).hover);
+    CHECK(DecideExpansion({.behind = true, .alert = true, .pointed = true}).hover);   // it lifts under the pointer there as well
 
     CHECK(DecideExpansionShortcut(false, false, false, false) == ExpansionShortcut::Open);
     CHECK(DecideExpansionShortcut(false, false, false, true) == ExpansionShortcut::Ignore);

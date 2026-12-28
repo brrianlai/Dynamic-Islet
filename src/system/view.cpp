@@ -39,7 +39,7 @@ class View {
         if (mix < 1.0f) KeepAnimating();
         // Closing, the open one keeps it as it was.
         if (const float back = views.size() > 1 ? 1.0f : 0.0f; open <= 0.0f || !here) back_ = back;
-        else if (tab_ > 0) back_.To(back, Springs::kChange);
+        else if (tab_ > 0) back_.Travel(back, Springs::kChange);
 
         // All of them. The one that is open leaves this page and grows.
         const float all = 1.0f - SmoothStep01(open * 3.5f);

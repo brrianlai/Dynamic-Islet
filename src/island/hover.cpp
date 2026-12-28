@@ -19,6 +19,8 @@ class HoverIntent {
 
 struct ExpansionFacts {
     bool hidden = false;
+    bool behind = false;        // a full-screen app, where only an alert shows
+    bool alert = false;
     bool pointed = false;       // settled hover, held pointer, or a timed opening
     bool pointing = false;      // raw hover, before it settles
     bool onHover = false;
@@ -37,7 +39,7 @@ struct IslandExpansion {
 };
 
 IslandExpansion DecideExpansion(const ExpansionFacts& facts) {
-    if (facts.hidden) return {};
+    if (facts.hidden || (facts.behind && !facts.alert)) return {};
     const bool meant = facts.pointed || (facts.pointing && facts.clicked);   // a click needs no rest
     const bool hover = meant || facts.keyboard || facts.shortcut;
     return {.hover = hover,

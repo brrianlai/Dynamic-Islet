@@ -6861,6 +6861,8 @@ class HoverIntent {
 
 struct ExpansionFacts {
 	bool hidden = false;
+	bool behind = false;        // a full-screen app, where only an alert shows
+	bool alert = false;
 	bool pointed = false;       // settled hover, held pointer, or a timed opening
 	bool pointing = false;      // raw hover, before it settles
 	bool onHover = false;
@@ -6879,7 +6881,7 @@ struct IslandExpansion {
 };
 
 IslandExpansion DecideExpansion(const ExpansionFacts& facts) {
-	if (facts.hidden) return {};
+	if (facts.hidden || (facts.behind && !facts.alert)) return {};
 	const bool meant = facts.pointed || (facts.pointing && facts.clicked);   // a click needs no rest
 	const bool hover = meant || facts.keyboard || facts.shortcut;
 	return {.hover = hover,
@@ -18594,7 +18596,7 @@ class View {
 		if (mix < 1.0f) KeepAnimating();
 		// Closing, the open one keeps it as it was.
 		if (const float back = views.size() > 1 ? 1.0f : 0.0f; open <= 0.0f || !here) back_ = back;
-		else if (tab_ > 0) back_.To(back, Springs::kChange);
+		else if (tab_ > 0) back_.Travel(back, Springs::kChange);
 
 		// All of them. The one that is open leaves this page and grows.
 		const float all = 1.0f - SmoothStep01(open * 3.5f);
@@ -26482,7 +26484,9 @@ class IslandLoop {
 	// the pointer is on.
 	void StepOpen(Scene& scene, bool pointing) {
 		auto& view = g_store.view;
-		const IslandExpansion expanded = DecideExpansion({.hidden = Leaves() || BehindFullScreen(),
+		const IslandExpansion expanded = DecideExpansion({.hidden = Leaves(),
+														  .behind = BehindFullScreen(),
+														  .alert = !scene.provider->HasTabs(),
 														  .pointed = hover_.Meant() || heldOpen_,
 														  .pointing = pointing,
 														  .onHover = SettingsHere().expandOnHover,
