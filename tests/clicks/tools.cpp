@@ -170,6 +170,12 @@ void ManyRemindersScroll() {
     Tools::g_ui.page = Tools::ToolPage::kGrid;
 }
 
+// The end time is added up from two clocks: their jitter must not move it, but more time must.
+void TheEndHoldsStill() {
+    CHECK(Tools::TimerPage::SteadyEnd(60000, 59984) == 60000 && Tools::TimerPage::SteadyEnd(60000, 60016) == 60000);
+    CHECK(Tools::TimerPage::SteadyEnd(60000, 120000) == 120000 && Tools::TimerPage::SteadyEnd(120000, 60000) == 60000);
+}
+
 // Dragging the ruler of a running timer changes when it ends, and that must not fade.
 void TheEndMovesWithTheRuler() {
     AppState state;

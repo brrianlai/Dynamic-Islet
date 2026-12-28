@@ -30,6 +30,7 @@
 - The island no longer stops a pixel out of place after a slow frame
 - The right-click menu's size fits the sound device in use
 - On ignored sites, media keys are no longer listened for
+- The time a timer ends at no longer flickers
 
 ### Performance
 

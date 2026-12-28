@@ -84,6 +84,7 @@ void TheMenusAndTheWindow() {
     SettingsCanBePicked();
     RemindersClearFromTheirMenu();
     IdleCardsStartFromTheirMenu();
+    TheEndHoldsStill();
     TheEndMovesWithTheRuler();
     DismissAlertComesWithAnAlert();
     AlertsArePausedFromTheMenu();

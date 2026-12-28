@@ -46,8 +46,8 @@ class TimerPage : ToolPart {
                 timerNote_ = L"Paused";
                 if (!paused) {
                     const auto settings = CurrentSettings();
-                    const SYSTEMTIME end = LocalFromUnix(UnixNowSeconds() + (remaining.count() + 999) / 1000);
-                    timerNote_ = L"Ends at " + FormatIslandTime(end, settings->clockFollowSystem, settings->use24HourClock, false);
+                    endMs_ = SteadyEnd(endMs_, UnixNowTicks() / kTicksPerMs + remaining.count());
+                    timerNote_ = L"Ends at " + FormatIslandTime(LocalFromUnix(endMs_ / 1000), settings->clockFollowSystem, settings->use24HourClock, false);
                 }
             }
             const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, going);
@@ -112,6 +112,10 @@ class TimerPage : ToolPart {
         }
     }
 
+    // When the timer ends, in Unix milliseconds. It is added up from two clocks that don't step together, so a small
+    // difference is not a new end: near a new minute, the time would go back and forth.
+    static int64_t SteadyEnd(int64_t kept, int64_t end) { return std::abs(end - kept) > 500 ? end : kept; }
+
     // What the time says with minute `at` under the line, until the ruler has come to `remaining`. The ruler gives a
     // little at its ends, but there are no such minutes.
     static ToolMs OnItsWay(ToolMs remaining, float at, float end) {
@@ -161,6 +165,7 @@ class TimerPage : ToolPart {
     }
 
    private:
+    int64_t endMs_ = 0;
     Animated ring_ = 1.0f;   // as drawn
     std::wstring timerNote_;   // kept while it fades out
     RollingText state_;        // on the card: ready, running, or paused
