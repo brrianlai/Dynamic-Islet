@@ -435,7 +435,52 @@ void AtRestItIsInItsPlace() {
         }
     }
 }
+void VolumeWritesRetryOnAReplacementEndpoint() {
+    struct Endpoint {
+        const HRESULT* result = nullptr;
+        explicit operator bool() const { return result; }
+        const HRESULT* Get() const { return result; }
+    } endpoint;
+    const HRESULT working = S_OK;
+    const HRESULT disconnected = E_FAIL;
+    const HRESULT* replacement = &working;
+    int binds = 0;
+    std::vector<const HRESULT*> writes;
+    const auto bind = [&] {
+        ++binds;
+        endpoint.result = replacement;
+    };
+    const auto write = [&](const HRESULT* attempted) {
+        writes.push_back(attempted);
+        return *attempted;
+    };
+
+    endpoint.result = &working;
+    WriteOutputVolume(endpoint, bind, write);
+    CHECK(binds == 0 && writes.size() == 1 && writes.front() == &working);
+
+    endpoint.result = nullptr;   // activation failed while following the device
+    writes.clear();
+    WriteOutputVolume(endpoint, bind, write);
+    CHECK(binds == 1 && writes.size() == 1 && writes.front() == &working);
+
+    endpoint.result = &disconnected;
+    writes.clear();
+    WriteOutputVolume(endpoint, bind, write);
+    CHECK((binds == 2 && writes == std::vector{&disconnected, &working}));
+
+    replacement = &disconnected;
+    writes.clear();
+    WriteOutputVolume(endpoint, bind, write);   // still cached and working
+    CHECK(binds == 2 && writes.size() == 1 && writes.front() == &working);
+    endpoint.result = &disconnected;
+    writes.clear();
+    WriteOutputVolume(endpoint, bind, write);
+    CHECK((binds == 3 && writes == std::vector{&disconnected, &disconnected}));
+}
+
 int main() {
+    VolumeWritesRetryOnAReplacementEndpoint();
     ItDrawsOnlyWhenSomethingIsDue();
     DeadlinesComeDueOnce();
     TheClockKnowsWhenItNextTicks();

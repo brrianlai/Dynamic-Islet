@@ -36,6 +36,7 @@
 - Dismiss alert acts only on the alert the menu opened on
 - The weather and system page menus keep their settings while Windhawk reloads them
 - Swapping the hide and expand shortcuts no longer leaves one unregistered
+- Volume and mute controls reconnect when the audio output stops responding
 - The quick alert duration setting mentions Num Lock
 
 ### Performance

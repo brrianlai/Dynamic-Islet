@@ -61,9 +61,31 @@ void WatchOutputVolume(IMMDevice* device) {
     g_outputVolume->RegisterControlChangeNotify(g_outputVolumeCallback.get());
 }
 
+void BindOutputDevice() {
+    if (!g_deviceNotifyClient) g_deviceNotifyClient = winrt::make_self<DeviceNotifyClient>();
+    if (!g_deviceEnumerator) {
+        g_deviceEnumerator = DeviceEnumerator();
+        if (!g_deviceEnumerator) return;
+        g_deviceEnumerator->RegisterEndpointNotificationCallback(g_deviceNotifyClient.get());
+    }
+
+    ComPtr<IMMDevice> device;
+    g_deviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+    WatchOutputVolume(device.Get());
+    g_outputFound = g_outputVolume != nullptr;
+}
+
+// Ordinary writes use the watched interface. If it is missing or the write fails, bind the default endpoint once.
+template <typename Endpoint, typename Bind, typename Write>
+void WriteOutputVolume(const Endpoint& volume, Bind bind, Write write) {
+    if (volume && SUCCEEDED(write(volume.Get()))) return;
+    bind();
+    if (volume) write(volume.Get());
+}
+
 void SetOutputMute(bool muted) {
     g_audioWork.Post([muted] {
-        if (g_outputVolume) g_outputVolume->SetMute(muted, nullptr);
+        WriteOutputVolume(g_outputVolume, BindOutputDevice, [muted](IAudioEndpointVolume* volume) { return volume->SetMute(muted, nullptr); });
     });
 }
 
@@ -77,22 +99,8 @@ void SetOutputVolume(float level) {
         g_outputLevelPosted = false;
         const float want = g_outputLevelWanted.exchange(-1.0f);
         if (want < 0.0f) return;
-        if (g_outputVolume) g_outputVolume->SetMasterVolumeLevelScalar(want, nullptr);
+        WriteOutputVolume(g_outputVolume, BindOutputDevice, [want](IAudioEndpointVolume* volume) { return volume->SetMasterVolumeLevelScalar(want, nullptr); });
     });
-}
-
-void BindOutputDevice() {
-    if (!g_deviceNotifyClient) g_deviceNotifyClient = winrt::make_self<DeviceNotifyClient>();
-    if (!g_deviceEnumerator) {
-        g_deviceEnumerator = DeviceEnumerator();
-        if (!g_deviceEnumerator) return;
-        g_deviceEnumerator->RegisterEndpointNotificationCallback(g_deviceNotifyClient.get());
-    }
-
-    ComPtr<IMMDevice> device;
-    g_deviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-    WatchOutputVolume(device.Get());
-    g_outputFound = device != nullptr;
 }
 
 // Any thread. Plugging something in is several changes at once, which are looked at together. `announce`: another
