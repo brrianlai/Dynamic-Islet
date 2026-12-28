@@ -35,6 +35,7 @@
 - A long-paused player no longer comes back when the one that was playing closes
 - Dismiss alert acts only on the alert the menu opened on
 - The weather and system page menus keep their settings while Windhawk reloads them
+- Swapping the hide and expand shortcuts no longer leaves one unregistered
 - The quick alert duration setting mentions Num Lock
 
 ### Performance

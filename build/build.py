@@ -244,6 +244,7 @@ TESTS = {
     "tests/tools_test.cpp": "src/weather/module.cpp",
     "tests/activities_test.cpp": "src/weather/module.cpp",
     "tests/island_test.cpp": "src/weather/module.cpp",
+    "tests/shortcuts_test.cpp": "src/window/hide_show.cpp",
     "tests/loop_test.cpp": "src/island/loop.cpp",
     "tests/waits_test.cpp": "src/lyrics/task.cpp",
     "tests/exit_test.cpp": "src/app/lifecycle.cpp",

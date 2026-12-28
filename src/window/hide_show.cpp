@@ -2,21 +2,26 @@
 // window's thread.
 
 bool RegisterShortcut(int id, UINT modifiers, UINT key) {
-    UnregisterHotKey(g_hwnd, id);
-    if (!modifiers) return false;
     const bool registered = RegisterHotKey(g_hwnd, id, modifiers, key);
     if (!registered) Wh_Log(L"Failed to register shortcut %d (error %lu).", id, GetLastError());
     return registered;
 }
 
 // Again after each change of the settings, so the old ones are always let go of first.
-void ApplyShortcuts() {
-    if (!g_hwnd) return;
-    const auto settings = CurrentSettings();
-    g_hotkeyRegistered = RegisterShortcut(ID_HIDE_SHOW_HOTKEY, settings->hideShowModifiers, settings->hideShowVk);
-    RegisterShortcut(ID_OPEN_HOTKEY, settings->openModifiers, settings->openVk);
+void RebindShortcuts(const Settings& settings, auto release, auto bind, auto wake) {
+    release(ID_HIDE_SHOW_HOTKEY);
+    release(ID_OPEN_HOTKEY);
+    g_hotkeyRegistered = settings.hideShowModifiers && bind(ID_HIDE_SHOW_HOTKEY, settings.hideShowModifiers, settings.hideShowVk);
+    if (settings.openModifiers) bind(ID_OPEN_HOTKEY, settings.openModifiers, settings.openVk);
     // Without the shortcut, there would be no way back.
-    if (!g_hotkeyRegistered && std::exchange(g_store.view.manuallyHidden, false)) PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
+    if (!g_hotkeyRegistered && std::exchange(g_store.view.manuallyHidden, false)) wake();
+}
+
+void ApplyShortcuts() {
+    if (const HWND hwnd = g_hwnd) {
+        RebindShortcuts(*CurrentSettings(), [hwnd](int id) { UnregisterHotKey(hwnd, id); }, RegisterShortcut,
+                        [hwnd] { PostMessageW(hwnd, WM_APP_NEW_EVENT, 0, 0); });
+    }
 }
 
 // Over a full-screen app, it brings the island in front, or lets it go again.
