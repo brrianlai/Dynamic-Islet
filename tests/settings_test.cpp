@@ -29,7 +29,9 @@ void OptionsBecomeValues() {
 // A list with nothing chosen, or with something that is no longer an option, falls back to the default.
 void NothingChosenIsTheDefault() {
     const SettingValues plain;
-    for (const wchar_t* typed : {L"", L"gone"}) {
+	CHECK(Read({{L"Island.Size", L"1.25junk"}}).baseSizeScale == plain.baseSizeScale);
+	CHECK(Read({{L"Island.Monitor", L"2.5"}}).targetMonitor == plain.targetMonitor);
+	for (const wchar_t* typed : {L"", L"gone"}) {
         SettingValues s = Read({{L"Island.Position", typed}, {L"Island.Monitor", typed}, {L"Island.Size", typed}, {L"Island.FrameRate", typed}, {L"Island.AnimationSpeed", typed},
                                 {L"Tabs.Remember", typed}, {L"Behavior.Hotkey", typed}, {L"Clock.FirstDayOfWeek", typed},
                                 {L"Media.IdleClock", typed}, {L"Lyrics.CacheMB", typed}, {L"Timers.SnoozeMin", typed}});
@@ -54,12 +56,18 @@ void PicksAreNumbers() {
                                        {&Picks::kTimeFormat, {0, 1, 2}}, {&Picks::kSeconds, {0, 1, 2, 3}}, {&Picks::kUnits, {0, 1}}, {&Picks::kBorder, {0, 1, 2}}}) {
         SettingValues s;
         for (const int value : values) {
-            what->set(s, value);
+			CHECK(what->Parse(std::to_wstring(value)) == value);
+			what->set(s, value);
             CHECK(what->get(s) == value);
         }
     }
     SettingValues s;
-    Picks::kSeconds.set(s, Picks::kClockTab);
+	for (const auto* pick : Picks::kAll) {
+		CHECK(!pick->Parse(L"") && !pick->Parse(L"-1") && !pick->Parse(L"0junk"));
+		CHECK(!pick->Parse(L"9999999999999999999999"));
+	}
+	CHECK(!Picks::kPosition.Parse(L"6") && !Picks::kSize.Parse(L"76") && !Picks::kSeconds.Parse(L"4"));
+	Picks::kSeconds.set(s, Picks::kClockTab);
     CHECK(!s.secondsCollapsed && s.secondsExpanded);
     Picks::kTimeFormat.set(s, Picks::k24Hour);
     CHECK(!s.clockFollowSystem && s.use24HourClock);

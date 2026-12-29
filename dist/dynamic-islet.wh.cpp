@@ -7623,9 +7623,9 @@ float ScrubFractionAt(int x) {
 std::wstring GetStringSettingCopy(PCWSTR name) {
 	// Not WindhawkUtils::StringSetting: Windhawk 1.6.1 can't compile windhawk_utils.h with -fms-extensions.
 	PCWSTR value = Wh_GetStringSetting(name);
-	std::wstring result = value;
-	Wh_FreeStringSetting(value);
-	return result;
+	if (!value) return {};
+	const auto release = wil::scope_exit([value] { Wh_FreeStringSetting(value); });
+	return value;
 }
 struct WindhawkSettings {
 	std::wstring Text(PCWSTR name) const { return GetStringSettingCopy(name); }
@@ -7656,7 +7656,10 @@ T Among(const std::wstring& value, SettingWords<T> words, T fallback, T low = st
 	}
 	wchar_t* end = nullptr;
 	const double number = wcstod(value.c_str(), &end);
-	if (end == value.c_str() || !std::isfinite(number)) return fallback;
+	if (end == value.c_str() || end != value.c_str() + value.size() || !std::isfinite(number)) return fallback;
+	if constexpr (std::is_integral_v<T>) {
+		if (std::trunc(number) != number) return fallback;
+	}
 	return static_cast<T>(std::clamp(number, static_cast<double>(low), static_cast<double>(high)));
 }
 
@@ -8494,24 +8497,50 @@ struct Pickable {
 	PCWSTR stored;   // the name that a pick is kept under
 	int (*get)(const SettingValues&);
 	void (*set)(SettingValues&, int);
+	int maximum;
+	int minimum = 0;
+	int step = 1;
+
+	bool Accepts(int value) const {
+		return value >= minimum && value <= maximum && (value - minimum) % step == 0;
+	}
+	// Only the decimal values written by this menu can override Windhawk's settings.
+	std::optional<int> Parse(std::wstring_view text) const {
+		if (text.empty()) return std::nullopt;
+		int value = 0;
+		for (const wchar_t digit : text) {
+			if (digit < L'0' || digit > L'9') return std::nullopt;
+			value = value * 10 + (digit - L'0');
+			if (value > maximum) return std::nullopt;
+		}
+		if (!Accepts(value)) return std::nullopt;
+		return value;
+	}
 };
 namespace Picks {
-const Pickable kCollapsedLyrics{L"CollapsedLyrics", [](const SettingValues& s) -> int { return s.collapsedLyrics; }, [](SettingValues& s, int on) { s.collapsedLyrics = on != 0; }};
-const Pickable kPosition{L"Position", [](const SettingValues& s) { return static_cast<int>(s.position); }, [](SettingValues& s, int at) { s.position = static_cast<Position>(at); }};
+const Pickable kCollapsedLyrics{L"CollapsedLyrics", [](const SettingValues& s) -> int { return s.collapsedLyrics; }, [](SettingValues& s, int on) { s.collapsedLyrics = on != 0; }, 1};
+const Pickable kPosition{L"Position", [](const SettingValues& s) { return static_cast<int>(s.position); }, [](SettingValues& s, int at) { s.position = static_cast<Position>(at); }, static_cast<int>(Position::BottomRight)};
 const Pickable kSize{L"Size", [](const SettingValues& s) { return static_cast<int>(std::lround(100.0f * s.baseSizeScale)); },   // %
-					 [](SettingValues& s, int percent) { s.baseSizeScale = static_cast<float>(percent) / 100.0f; }};
-const Pickable kBorder{L"Border", [](const SettingValues& s) { return s.borderPx; }, [](SettingValues& s, int px) { s.borderPx = px; }};
+					 [](SettingValues& s, int percent) { s.baseSizeScale = static_cast<float>(percent) / 100.0f; }, 200, 75, 25};
+const Pickable kBorder{L"Border", [](const SettingValues& s) { return s.borderPx; }, [](SettingValues& s, int px) { s.borderPx = px; }, 2};
 enum { kFollowWindows, k12Hour, k24Hour };
 const Pickable kTimeFormat{L"TimeFormat", [](const SettingValues& s) -> int { return s.clockFollowSystem ? kFollowWindows : s.use24HourClock ? k24Hour : k12Hour; },
-						   [](SettingValues& s, int format) { s.clockFollowSystem = format == kFollowWindows, s.use24HourClock = format == k24Hour; }};
+	[](SettingValues& s, int format) {
+		s.clockFollowSystem = format == kFollowWindows;
+		s.use24HourClock = format == k24Hour;
+	}, k24Hour};
 enum { kNowhere, kCollapsed, kClockTab, kBoth };
 const Pickable kSeconds{L"ShowSeconds", [](const SettingValues& s) -> int { return (s.secondsCollapsed ? kCollapsed : 0) + (s.secondsExpanded ? kClockTab : 0); },
-						[](SettingValues& s, int where) { s.secondsCollapsed = (where & kCollapsed) != 0, s.secondsExpanded = (where & kClockTab) != 0; }};
+	[](SettingValues& s, int where) {
+		s.secondsCollapsed = (where & kCollapsed) != 0;
+		s.secondsExpanded = (where & kClockTab) != 0;
+	}, kBoth};
 enum { kMetric, kImperial };
-const Pickable kUnits{L"WeatherUnits", [](const SettingValues& s) -> int { return s.weatherFahrenheit ? kImperial : kMetric; }, [](SettingValues& s, int units) { s.weatherFahrenheit = units == kImperial; }};
+const Pickable kUnits{L"WeatherUnits", [](const SettingValues& s) -> int { return s.weatherFahrenheit ? kImperial : kMetric; }, [](SettingValues& s, int units) { s.weatherFahrenheit = units == kImperial; }, kImperial};
 const Pickable* const kAll[] = {&kCollapsedLyrics, &kPosition, &kSize, &kBorder, &kTimeFormat, &kSeconds, &kUnits};
 }
 void PickSetting(const Pickable& what, int value) {
+	if (!what.Accepts(value)) return;
 	{
 		std::lock_guard picks(g_picksMutex);
 		ChangeSettings([&](Settings& s) { what.set(s, value); });
@@ -8545,7 +8574,11 @@ std::vector<int> ReadPages(const PageList& list) {
 
 // As if weather and lyrics were turned off. HttpRequest asks for nothing then either.
 void ApplyNetworkBlock(Settings& settings) {
-	if (settings.blockNetwork) settings.weather = settings.collapsedLyrics = settings.lyricsButton = false;
+	if (settings.blockNetwork) {
+		settings.weather = false;
+		settings.collapsedLyrics = false;
+		settings.lyricsButton = false;
+	}
 }
 
 Settings ReadSettings() {
@@ -8553,7 +8586,8 @@ Settings ReadSettings() {
 	ReadSettingValues(WindhawkSettings{}, read);
 	read.own = read;
 	for (const Pickable* what : Picks::kAll) {
-		if (const std::wstring picked = PickedOver::Read(what->stored, what->get(read.own)); !picked.empty()) what->set(read, _wtoi(picked.c_str()));
+		const auto picked = what->Parse(PickedOver::Read(what->stored, what->get(read.own)));
+		if (picked) what->set(read, *picked);
 	}
 	ApplyNetworkBlock(read);   // after what the menu picked, so that it can't turn the network back on
 	read.fontFamily = TrimmedSetting(read.fontFamily);
