@@ -548,6 +548,7 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     const HRESULT* replacement = &working;
     int binds = 0;
     std::vector<const HRESULT*> writes;
+    DefaultOutput::Announce(L"speakers");
     OutputBinding bound{g_audioEndpointVersion.load(), L"speakers"};
     std::wstring found = bound.id;
     const auto bind = [&] {
@@ -587,10 +588,10 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     // Asked for before the output changed, and to another one and back: nothing is written.
     endpoint.result = replacement = &working;
     unsigned asked = now();
-    ++g_audioEndpointVersion;
+    DefaultOutput::Announce(found.c_str());
     ask(asked);
     CHECK(binds == 3 && writes.empty());
-    ++g_audioEndpointVersion;
+    DefaultOutput::Announce(found.c_str());
     ask(asked);
     CHECK(binds == 3 && writes.empty());
 
@@ -602,7 +603,7 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     endpoint.result = &disconnected;
     asked = now();
     writes.clear();
-    WriteOutputVolume(asked, bound, endpoint, [&] { ++g_audioEndpointVersion, bind(); }, write);
+    WriteOutputVolume(asked, bound, endpoint, [&] { DefaultOutput::Announce(found.c_str()), bind(); }, write);
     CHECK((writes == std::vector{&disconnected}));
 
     // The output is another before Windows has said so: it is bound, and not written to.
@@ -625,9 +626,40 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     ask(asked);
     CHECK(writes.empty());
 
+	// B was announced but never bound. The lookup already sees C before C's callback.
+	DefaultOutput::Announce(L"B");
+	asked = now();
+	found = L"C";
+	ask(asked);
+	CHECK(writes.empty() && bound.id == found && now() != asked);
+	ask(asked);
+	CHECK(writes.empty());
+	ask(now());
+	CHECK((writes == std::vector{&working}));
+
+	// An early refresh, before the write runs, must invalidate the same requests.
+	DefaultOutput::Announce(L"B");
+	asked = now();
+	found = L"speakers";
+	bind();
+	ask(asked);
+	CHECK(writes.empty());
+
+	// No default, or a failed GetId, cannot authorize an unidentified interface.
+	DefaultOutput::Announce(nullptr);
+	found.clear();
+	ask(now());
+	CHECK(writes.empty());
+	ask(now());
+	CHECK(writes.empty());
+	found = L"speakers";
+	DefaultOutput::Announce(found.c_str());
+	ask(now());
+	CHECK((writes == std::vector{&working}));
+
     // A notification between lookup and publication must not give a stale endpoint the newer version.
     asked = now();
-    ++g_audioEndpointVersion;
+    DefaultOutput::Announce(found.c_str());
     bound.Update(asked, L"headphones");
     CHECK(bound.version == asked && now() == asked + 1);
     ask(now());
@@ -636,14 +668,14 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     // Even a same-device retry can be superseded after binding and before the write.
     endpoint.result = nullptr;
     writes.clear();
-    WriteOutputVolume(now(), bound, endpoint, [&] { bind(); ++g_audioEndpointVersion; }, write);
+    WriteOutputVolume(now(), bound, endpoint, [&] { bind(); DefaultOutput::Announce(found.c_str()); }, write);
     CHECK(writes.empty());
 
     // It changes while it is being looked up: that is found again, and the request for the former one is dropped.
     asked = now();
     int looks = 0;
     bound.Update(LookUpCurrentOutput([&] {
-        if (!looks++) ++g_audioEndpointVersion;
+        if (!looks++) DefaultOutput::Announce(found.c_str());
     }), found);
     endpoint.result = &working;
     ask(asked);

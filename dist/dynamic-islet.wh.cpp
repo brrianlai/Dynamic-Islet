@@ -11877,11 +11877,35 @@ bool SetDefaultSoundDevice(const std::wstring& id) {
 // says when any of that changes. Asking takes some milliseconds, so it happens on g_audioWork.
 void FollowOutput(bool announce);
 
+// Each version names one endpoint. A callback can announce B before the audio queue
+// binds it. If the lookup already sees C, writes for B must not inherit C's interface.
+// Only publication takes this lock. Neither Windows calls nor queued work run under it.
+namespace DefaultOutput {
+std::mutex mutex;
+std::wstring expectedId;
+
+void Announce(LPCWSTR id) {
+	std::lock_guard lock(mutex);
+	expectedId = id ? id : L"";
+	++g_audioEndpointVersion;
+}
+
+unsigned Confirm(unsigned observed, const std::wstring& id) {
+	std::lock_guard lock(mutex);
+	if (observed != g_audioEndpointVersion.load()) return observed;   // superseded during lookup
+	if (id != expectedId) {
+		expectedId = id;
+		++g_audioEndpointVersion;
+	}
+	return g_audioEndpointVersion.load();
+}
+}
+
 // Windows calls these on threads of its own, and doesn't allow asking for anything meanwhile.
 struct DeviceNotifyClient : winrt::implements<DeviceNotifyClient, IMMNotificationClient> {
-	HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR) override {
+	HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow, ERole role, LPCWSTR id) override {
 		if (flow == eRender && role == eConsole) {
-			++g_audioEndpointVersion;
+			DefaultOutput::Announce(id);
 			FollowOutput(NowSeconds() - g_selfAudioSwitchAt.load(std::memory_order_relaxed) >= 2.0);   // one picked on the island shows there already
 		}
 		return S_OK;
@@ -11919,15 +11943,10 @@ struct OutputBinding {
 	std::wstring id;
 
 	void Update(unsigned observed, std::wstring next) {
-		// A lookup can see the new default before the notification arrives. Invalidate every queued write
-		// for the old device. If a callback already advanced the version, leave this lookup stale.
-		if (version == observed && (next.empty() || next != id)) {
-			unsigned expected = observed;
-			if (g_audioEndpointVersion.compare_exchange_strong(expected, observed + 1)) ++observed;
-		}
-		version = observed;
+		version = DefaultOutput::Confirm(observed, next);
 		id = std::move(next);
 	}
+	bool Matches(unsigned asked) const { return version == asked && !id.empty(); }
 } g_boundOutput;
 
 void UnwatchOutputVolume() {
@@ -11982,9 +12001,9 @@ void BindOutputDevice() {
 template <typename Endpoint, typename Bind, typename Write>
 void WriteOutputVolume(unsigned asked, const OutputBinding& bound, const Endpoint& volume, Bind bind, Write write) {
 	if (asked != g_audioEndpointVersion.load()) return;
-	if (bound.version == asked && volume && SUCCEEDED(write(volume.Get()))) return;
+	if (bound.Matches(asked) && volume && SUCCEEDED(write(volume.Get()))) return;
 	bind();
-	if (bound.version == asked && asked == g_audioEndpointVersion.load() && volume) write(volume.Get());
+	if (bound.Matches(asked) && asked == g_audioEndpointVersion.load() && volume) write(volume.Get());
 }
 
 void SetOutputMute(bool muted) {
