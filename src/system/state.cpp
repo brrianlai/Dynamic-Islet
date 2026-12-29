@@ -32,15 +32,29 @@ std::vector<int> StatsThere(const Readings& r) {
     return all;
 }
 
-// 0 all of them, then one each, in the order above.
+// Hit indices also encode the overview cells and back arrow. Only page numbers reach the switch.
+enum class Page : int { Overview = 0 };
+constexpr std::optional<Page> DetailPage(int stat) {
+	if (stat < 0 || stat >= kStats) return std::nullopt;
+	return static_cast<Page>(stat + 1);
+}
+constexpr std::optional<Page> PageForHit(int hit) {
+	if (hit == kBack) return Page::Overview;
+	if (hit >= kCells) return DetailPage(hit - kCells);
+	if (hit >= 0 && hit <= kStats) return static_cast<Page>(hit);
+	return std::nullopt;
+}
 Drawn<int> shown{0};
 
 // What there is to go to: all of them, and each one. A single one has only its own page.
 std::vector<int> ViewsOf(const std::vector<int>& stats) {
-    std::vector<int> views;
-    if (stats.size() != 1) views.push_back(0);
-    for (const int stat : stats) views.push_back(stat + 1);
-    return views;
+	std::vector<int> views;
+	views.reserve(stats.size() + 1);
+	for (const int stat : stats) {
+		if (const auto page = DetailPage(stat)) views.push_back(static_cast<int>(*page));
+	}
+	if (views.size() != 1) views.insert(views.begin(), static_cast<int>(Page::Overview));
+	return views;
 }
 int ShownView(const std::vector<int>& views) { return std::ranges::contains(views, shown.Value()) ? shown.Value() : views.front(); }
 void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) { shown = PageAfter(shown, ViewsOf(before), ViewsOf(now)); }

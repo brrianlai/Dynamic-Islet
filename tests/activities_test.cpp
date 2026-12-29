@@ -195,6 +195,13 @@ void TabsKeepTheOrderAskedFor() {
 
 // Hidden pages don't show. Nothing it knows: all of them. The order is always the same.
 void PagesCanBeHidden() {
+	CHECK(TextOfPages({-1, 0, 100}, Weather::kModeNames) == L"conditions");
+	CHECK(PageAfter(2, {1, 2}, {}) == 2);
+	CHECK(System::PageForHit(System::kBack) == System::Page::Overview);
+	CHECK(!System::PageForHit(-1) && !System::PageForHit(System::kBack + 1) && !System::PageForHit(System::kCells - 1));
+	for (int stat = 0; stat < System::kStats; ++stat) {
+		CHECK(System::PageForHit(System::kCells + stat) == System::PageForHit(stat + 1));
+	}
     CHECK((PagesIn(L"Wind, uv index; nonsense conditions wind", Weather::kModeNames) == std::vector<int>{0, 2, 3}));
     CHECK((PagesIn(L"", Weather::kModeNames) == std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
     CHECK(TextOfPages({0, 2, 3}, Weather::kModeNames) == L"conditions, wind, uv" && (PagesIn(L"conditions, wind, uv", Weather::kModeNames) == std::vector<int>{0, 2, 3}));

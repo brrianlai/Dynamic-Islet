@@ -52,7 +52,11 @@ class PointerInput {
         TrackMouseEvent(&leave);
         // The speaker lies on its slider: a click mutes, and a drag moves the slider.
         if (press_ && press_->on.kind == HitKind::Toggle && press_->on.index == Devices::ToggleHit::kMute && std::abs(x - press_->x) > GetSystemMetrics(SM_CXDRAG)) {
-            if (const HitRegion* slider = RegionOf(g_store.hits.regions, {HitKind::Toggle, Devices::ToggleHit::kVolume})) press_->on = *slider, press_->drag = Drag::Volume, Show(x, y);
+			if (const HitRegion* slider = RegionOf(g_store.hits.regions, {HitKind::Toggle, Devices::ToggleHit::kVolume})) {
+				press_->on = *slider;
+				press_->drag = Drag::Volume;
+				Show(x, y);
+			}
         }
         if (press_ && press_->drag != Drag::No) Follow(x);
         else Show(x, y);
@@ -234,7 +238,9 @@ class PointerInput {
         switch (on.kind) {
             case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
             case HitKind::WeatherSegment: Weather::mode = on.index; break;
-            case HitKind::Stat: System::shown = on.index == System::kBack ? 0 : on.index >= System::kCells ? on.index - System::kCells + 1 : on.index; break;
+			case HitKind::Stat:
+				if (const auto page = System::PageForHit(on.index)) System::shown = static_cast<int>(*page);
+				break;
             case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
             case HitKind::SourceSlot: PickSource(on.index, x, y); break;
             case HitKind::Transport:

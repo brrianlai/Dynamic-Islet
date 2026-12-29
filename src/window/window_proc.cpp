@@ -102,22 +102,31 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (KeyPressed(msg, wParam, (lParam & (1 << 30)) != 0, settings)) return 0;
             break;
         case WM_KILLFOCUS: IslandKeys::Lost(g_menu.OwnsFocus(reinterpret_cast<HWND>(wParam))); return 0;
-        case WM_HOTKEY:
-            RequestFrame();
-            if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);
-            else if (wParam == ID_HIDE_SHOW_HOTKEY) HideOrShow();
-            else if (wParam == ID_OPEN_HOTKEY) OpenOrCloseWithKeys();
-            else if (wParam == ID_TAB_HOTKEY || wParam == ID_TAB_BACK_HOTKEY) StartBrowsing(wParam == ID_TAB_HOTKEY ? 1 : -1);
-            else if (wParam == ID_PAGE_UP_HOTKEY || wParam == ID_PAGE_DOWN_HOTKEY) StepIdleTab(wParam == ID_PAGE_DOWN_HOTKEY ? 1 : -1);
-            else if (wParam == ID_SPACE_HOTKEY) PlayPauseWithKeys(settings);
-            return 0;
+		case WM_HOTKEY:
+			RequestFrame();
+			switch (static_cast<Shortcut>(wParam)) {
+				case Shortcut::Escape: LeavePage(settings); break;
+				case Shortcut::HideShow: HideOrShow(); break;
+				case Shortcut::Expand: OpenOrCloseWithKeys(); break;
+				case Shortcut::Tab: StartBrowsing(1); break;
+				case Shortcut::BackTab: StartBrowsing(-1); break;
+				case Shortcut::PageUp: StepIdleTab(-1); break;
+				case Shortcut::PageDown: StepIdleTab(1); break;
+				case Shortcut::PlayPause: PlayPauseWithKeys(settings); break;
+				default: break;
+			}
+			return 0;
         case WM_APP_APPLY_HOTKEY: ApplyShortcuts(); return 0;
 
         case WM_APP_OTHER_KEY:
-            if (!IslandKeys::active) g_store.keys.ready = false, RequestFrame();
+			if (!IslandKeys::active) {
+				g_store.keys.ready = false;
+				RequestFrame();
+			}
             return 0;
         case WM_APP_STATE_EVENTS: ApplyEvents(); return 0;
-        case WM_APP_LOCKKEY:
+		case WM_APP_LOCKKEY:
+			if (wParam != VK_NUMLOCK && wParam != VK_CAPITAL) return 0;
             if (wParam == VK_NUMLOCK ? settings.numLock : settings.capsLock) {
                 PostEvent(Alerts::LockKeyPressed{(lParam & 1) != 0, wParam == VK_NUMLOCK ? Alerts::LockKey::Num : Alerts::LockKey::Caps});
             }

@@ -1067,19 +1067,24 @@ std::vector<int> PagesIn(std::wstring_view text, std::span<const PageName> names
 }
 std::wstring TextOfPages(const std::vector<int>& pages, std::span<const PageName> names) {
 	std::wstring text;
-	for (const int page : pages) text += (text.empty() ? L"" : L", ") + std::wstring(names[static_cast<size_t>(page)].stored);
+	for (const int page : pages) {
+		if (page < 0 || static_cast<size_t>(page) >= names.size()) continue;
+		if (!text.empty()) text += L", ";
+		text += names[static_cast<size_t>(page)].stored;
+	}
 	return text;
 }
 
-// The chosen ones among those there are now, or all of these if that leaves none.
-std::vector<int> PagesShown(const std::vector<int>& chosen, const std::vector<int>& there) {
+// Use every available page if the selection no longer matches this device.
+std::vector<int> PagesShown(const std::vector<int>& selectedPages, const std::vector<int>& availablePages) {
 	std::vector<int> shown;
-	std::ranges::copy_if(there, std::back_inserter(shown), [&](int page) { return std::ranges::contains(chosen, page); });
-	return shown.empty() ? there : shown;
+	std::ranges::copy_if(availablePages, std::back_inserter(shown), [&](int page) { return std::ranges::contains(selectedPages, page); });
+	return shown.empty() ? availablePages : shown;
 }
 
 // When the page that shows is hidden, the one before it takes over, or the first if there is none.
 int PageAfter(int page, const std::vector<int>& before, const std::vector<int>& now) {
+	if (now.empty()) return page;
 	auto at = std::ranges::find(before, page);
 	if (at == before.end() || std::ranges::contains(now, page)) return page;
 	while (at != before.begin()) {
@@ -2744,6 +2749,12 @@ constexpr int ID_HIDE_SHOW_HOTKEY = 1;
 constexpr int ID_ESCAPE_HOTKEY = 2;
 constexpr int ID_TAB_HOTKEY = 3, ID_TAB_BACK_HOTKEY = 4, ID_PAGE_UP_HOTKEY = 5, ID_PAGE_DOWN_HOTKEY = 6, ID_SPACE_HOTKEY = 7;
 constexpr int ID_OPEN_HOTKEY = 8;
+
+// Keep the full WPARAM until dispatch so a large unknown ID cannot alias a registered key.
+enum class Shortcut : WPARAM {
+	HideShow = ID_HIDE_SHOW_HOTKEY, Escape = ID_ESCAPE_HOTKEY, Tab = ID_TAB_HOTKEY, BackTab = ID_TAB_BACK_HOTKEY,
+	PageUp = ID_PAGE_UP_HOTKEY, PageDown = ID_PAGE_DOWN_HOTKEY, PlayPause = ID_SPACE_HOTKEY, Expand = ID_OPEN_HOTKEY
+};
 constexpr float kRenderPadX = 28.0f;
 constexpr float kRenderPadY = 22.0f;
 
@@ -3952,14 +3963,28 @@ std::vector<int> StatsThere(const Readings& r) {
 	return all;
 }
 
-// 0 all of them, then one each, in the order above.
+// Hit indices also encode the overview cells and back arrow. Only page numbers reach the switch.
+enum class Page : int { Overview = 0 };
+constexpr std::optional<Page> DetailPage(int stat) {
+	if (stat < 0 || stat >= kStats) return std::nullopt;
+	return static_cast<Page>(stat + 1);
+}
+constexpr std::optional<Page> PageForHit(int hit) {
+	if (hit == kBack) return Page::Overview;
+	if (hit >= kCells) return DetailPage(hit - kCells);
+	if (hit >= 0 && hit <= kStats) return static_cast<Page>(hit);
+	return std::nullopt;
+}
 Drawn<int> shown{0};
 
 // What there is to go to: all of them, and each one. A single one has only its own page.
 std::vector<int> ViewsOf(const std::vector<int>& stats) {
 	std::vector<int> views;
-	if (stats.size() != 1) views.push_back(0);
-	for (const int stat : stats) views.push_back(stat + 1);
+	views.reserve(stats.size() + 1);
+	for (const int stat : stats) {
+		if (const auto page = DetailPage(stat)) views.push_back(static_cast<int>(*page));
+	}
+	if (views.size() != 1) views.insert(views.begin(), static_cast<int>(Page::Overview));
 	return views;
 }
 int ShownView(const std::vector<int>& views) { return std::ranges::contains(views, shown.Value()) ? shown.Value() : views.front(); }
@@ -12496,17 +12521,18 @@ MenuItem ShowSecondsItem() {
 }
 MenuItem UnitsItem() { return PickItem(L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
 
-// `there`: the ones there are now. The last one that shows can't be hidden.
-MenuItem ShowPagesItem(const PageList& list, const Settings& settings, const std::vector<int>& there) {
-	const std::vector<int>& chosen = settings.*list.pages;
-	const std::vector<int> shown = PagesShown(chosen, there);
-	MenuItem item{.label = L"Show pages", .detail = std::format(L"{} of {}", shown.size(), there.size())};
-	for (const int page : there) {
+// The last visible page cannot be hidden.
+MenuItem ShowPagesItem(const PageList& list, const Settings& settings, std::vector<int> availablePages) {
+	std::erase_if(availablePages, [&](int page) { return page < 0 || static_cast<size_t>(page) >= list.names.size(); });
+	const std::vector<int>& selectedPages = settings.*list.pages;
+	const std::vector<int> shown = PagesShown(selectedPages, availablePages);
+	MenuItem item{.label = L"Show pages", .detail = std::format(L"{} of {}", shown.size(), availablePages.size())};
+	for (const int page : availablePages) {
 		const bool shows = std::ranges::contains(shown, page);
-		std::vector<int> next;   // those that aren't there now stay as they were chosen
+		std::vector<int> next;   // keep selections for temporarily unavailable pages
 		for (int i = 0; i < static_cast<int>(list.names.size()); ++i) {
-			const bool now = std::ranges::contains(std::ranges::contains(there, i) ? shown : chosen, i);
-			if (now != (i == page)) next.push_back(i);
+			const auto& selection = std::ranges::contains(availablePages, i) ? shown : selectedPages;
+			if (std::ranges::contains(selection, i) != (i == page)) next.push_back(i);
 		}
 		MenuItem choice = MenuChoice(list.names[static_cast<size_t>(page)].label, shows, [&list, next] { PickPages(list, next); });
 		choice.enabled = !shows || shown.size() > 1;
@@ -25389,7 +25415,11 @@ class PointerInput {
 		TrackMouseEvent(&leave);
 		// The speaker lies on its slider: a click mutes, and a drag moves the slider.
 		if (press_ && press_->on.kind == HitKind::Toggle && press_->on.index == Devices::ToggleHit::kMute && std::abs(x - press_->x) > GetSystemMetrics(SM_CXDRAG)) {
-			if (const HitRegion* slider = RegionOf(g_store.hits.regions, {HitKind::Toggle, Devices::ToggleHit::kVolume})) press_->on = *slider, press_->drag = Drag::Volume, Show(x, y);
+			if (const HitRegion* slider = RegionOf(g_store.hits.regions, {HitKind::Toggle, Devices::ToggleHit::kVolume})) {
+				press_->on = *slider;
+				press_->drag = Drag::Volume;
+				Show(x, y);
+			}
 		}
 		if (press_ && press_->drag != Drag::No) Follow(x);
 		else Show(x, y);
@@ -25571,7 +25601,9 @@ class PointerInput {
 		switch (on.kind) {
 			case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
 			case HitKind::WeatherSegment: Weather::mode = on.index; break;
-			case HitKind::Stat: System::shown = on.index == System::kBack ? 0 : on.index >= System::kCells ? on.index - System::kCells + 1 : on.index; break;
+			case HitKind::Stat:
+				if (const auto page = System::PageForHit(on.index)) System::shown = static_cast<int>(*page);
+				break;
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
 			case HitKind::SourceSlot: PickSource(on.index, x, y); break;
 			case HitKind::Transport:
@@ -26014,20 +26046,29 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 		case WM_KILLFOCUS: IslandKeys::Lost(g_menu.OwnsFocus(reinterpret_cast<HWND>(wParam))); return 0;
 		case WM_HOTKEY:
 			RequestFrame();
-			if (wParam == ID_ESCAPE_HOTKEY) LeavePage(settings);
-			else if (wParam == ID_HIDE_SHOW_HOTKEY) HideOrShow();
-			else if (wParam == ID_OPEN_HOTKEY) OpenOrCloseWithKeys();
-			else if (wParam == ID_TAB_HOTKEY || wParam == ID_TAB_BACK_HOTKEY) StartBrowsing(wParam == ID_TAB_HOTKEY ? 1 : -1);
-			else if (wParam == ID_PAGE_UP_HOTKEY || wParam == ID_PAGE_DOWN_HOTKEY) StepIdleTab(wParam == ID_PAGE_DOWN_HOTKEY ? 1 : -1);
-			else if (wParam == ID_SPACE_HOTKEY) PlayPauseWithKeys(settings);
+			switch (static_cast<Shortcut>(wParam)) {
+				case Shortcut::Escape: LeavePage(settings); break;
+				case Shortcut::HideShow: HideOrShow(); break;
+				case Shortcut::Expand: OpenOrCloseWithKeys(); break;
+				case Shortcut::Tab: StartBrowsing(1); break;
+				case Shortcut::BackTab: StartBrowsing(-1); break;
+				case Shortcut::PageUp: StepIdleTab(-1); break;
+				case Shortcut::PageDown: StepIdleTab(1); break;
+				case Shortcut::PlayPause: PlayPauseWithKeys(settings); break;
+				default: break;
+			}
 			return 0;
 		case WM_APP_APPLY_HOTKEY: ApplyShortcuts(); return 0;
 
 		case WM_APP_OTHER_KEY:
-			if (!IslandKeys::active) g_store.keys.ready = false, RequestFrame();
+			if (!IslandKeys::active) {
+				g_store.keys.ready = false;
+				RequestFrame();
+			}
 			return 0;
 		case WM_APP_STATE_EVENTS: ApplyEvents(); return 0;
 		case WM_APP_LOCKKEY:
+			if (wParam != VK_NUMLOCK && wParam != VK_CAPITAL) return 0;
 			if (wParam == VK_NUMLOCK ? settings.numLock : settings.capsLock) {
 				PostEvent(Alerts::LockKeyPressed{(lParam & 1) != 0, wParam == VK_NUMLOCK ? Alerts::LockKey::Num : Alerts::LockKey::Caps});
 			}

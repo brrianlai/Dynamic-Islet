@@ -25,21 +25,22 @@ MenuItem ShowSecondsItem() {
 }
 MenuItem UnitsItem() { return PickItem(L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
 
-// `there`: the ones there are now. The last one that shows can't be hidden.
-MenuItem ShowPagesItem(const PageList& list, const Settings& settings, const std::vector<int>& there) {
-    const std::vector<int>& chosen = settings.*list.pages;
-    const std::vector<int> shown = PagesShown(chosen, there);
-    MenuItem item{.label = L"Show pages", .detail = std::format(L"{} of {}", shown.size(), there.size())};
-    for (const int page : there) {
-        const bool shows = std::ranges::contains(shown, page);
-        std::vector<int> next;   // those that aren't there now stay as they were chosen
-        for (int i = 0; i < static_cast<int>(list.names.size()); ++i) {
-            const bool now = std::ranges::contains(std::ranges::contains(there, i) ? shown : chosen, i);
-            if (now != (i == page)) next.push_back(i);
-        }
-        MenuItem choice = MenuChoice(list.names[static_cast<size_t>(page)].label, shows, [&list, next] { PickPages(list, next); });
-        choice.enabled = !shows || shown.size() > 1;
-        item.sub.push_back(std::move(choice));
-    }
-    return item;
+// The last visible page cannot be hidden.
+MenuItem ShowPagesItem(const PageList& list, const Settings& settings, std::vector<int> availablePages) {
+	std::erase_if(availablePages, [&](int page) { return page < 0 || static_cast<size_t>(page) >= list.names.size(); });
+	const std::vector<int>& selectedPages = settings.*list.pages;
+	const std::vector<int> shown = PagesShown(selectedPages, availablePages);
+	MenuItem item{.label = L"Show pages", .detail = std::format(L"{} of {}", shown.size(), availablePages.size())};
+	for (const int page : availablePages) {
+		const bool shows = std::ranges::contains(shown, page);
+		std::vector<int> next;   // keep selections for temporarily unavailable pages
+		for (int i = 0; i < static_cast<int>(list.names.size()); ++i) {
+			const auto& selection = std::ranges::contains(availablePages, i) ? shown : selectedPages;
+			if (std::ranges::contains(selection, i) != (i == page)) next.push_back(i);
+		}
+		MenuItem choice = MenuChoice(list.names[static_cast<size_t>(page)].label, shows, [&list, next] { PickPages(list, next); });
+		choice.enabled = !shows || shown.size() > 1;
+		item.sub.push_back(std::move(choice));
+	}
+	return item;
 }

@@ -11,6 +11,12 @@ constexpr int ID_HIDE_SHOW_HOTKEY = 1;
 constexpr int ID_ESCAPE_HOTKEY = 2;
 constexpr int ID_TAB_HOTKEY = 3, ID_TAB_BACK_HOTKEY = 4, ID_PAGE_UP_HOTKEY = 5, ID_PAGE_DOWN_HOTKEY = 6, ID_SPACE_HOTKEY = 7;
 constexpr int ID_OPEN_HOTKEY = 8;
+
+// Keep the full WPARAM until dispatch so a large unknown ID cannot alias a registered key.
+enum class Shortcut : WPARAM {
+	HideShow = ID_HIDE_SHOW_HOTKEY, Escape = ID_ESCAPE_HOTKEY, Tab = ID_TAB_HOTKEY, BackTab = ID_TAB_BACK_HOTKEY,
+	PageUp = ID_PAGE_UP_HOTKEY, PageDown = ID_PAGE_DOWN_HOTKEY, PlayPause = ID_SPACE_HOTKEY, Expand = ID_OPEN_HOTKEY
+};
 constexpr float kRenderPadX = 28.0f;
 constexpr float kRenderPadY = 22.0f;
 
