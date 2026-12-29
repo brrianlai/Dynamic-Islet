@@ -3004,15 +3004,11 @@ Function* FromCombase(const char* name) {
 }
 bool Stopping() { return stopping.load(); }
 
-winrt::fire_and_forget Run(Task<> task) {
-	{
-		std::lock_guard lock(mutex);
-		if (Stopping()) co_return;
-		if (running++ == 0) ResetEvent(idle.get());
-	}
-	Task<> own = std::move(task);
+winrt::fire_and_forget RunRegistered(Task<> task) {
 	co_await winrt::resume_background();
 	try {
+		// Destroy the task frame and its captures before signalling idle.
+		Task<> own = std::move(task);
 		co_await own;
 	} catch (const winrt::hresult_error& e) {
 		Wh_Log(L"A background task failed: %s (0x%08X)", e.message().c_str(), static_cast<uint32_t>(e.code()));
@@ -3021,6 +3017,18 @@ winrt::fire_and_forget Run(Task<> task) {
 	}
 	std::lock_guard lock(mutex);
 	if (--running == 0) SetEvent(idle.get());
+}
+
+// Registration and Stop share a lock. Once accepted, Stop waits for this task
+// even if the pool has not yet begun executing it.
+bool Run(Task<> task) {
+	{
+		std::lock_guard lock(mutex);
+		if (Stopping()) return false;
+		if (running++ == 0) ResetEvent(idle.get());
+	}
+	RunRegistered(std::move(task));
+	return true;
 }
 }
 
@@ -3080,14 +3088,15 @@ class WorkQueue {
 		std::function<Task<>()> step;
 		if constexpr (std::is_same_v<std::invoke_result_t<F&>, Task<>>) step = std::move(work);
 		else step = [work = std::move(work)]() mutable { return Plain(work); };
-		{
-			std::lock_guard lock(mutex_);
-			// A late callback must not retain work after the last drain has exited.
-			if (Tasks::Stopping()) return;
-			work_.push_back(std::move(step));
-			if (std::exchange(busy_, true)) return;
+		std::lock_guard lock(mutex_);
+		if (Tasks::Stopping()) return;
+		// Register the drain before accepting its first item. The drain runs
+		// on the pool and takes this same lock before inspecting the queue.
+		if (!busy_) {
+			if (!Tasks::Run(Drain())) return;
+			busy_ = true;
 		}
-		Tasks::Run(Drain());
+		work_.push_back(std::move(step));
 	}
 
    private:
@@ -3100,8 +3109,17 @@ class WorkQueue {
 		for (;;) {
 			std::function<Task<>()> step;
 			{
-				std::lock_guard lock(mutex_);
-				if (work_.empty() || Tasks::Stopping()) {
+				std::unique_lock lock(mutex_);
+				if (Tasks::Stopping()) {
+					busy_ = false;
+					// Destructors can post back to this queue. Release captures
+					// after unlocking, while Stop is still waiting for the drain.
+					decltype(work_) cancelled;
+					cancelled.swap(work_);
+					lock.unlock();
+					co_return;
+				}
+				if (work_.empty()) {
 					busy_ = false;
 					co_return;
 				}

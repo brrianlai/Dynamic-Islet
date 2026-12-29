@@ -104,11 +104,26 @@ void WhatHangsIsGivenUp() {
     CHECK(GetTickCount64() - at >= 90 && hangs->status == Operation::Status_::Canceled);
 }
 void StoppingEndsEverything() {
+	WorkQueue pending;
+	std::atomic<bool> started{false}, ran{false}, released{false};
+	pending.Post([&]() -> Task<> {
+		started = true;
+		co_await Pause(60000);
+	});
+	CHECK(Within(5000, [&] { return started.load(); }));
+	// Only the queued lambda owns this resource. Its deleter re-enters the queue.
+	auto resourceInQueue = std::shared_ptr<int>(new int(0), [&](int* p) {
+		delete p;
+		pending.Post([&] { ran = true; });
+		released = true;
+	});
+	pending.Post([held = std::move(resourceInQueue), &ran] { ran = true; });
     Tasks::Run(Sleeps());
     const ULONGLONG at = GetTickCount64();
     CHECK(Tasks::Stop(3000));
     CHECK(GetTickCount64() - at < 100);   // also the one that waits for good
     CHECK(g_left == 2);
+	CHECK(released && !ran);
 	// Late callbacks must not leave a captured resource in a queue that can no longer drain.
 	WorkQueue queue;
 	auto resource = std::make_shared<int>(1);
@@ -118,6 +133,12 @@ void StoppingEndsEverything() {
 	Tasks::Run(Sums());   // too late: never starts
     Sleep(20);
     CHECK(g_caught == 1);
+	// A stopped queue can start afresh without replaying cancelled work.
+	Tasks::Start();
+	std::atomic<bool> resumed{false};
+	pending.Post([&] { resumed = true; });
+	CHECK(Within(5000, [&] { return resumed.load(); }));
+	CHECK(Tasks::Stop(3000) && !ran);
 }
 int main() {
     Tasks::Start();
