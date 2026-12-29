@@ -13,7 +13,6 @@ std::vector<winrt::hstring> arrived;
 Signal plugged;
 std::atomic<bool> listed{false};        // the devices that were there all along have been counted
 std::atomic<double> quietUntil{-1.0};
-Enumeration::DeviceWatcher watcher{nullptr};
 
 // After sleep, all of them turn up again.
 void Woke() { quietUntil = NowSeconds() + 10.0; }
@@ -37,41 +36,45 @@ Task<std::wstring> NameOf(winrt::hstring id) {
 }
 
 Task<> Follow() {
-    try {
-        watcher = Enumeration::DeviceInformation::CreateWatcher(winrt::hstring(kUsbDevices));
-        watcher.Added([](const auto&, const Enumeration::DeviceInformation& device) {
-            if (!listed || NowSeconds() < quietUntil) return;
-            std::lock_guard lock(m);
-            arrived.push_back(device.Id());
-            plugged.Set();
-        });
-        watcher.EnumerationCompleted([](const auto&, const auto&) { listed = true; });
-        watcher.Updated([](const auto&, const auto&) {});   // without these two it stops telling
-        watcher.Removed([](const auto&, const auto&) {});
-        watcher.Start();
-    } catch (...) {
-        Wh_Log(L"USB watcher unavailable");
-        co_return;
-    }
-    while (co_await plugged.Wait(), !Tasks::Stopping()) {
-        while (co_await plugged.Wait(kSettleMs)) if (Tasks::Stopping()) co_return;
-        std::vector<winrt::hstring> ids;
-        {
-            std::lock_guard lock(m);
-            ids.swap(arrived);
-        }
-        if (!CurrentSettings()->usbAlerts) continue;
-        std::vector<std::wstring> names;
-        for (const winrt::hstring& id : ids) names.push_back(co_await NameOf(id));
-        if (const std::wstring name = Say(names); !name.empty()) ShowStatusPill(StatusKind::Usb, L"Connected", name);
-    }
-}
-
-void Stop() {   // once the tasks are done
-    try {
-        if (watcher) watcher.Stop();
-    } catch (...) {
-    }
-    watcher = nullptr;
+	DeviceWatch watch;
+	try {
+		watch.source = Enumeration::DeviceInformation::CreateWatcher(winrt::hstring(kUsbDevices));
+		watch.added = watch.source.Added(winrt::auto_revoke, [](const auto&, const Enumeration::DeviceInformation& device) {
+			if (!listed || NowSeconds() < quietUntil) return;
+			std::lock_guard lock(m);
+			if (Tasks::Stopping()) return;
+			arrived.push_back(device.Id());
+			plugged.Set();
+		});
+		watch.listed = watch.source.EnumerationCompleted(winrt::auto_revoke, [](const auto&, const auto&) {
+			if (!Tasks::Stopping()) listed = true;
+		});
+		// Windows needs these two handlers to keep delivering additions.
+		watch.updated = watch.source.Updated(winrt::auto_revoke, [](const auto&, const auto&) {});
+		watch.removed = watch.source.Removed(winrt::auto_revoke, [](const auto&, const auto&) {});
+		watch.Start();
+	} catch (...) {
+		Wh_Log(L"USB watcher unavailable");
+		co_return;
+	}
+	while (!Tasks::Stopping()) {
+		co_await plugged.Wait();
+		if (Tasks::Stopping()) co_return;
+		while (co_await plugged.Wait(kSettleMs)) {
+			if (Tasks::Stopping()) co_return;
+		}
+		std::vector<winrt::hstring> ids;
+		{
+			std::lock_guard lock(m);
+			ids.swap(arrived);
+		}
+		if (!CurrentSettings()->usbAlerts) continue;
+		std::vector<std::wstring> names;
+		for (const winrt::hstring& id : ids) {
+			names.push_back(co_await NameOf(id));
+			if (Tasks::Stopping()) co_return;
+		}
+		if (const std::wstring name = Say(names); !name.empty()) ShowStatusPill(StatusKind::Usb, L"Connected", name);
+	}
 }
 }

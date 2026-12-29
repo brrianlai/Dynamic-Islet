@@ -19,7 +19,8 @@ bool StartThreads() {
     Weather::Start();
     Tasks::Run(Lyrics::LyricsTask());
     Tasks::Run(Alerts::NotificationsTask(notificationSubscriptions.HasToastPublicationEvents()));
-    Tasks::Run(Alerts::BluetoothWatch::Start());
+	Tasks::Run(Alerts::BluetoothWatch::Follow(Alerts::BluetoothWatch::Transport::Classic));
+	Tasks::Run(Alerts::BluetoothWatch::Follow(Alerts::BluetoothWatch::Transport::LowEnergy));
     Tasks::Run(Alerts::UsbWatch::Follow());
     Tasks::Run(Alerts::AirplaneWatch::Follow());
     Tasks::Run(Devices::Brightness::Follow());
@@ -37,8 +38,6 @@ void StopThreads() {
         Wh_Log(L"Background work still busy on shutdown, leaving cleanup to the tool process");
         return;
     }
-    Alerts::BluetoothWatch::Stop();
-    Alerts::UsbWatch::Stop();
     for (HANDLE* thread : {&g_renderThread, &g_audioThread, &g_inputThread}) {
         if (!*thread) continue;
         if (WaitForSingleObject(*thread, 3000) != WAIT_OBJECT_0) {

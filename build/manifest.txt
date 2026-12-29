@@ -150,6 +150,7 @@ src/tools/tools.cpp
 src/devices/brightness.cpp
 src/core/effects.cpp
 src/alerts/battery.cpp
+src/alerts/device_watch.cpp
 src/alerts/bluetooth.cpp
 src/alerts/usb.cpp
 src/alerts/airplane.cpp

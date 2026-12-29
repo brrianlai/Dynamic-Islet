@@ -16,7 +16,6 @@ struct Device {
 std::unordered_map<std::wstring, Device> known;   // by id
 std::wstring lastName;
 double lastAt = -100.0;
-std::vector<Enumeration::DeviceWatcher> watchers;
 constexpr wchar_t kConnected[] = L"System.Devices.Aep.IsConnected";
 constexpr wchar_t kContainer[] = L"System.Devices.Aep.ContainerId";
 
@@ -26,7 +25,7 @@ void Changed(const Enumeration::DeviceInformationUpdate& update) {
     const bool connected = winrt::unbox_value_or<bool>(value, false);
     std::lock_guard lock(m);
     const auto it = known.find(std::wstring(update.Id()));
-    if (it == known.end()) return;
+	if (Tasks::Stopping() || it == known.end()) return;
     Device& device = it->second;
     if (const auto container = update.Properties().TryLookup(kContainer)) device.container = winrt::unbox_value_or<winrt::guid>(container, {});
     const std::wstring& name = device.name;
@@ -37,41 +36,37 @@ void Changed(const Enumeration::DeviceInformationUpdate& update) {
     lastAt = now;
     ShowStatusPill(StatusKind::Bluetooth, L"Connected", name, device.container);
 }
-Task<> Start() {
-    try {
-        for (const winrt::hstring& selector : {Bluetooth::BluetoothDevice::GetDeviceSelectorFromPairingState(true),
-                                               Bluetooth::BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)}) {
-            auto w = Enumeration::DeviceInformation::CreateWatcher(selector, {winrt::hstring(kConnected), winrt::hstring(kContainer)},
-                                                                    Enumeration::DeviceInformationKind::AssociationEndpoint);
-            w.Added([](const auto&, const Enumeration::DeviceInformation& info) {
-                bool connected = false;
-                if (auto v = info.Properties().TryLookup(kConnected)) connected = winrt::unbox_value_or<bool>(v, false);
-                winrt::guid container{};
-                if (auto v = info.Properties().TryLookup(kContainer)) container = winrt::unbox_value_or<winrt::guid>(v, {});
-                std::lock_guard lock(m);
-                known[std::wstring(info.Id())] = {std::wstring(info.Name()), connected, container};
-            });
-            w.Updated([](const auto&, const Enumeration::DeviceInformationUpdate& update) { Changed(update); });
-            w.Removed([](const auto&, const Enumeration::DeviceInformationUpdate& gone) {
-                std::lock_guard lock(m);
-                known.erase(std::wstring(gone.Id()));
-            });
-            w.Start();
-            watchers.push_back(w);
-        }
-    } catch (...) {
-        Wh_Log(L"Bluetooth watcher unavailable");
-    }
-    co_return;
-}
-void Stop() {   // once the tasks are done
-    for (auto& w : watchers) {
-        try {
-            w.Stop();
-        } catch (...) {
-        }
-    }
-    watchers.clear();
+enum class Transport { Classic, LowEnergy };
+
+// One task per transport. A partial setup failure releases only its own subscriptions.
+Task<> Follow(Transport transport) {
+	DeviceWatch watch;
+	try {
+		const auto selector = transport == Transport::Classic
+			? Bluetooth::BluetoothDevice::GetDeviceSelectorFromPairingState(true)
+			: Bluetooth::BluetoothLEDevice::GetDeviceSelectorFromPairingState(true);
+		watch.source = Enumeration::DeviceInformation::CreateWatcher(selector, {winrt::hstring(kConnected), winrt::hstring(kContainer)},
+			Enumeration::DeviceInformationKind::AssociationEndpoint);
+		watch.added = watch.source.Added(winrt::auto_revoke, [](const auto&, const Enumeration::DeviceInformation& info) {
+			bool connected = false;
+			if (auto v = info.Properties().TryLookup(kConnected)) connected = winrt::unbox_value_or<bool>(v, false);
+			winrt::guid container{};
+			if (auto v = info.Properties().TryLookup(kContainer)) container = winrt::unbox_value_or<winrt::guid>(v, {});
+			std::lock_guard lock(m);
+			if (!Tasks::Stopping()) known[std::wstring(info.Id())] = {std::wstring(info.Name()), connected, container};
+		});
+		watch.updated = watch.source.Updated(winrt::auto_revoke, [](const auto&, const Enumeration::DeviceInformationUpdate& update) {
+			Changed(update);
+		});
+		watch.removed = watch.source.Removed(winrt::auto_revoke, [](const auto&, const Enumeration::DeviceInformationUpdate& gone) {
+			std::lock_guard lock(m);
+			if (!Tasks::Stopping()) known.erase(std::wstring(gone.Id()));
+		});
+		watch.Start();
+		co_await winrt::resume_on_signal(Tasks::stopped.get());
+	} catch (...) {
+		Wh_Log(L"Bluetooth watcher unavailable");
+	}
 }
 }
 
