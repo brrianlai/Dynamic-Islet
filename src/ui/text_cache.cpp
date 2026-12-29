@@ -108,7 +108,7 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 inline float CleanScale(float scale) { return std::round(scale * 16384.0f) / 16384.0f; }
 
 // The mod is stitched into one translation unit. A draw site identifies the visual slot
-// even if its words, format or available space change. Repeated slots use draw order.
+// even if its words, format or available space change. Lists supply a row key as well.
 struct LineId {
 	const void* owner;
 	uint_least32_t row = 0, column = 0;
@@ -170,12 +170,19 @@ class Resting {
         moved_ = std::exchange(moves_, false);
         if ((frame_ & 127) == 0) std::erase_if(lines_, [this](const auto& line) { return frame_ - line.second.frame > 2; });
     }
+	// A visible row can outlive its layout and move past other rows. The ordinal
+	// below now distinguishes passes within that row only (e.g. a karaoke wipe).
+	struct RowKey {
+		const void* list = nullptr;
+		int64_t id = 0;
+		auto operator<=>(const RowKey&) const = default;
+	} row;
     unsigned pill = 0;   // main and side, each with its own outgoing and incoming content
     // How far from `y`, in pixels, to draw a line whose baseline will be there.
     float Aside(LineId line, float y) {
         Line* at = nullptr;
         for (int nth = 0; !at; ++nth) {   // the same words may be there more than once
-            Line& one = lines_[{pill, line, nth}];
+            Line& one = lines_[{pill, row, line, nth}];
             if (one.frame != frame_) at = &one;
         }
         const bool here = at->frame != 0 && at->frame + 1 == frame_;
@@ -207,12 +214,26 @@ class Resting {
    private:
     static constexpr float kStill = 0.8f, kGlide = 0.045f;   // px a second; seconds
     struct Line { uint64_t frame = 0; float y = 0.0f, pixel = 0.0f, aside = 0.0f; };
-    std::map<std::tuple<unsigned, LineId, int>, Line> lines_;
+    std::map<std::tuple<unsigned, RowKey, LineId, int>, Line> lines_;
     uint64_t frame_ = 1;
     float dt_ = 0.0f;
     bool moves_ = false, moved_ = false, settling_ = false;   // moved_: something did in the frame before, so what is new may well be on its way too
 };
 inline Resting* g_resting = nullptr;   // of the picture that is being drawn, if it is one that moves
+// Apply the model identity to every label in the row, including helper draws.
+class Row {
+   public:
+	Row(const void* list, int64_t id) : tracker_(g_resting) {
+		if (tracker_) previous_ = std::exchange(tracker_->row, Resting::RowKey{list, id});
+	}
+	~Row() { if (tracker_) tracker_->row = previous_; }
+	Row(const Row&) = delete;
+
+   private:
+	Resting* tracker_;
+	Resting::RowKey previous_;
+};
+
 // While one of these is alive, what is drawn still has that way to go. `within`: it moves in something that does too.
 class Ahead {
    public:

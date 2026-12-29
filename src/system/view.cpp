@@ -52,6 +52,7 @@ class View {
             const size_t at = static_cast<size_t>(i);
             const bool stays = std::ranges::contains(layout_, i);
             if (!stays && places_[i].seen <= 0.0f) continue;
+			const TextCache::Row textRow(this, i);
             const Stat& s = stats[at];
             if (stays) fill_[i].To(st.valid && s.level >= 0.0f ? std::clamp(s.level, 0.0f, 1.0f) : 0.0f, Springs::kLevel);
             const Box cell = PlaceOf(i);

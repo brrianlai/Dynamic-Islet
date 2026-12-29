@@ -103,6 +103,27 @@ int main() {
 	auto font = IslandUI::MakeFormat(dw.Get(), IslandUI::kTextFace, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD);
 	if (!font) return 1;
 	for (float dt : {1.0f / 60, 1.0f / 165}) {
+		// The same draw site and same words in multiple rows. Hiding the first,
+		// reordering the others and inserting a new one must not transfer offsets.
+		TextCache::Resting rows;
+		const auto restore = wil::scope_exit([previous = std::exchange(TextCache::g_resting, &rows)] { TextCache::g_resting = previous; });
+		const auto drawRow = [&](int id, float y) {
+			const TextCache::Row row(&rows, id);
+			return y + rows.Aside(std::source_location::current(), y);
+		};
+		rows.BeginFrame(dt);
+		CHECK(drawRow(1, 10.48f) == 10);
+		CHECK(drawRow(2, 30.51f) == 31);
+		CHECK(drawRow(3, 50.48f) == 50);
+		rows.BeginFrame(dt);
+		CHECK(drawRow(2, 30.51f) == 31);
+		CHECK(drawRow(3, 50.48f) == 50);
+		rows.BeginFrame(dt);
+		CHECK(drawRow(3, 50.48f) == 50);
+		CHECK(drawRow(4, 10.51f) == 11);
+		CHECK(drawRow(2, 30.51f) == 31);
+		CHECK(!rows.Settling() && !rows.row.list);
+
 		// A replacement layout straddles the nearest-pixel boundary. Interruption swaps
 		// the draw order of the two pills, but each label must keep its own baseline.
 		TextCache::Resting labels;

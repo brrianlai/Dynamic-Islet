@@ -79,6 +79,7 @@ class CalendarView {
         const Box& grid = month.grid;
         IslandUI::Text(ui, month_, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{grid.left + 6.0f, grid.top, grid.right, grid.top + month.row}, SystemColor::kRed);
         days_.Draw(core_.target_.Get(), [&](const GlidingText& day, D2D1_POINT_2F at, float px, float alpha) {
+			const TextCache::Row textRow(this, day.key);
             if (day.key == kDay + today) core_.FillCircle(at, std::min(month.column, month.row) * 0.5f - 0.5f, SystemColor::A(SystemColor::kRed, alpha));
             IslandUI::Text(ui, day.text, px, day.weight, Around(at, month.column * 0.5f, month.row * 0.5f), SystemColor::A(day.ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
         });

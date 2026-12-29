@@ -1560,7 +1560,7 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 inline float CleanScale(float scale) { return std::round(scale * 16384.0f) / 16384.0f; }
 
 // The mod is stitched into one translation unit. A draw site identifies the visual slot
-// even if its words, format or available space change. Repeated slots use draw order.
+// even if its words, format or available space change. Lists supply a row key as well.
 struct LineId {
 	const void* owner;
 	uint_least32_t row = 0, column = 0;
@@ -1622,12 +1622,19 @@ class Resting {
 		moved_ = std::exchange(moves_, false);
 		if ((frame_ & 127) == 0) std::erase_if(lines_, [this](const auto& line) { return frame_ - line.second.frame > 2; });
 	}
+	// A visible row can outlive its layout and move past other rows. The ordinal
+	// below now distinguishes passes within that row only (e.g. a karaoke wipe).
+	struct RowKey {
+		const void* list = nullptr;
+		int64_t id = 0;
+		auto operator<=>(const RowKey&) const = default;
+	} row;
 	unsigned pill = 0;   // main and side, each with its own outgoing and incoming content
 	// How far from `y`, in pixels, to draw a line whose baseline will be there.
 	float Aside(LineId line, float y) {
 		Line* at = nullptr;
 		for (int nth = 0; !at; ++nth) {   // the same words may be there more than once
-			Line& one = lines_[{pill, line, nth}];
+			Line& one = lines_[{pill, row, line, nth}];
 			if (one.frame != frame_) at = &one;
 		}
 		const bool here = at->frame != 0 && at->frame + 1 == frame_;
@@ -1659,12 +1666,26 @@ class Resting {
    private:
 	static constexpr float kStill = 0.8f, kGlide = 0.045f;   // px a second; seconds
 	struct Line { uint64_t frame = 0; float y = 0.0f, pixel = 0.0f, aside = 0.0f; };
-	std::map<std::tuple<unsigned, LineId, int>, Line> lines_;
+	std::map<std::tuple<unsigned, RowKey, LineId, int>, Line> lines_;
 	uint64_t frame_ = 1;
 	float dt_ = 0.0f;
 	bool moves_ = false, moved_ = false, settling_ = false;   // moved_: something did in the frame before, so what is new may well be on its way too
 };
 inline Resting* g_resting = nullptr;   // of the picture that is being drawn, if it is one that moves
+// Apply the model identity to every label in the row, including helper draws.
+class Row {
+   public:
+	Row(const void* list, int64_t id) : tracker_(g_resting) {
+		if (tracker_) previous_ = std::exchange(tracker_->row, Resting::RowKey{list, id});
+	}
+	~Row() { if (tracker_) tracker_->row = previous_; }
+	Row(const Row&) = delete;
+
+   private:
+	Resting* tracker_;
+	Resting::RowKey previous_;
+};
+
 // While one of these is alive, what is drawn still has that way to go. `within`: it moves in something that does too.
 class Ahead {
    public:
@@ -14259,7 +14280,7 @@ class ScrollingText {
 		if (!brush || !cache.layout) return;
 		const float width = cache.metrics.widthIncludingTrailingWhitespace;
 		const auto draw = [&](float x) {
-			TextCache::DrawLayout(canvas_.target_.Get(), D2D1::Point2F(rect.left + x, rect.top), cache.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
+			TextCache::DrawLayout(canvas_.target_.Get(), D2D1::Point2F(rect.left + x, rect.top), cache.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_NONE, &cache);
 		};
 		const D2D1_RECT_F area = D2D1::RectF(rect.left, rect.top - 10.0f, rect.right, rect.bottom + 10.0f);
 		cache.scrolls = look.scrolls;
@@ -15648,6 +15669,7 @@ class CalendarView {
 		const Box& grid = month.grid;
 		IslandUI::Text(ui, month_, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{grid.left + 6.0f, grid.top, grid.right, grid.top + month.row}, SystemColor::kRed);
 		days_.Draw(core_.target_.Get(), [&](const GlidingText& day, D2D1_POINT_2F at, float px, float alpha) {
+			const TextCache::Row textRow(this, day.key);
 			if (day.key == kDay + today) core_.FillCircle(at, std::min(month.column, month.row) * 0.5f - 0.5f, SystemColor::A(SystemColor::kRed, alpha));
 			IslandUI::Text(ui, day.text, px, day.weight, Around(at, month.column * 0.5f, month.row * 0.5f), SystemColor::A(day.ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
 		});
@@ -15920,6 +15942,7 @@ class CardPainter {
 	void DrawHours(int which, float alpha) {
 		if (alpha <= 0.003f && which != c_.mode) return;   // the current mode always draws the times
 		for (size_t i = 0; i < hours_.size(); ++i) {
+			const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
 			const HourView& h = hours_[i];
 			const Column at = ColumnOf(i);
 			// The times are the same in every mode, so they stay put while the rest crossfades. Drawn twice, they would
@@ -15949,6 +15972,7 @@ class CardPainter {
 	// mode without a number here, the old one fades. All of it goes on from what was on screen, also in the middle of a
 	// change.
 	void DrawHourFigure(size_t i) {
+		const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
 		const Column column = ColumnOf(i);
 		const std::wstring figure = FigureOf(hours_[i], c_.mode);
 		const size_t length = NumberEnd(figure);
@@ -16007,6 +16031,7 @@ class CardPainter {
 	// A bar on a track marked in thirds (light, moderate, heavy), white for snow and blue for rain, over how much it
 	// is. It rises as the page fades in and glides to a new reading. Leaving, it only fades.
 	void DrawHourRain(size_t i, const Column& at, float alpha) {
+		const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
 		const HourView& h = hours_[i];
 		Animated& full = (*c_.hourBars)[i];
 		const float level = PrecipLevel(h.precipMm);
@@ -16057,6 +16082,7 @@ class CardPainter {
 		}
 		const float word = hasWord(c_.mode) ? (comes ? arriving_ : 1.0f) : goes ? leaving_ : 0.0f;
 		for (size_t i = 0; i < hours_.size(); ++i) {
+			const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
 			const HourView& h = hours_[i];
 			if (!h.event) continue;
 			const Column column = ColumnOf(i);
@@ -16797,6 +16823,7 @@ class View {
 			const LyricLayout& line = LayoutOf(f, i);
 			if (!line.layout) continue;
 			const float opacity = kPlainLine * f.Seen(top, top + line.height);
+			const TextCache::Row textRow(&f.list.lines.vec(), i);
 			if (f.Line(i).text.empty()) DrawNoteLine(f, line, top, opacity);
 			else DrawLine(f, line, top, opacity);
 			top += line.height + f.LineGap();
@@ -16879,6 +16906,7 @@ class View {
 		if (seen > 0.35f && i >= 0 && f.Line(i).timeMs >= 0 && f.state.media->CanSeek()) {
 			core_.AddHit(HitKind::LyricLine, i, D2D1::RectF(f.Left(), top - f.LineGap() * 0.5f, f.Right(), top + line.height + f.LineGap() * 0.5f));
 		}
+		const TextCache::Row textRow(&f.list.lines.vec(), i);
 		rest += (std::max(rest, kPointed) - rest) * PointerMotion::Hover(lineHover_[i], i >= 0 && g_store.pointer.Hovered(HitKind::LyricLine) == i);
 		const float opacity = (rest + (1.0f - rest) * light) * seen;
 		if (line.note) return DrawNoteLine(f, line, top, opacity);
@@ -17237,6 +17265,7 @@ class View {
 			const float seen = SmoothStep01((middle - rect.top) / fadeZone) * SmoothStep01((rect.bottom - middle) / fadeZone);
 			const float bright = look.plain ? kPlainLine : i == list.highlight ? 1.0f : i < list.highlight ? kSungLines : kNextLines;
 			if (bright * seen <= 0.01f) return;
+			const TextCache::Row textRow(&list.lines.vec(), i);
 			if (line.note) DrawNoteAt(rect.left + look.type.sidePad * scale, look.type, line, y, bright * seen * alpha);
 			else if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::White(bright * seen * alpha)))
 				TextCache::DrawLayout(core_.target_.Get(), {rect.left + look.type.sidePad * scale, y}, line.layout.Get(), b);
@@ -18859,6 +18888,7 @@ class View {
 			const size_t at = static_cast<size_t>(i);
 			const bool stays = std::ranges::contains(layout_, i);
 			if (!stays && places_[i].seen <= 0.0f) continue;
+			const TextCache::Row textRow(this, i);
 			const Stat& s = stats[at];
 			if (stays) fill_[i].To(st.valid && s.level >= 0.0f ? std::clamp(s.level, 0.0f, 1.0f) : 0.0f, Springs::kLevel);
 			const Box cell = PlaceOf(i);
@@ -21551,11 +21581,11 @@ class ToolKit {
 	// One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centers the line with room for
 	// the tail of a g, so the words end up a little off.
 	void Label(IslandUI::Ui& ui, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
-			   DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false) {
+			   DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false, TextCache::LineId line = std::source_location::current()) {
 		const float shift = CapsOf(ui, px, weight).shift;
 		r.top += shift;
 		r.bottom += shift;
-		IslandUI::Text(ui, text, px, weight, r, color, align, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, tabular);
+		IslandUI::Text(ui, text, px, weight, r, color, align, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, tabular, line);
 	}
 	// Once the settings write its time in another way, only that rolls, and the words before it stay.
 	void RollLabel(IslandUI::Ui& ui, const RollingText& rolling, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, const Box& r, const D2D1_COLOR_F& color,
@@ -22102,6 +22132,7 @@ class TimerPage : ToolPart {
 				core_.FillRound(Box{x - 0.75f, ruler.bottom - (five ? 12.0f : 8.0f), x + 0.75f, ruler.bottom}, 0.0f,
 						 static_cast<float>(m) <= at + 0.01f ? SystemColor::A(SystemColor::kOrange, a) : IslandUI::White((five ? 0.45f : 0.22f) * (1.0f + 0.35f * over) * a));
 				if (five) {
+					const TextCache::Row textRow(this, m);
 					kit_.Label(ui, std::to_wstring(m), 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({x, ruler.top - 8.5f}, 14.0f, 7.0f),
 							   SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
 				}
@@ -22212,6 +22243,7 @@ class StopwatchPage : ToolPart {
 			const size_t i = n - row;
 			const D2D1_COLOR_F ink = n >= 3 && i == fastest ? SystemColor::kGreen : n >= 3 && i == slowest ? SystemColor::kSoftRed : IslandUI::White(Ink::kPrimary);
 			if (row > 0) core_.FillRound(Box{line.left, y - 0.4f, line.right, y + 0.4f}, 0.0f, IslandUI::White(Fill::kLine));
+			const TextCache::Row textRow(this, static_cast<int64_t>(i));
 			kit_.Label(ui, std::format(L"Lap {}", i + 1), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, ink, DWRITE_TEXT_ALIGNMENT_LEADING, true);
 			kit_.Label(ui, LapTime(split(i)), 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, true);
 		}
@@ -22363,6 +22395,7 @@ class RemindersPage : ToolPart {
 	// long until then is at the right. `all`: what lights up.
 	struct RowIds { int row, tick; };
 	void DrawRow(IslandUI::Ui& ui, const Reminder& r, Row& row, const RowIds& ids, const Box& all, D2D1_POINT_2F circle, const Box& words, float ticked, float alpha, const std::wstring& due, const Settings& settings, float found = 0.0f) {
+		const TextCache::Row textRow(this, r.id);
 		const float lit = std::max(found, kit_.Hover(ids.row, ids.tick)), press = kit_.Press(ids.row);
 		if (lit > 0.003f || press > 0.003f) core_.FillRound(all, kRowRound, IslandUI::White((Fill::kCard * lit + 0.03f * press) * alpha));
 		DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);
@@ -22612,6 +22645,7 @@ class FormView : ToolPart {
 	static constexpr float kNumberPad = 4.0f, kNumberHalf = 25.0f, kUnset = 0.32f;   // how much of a zero that isn't typed shows
 	float DigitWidth(IslandUI::Ui& ui) { return std::round(kit_.WidthOfTime(ui, L"0", kFigurePx, true)); }
 	void DrawPlace(IslandUI::Ui& ui, Place& place, wchar_t digit, float x, float y, float width, const D2D1_COLOR_F& ink) {
+		const TextCache::Row textRow(&place, 0);
 		const bool here = place.seen.Here();
 		if (digit != place.shown) {
 			// One after another, as with the wheel, they are there at once: there is no time to fade.
@@ -22852,6 +22886,7 @@ class FormView : ToolPart {
 		return {.key = key, .text = std::move(text), .at = at, .px = px, .ink = ink, .ticks = ticks, .longest = {3.0f * kColumn, kIslandHeight}, .aside = kColumn};
 	}
 	void DrawInMonth(IslandUI::Ui& ui, const GlidingText& text, D2D1_POINT_2F at, float alpha) {
+		const TextCache::Row textRow(this, text.key);
 		kit_.Label(ui, text.text, text.px, text.weight, Around(at, 0.5f * kColumn, kDayRound), SystemColor::A(text.ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER, text.ticks);
 	}
 	// The weeks take the same room, however many there are.

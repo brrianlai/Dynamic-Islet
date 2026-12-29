@@ -134,6 +134,7 @@ class RemindersPage : ToolPart {
     // long until then is at the right. `all`: what lights up.
     struct RowIds { int row, tick; };
     void DrawRow(IslandUI::Ui& ui, const Reminder& r, Row& row, const RowIds& ids, const Box& all, D2D1_POINT_2F circle, const Box& words, float ticked, float alpha, const std::wstring& due, const Settings& settings, float found = 0.0f) {
+		const TextCache::Row textRow(this, r.id);
         const float lit = std::max(found, kit_.Hover(ids.row, ids.tick)), press = kit_.Press(ids.row);
         if (lit > 0.003f || press > 0.003f) core_.FillRound(all, kRowRound, IslandUI::White((Fill::kCard * lit + 0.03f * press) * alpha));
         DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);

@@ -139,7 +139,7 @@ class ScrollingText {
         if (!brush || !cache.layout) return;
         const float width = cache.metrics.widthIncludingTrailingWhitespace;
         const auto draw = [&](float x) {
-            TextCache::DrawLayout(canvas_.target_.Get(), D2D1::Point2F(rect.left + x, rect.top), cache.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
+            TextCache::DrawLayout(canvas_.target_.Get(), D2D1::Point2F(rect.left + x, rect.top), cache.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_NONE, &cache);
         };
         const D2D1_RECT_F area = D2D1::RectF(rect.left, rect.top - 10.0f, rect.right, rect.bottom + 10.0f);
         cache.scrolls = look.scrolls;

@@ -252,6 +252,7 @@ class CardPainter {
     void DrawHours(int which, float alpha) {
         if (alpha <= 0.003f && which != c_.mode) return;   // the current mode always draws the times
         for (size_t i = 0; i < hours_.size(); ++i) {
+			const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
             const HourView& h = hours_[i];
             const Column at = ColumnOf(i);
             // The times are the same in every mode, so they stay put while the rest crossfades. Drawn twice, they would
@@ -281,6 +282,7 @@ class CardPainter {
     // mode without a number here, the old one fades. All of it goes on from what was on screen, also in the middle of a
     // change.
     void DrawHourFigure(size_t i) {
+		const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
         const Column column = ColumnOf(i);
         const std::wstring figure = FigureOf(hours_[i], c_.mode);
         const size_t length = NumberEnd(figure);
@@ -339,6 +341,7 @@ class CardPainter {
     // A bar on a track marked in thirds (light, moderate, heavy), white for snow and blue for rain, over how much it
     // is. It rises as the page fades in and glides to a new reading. Leaving, it only fades.
     void DrawHourRain(size_t i, const Column& at, float alpha) {
+		const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
         const HourView& h = hours_[i];
         Animated& full = (*c_.hourBars)[i];
         const float level = PrecipLevel(h.precipMm);
@@ -389,6 +392,7 @@ class CardPainter {
         }
         const float word = hasWord(c_.mode) ? (comes ? arriving_ : 1.0f) : goes ? leaving_ : 0.0f;
         for (size_t i = 0; i < hours_.size(); ++i) {
+			const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
             const HourView& h = hours_[i];
             if (!h.event) continue;
             const Column column = ColumnOf(i);

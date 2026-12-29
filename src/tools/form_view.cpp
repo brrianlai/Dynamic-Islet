@@ -154,6 +154,7 @@ class FormView : ToolPart {
     static constexpr float kNumberPad = 4.0f, kNumberHalf = 25.0f, kUnset = 0.32f;   // how much of a zero that isn't typed shows
     float DigitWidth(IslandUI::Ui& ui) { return std::round(kit_.WidthOfTime(ui, L"0", kFigurePx, true)); }
     void DrawPlace(IslandUI::Ui& ui, Place& place, wchar_t digit, float x, float y, float width, const D2D1_COLOR_F& ink) {
+		const TextCache::Row textRow(&place, 0);
         const bool here = place.seen.Here();
         if (digit != place.shown) {
             // One after another, as with the wheel, they are there at once: there is no time to fade.
@@ -394,6 +395,7 @@ class FormView : ToolPart {
         return {.key = key, .text = std::move(text), .at = at, .px = px, .ink = ink, .ticks = ticks, .longest = {3.0f * kColumn, kIslandHeight}, .aside = kColumn};
     }
     void DrawInMonth(IslandUI::Ui& ui, const GlidingText& text, D2D1_POINT_2F at, float alpha) {
+		const TextCache::Row textRow(this, text.key);
         kit_.Label(ui, text.text, text.px, text.weight, Around(at, 0.5f * kColumn, kDayRound), SystemColor::A(text.ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER, text.ticks);
     }
     // The weeks take the same room, however many there are.

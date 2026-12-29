@@ -191,6 +191,7 @@ class View {
             const LyricLayout& line = LayoutOf(f, i);
             if (!line.layout) continue;
             const float opacity = kPlainLine * f.Seen(top, top + line.height);
+			const TextCache::Row textRow(&f.list.lines.vec(), i);
             if (f.Line(i).text.empty()) DrawNoteLine(f, line, top, opacity);
             else DrawLine(f, line, top, opacity);
             top += line.height + f.LineGap();
@@ -273,6 +274,7 @@ class View {
         if (seen > 0.35f && i >= 0 && f.Line(i).timeMs >= 0 && f.state.media->CanSeek()) {
             core_.AddHit(HitKind::LyricLine, i, D2D1::RectF(f.Left(), top - f.LineGap() * 0.5f, f.Right(), top + line.height + f.LineGap() * 0.5f));
         }
+		const TextCache::Row textRow(&f.list.lines.vec(), i);
         rest += (std::max(rest, kPointed) - rest) * PointerMotion::Hover(lineHover_[i], i >= 0 && g_store.pointer.Hovered(HitKind::LyricLine) == i);
         const float opacity = (rest + (1.0f - rest) * light) * seen;
         if (line.note) return DrawNoteLine(f, line, top, opacity);
@@ -631,6 +633,7 @@ class View {
             const float seen = SmoothStep01((middle - rect.top) / fadeZone) * SmoothStep01((rect.bottom - middle) / fadeZone);
             const float bright = look.plain ? kPlainLine : i == list.highlight ? 1.0f : i < list.highlight ? kSungLines : kNextLines;
             if (bright * seen <= 0.01f) return;
+			const TextCache::Row textRow(&list.lines.vec(), i);
             if (line.note) DrawNoteAt(rect.left + look.type.sidePad * scale, look.type, line, y, bright * seen * alpha);
             else if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::White(bright * seen * alpha)))
                 TextCache::DrawLayout(core_.target_.Get(), {rect.left + look.type.sidePad * scale, y}, line.layout.Get(), b);
