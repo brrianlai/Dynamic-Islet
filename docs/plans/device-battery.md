@@ -28,7 +28,15 @@ These findings establish API capabilities. No hardware has been verified in Dyna
 3. Where the public property is missing, test the [Windows GATT client](https://learn.microsoft.com/en-us/windows/apps/develop/devices-sensors/gatt-client) from the actual Windhawk host. Check access, supported operations and read status for Battery Service `0x180F` and Battery Level `0x2A19`. Stop on access denial. Avoid prompting, pairing or reconnecting devices in the background.
 4. Test controllers separately. Prefer a valid gamepad report. Compute `100 × remaining / full` only for positive full capacity and remaining in range. If only XInput is viable, track slot lifetimes and use level labels. Avoid combining controller sources without a reliable mapping.
 
-## 2. Add charge without another connection alert
+## 2. Establish connection identity before adding charge
+
+`BluetoothWatch::Changed` currently returns when a property update omits the connection flag. It also suppresses equal names for five seconds. `Apply(OutputChanged)` can discard an active output with the same name before checking its device. Resolve those cases in separate identity tests before attaching battery readings.
+
+1. Apply container, battery and connection deltas independently. A missing connection flag means unchanged. A battery-only update must never raise a connection alert.
+2. Track classic and LE endpoints separately under a verified container. Disconnecting one transport must not retire the other. When no verified mapping exists, keep readings separate and omit ambiguous charge information.
+3. Simulate both callback orders for a connection and automatic output switch. Repeat with two identically named devices, a missing container, a quick reconnect and a late reading from the previous connection.
+
+### Attach the reading
 
 - Keep watcher and device handles in the platform code. Post a typed reading with device identity, connection generation, source, observation time and either a percentage or a level. Treat missing and invalid data as unknown. Preserve a valid 0%.
 - Use a verified container ID to reconcile classic, LE and output events. Fall back to an endpoint-local identity when unavailable. Never merge two same-name devices. Ignore late results after disconnect, reconnect, disable or shutdown.
@@ -37,9 +45,9 @@ These findings establish API capabilities. No hardware has been verified in Dyna
 
 ## 3. Warn once per low-charge episode
 
-Proposed starting values for evaluation are 20% to warn and above 25% to rearm. For coarse levels, warn on low or empty and rearm on medium or full. Keep the latch per device. Unknown samples do not rearm it. Suppress warnings while known to be charging.
+Proposed starting values for evaluation are 20% to warn and above 25% to rearm. For coarse levels, warn on low or empty and rearm on medium or full. Keep the latch per verified device across transport changes. Use a separate generation for each connection so stale readings cannot affect the latch. Unknown samples, charging alone and repeated low reports do not rearm it. Suppress warnings while known to be charging.
 
-If the first reading is low, fold the warning into the connection alert. Seed already-connected devices silently at startup. Respect alert pause and device settings. [Windows 11 24H2 supports accessory-initiated BAS 1.1 warnings](https://learn.microsoft.com/en-us/windows-hardware/design/accessory-guidelines/bluetooth-accessory-guidelines-battery-profiles-services). Check for competing Windows notifications and prefer one warning source for affected devices.
+If the first reading is low, fold the warning into the connection alert. Seed already-connected devices silently at startup. Test the sequence 21%, 20%, unknown, 19%, 25%, 26%, 20%. With charging off, only the first and last 20% readings should warn. Respect alert pause and device settings. [Windows 11 24H2 supports accessory-initiated BAS 1.1 warnings](https://learn.microsoft.com/en-us/windows-hardware/design/accessory-guidelines/bluetooth-accessory-guidelines-battery-profiles-services). Check for competing Windows notifications and prefer one warning source for affected devices.
 
 ## 4. Verification and release
 

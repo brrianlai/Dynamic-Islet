@@ -6,7 +6,7 @@ Show a small coloured dot for a public holiday in the existing month grid. Revea
 
 ## 1. Confirm the service and region
 
-The original [Nager.Date API page](https://date.nager.at/API) points to [Nager.Holidays v4](https://nagerholidays.com/api). Use the documented v4 contract consistently. Before release, verify coverage for each offered country and review the [terms](https://nagerholidays.com/legal/termsofservice) and [privacy policy](https://nagerholidays.com/legal/privacy). The web API allows private or non-profit projects and requires active sponsorship for commercial use. Confirm the distribution qualifies before enabling requests.
+The original [Nager.Date API page](https://date.nager.at/API) points to [Nager.Holidays v4](https://nagerholidays.com/api). Use the documented v4 contract consistently. Before release, verify coverage for each offered country and review the [terms](https://nagerholidays.com/legal/termsofservice) and [privacy policy](https://nagerholidays.com/legal/privacy). Confirm that the current terms cover distribution of the mod and document any sponsorship or attribution requirements before enabling requests. Keep the prototype fixture-only until the contract and coverage are confirmed.
 
 - Propose **Show public holidays** off by default. Let the user choose a country and optionally a province or state. Offer the Windows region as a suggestion. Never infer it from the weather city, IP geolocation or GPS.
 - For British Columbia, request `GET https://nagerholidays.com/api/v4/Holidays/CA/2026` for the 2026 grid and filter `CA-BC` locally. Validate the country against supported ISO alpha-2 codes and the year against the calendar. Never insert arbitrary setting text in a URL.
@@ -22,11 +22,11 @@ In `src/clock/module.cpp`, keep `DrawUpcoming` and pass the holiday snapshot to 
 ## 3. Fetch and cache only what is needed
 
 1. Add the settings in `mod/settings.yaml`. In `src/core/settings_load.cpp`, compute effective availability from Calendar, holiday opt-in, a valid country and **Block network access**. Preserve the user's saved preference while blocked.
-2. Request the current grid year on first Calendar use through the existing async `HttpGet` in `src/net/http.cpp`. Trigger work from tab activation or a date/settings change. Keep networking and parsing out of drawing. Use the fixed HTTPS host and reject unexpected redirects before following them.
+2. The current Calendar shows the local month. Request the displayed year on first Calendar use through the existing async `HttpGet` in `src/net/http.cpp`. Trigger work from tab activation or a date/settings change. Keep networking and parsing out of drawing. Use the fixed HTTPS host. Add an opt-in no-redirect policy to the shared helper before sending the request. Leave the existing Weather and Lyrics policy unchanged. Check the status separately from transport success and accept only a successful holiday response.
 3. Allow one outstanding request per country and year. Start with an in-memory cache of two country/year responses and a proposed seven-day freshness period. Refilter locally when only the subdivision changes. Revalidate on next use after expiry. Recheck the year on local midnight and resume.
-4. Bound response size and row count. Reject mismatched or malformed responses. Post a typed result to the reducer with its request generation, country and year. Ignore obsolete responses after settings changes, unload or cancellation. If new source files are needed, add them to `build/manifest.txt`.
+4. Enforce a holiday-specific byte limit during reads and a row limit while parsing. The shared 4 MiB transport cap alone does not validate the payload. Reject mismatched or malformed responses. Post a typed result to the reducer with its request generation, country and year. Ignore obsolete responses after settings changes, unload or cancellation. If new source files are needed, add them to `build/manifest.txt`.
 5. On temporary failure keep a valid same-region snapshot for the displayed year or show the ordinary calendar. Back off retries and respect rate limits. Never retry every frame. A valid empty array is a cacheable result.
-6. When blocked, use existing `HttpRequest::CancelAll`, invalidate pending generations and suppress further requests. Propose hiding and clearing holiday data while disabled. Turning off holidays alone must leave weather and lyrics requests alone.
+6. When blocked, use existing `HttpRequest::CancelAll`, invalidate pending generations and suppress further requests. Hide the holiday label and clear active data on disable or block. On holiday-only disable, retire the request generation and cancel only its request where supported. Recheck opt-in and generation immediately before sending queued work and before publishing results. Never call global cancellation for a holiday-only change.
 
 ## 4. Privacy disclosure for release
 
@@ -46,4 +46,6 @@ Keep subdivision selection, hovered dates, reminders, app identities and all use
 | Leap day, December to January, DST, time-zone change and sleep | Correct local dates and no wrong-year data. |
 | Local HTTP test server with delayed, failed, oversized, redirected and malformed replies | No external test traffic, stale publication, retry loop or damage to reminders. |
 | Off at startup, blocked before opening, blocked mid-request, rapid country changes and re-enable | No requests while blocked. Late results stay hidden. Only the active region appears after re-enable. |
+| Country A, then B, then A with the first A response arriving last | Only the newest generation updates the calendar. An old error cannot overwrite a newer success. |
+| Disable holidays while Weather and Lyrics are fetching, then follow a redirect fixture | The other requests finish. The holiday redirect destination receives zero requests. |
 | Repeated opening, keyboard, hover, motion off and idle | Cache hits avoid new requests. Names are readable, reminder controls remain usable and idle frames return to baseline. |

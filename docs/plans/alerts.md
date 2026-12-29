@@ -27,10 +27,21 @@ Do not open a capture stream, request sensor permissions, read audio samples or 
 
 1. Prototype at actual size with simulated events. Compare two small glyphs with a combined badge that expands on hover or keyboard focus. Try both devices together, long names, music, an active timer, a notification and reduced motion. Choose the layout before changing rendering.
 2. Propose separate opt-in settings for Focus, microphone and camera in `mod/settings.yaml`. Keep app names hidden until requested. Stop disabled watchers, clear their state and avoid exposing names over a full-screen app or lock screen.
-3. Follow `src/alerts/do_not_disturb.cpp` for event delivery. Seed Focus silently, ignore duplicate readings and post transitions through `src/alerts/events.cpp`. Extend mode handling in `state.cpp`, `module.cpp` and `view.cpp` explicitly. The current two-way DND/airplane label selection cannot represent Focus.
-4. For a Focus change accompanied by DND, prefer one Focus announcement when both transitions are confirmed together. Preserve the underlying DND notification policy and independent manual DND alerts. Test both callback orders. Respect alert pause and full-screen suppression without replaying missed events.
+3. Use the event pattern in `src/alerts/do_not_disturb.cpp`. Replace the DND-or-airplane branch in `ShowMode` with explicit settings and labels for each supported mode. Keep Focus observation independent of DND banner suppression. Seed Focus silently, ignore duplicate readings and post transitions through `src/alerts/events.cpp`. Extend mode handling in `state.cpp`, `module.cpp` and `view.cpp` explicitly. The current two-way DND/airplane label selection cannot represent Focus.
+4. For a Focus change accompanied by DND, prefer one Focus announcement when both transitions are confirmed together. Preserve the underlying DND notification policy and independent manual DND alerts. Test both callback orders. Define what counts as a confirmed pair in fixtures before combining events. Timing alone cannot establish that Focus caused a manual DND change. When attribution is ambiguous, preserve both independent transitions. Respect alert pause and full-screen suppression without replaying missed events.
 5. Store device activity separately from the expiring status alert. Post typed changes to the reducer. Expose a read-only snapshot to the renderer. Other alerts may cover a badge. Restore it only if still active, without waking a hidden island or scheduling continuous frames.
 6. On resume or device changes, reconcile subscriptions and reseed. Reject late events from retired watchers. Revoke callbacks, stop monitors and release resources on their owning workers before unload. Document local-only processing in both readmes.
+
+## Handle watcher changes
+
+Give each subscription a generation. Subscribe before reading the baseline where the source allows it. Reconcile callbacks received during enumeration before publishing the first snapshot. Mark the source unknown when observation fails and discard unverified app names. Reseed silently after recovery. Keep activity independent of name resolution.
+
+| Event order | Expected result |
+| --- | --- |
+| A stream ends before its app lookup returns | Discard the name and keep the indicator off unless another stream remains. |
+| An old endpoint reports a stop after reconnect | Only the current subscription can remove the new stream. |
+| App names are hidden during a lookup | Clear visible names immediately and reject the late label. |
+| An alert covers the indicator and the last stream stops | The indicator stays gone when the alert leaves. |
 
 ## Release checks
 
