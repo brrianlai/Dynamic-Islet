@@ -1,4 +1,4 @@
-# Plan: light mode and acrylic
+# Light mode and acrylic
 
 [Roadmap](../roadmap.md#phase-6---extend-appearance-and-settings) · [Acrylic while dimmed](acrylic-while-dimmed.md)
 
@@ -71,33 +71,35 @@ The proposed “Use acrylic” setting controls the awake island and its menu in
 - **Idle behaviour.** Prototype the transition from solid to acrylic separately from persistent acrylic. Only the proposed persistent mode would keep a backdrop through both states while fading content. Compare against today's whole-picture fade before deciding the idle default.
 - **Fallback.** Keep the awake island opaque whenever the backdrop is unavailable. Use the [shared fallback rules](acrylic-while-dimmed.md#surface-and-dimming-policy) for idle, including accessibility overrides.
 
-## Step 1: a prototype
+## Step 1. Prototype solid themes
 
-The collapsed island, the player, the weather, the system graph, the quick toggles, a timer, an alert, and a right-click menu, light beside dark, each solid and with acrylic. Also the two dark tiles on a light island: the stand-in for a missing cover, and the app's letter on a cover's corner.
+Compare solid light and dark versions of the collapsed island, player, weather, System graph, quick toggles, timer, alert and right-click menu. Include the missing-cover tile and an app initial on a light island. Evaluate acrylic separately after the host experiment succeeds.
 
-## Step 2: a palette, with nothing that looks different
+Keep the existing dark appearance as the migration baseline. Confirm the default for installations without a saved choice before shipping. Exercise explicit Dark and Light on both Windows themes. Only Follow Windows should respond to a system theme change.
+
+## Step 2. Introduce the palette and preserve dark rendering
 
 - Define immutable dark and light palettes for semantic roles. Select one snapshot per frame and menu. Keep worker-side cover extraction independent of mutable global colours.
 - `IslandUI::White` is used for both text and fills on about 145 lines. Rename it for what it means, and pick out the places that really mean white.
 - Move the literal colors into the palette: the menu's (`src/menus/menu_window.cpp`), the paused waveform's (`src/render/wave_bars.cpp`), the weather graph's (`src/weather/card.cpp`), and the default cover accents (`src/core/pixels.cpp`).
 - The pictures from `--test shots`, taken before and after, must match.
 
-## Step 3: switching
+## Step 3. Switch themes
 
 - Add the setting to `mod/settings.yaml`.
 - Read Windows' mode, and read it again on `WM_SETTINGCHANGE` (`src/window/window_proc.cpp`), as `ReduceMotion` is read. Redraw when it changes.
 - Keep original cover samples so a switch can recompute readable accents without downloading or decoding art again. Invalidate cached themed brushes and derived colours together.
-- An open menu is painted once, so close it on a switch.
-- Decide whether the switch crossfades or happens at once.
+- Menus rebuild after some selections. Close an open menu on a theme switch, release its old brushes and restore focus. Reopen it to verify the new palette and current check marks.
+- Start with one coherent switch at a frame boundary. Keep the palette stable for both pills and their overlays throughout that frame. Evaluate a crossfade separately if needed.
 
-## Step 4: acrylic
+## Step 4. Prototype awake acrylic
 
 - Reuse [the host-window experiment](acrylic-while-dimmed.md#step-1-a-test-outside-the-mod) and [the shared effect](acrylic-while-dimmed.md#step-2-the-acrylic). Check the menu window separately. Keep solid rendering wherever the test fails.
 - Add "Use acrylic" to `mod/settings.yaml`.
 - With acrylic on, `DrawPillSurface` (`src/render/canvas.cpp`) leaves out the solid fill, the blur shows underneath, and the shadow is only outside the island.
 - Cover colors and text have to read over any background, not just black or white.
 
-## Step 5: what a new palette doesn't cover
+## Step 5. Check special cases
 
 - **Cover colours.** `ReadableOn` (`src/util/color.cpp`) only lightens and currently targets 3:1 for graphics. Add a role-specific contrast target and a darkening path for light surfaces, including the second shade in `src/platform/cover_colors.cpp`. Test both extremes and a neutral fallback.
 - **Weather symbols**: clouds, the moon, and snow are white, and would vanish. They need a gray.
@@ -110,7 +112,8 @@ The collapsed island, the player, the weather, the system graph, the quick toggl
 
 ## Checks
 
-- Dark pictures don't change.
+- Compare dark screenshots against the pre-palette baseline before updating any reference images. Keep pastel graph lines, hint hierarchy and opacities intact.
+- Switch themes during an alert zoom, while a menu is open and during renderer recreation. Check for a single coherent palette, sharp resting text and no stale colour on the first frame after recovery.
 - A test that switches the mode while the island is open, and one for `ReadableOn` on a light background.
 - By eye, over light and dark apps: every tab, alerts, menus, lyrics, the date picker, and a switch in the middle of an animation.
 - Update `docs/architecture.md` and the readmes, whose pictures are all dark.

@@ -1,4 +1,4 @@
-# Plan: acrylic while dimmed
+# Acrylic while dimmed
 
 ## The look
 
@@ -47,7 +47,7 @@ A small program, not in `src/`, with a window like the island's: the styles from
 - Whether it still works after the island is hidden and shown, moved to another monitor, and after sleep.
 - What it costs over a playing video and over a still window, for DWM too, next to today's fade.
 
-If the host test fails, keep the solid path for that window. Solid light mode can proceed independently. Record Windows build, GPU, driver, power state and any edge or input failures.
+Treat the island and menu as separate decisions. Record a pass only when the correct background appears, input still passes through outside the pill, both pill edges track motion and returning to solid releases the effect. Compare frame counts at rest and DWM cost with the same workload. If the host test fails, keep the solid path for that window. Solid light mode can proceed independently. Record Windows build, GPU, driver, power state and any edge or input failures.
 
 ## Step 2: the acrylic
 
@@ -57,13 +57,19 @@ If the host test fails, keep the solid path for that window. Solid light mode ca
 - **Its shape**: the main pill and the small one beside it, each frame, from the same boxes and radius as `DrawPillSurface`. A pinned island can also dim while it is open, and its corners are continuous ones (`CreateContinuousShape`), not plain round ones.
 - **In step**: the visual and the swap chain reach the screen separately, so an edge may be a frame off while the island resizes. Look at this in slow motion, over white.
 
+### Resource lifetime
+
+`Compose::Stage` survives renderer recreation. Keep the host visual with the stage and identify which brushes, surfaces and clips depend on the current graphics device. On target loss, retire those resources and keep the replacement surface opaque until a complete backdrop is ready. A delayed completion from the retired device must not attach to the new stage.
+
+Test loss during dimming, while fully dimmed and on wake. Repeat hide, show and monitor changes. Count attached visuals and live device resources after each cycle. A return to solid must leave no backdrop, and persistent mode must keep exactly one material per surface.
+
 ## Step 3: the fade
 
 - **Drawn, not animated by DWM**: the black and the content now fade by different amounts, so the renderer draws the fade. That means frames for 1.2 s and 0.2 s, and none at rest. `Stage::FadeTo` stays for the case without acrylic.
 - **Who decides**: `IslandLoop::Dim` (`src/island/loop.cpp`), as now. It hands the renderer where to go, 0 (awake) or 1 (dimmed), and asks for the first frame (`RequestFrame()`). The renderer moves a value there and calls `KeepAnimating()` until it arrives.
-- **Fill and content.** For idle progress `p` from 0 to 1, use fill alpha `1 - p` in idle-only mode and zero in persistent mode. Use content alpha `1 - p × (1 - idleOpacity)` in both. Keep `picture` at full opacity. On interruption start from the current visible values.
+- **Fill and content.** For idle progress `p` from 0 to 1, use fill alpha `1 - p` in idle-only mode and zero in persistent mode. Use content alpha `1 - p × (1 - idleOpacity)` in both. Keep `picture` at full opacity. On interruption start from the current visible values. `Stage::opacity` stores the destination, so it cannot supply the visible value halfway through a fade. Track progress through the handoff and check continuity when an alert interrupts dimming.
 - **The shadow**: it lies under the black as well, and would darken the acrylic. Leave the island's shape out of it.
-- **The content**: a `Fade` around what `DrawPill` (`src/render/island_pill.cpp`) draws after the surface, and around the two things that are drawn over both pills in `DrawPills` (`src/render/renderer.cpp`): `DrawTravelingTime` and `DrawKeyLight`. `Fade` makes no layer at full strength, so the awake island costs nothing more.
+- **The content**: a `Fade` around what `DrawPill` (`src/render/island_pill.cpp`) draws after the surface, and around the two things that are drawn over both pills in `DrawPills` (`src/render/renderer.cpp`): `DrawTravelingTime` and `DrawKeyLight`. `Fade` makes no layer at full strength, so compare awake frame cost with the solid baseline to check for other overhead.
 - **The small pill**: it slides out from behind the main one, which no longer hides it. Cut it off at the main pill's edge. It also fades as it slides (`alpha` in `DrawPills`), and its acrylic has to fade with it.
 - **Back from hidden.** Reset idle progress and picture opacity together. Recreate only the backdrop required by the awake policy. On a theme or capability change mid-fade, establish the replacement surface before removing the old one.
 
@@ -78,6 +84,6 @@ If the host test fails, keep the solid path for that window. Solid light mode ca
 - `loop_test.cpp` currently checks `Compose::stage.opacity`. Keep that check for the existing fade. For acrylic assert progress, fill and content alpha, no extra frames at rest, reversal halfway through, and correct backdrop lifetime in each mode.
 - Test transparency and contrast changes separately and together while idle. Check both themes, fallback on effect failure, hidden-to-awake reset and repeated alert interruptions. Verify no unblurred flash and no extra backdrop after returning to solid.
 - `shots_test.cpp` fades the whole picture for the readme's `idle` film. A picture has nothing behind it to blur, so decide what that film shows.
-- Pictures of the island at full strength must not change.
+- Compare solid awake pictures with the existing references. Evaluate backdrop appearance on the live desktop. A transparent capture alone cannot verify blur.
 - By eye, over a light app, a dark app, and a video: text edges without solid black behind them, covers and their dark parts, a song that changes, an alert, the timer's pill coming and going, dimming while open and pinned, and "Animation effects" off (it still fades).
 - Update `docs/architecture.md`, which says that DWM fades the island as it dims, and the settings text if "Dim opacity" changes.
