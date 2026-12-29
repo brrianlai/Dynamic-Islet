@@ -70,7 +70,7 @@ class DrawingKitTest(unittest.TestCase):
 
 class QuickTests(unittest.TestCase):
     def test_only_those_that_need_a_screen_are_left_out(self):
-        self.assertEqual(set(build.TESTS) - set(build.quick_tests()), {"tests/shots_test.cpp", "tests/motion_test.cpp", "tests/loop_test.cpp", "tests/clicks_test.cpp", "tests/random_test.cpp"})
+        self.assertEqual(set(build.TESTS) - set(build.quick_tests()), {"tests/text_motion_test.cpp", "tests/shots_test.cpp", "tests/motion_test.cpp", "tests/loop_test.cpp", "tests/clicks_test.cpp", "tests/random_test.cpp"})
 
 
 class Stages(unittest.TestCase):

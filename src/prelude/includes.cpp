@@ -43,6 +43,7 @@
 #include <cstring>
 #include <memory>
 #include <span>
+#include <source_location>
 #include <tuple>
 #include <map>
 #include <mutex>

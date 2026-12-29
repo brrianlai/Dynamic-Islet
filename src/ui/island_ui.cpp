@@ -171,7 +171,7 @@ inline float LineWidth(IDWriteTextLayout* layout) {
 inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
                  DWRITE_TEXT_ALIGNMENT a = DWRITE_TEXT_ALIGNMENT_LEADING,
                  DWRITE_PARAGRAPH_ALIGNMENT pa = DWRITE_PARAGRAPH_ALIGNMENT_CENTER, bool wrap = false,
-                 bool tabular = false) {
+                 bool tabular = false, TextCache::LineId line = std::source_location::current()) {
     if (s.empty() || r.right <= r.left || r.bottom <= r.top) return;
     IDWriteTextFormat* f = ui.Font(px, weight);
     ID2D1SolidColorBrush* b = ui.Color(color);
@@ -183,7 +183,7 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
     IDWriteTextLayout* layout = lookUp();
     const float over = wrap ? 0.0f : LineWidth(layout) - (r.right - r.left);
     if (over <= 0.5f) {
-        TextCache::Draw(ui.rt, layout, s, f, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        TextCache::Draw(ui.rt, layout, s, f, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, line);
         return;
     }
     // Too long: it starts at the left, whatever its place, and fades out at the right edge. The fade grows with what is
@@ -196,7 +196,7 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
         f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
         layout = lookUp();
     }
-    TextCache::Draw(ui.rt, layout, s, f, r, fade, D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    TextCache::Draw(ui.rt, layout, s, f, r, fade, D2D1_DRAW_TEXT_OPTIONS_CLIP, line);
 }
 
 // For measuring one line, from its top left.

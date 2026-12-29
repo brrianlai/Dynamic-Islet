@@ -38,6 +38,8 @@ void Renderer::DrawPill(const AppState& state, const Settings& settings, const A
     StepLook(look, state, activity, primaryPill, SizeScale(settings), now);
     if (primaryPill) look.vanish.Step({content.W() / scale, content.H() / scale}, look.size, islandHiding_, look.wasVisible);
     look.wasVisible = pill.W() > 4.0f && pill.H() > 4.0f;
+    const unsigned previous = std::exchange(resting_.pill, (primaryPill ? 2u : 4u) + look.textSlot);
+    const auto restore = wil::scope_exit([&] { resting_.pill = previous; });
     if (look.vanish.Whole()) DrawContent(look, context, activity.kind, content, radius / size);
     else DrawVanishing(look, context, activity.kind, content, radius / size);
 }
@@ -105,6 +107,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
             look.prevZoom = look.vanish.Zoom();
             look.prevHeld = look.vanish.Held();
             look.swapHidden = hiding;
+            look.textSlot ^= 1u;   // the outgoing text keeps its alignment history
             look.prevKind = look.kind;
             look.prevSize = {look.width, look.size.height};   // the pill may still have been closing
             // Still opening or closing, it isn't laid out as it is at rest.
@@ -159,7 +162,11 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
     const float gone = FadeIn(since, withAlert ? Fades::kOut : Fades::kIn), oldAlpha = look.prevAlpha * (1.0f - gone);
     const float newAlpha = PillSwap::Arrived(look.swapAt, withAlert, context.now);
     const HitMark before = MarkHits();
-    if (oldAlpha > 0.01f) DrawFading(context, look.leaving ? *look.leaving : context.state, look.prevKind, content, shape.Get(), grown(look.prevSize), oldAlpha, look.prevZoom * (1.0f - 0.04f * gone), look.prevHeld);
+    if (oldAlpha > 0.01f) {
+        resting_.pill ^= 1u;
+        DrawFading(context, look.leaving ? *look.leaving : context.state, look.prevKind, content, shape.Get(), grown(look.prevSize), oldAlpha, look.prevZoom * (1.0f - 0.04f * gone), look.prevHeld);
+        resting_.pill ^= 1u;
+    }
     ForgetHitsSince(before);
     if (newAlpha <= 0.01f || (look.swapHidden && islandHiding_)) return;
     DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), Springs::kArrive)));

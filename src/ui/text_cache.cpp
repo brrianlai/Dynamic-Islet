@@ -102,6 +102,16 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 // last pixel. So text in motion isn't put on pixels. What moves it says how far it still has to go (Ahead), and so it
 // arrives on its pixel. Where nobody can say, it glides the last bit once it rests. Plain logic
 // (tests/clicks_test.cpp), with one of these for each picture that is drawn over and over. Window thread only.
+// The mod is stitched into one translation unit. A draw site identifies the visual slot
+// even if its words, format or available space change. Repeated slots use draw order.
+struct LineId {
+	const void* owner;
+	uint_least32_t row = 0, column = 0;
+	LineId(const void* key) : owner(key) {}
+	LineId(std::source_location site) : owner(nullptr), row(site.line()), column(site.column()) {}
+	auto operator<=>(const LineId&) const = default;
+};
+
 class Resting {
    public:
     void BeginFrame(float dt) {
@@ -112,10 +122,11 @@ class Resting {
         if ((frame_ & 127) == 0) std::erase_if(lines_, [this](const auto& line) { return frame_ - line.second.frame > 2; });
     }
     // How far from `y`, in pixels, to draw a line whose baseline will be there. `line` tells it from the others.
-    float Aside(const void* line, float y) {
+    unsigned pill = 0;   // main and side, each with its own outgoing and incoming content
+    float Aside(LineId line, float y) {
         Line* at = nullptr;
         for (int nth = 0; !at; ++nth) {   // the same words may be there more than once
-            Line& one = lines_[{line, nth}];
+            Line& one = lines_[{pill, line, nth}];
             if (one.frame != frame_) at = &one;
         }
         const bool here = at->frame != 0 && at->frame + 1 == frame_;
@@ -146,7 +157,7 @@ class Resting {
    private:
     static constexpr float kStill = 0.8f, kGlide = 0.045f;   // px a second; seconds
     struct Line { uint64_t frame = 0; float y = 0.0f, pixel = 0.0f, aside = 0.0f; };
-    std::map<std::pair<const void*, int>, Line> lines_;
+    std::map<std::tuple<unsigned, LineId, int>, Line> lines_;
     uint64_t frame_ = 1;
     float dt_ = 0.0f;
     bool moves_ = false, moved_ = false, settling_ = false;   // moved_: something did in the frame before, so what is new may well be on its way too
@@ -177,10 +188,9 @@ inline float BaselineOf(IDWriteTextLayout* layout) {
 // DirectWrite fits the height of letters to whole sizes: at 125% the 14 px ones are 17.5, which is as good as 17 and
 // 18. That mustn't hang on the last digits of a scale, or they flip while something moves.
 inline float CleanScale(float scale) { return std::round(scale * 16384.0f) / 16384.0f; }
-// For text that may move. `line` says which one it is, if its layout is made anew each time: another could get the same
-// address.
+// Explicit owners distinguish slots drawn through a shared helper, such as the clock digits.
 inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayout* layout, ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE,
-                       const void* line = nullptr) {
+                       LineId line = std::source_location::current()) {
     if (!layout || !brush) return;
     D2D1_MATRIX_3X2_F m;
     rt->GetTransform(&m);
@@ -190,7 +200,7 @@ inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayou
         m._31 += at.x * (was._11 - m._11), m._32 += at.y * (was._22 - m._22);   // it begins at the same spot
         rt->SetTransform(m);
         const auto back = wil::scope_exit([&] { rt->SetTransform(was); });
-        const float baseline = BaselineOf(layout), y = (at.y + baseline) * m._22 + m._32, aside = g_resting->Aside(line ? line : layout, g_resting->way(y));
+        const float baseline = BaselineOf(layout), y = (at.y + baseline) * m._22 + m._32, aside = g_resting->Aside(line, g_resting->way(y));
         at.y += aside / m._22;
         if (std::fabs(y + aside - std::round(y + aside)) > 0.002f) options = options | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP;
         return rt->DrawTextLayout(at, layout, brush, options);
@@ -200,10 +210,10 @@ inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayou
 
 // `layout`: what Get gave for them, if anything.
 inline void Draw(ID2D1RenderTarget* rt, IDWriteTextLayout* layout, std::wstring_view s, IDWriteTextFormat* f, D2D1_RECT_F r,
-                 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options) {
+                 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options, LineId line) {
     if (!rt || s.empty() || !f || !brush) return;
     if (layout) {
-        DrawLayout(rt, D2D1::Point2F(r.left, r.top), layout, brush, options);
+        DrawLayout(rt, D2D1::Point2F(r.left, r.top), layout, brush, options, line);
     } else {
         rt->DrawTextW(s.data(), UINT32(s.size()), f, r, brush, options);
     }

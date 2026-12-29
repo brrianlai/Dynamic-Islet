@@ -383,6 +383,7 @@ class Renderer : public RenderCore {
     bool sizeWasMoving_ = false;
     // What a pill showed last frame, and what it is fading out from.
     struct PillLook {
+        unsigned textSlot = 0;
         IslandKind kind = IslandKind::Idle, prevKind = IslandKind::Idle;
         double item = 0.0;                 // which of its alerts (ActivityProvider::Item)
         bool valid = false, wasVisible = false;
