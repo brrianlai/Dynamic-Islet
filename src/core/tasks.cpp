@@ -145,11 +145,13 @@ class WorkQueue {
         std::function<Task<>()> step;
         if constexpr (std::is_same_v<std::invoke_result_t<F&>, Task<>>) step = std::move(work);
         else step = [work = std::move(work)]() mutable { return Plain(work); };
-        {
-            std::lock_guard lock(mutex_);
-            work_.push_back(std::move(step));
-            if (std::exchange(busy_, true)) return;
-        }
+		{
+			std::lock_guard lock(mutex_);
+			// A late callback must not retain work after the last drain has exited.
+			if (Tasks::Stopping()) return;
+			work_.push_back(std::move(step));
+			if (std::exchange(busy_, true)) return;
+		}
         Tasks::Run(Drain());
     }
 

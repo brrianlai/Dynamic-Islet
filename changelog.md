@@ -60,6 +60,7 @@
 ### Code, tests, and docs
 
 - Ignore malformed settings and invalid saved menu choices
+- Tie Bluetooth and USB subscriptions to their tasks and release worker handles after shutdown
 - Remove the unused migration from the old weather pages setting
 - The weather and system tabs share one counting large number
 - The click tests are split by theme, and the loop tests run after the others

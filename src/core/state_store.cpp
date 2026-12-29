@@ -18,12 +18,13 @@ std::shared_ptr<const AppState> CurrentState() {
 
 // Any thread. Applied in the order posted, before the next frame.
 void PostEvent(StateEvent event) {
-    bool first = false;
-    {
-        std::lock_guard lock(StateStore::eventMutex);
-        first = StateStore::events.empty();
-        StateStore::events.push_back(std::move(event));
-    }
+	bool first = false;
+	{
+		std::lock_guard lock(StateStore::eventMutex);
+		if (Tasks::Stopping()) return;
+		first = StateStore::events.empty();
+		StateStore::events.push_back(std::move(event));
+	}
     // One message wakes the window thread for the whole batch. Before the window exists, its loop looks here on its
     // first pass.
     if (HWND hwnd = first ? g_hwnd.load() : nullptr) PostMessageW(hwnd, WM_APP_STATE_EVENTS, 0, 0);

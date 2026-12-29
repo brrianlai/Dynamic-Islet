@@ -3002,6 +3002,8 @@ class WorkQueue {
 		else step = [work = std::move(work)]() mutable { return Plain(work); };
 		{
 			std::lock_guard lock(mutex_);
+			// A late callback must not retain work after the last drain has exited.
+			if (Tasks::Stopping()) return;
 			work_.push_back(std::move(step));
 			if (std::exchange(busy_, true)) return;
 		}
@@ -5074,9 +5076,7 @@ std::array<std::atomic<float>, kSpectrumBands> g_bands{};
 std::atomic<uint64_t> g_artGenerationCounter = 0;
 
 std::atomic<HWND> g_hwnd = nullptr;
-HANDLE g_stopEvent = nullptr;
-HANDLE g_renderThread = nullptr;
-HANDLE g_audioThread = nullptr;
+HANDLE g_stopEvent = nullptr;   // borrowed by the workers until the last thread joins
 std::atomic<bool> g_bannersEnabled{true};
 std::atomic<bool> g_respectDnd{true};
 std::atomic<bool> g_isDnDActive{false};
@@ -6285,6 +6285,7 @@ void PostEvent(StateEvent event) {
 	bool first = false;
 	{
 		std::lock_guard lock(StateStore::eventMutex);
+		if (Tasks::Stopping()) return;
 		first = StateStore::events.empty();
 		StateStore::events.push_back(std::move(event));
 	}
@@ -24629,7 +24630,6 @@ std::function<MenuItems()> MenuUnder(const HitRegion& hit, int x, const Settings
 	return kind == IslandKind::Media ? pill : withLyrics(pill);
 }
 // @source src/input/input_thread.cpp
-HANDLE g_inputThread = nullptr;
 std::atomic<DWORD> g_inputThreadId = 0;
 
 // The input thread's own.
@@ -27038,21 +27038,24 @@ DWORD WINAPI RenderThreadProc(void*) {
 	return 0;
 }
 // @source src/app/lifecycle.cpp
+// Only the lifecycle thread owns these handles. Workers borrow the stop event.
+wil::unique_handle g_stopOwner, g_renderThread, g_audioThread, g_inputThread;
 std::optional<Alerts::NotificationSubscriptions> g_notificationSubscriptions;
 
 bool StartThreads() {
-	g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+	g_stopOwner.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+	g_stopEvent = g_stopOwner.get();
 	if (!g_stopEvent) return false;
 	Tasks::Start();
-	g_renderThread = CreateThread(nullptr, 0, RenderThreadProc, nullptr, 0, nullptr);
+	g_renderThread.reset(CreateThread(nullptr, 0, RenderThreadProc, nullptr, 0, nullptr));
 	if (!g_renderThread) return false;
 
 	auto& notificationSubscriptions = g_notificationSubscriptions.emplace();
 	// Audio capture and input get threads of their own: neither can wait its turn. While the pointer is on the open
 	// island, every turn of the wheel on the PC passes through the input hook.
-	g_audioThread = CreateThread(nullptr, 0, AudioThreadProc, nullptr, 0, nullptr);
+	g_audioThread.reset(CreateThread(nullptr, 0, AudioThreadProc, nullptr, 0, nullptr));
 	if (!g_audioThread) Wh_Log(L"No thread to capture the sound (%lu); the waveform stays still.", GetLastError());
-	g_inputThread = CreateThread(nullptr, 0, InputThreadProc, nullptr, 0, nullptr);
+	g_inputThread.reset(CreateThread(nullptr, 0, InputThreadProc, nullptr, 0, nullptr));
 	if (!g_inputThread) Wh_Log(L"No input thread (%lu); there are no Caps Lock or Num Lock alerts.", GetLastError());
 	FollowOutput(false);
 	Media::Start();
@@ -27068,9 +27071,9 @@ bool StartThreads() {
 }
 
 void StopThreads() {
-	g_notificationSubscriptions.reset();
 	if (g_inputThreadId != 0) PostThreadMessageW(g_inputThreadId, WM_QUIT, 0, 0);
 	if (g_stopEvent) SetEvent(g_stopEvent);
+	g_notificationSubscriptions.reset();
 	Tools::StopToolSound();
 
 	// Something may hang (a player, a driver). The process ends right after this, so what is still in use is left.
@@ -27078,16 +27081,17 @@ void StopThreads() {
 		Wh_Log(L"Background work still busy on shutdown, leaving cleanup to the tool process");
 		return;
 	}
-	for (HANDLE* thread : {&g_renderThread, &g_audioThread, &g_inputThread}) {
+	for (auto* thread : {std::addressof(g_renderThread), std::addressof(g_audioThread), std::addressof(g_inputThread)}) {
 		if (!*thread) continue;
-		if (WaitForSingleObject(*thread, 3000) != WAIT_OBJECT_0) {
+		if (WaitForSingleObject(thread->get(), 3000) != WAIT_OBJECT_0) {
 			Wh_Log(L"A thread is still busy on shutdown, leaving cleanup to the tool process");
 			return;
 		}
-		CloseHandle(std::exchange(*thread, nullptr));
+		thread->reset();
 	}
 	g_inputThreadId = 0;
-	if (g_stopEvent) CloseHandle(std::exchange(g_stopEvent, nullptr));
+	g_stopEvent = nullptr;
+	g_stopOwner.reset();
 }
 
 }

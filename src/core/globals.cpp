@@ -14,9 +14,7 @@ std::array<std::atomic<float>, kSpectrumBands> g_bands{};
 std::atomic<uint64_t> g_artGenerationCounter = 0;
 
 std::atomic<HWND> g_hwnd = nullptr;
-HANDLE g_stopEvent = nullptr;
-HANDLE g_renderThread = nullptr;
-HANDLE g_audioThread = nullptr;
+HANDLE g_stopEvent = nullptr;   // borrowed by the workers until the last thread joins
 std::atomic<bool> g_bannersEnabled{true};
 std::atomic<bool> g_respectDnd{true};
 std::atomic<bool> g_isDnDActive{false};

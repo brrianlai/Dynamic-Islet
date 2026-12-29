@@ -1,4 +1,3 @@
-HANDLE g_inputThread = nullptr;
 std::atomic<DWORD> g_inputThreadId = 0;
 
 // The input thread's own.

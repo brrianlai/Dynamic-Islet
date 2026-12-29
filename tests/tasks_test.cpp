@@ -109,7 +109,13 @@ void StoppingEndsEverything() {
     CHECK(Tasks::Stop(3000));
     CHECK(GetTickCount64() - at < 100);   // also the one that waits for good
     CHECK(g_left == 2);
-    Tasks::Run(Sums());   // too late: never starts
+	// Late callbacks must not leave a captured resource in a queue that can no longer drain.
+	WorkQueue queue;
+	auto resource = std::make_shared<int>(1);
+	queue.Post([resource] { ++*resource; });
+	CHECK(resource.use_count() == 1);
+	CHECK(Tasks::Stop(3000));
+	Tasks::Run(Sums());   // too late: never starts
     Sleep(20);
     CHECK(g_caught == 1);
 }
