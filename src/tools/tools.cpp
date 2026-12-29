@@ -103,7 +103,7 @@ struct Ui {
 Ui g_ui;
 
 // Window thread: with every click so far.
-const State& Latest() { return *StateStore::app.tools; }
+const State& Latest() { return *StateStore::OnWindowThread().tools; }
 
 void Do(Action what) { Send(Happened{std::move(what), {ToolClock::now(), UnixNowSeconds(), NowSeconds()}}); }
 

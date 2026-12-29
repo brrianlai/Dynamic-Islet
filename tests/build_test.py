@@ -28,6 +28,34 @@ class Modules(unittest.TestCase):
         self.assertEqual(build.check_modules({"src/lyrics/x.cpp": "// like Weather::Fetch\n"}), [])
 
 
+class Boundaries(unittest.TestCase):
+    def test_each_source_and_generated_fragment_appears_once(self):
+        files = {"src/core/model.cpp"}
+        entries = ["generated/setting_values.cpp", *files, "generated/read_settings.cpp"]
+        self.assertEqual(build.check_manifest(entries, files), [])
+        for broken in (entries[1:], entries + entries[:1], entries + ["src/extra.cpp"], entries[::2]):
+            self.assertTrue(build.check_manifest(broken, files))
+
+    def test_only_the_store_exposes_mutable_state(self):
+        code = "auto& state = StateStore ::\n app;"
+        self.assertEqual(build.check_state({"src/core/state_store.cpp": code}), [])
+        self.assertTrue(build.check_state({"src/tools/view.cpp": code}))
+        self.assertEqual(build.check_state({"src/tools/view.cpp": "return StateStore::OnWindowThread().tools;"}), [])
+
+    def test_reducers_return_effects(self):
+        path = "src/audio/events.cpp"
+        for call in ("RunEffect(e)", "g_audioWork . Post(work)", "Tasks::Run(task)", "PostEvent(e)", "Send(e)", "Wh_SetIntValue(k, 1)"):
+            self.assertTrue(build.check_state({path: call}))
+            self.assertEqual(build.check_state({"src/core/effects.cpp": call}), [])
+        self.assertEqual(build.check_state({path: '/* Send(e) */ return {.effects = {SetMute{true}}}; // PostEvent(e)\n'
+                                                   'auto example = R"(RunEffect(e))";'}), [])
+
+    def test_tab_indented_testing_markers(self):
+        code = "a\n\t// @testing\n\tdebug();\n\t// @end testing\nb\n"
+        self.assertEqual(build.pick(code, False), "a\nb\n")
+        self.assertEqual(build.pick(code, True), "a\n\tdebug();\nb\n")
+
+
 class DrawingKitTest(unittest.TestCase):
     def test_a_view_with_a_color_of_its_own_is_listed(self):
         found = build.check_drawing({"src/weather/view.cpp": "int a;\nfill(D2D1::ColorF(1, 1, 1, 1));\n", "src/media/x.cpp": "auto c = D2D1::ColorF(0);"})

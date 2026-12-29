@@ -22,6 +22,8 @@ amalgamation. A "// @source" line marks where each piece starts. What sits betwe
 "// @testing" and "// @end testing" is only in the test build, never in the published mod.
 """
 import argparse
+from collections import Counter
+from pathlib import Path
 import concurrent.futures
 import ctypes
 import fnmatch
@@ -112,10 +114,42 @@ def check_drawing(sources):
             for name in ("D2D1::ColorF(", "StepSpring(") if name in line.split("//")[0]]
 
 
+def check_manifest(entries, files):
+    """The compiler checks dependency order. Also catch a source silently missing from the build."""
+    expected = set(files) | {"generated/setting_values.cpp", "generated/read_settings.cpp"}
+    counts = Counter(entries)
+    return ([f"{path}: missing from build/manifest.txt" for path in sorted(expected - counts.keys())]
+            + [f"{path}: unknown manifest entry" for path in sorted(counts.keys() - expected)]
+            + [f"{path}: duplicate manifest entry" for path, n in counts.items() if n > 1])
+
+
+# Keep line numbers when ignoring comments and quoted examples, including multiline C++ raw strings.
+_NON_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|R"([^\s()\\]{0,16})\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+
+
+def check_state(sources):
+    """Keep direct mutable state access in the store and work dispatch outside reducers."""
+    found = []
+    for path, text in sources.items():
+        code = _NON_CODE.sub(lambda m: " " + "\n" * m[0].count("\n"), text)
+        if path != "src/core/state_store.cpp":
+            for match in re.finditer(r"\bStateStore\s*::\s*app\b", code):
+                line = code.count("\n", 0, match.start()) + 1
+                found.append(f"{path}:{line}: use CurrentState() or StateStore::OnWindowThread() for reads, events for changes")
+        if path == "src/core/reducer.cpp" or path.endswith("/events.cpp"):
+            for match in re.finditer(r"\b(PostEvent|Send|RunEffect|Tasks\s*::\s*Run|Wh_Set\w+|g_\w+Work\s*\.\s*Post)\s*\(", code):
+                line = code.count("\n", 0, match.start()) + 1
+                found.append(f"{path}:{line}: {match[1]} in a reducer; return an effect instead")
+    return found
+
+
 def keeps_rules():
-    """Whether the sources keep to both. Says where they don't."""
-    sources = {rel: read(rel) for rel in manifest() if rel.startswith("src/")}
-    found = check_modules(sources) + check_drawing(sources)
+    """Report source, module, state and drawing violations together."""
+    entries = manifest()
+    root = Path(ROOT)
+    files = {path.relative_to(root).as_posix() for path in (root / "src").rglob("*.cpp")}
+    sources = {rel: read(rel) for rel in entries if rel in files}
+    found = check_manifest(entries, files) + check_modules(sources) + check_state(sources) + check_drawing(sources)
     print("\n".join(found), end="\n" if found else "")
     return not found
 
@@ -123,8 +157,8 @@ def keeps_rules():
 def pick(text, testing):
     """Leaves out the parts for the test build, or keeps them without the lines that mark them."""
     if not testing:
-        text = re.sub(r"^ *// @testing\n.*?^ *// @end testing\n", "", text, flags=re.M | re.S)
-    return re.sub(r"^ *// @(end )?testing\n", "", text, flags=re.M)
+        text = re.sub(r"^[ \t]*// @testing\n.*?^[ \t]*// @end testing\n", "", text, flags=re.M | re.S)
+    return re.sub(r"^[ \t]*// @(end )?testing\n", "", text, flags=re.M)
 
 
 def stitch(testing=False):

@@ -6273,6 +6273,8 @@ std::vector<StateEvent> events;
 std::mutex publishedMutex;             // leaf lock, covers the pointer only
 std::shared_ptr<const AppState> published = std::make_shared<AppState>();
 AppState app;                          // window thread only
+// Borrow only until the next event. Workers must retain a published snapshot instead.
+const AppState& OnWindowThread() { return app; }
 }
 
 std::shared_ptr<const AppState> CurrentState() {
@@ -19587,7 +19589,7 @@ struct Ui {
 Ui g_ui;
 
 // Window thread: with every click so far.
-const State& Latest() { return *StateStore::app.tools; }
+const State& Latest() { return *StateStore::OnWindowThread().tools; }
 
 void Do(Action what) { Send(Happened{std::move(what), {ToolClock::now(), UnixNowSeconds(), NowSeconds()}}); }
 
@@ -26283,7 +26285,7 @@ class IslandLoop {
 			state_ = CurrentState();
 			now_ = NowSeconds();
 			look_ |= g_lookAgain.exchange(0);
-			checks_.At(kExpiry, Reducer::NextExpiry(StateStore::app));   // ApplyEvents does it
+			checks_.At(kExpiry, Reducer::NextExpiry(StateStore::OnWindowThread()));   // ApplyEvents does it
 			NoteBehind();
 			NotePlayer();
 			const bool idleNews = LookAtIdle();

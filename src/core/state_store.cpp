@@ -9,6 +9,8 @@ std::vector<StateEvent> events;
 std::mutex publishedMutex;             // leaf lock, covers the pointer only
 std::shared_ptr<const AppState> published = std::make_shared<AppState>();
 AppState app;                          // window thread only
+// Borrow only until the next event. Workers must retain a published snapshot instead.
+const AppState& OnWindowThread() { return app; }
 }
 
 std::shared_ptr<const AppState> CurrentState() {

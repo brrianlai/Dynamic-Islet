@@ -48,7 +48,7 @@ class IslandLoop {
             state_ = CurrentState();
             now_ = NowSeconds();
             look_ |= g_lookAgain.exchange(0);
-            checks_.At(kExpiry, Reducer::NextExpiry(StateStore::app));   // ApplyEvents does it
+            checks_.At(kExpiry, Reducer::NextExpiry(StateStore::OnWindowThread()));   // ApplyEvents does it
             NoteBehind();
             NotePlayer();
             const bool idleNews = LookAtIdle();
