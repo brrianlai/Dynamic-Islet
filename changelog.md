@@ -26,6 +26,8 @@
 - Connecting Bluetooth headphones is announced once
 - A page picked while the settings reload is kept
 - A reminder time typed without AM or PM takes whichever comes first
+- Alert text keeps its weight as it zooms into place
+- Moving labels keep their alignment when their available width changes
 - The keyboard highlight stays with its button as the island closes
 - Notifications from different apps with the same name stay separate
 - A notification without a logo no longer borrows another app's icon

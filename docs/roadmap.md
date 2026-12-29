@@ -4,17 +4,12 @@ All plans are in [docs/plans](plans/).
 
 ## Phase 1 - Fixes
 
-### Outstanding fixes
-
-- **Alert text snapping — likely glyph grid fitting.** Caps Lock, Num Lock, USB, Bluetooth and similar alerts appear to change font as their entrance animation settles. At 125% Windows scaling and 100% island size, the 14 px semibold text reaches 17.5 physical pixels as the shared pill swap scales from 96% to 100%. A controlled Direct2D/WARP rendering test reproduced an 8.9% increase in total glyph alpha coverage in one frame at about 367 ms (60 Hz), with the same font face and weight. Investigate keeping glyph rasterization stable through the scaling animation while preserving its motion and resting sharpness. Verify on the live island, at 100%, 125% and 150% effective scales, and with frame-by-frame rendering tests. `src/render/island_pill.cpp`, `src/ui/text_cache.cpp`.
-- **Moving text layout identity.** Pixel-alignment history is keyed to the cached text layout's address, which can change when its available width changes. An isolated test of the production alignment tracker reproduced a one-pixel baseline jump on layout replacement despite only 0.0001 px of underlying movement. Give moving text a stable visual identity independent of its cached layout, and test continuity when widths change or animations are interrupted. Treat this separately from the likely glyph grid-fitting cause; its contribution to the alert symptom is not yet confirmed. `src/ui/text_cache.cpp`.
-
-Run the [release checks](#release-verification).
-
 ### Release verification
 
 | Check | Exercise | Expected result |
 | --- | --- | --- |
+| Alert text | Trigger Caps Lock, Num Lock, USB and Bluetooth alerts at 100%, 125% and 150% effective scale. Include 125% Windows with 100% island size. | Text zooms smoothly and stays sharp at rest. Check for a weight change just before settling. |
+| Moving labels | Replace an alert mid-animation, change the available width and reverse a transition. | Labels keep their baselines through layout changes, including while a second pill is visible. |
 | Bluetooth | Connect real headphones with and without automatic selection. Check classic and LE, reconnects, two same-name devices, unrelated switches and Bluetooth alerts off. | One announcement per connection when enabled. Ordinary switches appear immediately. Check container IDs if a repeat remains. |
 | Notification identity | Send from different apps with identical names and from unknown senders. Dismiss one banner. | Unrelated notifications remain in Windows, and each banner has its own app's icon. |
 | Notification filtering | Add one app to **Only show notifications from these apps**. Send notifications from that app and a second app. Clear the list and repeat. | Only the listed app appears on the island at first. Both apps appear after the list is cleared. |

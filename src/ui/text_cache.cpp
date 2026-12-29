@@ -102,6 +102,11 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 // last pixel. So text in motion isn't put on pixels. What moves it says how far it still has to go (Ahead), and so it
 // arrives on its pixel. Where nobody can say, it glides the last bit once it rests. Plain logic
 // (tests/clicks_test.cpp), with one of these for each picture that is drawn over and over. Window thread only.
+
+// DirectWrite fits the height of letters to whole sizes: at 125% the 14 px ones are 17.5, which is as good as 17 and
+// 18. That mustn't hang on the last digits of a scale, or they flip while something moves.
+inline float CleanScale(float scale) { return std::round(scale * 16384.0f) / 16384.0f; }
+
 // The mod is stitched into one translation unit. A draw site identifies the visual slot
 // even if its words, format or available space change. Repeated slots use draw order.
 struct LineId {
@@ -112,17 +117,61 @@ struct LineId {
 	auto operator<=>(const LineId&) const = default;
 };
 
+class AlertText {
+   public:
+	// Rasterize at the unzoomed em size. DirectWrite otherwise changes the hinted
+	// glyphs as the spring crosses a pixel boundary, even with NO_SNAP.
+	struct Swap { float zoom = 1.0f, centerX = 0.0f; } swap;
+	void BeginFrame() { used_ = 0; }
+	bool DrawZoomed(ID2D1RenderTarget* rt, const D2D1_MATRIX_3X2_F& m, D2D1_POINT_2F at, float baseline,
+					IDWriteTextLayout* layout, ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options) {
+		if (swap.zoom == 1.0f || swap.zoom <= 0 || m._11 != m._22 || !(options & D2D1_DRAW_TEXT_OPTIONS_CLIP)) return false;
+		const float scale = CleanScale(m._22 / swap.zoom);
+		const float w = std::ceil(layout->GetMaxWidth() * scale) + 4;
+		const float h = std::ceil(layout->GetMaxHeight() * scale) + 4;
+		if (w > rt->GetMaximumBitmapSize() || h > rt->GetMaximumBitmapSize()) return false;
+
+		// One surface per draw until EndDraw consumes the frame. Reuse them across frames.
+		if (used_ == surfaces_.size()) surfaces_.emplace_back();
+		auto& surface = surfaces_[used_++];
+		if (!surface || surface->GetSize().width < w || surface->GetSize().height < h) {
+			surface.Reset();
+			if (FAILED(rt->CreateCompatibleRenderTarget(D2D1::SizeF(w, h), &surface))) return false;
+		}
+		const float x = at.x * m._11 + m._31, y = (at.y + baseline) * m._22 + m._32;
+		// Preserve the final subpixel phase horizontally. Only the bitmap moves with the zoom.
+		const float restX = x + (at.x - swap.centerX) * (scale - m._11);
+		const float left = 2 + (restX - std::floor(restX)), base = 2 + std::ceil(baseline * scale);
+		surface->BeginDraw();
+		surface->Clear(D2D1::ColorF(0, 0.0f));
+		surface->SetTransform(D2D1::Matrix3x2F(scale, 0, 0, scale, left - at.x * scale, base - (at.y + baseline) * scale));
+		surface->DrawTextLayout(at, layout, brush, options);
+		Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
+		if (FAILED(surface->EndDraw()) || FAILED(surface->GetBitmap(&bitmap))) return false;
+		const float dx = x - left * swap.zoom, dy = y - base * swap.zoom;
+		rt->SetTransform(D2D1::Matrix3x2F::Identity());
+		rt->DrawBitmap(bitmap.Get(), D2D1::RectF(dx, dy, dx + w * swap.zoom, dy + h * swap.zoom),
+					   1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1::RectF(0, 0, w, h));
+		return true;
+	}
+
+   private:
+	std::vector<Microsoft::WRL::ComPtr<ID2D1BitmapRenderTarget>> surfaces_;
+	size_t used_ = 0;
+};
+
 class Resting {
    public:
     void BeginFrame(float dt) {
         ++frame_;
+        alerts.BeginFrame();
         dt_ = dt;
         settling_ = false;
         moved_ = std::exchange(moves_, false);
         if ((frame_ & 127) == 0) std::erase_if(lines_, [this](const auto& line) { return frame_ - line.second.frame > 2; });
     }
-    // How far from `y`, in pixels, to draw a line whose baseline will be there. `line` tells it from the others.
     unsigned pill = 0;   // main and side, each with its own outgoing and incoming content
+    // How far from `y`, in pixels, to draw a line whose baseline will be there.
     float Aside(LineId line, float y) {
         Line* at = nullptr;
         for (int nth = 0; !at; ++nth) {   // the same words may be there more than once
@@ -152,6 +201,7 @@ class Resting {
         float by = 0.0f, scale = 1.0f;
         float operator()(float y) const { return y * scale + by; }
     } way;
+    AlertText alerts;
     bool Settling() const { return settling_; }   // the next frame looks different
 
    private:
@@ -185,9 +235,6 @@ inline float BaselineOf(IDWriteTextLayout* layout) {
     DWRITE_TEXT_METRICS m{};
     return SUCCEEDED(layout->GetLineMetrics(lines.data(), UINT32(lines.size()), &count)) && count && SUCCEEDED(layout->GetMetrics(&m)) ? m.top + lines[0].baseline : 0.0f;
 }
-// DirectWrite fits the height of letters to whole sizes: at 125% the 14 px ones are 17.5, which is as good as 17 and
-// 18. That mustn't hang on the last digits of a scale, or they flip while something moves.
-inline float CleanScale(float scale) { return std::round(scale * 16384.0f) / 16384.0f; }
 // Explicit owners distinguish slots drawn through a shared helper, such as the clock digits.
 inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayout* layout, ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE,
                        LineId line = std::source_location::current()) {
@@ -202,6 +249,7 @@ inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayou
         const auto back = wil::scope_exit([&] { rt->SetTransform(was); });
         const float baseline = BaselineOf(layout), y = (at.y + baseline) * m._22 + m._32, aside = g_resting->Aside(line, g_resting->way(y));
         at.y += aside / m._22;
+        if (g_resting->alerts.DrawZoomed(rt, was, at, baseline, layout, brush, options)) return;
         if (std::fabs(y + aside - std::round(y + aside)) > 0.002f) options = options | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP;
         return rt->DrawTextLayout(at, layout, brush, options);
     }

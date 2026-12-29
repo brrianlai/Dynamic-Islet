@@ -1,5 +1,6 @@
 // The pill: its surface, its content, and one content giving way to another.
 namespace PillSwap {
+float ArrivalZoom(float since) { return std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), Springs::kArrive)); }
 // Alerts fade to and from one another, the music, and the clock.
 bool IsAlert(IslandKind kind) { return !ProviderFor(kind).CrossFades(); }
 // How far the new thing has come up. With an alert, it waits for the old one to be nearly gone, or it would be words
@@ -141,6 +142,8 @@ void Renderer::DrawFading(const PillContext& context, const AppState& from, Isla
                           float alpha, float zoom, bool held) {
     ID2D1Layer* layer = AcquireLayer();
     if (alpha <= 0.01f && !layer) return;
+    const auto previous = std::exchange(resting_.alerts.swap, TextCache::AlertText::Swap{PillSwap::IsAlert(kind) ? zoom : 1.0f, content.Center().x});
+    const auto restore = wil::scope_exit([&] { resting_.alerts.swap = previous; });
     const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Center()));
     const float outer = alpha_;
     if (layer) {
@@ -169,7 +172,7 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
     }
     ForgetHitsSince(before);
     if (newAlpha <= 0.01f || (look.swapHidden && islandHiding_)) return;
-    DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, std::min(1.0f, 0.96f + 0.0412f * SpringCurve(std::max(0.0f, since - 0.08f), Springs::kArrive)));
+    DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, PillSwap::ArrivalZoom(since));
 }
 
 // The battery itself moves between the closed island and a battery alert.
