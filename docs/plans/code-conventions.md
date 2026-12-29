@@ -16,25 +16,27 @@ Apply these rules to touched code. Keep broad formatting changes separate from b
 | --- | --- | --- | --- | --- |
 | Record suite and case | Include event order | Name case or gap | Reproduction and timing | Keep, share, merge or remove |
 
-## Make state changes readable
+## Conventions for ongoing changes
 
-- Use tabs for indentation. Match the surrounding file's line endings. Avoid unrelated whitespace changes.
-- Use braces around multi-step branches. Replace comma expressions that change several fields with separate statements in the same evaluation order. Preserve short-circuiting and early returns.
-- Name values by purpose, for example `selectedPages` and `availablePages`. Explain the reason for callback ordering, lifetime rules and platform exceptions in comments. Remove obsolete commentary when the constraint disappears.
+The [architecture guide](../architecture.md) describes the implemented boundaries. The test-suite review above remains separate.
 
-## Make invalid combinations hard to express
+### Readable state changes
 
-Start at boundaries where integers currently have several meanings. Review page IDs versus statistics, menu actions versus command IDs, and shortcuts versus expansion reasons. Use scoped enums or small wrappers when confusion could change behaviour. Keep drawing indices simple.
+- Indent changed C++ blocks with tabs at four columns. Preserve line endings and alignment. Keep formatting-only changes separate.
+- Use braces for multi-step branches and one statement per state change. Keep evaluation order, short-circuiting and early returns intact.
+- Name values by purpose, such as selected and available pages. Explain unusual ordering, borrowing and platform constraints where they arise.
 
-Validate raw values at Windows, settings and persistence boundaries. Preserve numeric mappings and fallbacks. Test unknown values, missing pages and round trips before migrating another family.
+### Types and validation
 
-## Own resources explicitly
+- Validate Windows input, settings and stored menu values before using them. Preserve numeric IDs and stored page names. Cover unknown values, missing pages and round trips.
+- Keep System pages separate from statistic indices. Use scoped shortcut IDs for dispatch and the existing expansion decision type for behaviour. Menu callbacks already express actions directly. Keep drawing indices simple.
 
-Prefer existing RAII wrappers for handles and subscriptions. Pair each successful acquisition with its correct release operation immediately. Identify borrowed values and callback lifetimes. Stop new work, unregister callbacks and release dependencies in a safe order. Test partial initialization, repeated shutdown and late callbacks.
+### Resource ownership
 
-## Enforce project boundaries
+- Pair handles and subscriptions with an owner as soon as setup succeeds. Document borrowed handles and ensure callbacks cannot outlive captured data.
+- Stop accepting work before releasing dependencies. Verify partial setup, late callbacks and repeated shutdown. Retain the bounded wait for unresponsive drivers.
 
-1. Keep sources in `build/manifest.txt` dependency order. Preserve Windhawk's single translation unit and generated settings workflow.
-2. Route shared state changes through the reducer and outside work through effects. Use shared code for genuine cross-feature dependencies.
-3. Extend build checks for enforceable boundaries. Include a failing example and a valid example for each new check. Avoid brittle checks tied to incidental spelling.
-4. Review the diff for unrelated formatting and generated-file edits. Run `python build/build.py --check` and the relevant tests for code changes. Update the architecture guide when a boundary changes.
+### Build and state boundaries
+
+- List every source once in dependency order and keep generated settings in the single-file build. Publish state through the store, change it in reducers and return effects for outside work.
+- Keep positive and negative examples for each build rule. Inspect the source diff, regenerate the distribution through the build and run the checks for affected code. Update the architecture guide when ownership changes.

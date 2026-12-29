@@ -18,6 +18,10 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 
 `mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults, and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`. The right-click menu can pick over a few of them, such as the screen, the size, and the units. `PickedOver` there keeps such a pick until its setting is changed, and `Settings::own` has what Windhawk itself says. Which weather and system pages show is only in that menu (`PickPages`).
 
+Use tabs at four columns for C++ indentation in changed blocks. Keep alignment spaces. The build recognizes test-only markers indented with tabs or spaces. Check and test runs verify that every source and both generated settings fragments occur once in the manifest. Compilation checks dependency order.
+
+A malformed saved menu value leaves the Windhawk setting in place. System converts hits to pages before changing selection. Its overview is page zero and each detail page is one above its statistic index. Menu rows carry callbacks. Windows hotkey IDs use the scoped `Shortcut` type at dispatch.
+
 ## One state
 
 `AppState` (`src/core/model.cpp`) holds everything the mod knows about the world: what is playing, the weather, the alerts, the timer. Each feature owns a part of it.
@@ -26,6 +30,8 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 2. `Reducer::Apply` changes the state. It is the only code that does. It calls nothing in Windows and gets the time as an argument, so tests run it as it is.
 3. The window thread publishes an immutable copy. Everyone else reads that copy from `CurrentState()`, so nobody sees half a change. Only the parts that were edited are copied.
 4. What has to happen outside the state (skip a song, play a sound, save the reminders) comes back from `Apply` as an `Effect`. `RunEffect` in `src/core/effects.cpp` does it.
+
+Only the store accesses mutable `StateStore::app` directly. Window-thread readers may borrow a const reference from `StateStore::OnWindowThread()` until the next event. Workers retain a snapshot from `CurrentState()`. The build flags direct references to the mutable object outside the store. In reducer and event files it flags direct event dispatch, effect execution, task launches, work queue posts and Windhawk writes. Review helpers for indirect side effects.
 
 `Pending` (`src/core/pending.cpp`) is for a value the island asks Windows to change. It shows what was asked for at once, and goes back to what Windows says if nothing comes of it.
 
@@ -118,6 +124,8 @@ Everything else is a coroutine on Windows' thread pool (`src/core/tasks.cpp`) an
 - `WorkQueue` does things in order. `g_slowWork` has whatever asks Windows or another program for something, and `g_playerWork` what asks a player. `g_audioWork` has the sound output, so that a player which doesn't answer never holds up the volume. `Tools::g_soundWork` plays the timer's and reminders' sounds, so that nothing holds up an alarm.
 
 A task may continue on another thread after each `co_await`, so tasks keep nothing in thread-local storage and hold no lock across one. Unloading sets every signal, ends the web requests that are still out, and waits up to three seconds.
+
+The lifecycle thread owns the worker handles and the stop event. Workers borrow the event until all threads have joined. Each Bluetooth transport and the USB watcher own their event revokers inside their tasks. Shutdown wakes those tasks so they revoke handlers and stop watching before the COM apartment is released. Callbacks capture no task locals. Once shutdown begins the queues reject late work. On timeout the tool process exits with busy resources still held.
 
 Every web request goes through `HttpGet` (`src/net/http.cpp`), which asks for nothing while "Block network access" is on. Turning it on ends the requests that are still out. The setting also turns the weather and the lyrics off as it is read (`ApplyNetworkBlock`), so nothing else needs to know about it.
 

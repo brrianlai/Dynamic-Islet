@@ -1,25 +1,25 @@
 # Roadmap
 
-The phases describe implementation order. Prototype work can run alongside the fixes. All plans are in [docs/plans](plans/).
+All plans are in [docs/plans](plans/).
 
-## Phase 1 - Fix current behaviour and verify the release
+## Phase 1 - Fixes
+
+### Outstanding fixes
+
+- **Alert text snapping — likely glyph grid fitting.** Caps Lock, Num Lock, USB, Bluetooth and similar alerts appear to change font as their entrance animation settles. At 125% Windows scaling and 100% island size, the 14 px semibold text reaches 17.5 physical pixels as the shared pill swap scales from 96% to 100%. A controlled Direct2D/WARP rendering test reproduced an 8.9% increase in total glyph alpha coverage in one frame at about 367 ms (60 Hz), with the same font face and weight. Investigate keeping glyph rasterization stable through the scaling animation while preserving its motion and resting sharpness. Verify on the live island, at 100%, 125% and 150% effective scales, and with frame-by-frame rendering tests. `src/render/island_pill.cpp`, `src/ui/text_cache.cpp`.
+- **Moving text layout identity.** Pixel-alignment history is keyed to the cached text layout's address, which can change when its available width changes. An isolated test of the production alignment tracker reproduced a one-pixel baseline jump on layout replacement despite only 0.0001 px of underlying movement. Give moving text a stable visual identity independent of its cached layout, and test continuity when widths change or animations are interrupted. Treat this separately from the likely glyph grid-fitting cause; its contribution to the alert symptom is not yet confirmed. `src/ui/text_cache.cpp`.
 
 Run the [release checks](#release-verification).
 
 ### Release verification
 
-Only outstanding checks are listed. Run desktop checks in Windows and repeat affected cases after changes. Compare layout, motion, hit areas and idle frames with animation effects on and off.
-
 | Check | Exercise | Expected result |
 | --- | --- | --- |
 | Bluetooth | Connect real headphones with and without automatic selection. Check classic and LE, reconnects, two same-name devices, unrelated switches and Bluetooth alerts off. | One announcement per connection when enabled. Ordinary switches appear immediately. Check container IDs if a repeat remains. |
 | Notification identity | Send from different apps with identical names and from unknown senders. Dismiss one banner. | Unrelated notifications remain in Windows, and each banner has its own app's icon. |
-| Full-screen shortcut | Over a full-screen browser, reveal with Ctrl+Alt+D, expand and collapse with Ctrl+Alt+I twice, then repeat after focus changes. | The revealed island stays visible after collapse. |
+| Notification filtering | Add one app to **Only show notifications from these apps**. Send notifications from that app and a second app. Clear the list and repeat. | Only the listed app appears on the island at first. Both apps appear after the list is cleared. |
 | Subscriptions | Toggle Do Not Disturb, receive and dismiss notifications, disable and re-enable the mod, then repeat. | Prompt updates, no duplicates or callbacks after shutdown. |
 | Audio reconnection | Disconnect and reconnect the default output during adjustment. Also switch between two connected outputs. | Volume and mute recover and affect only the current output. |
-| Battery roll | Plug and unplug on the Battery page, interrupt a transition and repeat with motion off. | Old status and icon roll down, new ones rise. Remaining time aligns. With motion off, text fades in place. |
-| Mode priority | Trigger Caps Lock, Num Lock or an output change, then toggle Do Not Disturb or airplane mode. | The mode alert replaces the earlier alert immediately and the earlier alert stays gone. |
-| Interaction parity | Compare with 0.9.0: expand, dismiss, move across monitors, and leave idle. | Placement, timing, click areas, and idle frame counts match 0.9.0, apart from the changes in the changelog. |
 
 ## Phase 2 - Simplify ownership and measure performance
 
@@ -39,9 +39,7 @@ Capture baselines before refactoring. Measure idle, playback, lyrics, menus, Sys
 
 ### Code conventions
 
-[Code conventions plan](plans/code-conventions.md)
-
-Use tabs, explicit state changes, descriptive names, distinct types for easily confused values and RAII for resource lifetimes. Preserve the manifest and single-file build. Apply conventions as code changes and extend boundary checks.
+Apply the [code conventions](plans/code-conventions.md#conventions-for-ongoing-changes) as files change. The [architecture guide](architecture.md) describes the build checks and resource ownership.
 
 ### Test coverage
 
