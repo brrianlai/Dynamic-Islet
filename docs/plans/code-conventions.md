@@ -6,7 +6,7 @@ Apply these rules to touched code. Keep broad formatting changes separate from b
 
 ## Review the test suite
 
-1. Inventory the suites registered by `build/build.py` and the checks in `tests/build_test.py`. Record the behaviour, failure caught, fixture, execution environment and approximate runtime for each candidate. Include quick, desktop, screenshot and architecture-specific coverage.
+1. Inventory the suites registered by `build/build.py` and the checks in `tests/build_test.py`. Record the behaviour, failure caught, fixture, execution environment and approximate runtime for each candidate. Distinguish quick tests, offscreen WARP rendering, desktop interaction, screenshot comparisons and architecture-specific builds. Record skipped suites separately from passes. The offscreen `text_motion` suite runs explicitly even where a private desktop is unavailable.
 2. Start with overlapping shortcut, full-screen, notification and tool flows. Compare event order, initial state, assertions and layer. A reducer test can prove state transitions while a click test proves the command reaches the reducer.
 3. Classify candidates as keep, share setup, parameterize, merge or remove. Flag obsolete requirements, assertions that cannot fail and duplicate cases with identical inputs and observable outcomes. Document any unique coverage before proposing a change.
 4. For a proposed removal, name the surviving test and demonstrate it catches the original failure using a known failing revision or a temporary local change where feasible. Keep uncertain cases and record the missing evidence. Treat hardware and timing cases separately.
@@ -15,6 +15,15 @@ Apply these rules to touched code. Keep broad formatting changes separate from b
 | Candidate | Failure detected | Surviving coverage | Evidence | Recommendation |
 | --- | --- | --- | --- | --- |
 | Record suite and case | Include event order | Name case or gap | Reproduction and timing | Keep, share, merge or remove |
+
+### Regression cases to preserve
+
+| Suite | Distinct failure to reproduce |
+| --- | --- |
+| `island` | A second output switch precedes the first rebind. Cover a write that triggers the lookup and a refresh that finishes before the write. |
+| `tasks` and `exit` | A queued capture must be released even if its destructor posts again. Separately verify partial initialization, shutdown and restart without replay. |
+| `text_motion` | Check the largest single-frame change during zoom and exact resting pixels. Exercise width changes, removal of the first visible row, insertion and reordering. |
+| `clicks` and `loop` | Confirm that the action reaches the displayed target and that the island stops requesting frames once motion settles. |
 
 ## Conventions for ongoing changes
 
@@ -34,7 +43,11 @@ The [architecture guide](../architecture.md) describes the implemented boundarie
 ### Resource ownership
 
 - Pair handles and subscriptions with an owner as soon as setup succeeds. Document borrowed handles and ensure callbacks cannot outlive captured data.
-- Stop accepting work before releasing dependencies. Verify partial setup, late callbacks and repeated shutdown. Retain the bounded wait for unresponsive drivers.
+- Register a drain before accepting its first item. Release cancelled captures outside queue locks before signalling idle. Stop accepting work before releasing dependencies. Verify partial setup, late callbacks and repeated shutdown. Retain the bounded wait for unresponsive drivers.
+
+### Moving text
+
+Use a stable model key for each repeated row, such as a reminder ID or a lyric index within its song. Preserve the draw site through shared label helpers. Layout addresses, text strings and visible positions can change independently of the row. Keep separate alignment histories for incoming and outgoing content.
 
 ### Build and state boundaries
 

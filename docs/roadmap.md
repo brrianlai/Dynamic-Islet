@@ -9,12 +9,13 @@ All plans are in [docs/plans](plans/).
 | Check | Exercise | Expected result |
 | --- | --- | --- |
 | Alert text | Trigger Caps Lock, Num Lock, USB and Bluetooth alerts at 100%, 125% and 150% effective scale. Include 125% Windows with 100% island size. | Text zooms smoothly and stays sharp at rest. Check for a weight change just before settling. |
-| Moving labels | Replace an alert mid-animation, change the available width and reverse a transition. | Labels keep their baselines through layout changes, including while a second pill is visible. |
+| Moving labels | Scroll lyrics until the top line disappears. Remove the first of several reminders and add a stopwatch lap while scrolled. Reverse an alert transition with the side pill visible. | Remaining labels follow their rows smoothly without a one-pixel jump. Equal labels stay independent. |
+| Shutdown and restart | Disable the mod during an output change or a USB connection, then re-enable it twice. Trigger a fresh alert after each restart. | No hang, replay of an old action or duplicate alert. The new event appears once. |
 | Bluetooth | Connect real headphones with and without automatic selection. Check classic and LE, reconnects, two same-name devices, unrelated switches and Bluetooth alerts off. | One announcement per connection when enabled. Ordinary switches appear immediately. Check container IDs if a repeat remains. |
 | Notification identity | Send from different apps with identical names and from unknown senders. Dismiss one banner. | Unrelated notifications remain in Windows, and each banner has its own app's icon. |
 | Notification filtering | Add one app to **Only show notifications from these apps**. Send notifications from that app and a second app. Clear the list and repeat. | Only the listed app appears on the island at first. Both apps appear after the list is cleared. |
 | Subscriptions | Toggle Do Not Disturb, receive and dismiss notifications, disable and re-enable the mod, then repeat. | Prompt updates, no duplicates or callbacks after shutdown. |
-| Audio reconnection | Disconnect and reconnect the default output during adjustment. Also switch between two connected outputs. | Volume and mute recover and affect only the current output. |
+| Audio reconnection | Start at low volume with playback paused. Change volume or mute on B during a rapid A to B to C switch. Check C in Windows before using its controls. Repeat with a disconnect and reconnect. | C retains its previous settings. A fresh adjustment works on C. Reconnecting restores control without replaying old changes. |
 
 ## Phase 2 - Simplify ownership and measure performance
 
