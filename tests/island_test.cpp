@@ -548,13 +548,12 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     const HRESULT* replacement = &working;
     int binds = 0;
     std::vector<const HRESULT*> writes;
-    unsigned bound = g_audioEndpointVersion.load();
-    std::wstring id = L"speakers", found = id;
+    OutputBinding bound{g_audioEndpointVersion.load(), L"speakers"};
+    std::wstring found = bound.id;
     const auto bind = [&] {
-        id = found;
         ++binds;
         endpoint.result = replacement;
-        bound = g_audioEndpointVersion.load();
+        bound.Update(g_audioEndpointVersion.load(), found);
     };
     const auto write = [&](const HRESULT* attempted) {
         writes.push_back(attempted);
@@ -562,7 +561,7 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
     };
     const auto ask = [&](unsigned asked) {
         writes.clear();
-        WriteOutputVolume(asked, bound, id, endpoint, bind, write);
+        WriteOutputVolume(asked, bound, endpoint, bind, write);
     };
     const auto now = [] { return g_audioEndpointVersion.load(); };
 
@@ -597,32 +596,58 @@ void VolumeWritesRetryOnAReplacementEndpoint() {
 
     // Asked for after the change, ahead of the rebind: the new output is bound first.
     ask(now());
-    CHECK(binds == 4 && writes.size() == 1 && bound == now());
+    CHECK(binds == 4 && writes.size() == 1 && bound.version == now());
 
     // The output changes while it is being bound again.
     endpoint.result = &disconnected;
     asked = now();
     writes.clear();
-    WriteOutputVolume(asked, bound, id, endpoint, [&] { ++g_audioEndpointVersion, bind(); }, write);
+    WriteOutputVolume(asked, bound, endpoint, [&] { ++g_audioEndpointVersion, bind(); }, write);
     CHECK((writes == std::vector{&disconnected}));
 
     // The output is another before Windows has said so: it is bound, and not written to.
     ask(now());
     found = L"headphones";
     endpoint.result = &disconnected;
+    asked = now();
+    ask(asked);
+    CHECK(bound.id == L"headphones" && (writes == std::vector{&disconnected}));
+    // A second request was already queued for the speakers when the first discovered the headphones.
+    ask(asked);
+    CHECK(writes.empty());
+    ask(now());
+    CHECK((writes == std::vector{&working}));
+
+    // A refresh unrelated to a write can also discover the switch before the notification.
+    asked = now();
+    found = L"speakers";
+    bind();
+    ask(asked);
+    CHECK(writes.empty());
+
+    // A notification between lookup and publication must not give a stale endpoint the newer version.
+    asked = now();
+    ++g_audioEndpointVersion;
+    bound.Update(asked, L"headphones");
+    CHECK(bound.version == asked && now() == asked + 1);
+    ask(now());
+    CHECK(bound.id == found && (writes == std::vector{&working}));
+
+    // Even a same-device retry can be superseded after binding and before the write.
+    endpoint.result = nullptr;
     writes.clear();
-    WriteOutputVolume(now(), bound, id, endpoint, bind, write);
-    CHECK(id == L"headphones" && (writes == std::vector{&disconnected}));
+    WriteOutputVolume(now(), bound, endpoint, [&] { bind(); ++g_audioEndpointVersion; }, write);
+    CHECK(writes.empty());
 
     // It changes while it is being looked up: that is found again, and the request for the former one is dropped.
     asked = now();
     int looks = 0;
-    bound = LookUpCurrentOutput([&] {
+    bound.Update(LookUpCurrentOutput([&] {
         if (!looks++) ++g_audioEndpointVersion;
-    });
+    }), found);
     endpoint.result = &working;
     ask(asked);
-    CHECK(looks == 2 && bound == now() && writes.empty());
+    CHECK(looks == 2 && bound.version == now() && writes.empty());
 }
 
 int main() {

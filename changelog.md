@@ -29,7 +29,7 @@
 - The keyboard highlight stays with its button as the island closes
 - Notifications from different apps with the same name stay separate
 - A notification without a logo no longer borrows another app's icon
-- A volume or mute change no longer lands on a newly picked output
+- Switching audio outputs discards queued volume and mute changes for the previous device, even when Windows reports the switch late
 - Hovering an alert no longer lifts the timer beside it
 - Quick toggles stay up to date while open
 - Alarm sounds are no longer held up by drawing
