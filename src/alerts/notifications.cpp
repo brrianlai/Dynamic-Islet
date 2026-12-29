@@ -78,7 +78,6 @@ Toast FinishText(NotificationSnapshot& toast) {
 class NotificationWatch {
     using UserNotification = winrt::Windows::UI::Notifications::UserNotification;
     using AppDisplayInfo = winrt::Windows::ApplicationModel::AppDisplayInfo;
-    struct Iconless { std::wstring name; AppDisplayInfo info; };
 
    public:
     explicit NotificationWatch(bool hasToastPublicationEvents) : hasToastPublicationEvents_(hasToastPublicationEvents) {}
@@ -141,7 +140,7 @@ class NotificationWatch {
         if (!all) co_return false;
         std::set<Key> now, wordless;
         std::vector<std::pair<int64_t, NotificationSnapshot>> fresh;   // by the time they came
-        std::unordered_map<std::wstring, Iconless> iconless;   // by app id
+        std::unordered_map<std::wstring, AppDisplayInfo> iconless;   // by app id
         bool missed = false;
         for (uint32_t i = 0; i < all.Size(); ++i) {
             Key key{};
@@ -160,7 +159,7 @@ class NotificationWatch {
                 AppDisplayInfo app{nullptr};
                 what = Read(notification, toast, app);
                 if (what == Toast::Show) {
-                    if (!toast.icon && !toast.aumid.empty()) iconless.emplace(toast.aumid, Iconless{toast.app, app});
+                    if (!toast.icon && !toast.aumid.empty()) iconless.try_emplace(toast.aumid, std::move(app));
                     fresh.emplace_back(key.second, std::move(toast));
                 }
             } catch (const winrt::hresult_error& e) {
@@ -212,10 +211,10 @@ class NotificationWatch {
         return FinishText(toast);
     }
 
-    Task<> FindIcons(const std::unordered_map<std::wstring, Iconless>& apps) {
-        for (const auto& [aumid, sender] : apps) {
+    Task<> FindIcons(const std::unordered_map<std::wstring, AppDisplayInfo>& apps) {
+        for (const auto& [aumid, info] : apps) {
             if (!g_bannersEnabled.load() || Tasks::Stopping()) break;
-            PixelsRef icon = co_await Logo(sender.info);
+            PixelsRef icon = co_await Logo(info);
             if (!icon) icon = IconOfApp(aumid);   // never by name, which another app may share
             if (!icon) continue;
             if (icons_.size() >= kMostIcons) icons_.clear();
