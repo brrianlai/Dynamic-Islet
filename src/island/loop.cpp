@@ -661,8 +661,7 @@ class IslandLoop {
 	void TakeInput(const Scene& scene) {
 		// Where the closed pill was may still count as on it (OpenedFrom), but a click there is for the app below.
 		SetClickThrough(hwnd_, !PtInRect(&pillRect_, cursor_) && GetCapture() != hwnd_);
-		const bool suppressed = g_store.view.isFullscreen.load() && !g_store.view.fullscreenOverrideVisible.load(std::memory_order_relaxed);
-		RouteDashboardWheel(scene.hover && !heldOpen_ && !g_menu.Open() && !suppressed && scene.provider->HasTabs() &&
+		RouteDashboardWheel(scene.hover && !heldOpen_ && !g_menu.Open() && !BehindFullScreen() && scene.provider->HasTabs() &&
 							(scene.Opened() || g_store.view.clickExpanded));
 	}
 

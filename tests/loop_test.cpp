@@ -761,6 +761,28 @@ void AnAlertComesUpOverAFullScreenApp() {
     g_pretendFront = nullptr;
 }
 
+// Pinned open, the island shows over a full-screen app, and the wheel turns its pages there as elsewhere.
+void PinnedOverAFullScreenAppItTakesTheWheel() {
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    Pin(true);
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    CHECK(Within(3.0, [] { return g_store.view.isFullscreen.load(); }) && Settles());
+    const auto takesIt = [] { return g_store.tabs.routeWheel.load(); };
+    OnWindow([] {
+        POINT middle{static_cast<LONG>((g_pillClientRect.left + g_pillClientRect.right) / 2), static_cast<LONG>((g_pillClientRect.top + g_pillClientRect.bottom) / 2)};
+        ClientToScreen(g_hwnd, &middle);
+        g_pretendPointer = middle;
+    });
+    CHECK(Within(2.0, takesIt));
+    Pin(false);   // it makes way
+    CHECK(Within(2.0, [&] { return !takesIt(); }));
+    OnWindow([] { g_pretendPointer.reset(); });
+    g_pretendFront = nullptr;
+    LookAgain(kFrontWindow);
+}
+
 // Over a full-screen app, the keyboard going to the island and back leaves it as the hide/show shortcut left it.
 void ClosingWithTheShortcutStaysOverAFullScreenApp() {
     OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; });
@@ -2005,7 +2027,7 @@ int main() {
                                     APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, ElsewhereItStaysBehindTheRecordingBar, PositionsChangeWhateverItShows,
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
-                                    [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }};
+                                    [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel};
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();
     }

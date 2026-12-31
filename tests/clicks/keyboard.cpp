@@ -118,6 +118,33 @@ void WithoutTheKeyboardTheOpenShortcutEndsWithTheApp() {
     g_onIsland.kinds = kinds;
     g_hwnd = before;
 }
+// The shortcut and the wheel work wherever the island can be seen: over a full-screen app, that is pinned open or brought up.
+void TheOpenShortcutWorksOverAFullScreenApp() {
+    auto& view = g_store.view;
+    const auto shortcut = [] { OverlayWndProc(g_testWindow, WM_HOTKEY, ID_OPEN_HOTKEY, 0); };
+    const HWND game = CreateWindowExW(WS_EX_NOACTIVATE, L"IslandTest", L"", WS_POPUP | WS_VISIBLE, 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN),
+                                      nullptr, nullptr, nullptr, nullptr);
+    const HWND before = g_hwnd.exchange(g_testWindow);
+    const auto kinds = std::exchange(g_onIsland.kinds, {IslandKind::Idle});
+    const bool wasClosed = Tools::g_ui.holdClosed, pretended = std::exchange(IslandKeys::pretend, true);
+    g_pretendFront = game;
+    RefreshForegroundSuppression(g_testWindow);
+    CHECK(view.isFullscreen);
+    for (const auto& [pinned, revealed] : {std::pair{false, false}, {true, false}, {false, true}}) {
+        view.pinnedExpanded = pinned, view.fullscreenOverrideVisible = revealed;
+        shortcut();
+        CHECK(view.shortcutExpanded == (pinned || revealed));
+        IslandKeys::Release();
+    }
+    view.pinnedExpanded = view.fullscreenOverrideVisible = false;
+    g_pretendFront = nullptr;
+    DestroyWindow(game);
+    RefreshForegroundSuppression(g_testWindow);
+    IslandKeys::pretend = pretended;
+    Tools::g_ui.holdClosed = wasClosed;
+    g_onIsland.kinds = kinds;
+    g_hwnd = before;
+}
 // After a click on the island, Tab goes through all that can be clicked, row by row, and Enter does what a click does.
 void TabGoesThroughTheButtons() {
     AppState state;
