@@ -3961,10 +3961,11 @@ struct Seeked { int64_t position = 0, tick = 0; };   // from the island: shown b
 struct KeySkipped { bool forward = true; };          // a media key, which Windows passes to the player by itself
 using Event = std::variant<Polled, Pressed, Seeked, KeySkipped>;
 
-struct Transport { Button button = Button::PlayPause; };
-struct SetShuffle { bool on = false; };
-struct SetRepeat { int mode = 0; };
-struct SeekTo { int64_t position = 0; };
+// `player`: the app id of the one that showed.
+struct Transport { std::wstring player; Button button = Button::PlayPause; };
+struct SetShuffle { std::wstring player; bool on = false; };
+struct SetRepeat { std::wstring player; int mode = 0; };
+struct SeekTo { std::wstring player; int64_t position = 0; };
 
 // How long a click is shown while the player hasn't answered it, in seconds.
 constexpr double kPlayPatience = 2.0, kModePatience = 3.0;
@@ -6187,7 +6188,7 @@ Outcome Apply(AppState& app, Media::Seeked&& e, double) {
 	media.positionTicks = e.position;
 	media.lastUpdatedTicks = e.tick;
 	++media.seeks;
-	return {.changed = true, .effects = {Media::SeekTo{e.position}}};
+	return {.changed = true, .effects = {Media::SeekTo{media.sourceAppUserModelId, e.position}}};
 }
 
 Outcome Apply(AppState& app, Media::Pressed&& e, double now) {
@@ -6196,11 +6197,11 @@ Outcome Apply(AppState& app, Media::Pressed&& e, double now) {
 	switch (e.button) {
 		case Button::Shuffle:
 			media.shuffle.Want(!media.shuffle.Shown(), now);
-			return {.changed = true, .effects = {Media::SetShuffle{media.shuffle.Shown()}}};
+			return {.changed = true, .effects = {Media::SetShuffle{media.sourceAppUserModelId, media.shuffle.Shown()}}};
 		case Button::Repeat: {
 			const int shown = media.repeat.Shown();
 			media.repeat.Want(shown == 0 ? 2 : shown == 2 ? 1 : 0, now);
-			return {.changed = true, .effects = {Media::SetRepeat{media.repeat.Shown()}}};
+			return {.changed = true, .effects = {Media::SetRepeat{media.sourceAppUserModelId, media.repeat.Shown()}}};
 		}
 		case Button::PlayPause: media.playing.Want(!media.playing.Shown(), now); break;
 		case Button::Previous:
@@ -6209,7 +6210,7 @@ Outcome Apply(AppState& app, Media::Pressed&& e, double now) {
 			media.skips.at = now;
 			break;
 	}
-	return {.changed = true, .effects = {Media::Transport{e.button}}};
+	return {.changed = true, .effects = {Media::Transport{media.sourceAppUserModelId, e.button}}};
 }
 
 Outcome Apply(AppState& app, Media::KeySkipped&& e, double now) {
@@ -12288,18 +12289,17 @@ namespace Media {
 
 SessionManager g_mediaCmdManager{nullptr};   // the queue's own
 
-// The session of the island's media source, or else the one Windows calls current, if that is a player. On g_playerWork
-// only.
-Task<Session> ResolveMediaSession() {
+// `player`'s session, by its app id: with that one gone, none, as a command meant for it is for no other. Without an id,
+// the island's media source, or else the one Windows calls current, if that is a player. On g_playerWork only.
+Task<Session> ResolveMediaSession(std::wstring player) {
 	for (const bool again : {false, true}) {
 		if (!g_mediaCmdManager) g_mediaCmdManager = co_await Answered(SessionManager::RequestAsync());
 		if (!g_mediaCmdManager) co_return nullptr;
 		try {
-			const std::wstring currentAumid = CurrentState()->media->sourceAppUserModelId;
-			if (!currentAumid.empty()) {
-				if (const Session its = SessionOf(SessionsOf(g_mediaCmdManager).value_or(std::vector<Session>()), currentAumid)) co_return its;
-			}
-			co_return PlayerOrNone(g_mediaCmdManager.GetCurrentSession());
+			const Session current = PlayerOrNone(g_mediaCmdManager.GetCurrentSession());
+			const std::wstring wanted = player.empty() ? CurrentState()->media->sourceAppUserModelId : player;
+			const Session its = wanted.empty() ? nullptr : SessionOf(SessionsOf(g_mediaCmdManager).value_or(std::vector<Session>()), wanted);
+			co_return its || !player.empty() ? its : current;
 		} catch (...) {
 			g_mediaCmdManager = nullptr;   // the kept one no longer answers
 			if (again) throw;
@@ -12311,34 +12311,35 @@ Task<Session> ResolveMediaSession() {
 // `command` gets the player's session and returns a Task<>. Without a session, nothing is sent, and no media keys are
 // simulated. `lookAfter`: the media task looks at once what came of it, also when it failed.
 template <class Command>
-void AskPlayer(Command command, bool lookAfter = false) {
-	g_playerWork.Post([command, lookAfter]() -> Task<> {
+void AskPlayer(const std::wstring& player, Command command, bool lookAfter = false) {
+	g_playerWork.Post([player, command, lookAfter]() -> Task<> {
 		const auto look = wil::scope_exit([&] { if (lookAfter) g_mediaWake.Set(); });
-		if (const Session session = co_await ResolveMediaSession()) co_await command(session);
+		if (const Session session = co_await ResolveMediaSession(player)) co_await command(session);
 	});
 }
 
-void MovePlayer(int64_t position) {
-	AskPlayer([position](Session session) -> Task<> { co_await Answered(session.TryChangePlaybackPositionAsync(position)); });
+void MovePlayer(const std::wstring& player, int64_t position) {
+	AskPlayer(player, [position](Session session) -> Task<> { co_await Answered(session.TryChangePlaybackPositionAsync(position)); });
 }
-void SwitchShuffle(bool on) {
-	AskPlayer([on](Session session) -> Task<> { co_await Answered(session.TryChangeShuffleActiveAsync(on)); }, true);
+void SwitchShuffle(const std::wstring& player, bool on) {
+	AskPlayer(player, [on](Session session) -> Task<> { co_await Answered(session.TryChangeShuffleActiveAsync(on)); }, true);
 }
-void SwitchRepeat(int mode) {
-	AskPlayer([mode](Session session) -> Task<> {
+void SwitchRepeat(const std::wstring& player, int mode) {
+	AskPlayer(player, [mode](Session session) -> Task<> {
 		co_await Answered(session.TryChangeAutoRepeatModeAsync(static_cast<winrt::Windows::Media::MediaPlaybackAutoRepeatMode>(mode)));
 	}, true);
 }
-void SendTransport(Button button) {
-	AskPlayer([button](Session session) -> Task<> {
+void SendTransport(const std::wstring& player, Button button) {
+	AskPlayer(player, [button](Session session) -> Task<> {
 		const bool ok = button == Button::Previous ? co_await Answered(session.TrySkipPreviousAsync())
 					  : button == Button::Next     ? co_await Answered(session.TrySkipNextAsync())
 												   : co_await Answered(session.TryTogglePlayPauseAsync());
 		if (!ok) Wh_Log(L"Media transport command %d was refused by the session.", static_cast<int>(button));
 	});
 }
+// For the sleep timer: the one that shows by then.
 void PausePlayer() {
-	AskPlayer([](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); }, true);
+	AskPlayer({}, [](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); }, true);
 }
 
 // Window thread. Shows the new position at once.
@@ -20235,10 +20236,10 @@ void RunEffect(const Effect& effect) {
 		void operator()(const Devices::SetRadio& e) const { Devices::SwitchRadio(e.bluetooth, e.on); }
 		void operator()(const Devices::SetSoundDevice& e) const { Devices::SwitchSoundDevice(e.input, e.id); }
 		void operator()(const Devices::SetBrightness& e) const { Devices::Brightness::Set(e.level); }
-		void operator()(const Media::Transport& e) const { Media::SendTransport(e.button); }
-		void operator()(const Media::SetShuffle& e) const { Media::SwitchShuffle(e.on); }
-		void operator()(const Media::SetRepeat& e) const { Media::SwitchRepeat(e.mode); }
-		void operator()(const Media::SeekTo& e) const { Media::MovePlayer(e.position); }
+		void operator()(const Media::Transport& e) const { Media::SendTransport(e.player, e.button); }
+		void operator()(const Media::SetShuffle& e) const { Media::SwitchShuffle(e.player, e.on); }
+		void operator()(const Media::SetRepeat& e) const { Media::SwitchRepeat(e.player, e.mode); }
+		void operator()(const Media::SeekTo& e) const { Media::MovePlayer(e.player, e.position); }
 		void operator()(const Tools::Ring& e) const {
 			Tools::g_soundWork.Post([settings = CurrentSettings(), timer = e.timer] { Tools::PlayToolSound(*settings, timer); });
 		}

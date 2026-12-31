@@ -102,7 +102,7 @@ Outcome Apply(AppState& app, Media::Seeked&& e, double) {
 	media.positionTicks = e.position;
 	media.lastUpdatedTicks = e.tick;
 	++media.seeks;
-	return {.changed = true, .effects = {Media::SeekTo{e.position}}};
+	return {.changed = true, .effects = {Media::SeekTo{media.sourceAppUserModelId, e.position}}};
 }
 
 Outcome Apply(AppState& app, Media::Pressed&& e, double now) {
@@ -111,11 +111,11 @@ Outcome Apply(AppState& app, Media::Pressed&& e, double now) {
 	switch (e.button) {
 		case Button::Shuffle:
 			media.shuffle.Want(!media.shuffle.Shown(), now);
-			return {.changed = true, .effects = {Media::SetShuffle{media.shuffle.Shown()}}};
+			return {.changed = true, .effects = {Media::SetShuffle{media.sourceAppUserModelId, media.shuffle.Shown()}}};
 		case Button::Repeat: {
 			const int shown = media.repeat.Shown();
 			media.repeat.Want(shown == 0 ? 2 : shown == 2 ? 1 : 0, now);
-			return {.changed = true, .effects = {Media::SetRepeat{media.repeat.Shown()}}};
+			return {.changed = true, .effects = {Media::SetRepeat{media.sourceAppUserModelId, media.repeat.Shown()}}};
 		}
 		case Button::PlayPause: media.playing.Want(!media.playing.Shown(), now); break;
 		case Button::Previous:
@@ -124,7 +124,7 @@ Outcome Apply(AppState& app, Media::Pressed&& e, double now) {
 			media.skips.at = now;
 			break;
 	}
-	return {.changed = true, .effects = {Media::Transport{e.button}}};
+	return {.changed = true, .effects = {Media::Transport{media.sourceAppUserModelId, e.button}}};
 }
 
 Outcome Apply(AppState& app, Media::KeySkipped&& e, double now) {

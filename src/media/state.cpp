@@ -78,10 +78,11 @@ struct Seeked { int64_t position = 0, tick = 0; };   // from the island: shown b
 struct KeySkipped { bool forward = true; };          // a media key, which Windows passes to the player by itself
 using Event = std::variant<Polled, Pressed, Seeked, KeySkipped>;
 
-struct Transport { Button button = Button::PlayPause; };
-struct SetShuffle { bool on = false; };
-struct SetRepeat { int mode = 0; };
-struct SeekTo { int64_t position = 0; };
+// `player`: the app id of the one that showed.
+struct Transport { std::wstring player; Button button = Button::PlayPause; };
+struct SetShuffle { std::wstring player; bool on = false; };
+struct SetRepeat { std::wstring player; int mode = 0; };
+struct SeekTo { std::wstring player; int64_t position = 0; };
 
 // How long a click is shown while the player hasn't answered it, in seconds.
 constexpr double kPlayPatience = 2.0, kModePatience = 3.0;

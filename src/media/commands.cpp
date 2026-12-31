@@ -5,18 +5,17 @@ namespace Media {
 
 SessionManager g_mediaCmdManager{nullptr};   // the queue's own
 
-// The session of the island's media source, or else the one Windows calls current, if that is a player. On g_playerWork
-// only.
-Task<Session> ResolveMediaSession() {
+// `player`'s session, by its app id: with that one gone, none, as a command meant for it is for no other. Without an id,
+// the island's media source, or else the one Windows calls current, if that is a player. On g_playerWork only.
+Task<Session> ResolveMediaSession(std::wstring player) {
 	for (const bool again : {false, true}) {
 		if (!g_mediaCmdManager) g_mediaCmdManager = co_await Answered(SessionManager::RequestAsync());
 		if (!g_mediaCmdManager) co_return nullptr;
 		try {
-			const std::wstring currentAumid = CurrentState()->media->sourceAppUserModelId;
-			if (!currentAumid.empty()) {
-				if (const Session its = SessionOf(SessionsOf(g_mediaCmdManager).value_or(std::vector<Session>()), currentAumid)) co_return its;
-			}
-			co_return PlayerOrNone(g_mediaCmdManager.GetCurrentSession());
+			const Session current = PlayerOrNone(g_mediaCmdManager.GetCurrentSession());
+			const std::wstring wanted = player.empty() ? CurrentState()->media->sourceAppUserModelId : player;
+			const Session its = wanted.empty() ? nullptr : SessionOf(SessionsOf(g_mediaCmdManager).value_or(std::vector<Session>()), wanted);
+			co_return its || !player.empty() ? its : current;
 		} catch (...) {
 			g_mediaCmdManager = nullptr;   // the kept one no longer answers
 			if (again) throw;
@@ -28,34 +27,35 @@ Task<Session> ResolveMediaSession() {
 // `command` gets the player's session and returns a Task<>. Without a session, nothing is sent, and no media keys are
 // simulated. `lookAfter`: the media task looks at once what came of it, also when it failed.
 template <class Command>
-void AskPlayer(Command command, bool lookAfter = false) {
-	g_playerWork.Post([command, lookAfter]() -> Task<> {
+void AskPlayer(const std::wstring& player, Command command, bool lookAfter = false) {
+	g_playerWork.Post([player, command, lookAfter]() -> Task<> {
 		const auto look = wil::scope_exit([&] { if (lookAfter) g_mediaWake.Set(); });
-		if (const Session session = co_await ResolveMediaSession()) co_await command(session);
+		if (const Session session = co_await ResolveMediaSession(player)) co_await command(session);
 	});
 }
 
-void MovePlayer(int64_t position) {
-	AskPlayer([position](Session session) -> Task<> { co_await Answered(session.TryChangePlaybackPositionAsync(position)); });
+void MovePlayer(const std::wstring& player, int64_t position) {
+	AskPlayer(player, [position](Session session) -> Task<> { co_await Answered(session.TryChangePlaybackPositionAsync(position)); });
 }
-void SwitchShuffle(bool on) {
-	AskPlayer([on](Session session) -> Task<> { co_await Answered(session.TryChangeShuffleActiveAsync(on)); }, true);
+void SwitchShuffle(const std::wstring& player, bool on) {
+	AskPlayer(player, [on](Session session) -> Task<> { co_await Answered(session.TryChangeShuffleActiveAsync(on)); }, true);
 }
-void SwitchRepeat(int mode) {
-	AskPlayer([mode](Session session) -> Task<> {
+void SwitchRepeat(const std::wstring& player, int mode) {
+	AskPlayer(player, [mode](Session session) -> Task<> {
 		co_await Answered(session.TryChangeAutoRepeatModeAsync(static_cast<winrt::Windows::Media::MediaPlaybackAutoRepeatMode>(mode)));
 	}, true);
 }
-void SendTransport(Button button) {
-	AskPlayer([button](Session session) -> Task<> {
+void SendTransport(const std::wstring& player, Button button) {
+	AskPlayer(player, [button](Session session) -> Task<> {
 		const bool ok = button == Button::Previous ? co_await Answered(session.TrySkipPreviousAsync())
 					  : button == Button::Next     ? co_await Answered(session.TrySkipNextAsync())
 												   : co_await Answered(session.TryTogglePlayPauseAsync());
 		if (!ok) Wh_Log(L"Media transport command %d was refused by the session.", static_cast<int>(button));
 	});
 }
+// For the sleep timer: the one that shows by then.
 void PausePlayer() {
-	AskPlayer([](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); }, true);
+	AskPlayer({}, [](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); }, true);
 }
 
 // Window thread. Shows the new position at once.

@@ -63,6 +63,7 @@
 - Notifications that are shown or waiting go when their app is excluded
 - A low power warning goes once the energy saver is off or the PC is plugged in
 - Dismissing an alert no longer cuts short the one under it
+- Playback controls reach the player that was showing
 - Another version of the same song gets its own lyrics
 - Timers and reminders ring while the graphics driver restarts
 - An open menu no longer keeps the island busy

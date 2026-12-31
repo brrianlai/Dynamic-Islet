@@ -116,7 +116,7 @@ void ALocalSeekHoldsUntilThePlayerReports() {
     Send(app, Poll(L"A", true, 10, 0, 1), 0);
     const Outcome out = Send(app, Media::Seeked{100 * kSec, 1000}, 1);
     CHECK(out.changed && Asked<Media::SeekTo>(out) && Asked<Media::SeekTo>(out)->position == 100 * kSec);
-    CHECK(app.media->seeks == 1);
+    CHECK(app.media->seeks == 1 && Asked<Media::SeekTo>(out)->player == L"Player");
     Send(app, Poll(L"A", true, 10, 1500, 1), 1.5);          // the player hasn't said anything new
     CHECK(std::fabs(ShownAt(app, 1500) - 100.5) < 0.01);
     CHECK(app.media->seeks == 1);
@@ -167,6 +167,19 @@ void PlayAnswersTheClickAtOnce() {
     Send(app, Media::Pressed{Media::Button::PlayPause}, 4);
     Send(app, Poll(L"A", false, 13, 4500, 3), 4.5);
     CHECK(!app.media->playing.wanted && !app.media->playing.Shown());
+}
+// Another player may show before the command's turn comes.
+void EachCommandGoesToThePlayerThatShowed() {
+    using Media::Button;
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    CHECK(Asked<Media::Transport>(Send(app, Media::Pressed{Button::Next}, 1))->player == L"Player");
+    CHECK(Asked<Media::SetShuffle>(Send(app, Media::Pressed{Button::Shuffle}, 1))->player == L"Player");
+    CHECK(Asked<Media::SetRepeat>(Send(app, Media::Pressed{Button::Repeat}, 1))->player == L"Player");
+    Media::Polled other = Poll(L"B", true, 10, 9000, 2);
+    other.media.sourceAppUserModelId = L"Other", other.userSwitch = true;
+    Send(app, std::move(other), 9);
+    CHECK(Asked<Media::Transport>(Send(app, Media::Pressed{Button::PlayPause}, 10))->player == L"Other");
 }
 void ShuffleAndRepeatAnswerToo() {
     AppState app;
@@ -918,6 +931,7 @@ int main() {
     AClickStaysWithItsPlayer();
     TwoQuickClicksDontFlicker();
     PlayAnswersTheClickAtOnce();
+    EachCommandGoesToThePlayerThatShowed();
     ShuffleAndRepeatAnswerToo();
     ASkipSaysWhichWayTheSongsGo();
     MediaGoneClears();
