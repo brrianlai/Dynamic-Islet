@@ -107,7 +107,13 @@ std::wstring WeekdayInitial(int weekday) {
 			   ? text : kLetters[weekday];
 }
 
+// @testing
+std::function<SYSTEMTIME()> g_pretendTime;   // window thread
+// @end testing
 SYSTEMTIME LocalTimeNow() {
+	// @testing
+	if (g_pretendTime) return g_pretendTime();
+	// @end testing
 	SYSTEMTIME local = {};
 	GetLocalTime(&local);
 	return local;

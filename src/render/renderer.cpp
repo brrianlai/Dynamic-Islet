@@ -331,6 +331,7 @@ class Renderer : public RenderCore {
 		UINT refreshes = 1;
 		// @testing
 		refreshes = GpuSurface::refreshes;
+		if (const DWORD ms = std::exchange(GpuSurface::slowMs, 0)) Sleep(ms);
 		// @end testing
 		const HRESULT shown = swapChain_->Present1(refreshes, 0, &part);
 		if (shown == DXGI_ERROR_DEVICE_REMOVED || shown == DXGI_ERROR_DEVICE_RESET) {

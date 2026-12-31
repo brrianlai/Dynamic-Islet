@@ -54,6 +54,7 @@ class IslandLoop {
 			RefreshSettings();
 			state_ = CurrentState();
 			now_ = NowSeconds();
+			localNow_ = LocalTimeNow();
 			look_ |= g_lookAgain.exchange(0);
 			checks_.At(kExpiry, Reducer::NextExpiry(StateStore::OnWindowThread()));   // ApplyEvents does it
 			NoteBehind();
@@ -687,8 +688,9 @@ class IslandLoop {
 		}
 		drawnChanges_ = changes_;
 		if (!renderer_->tabAnimating_) Tools::SettleLeftPage();
-		if (scene.provider->HasTabs()) {   // there is a clock on it, or a date
-			DrawAgainAt(now_ + ToNextTick(LocalTimeNow(), scene.Opened() || scene.newTrack ? SettingsHere().secondsExpanded : SettingsHere().secondsCollapsed));
+		// There is a clock on it, or a date. Counted from before it was drawn: a minute that has begun since is drawn at once.
+		if (scene.provider->HasTabs()) {
+			DrawAgainAt(now_ + ToNextTick(localNow_, scene.Opened() || scene.newTrack ? SettingsHere().secondsExpanded : SettingsHere().secondsCollapsed));
 		}
 		return true;
 	}
@@ -724,6 +726,7 @@ class IslandLoop {
 	uint64_t changes_ = 0;
 	uint32_t look_ = 0;   // Look, left to be looked at
 	double now_ = 0.0;
+	SYSTEMTIME localNow_ = {};   // the clock at that time
 
 	// Carried from one to the next.
 	IslandSprings springs_;   // from nothing, so the island blooms in at the start

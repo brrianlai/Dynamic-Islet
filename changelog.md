@@ -38,6 +38,7 @@
 - Do Not Disturb alerts are skipped while the Snipping Tool is open
 - The system graph's time lines no longer flicker
 - The island no longer stops a pixel out of place after a slow frame
+- The clock no longer stays a minute behind after a slow frame
 - On ignored sites, media keys are no longer listened for
 - A long-paused player no longer comes back when the one that was playing closes
 - Dismiss alert acts only on the alert the menu opened on

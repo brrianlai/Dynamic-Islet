@@ -261,6 +261,30 @@ void SecondsTickOnTime() {
     Change([](Settings& s) { s.secondsCollapsed = false; });
     CHECK(Settles());
 }
+// A frame that takes long neither draws the old minute again just before the next one, nor misses one that begins meanwhile.
+void ASlowFrameKeepsTheMinute() {
+    static double s_minute;   // when it goes from 10:29 to 10:30
+    s_minute = kForever;
+    OnWindow([] {
+        g_pretendTime = [] {
+            const double left = s_minute - NowSeconds();
+            if (left <= 0.0) return SYSTEMTIME{2026, 3, 2, 10, 10, 30, 0, 0};
+            const int ms = static_cast<int>(std::clamp((60.0 - left) * 1000.0, 0.0, 59999.0));
+            return SYSTEMTIME{2026, 3, 2, 10, 10, 29, static_cast<WORD>(ms / 1000), static_cast<WORD>(ms % 1000)};
+        };
+    });
+    for (const double left : {0.3, 0.06}) {   // the minute begins after the slow frame, and in the middle of it
+        CHECK(Settles());
+        const uint64_t before = std::atomic_ref(g_frame.number).load();
+        OnWindow([left] { s_minute = NowSeconds() + left, GpuSurface::slowMs = 110; });
+        Sleep(1000);
+        g_last = static_cast<int>(std::atomic_ref(g_frame.number).load() - before);
+        CHECK(g_last == 2);   // the slow one, and the new minute
+        OnWindow([] { s_minute = kForever; });
+    }
+    OnWindow([] { g_pretendTime = nullptr; });
+    CHECK(Settles());
+}
 void HiddenItSleepsAndATimerStillRings() {
     OnWindow([] { g_store.view.manuallyHidden = true; });
     CHECK(Within(2.0, [] { return !IsWindowVisible(g_hwnd); }) && Frames(0.5) == 0);
@@ -2214,7 +2238,7 @@ int main() {
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
                                     [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel,
-                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp, DoNotDisturbIsNoNewsAfterAnotherAlert};
+                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp, DoNotDisturbIsNoNewsAfterAnotherAlert, ASlowFrameKeepsTheMinute};
     static_assert(std::size(kQuiet) == 8);   // all of them are above
     for (int i = 0; wakes && i < static_cast<int>(std::size(kQuiet)); ++i) StaysQuiet(i, true);
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {

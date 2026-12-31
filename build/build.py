@@ -296,7 +296,7 @@ TESTS = {
     "tests/motion_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/text_motion_test.cpp": 1, "tests/shots_test.cpp": 8, "tests/motion_test.cpp": 18, "tests/loop_test.cpp": 83, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+PARTS = {"tests/text_motion_test.cpp": 1, "tests/shots_test.cpp": 8, "tests/motion_test.cpp": 18, "tests/loop_test.cpp": 84, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
 # These count frames and wait for animations, so they run once the others are done: next to them, a frame can take a second.
 TIMED = {"tests/loop_test.cpp"}
 # Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
