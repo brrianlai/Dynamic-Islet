@@ -18,6 +18,10 @@ struct CompositorClock {
 	}
 };
 
+// @testing
+std::atomic<uint64_t> g_wakes{0};   // how often the loop has gone around, with a frame or without
+// @end testing
+
 // Island loop
 //
 // The window thread, over and over: take in messages and events, look where the pointer is, and wait. Only when
@@ -40,6 +44,9 @@ class IslandLoop {
 
 	void Run() {
 		while (WaitForSingleObject(g_stopEvent, 0) == WAIT_TIMEOUT) {
+			// @testing
+			++g_wakes;
+			// @end testing
 			const bool messages = TakeMessages();
 			ApplyEvents();
 			// Read before anything a frame is made of: a change that lands meanwhile gets the next one.

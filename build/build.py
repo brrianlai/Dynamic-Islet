@@ -12,6 +12,7 @@
     python build/build.py --shots    draw the pictures in tests/shots, which stay on this PC, before the first change. After that:
                                      list the ones that look different, with before and after, and keep none of them.
                                      Names after it (--shots alert_comes_1 "volume_*") keep those as they were last drawn
+    python build/build.py --wakes    count how often the island's loop wakes and draws while nothing happens
     python build/build.py --readmes  draw the readmes' pictures in docs/images again (the moving ones need ffmpeg).
                                      Names after it (--readmes tabs weather-pages) draw only those
     python build/build.py --fuzz 60  feed the lyrics and weather parsers made-up input, for 60 seconds each
@@ -295,7 +296,7 @@ TESTS = {
     "tests/motion_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/text_motion_test.cpp": 1, "tests/shots_test.cpp": 8, "tests/motion_test.cpp": 18, "tests/loop_test.cpp": 72, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+PARTS = {"tests/text_motion_test.cpp": 1, "tests/shots_test.cpp": 8, "tests/motion_test.cpp": 18, "tests/loop_test.cpp": 80, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
 # These count frames and wait for animations, so they run once the others are done: next to them, a frame can take a second.
 TIMED = {"tests/loop_test.cpp"}
 # Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
@@ -667,6 +668,12 @@ def draw_readmes(names=()):
     return run_tests(["tests/shots_test.cpp"], ["--readmes", *([f"--only={','.join(names)}"] if names else [])]) and join_films(films)
 
 
+def count_wakes():
+    """How often the loop wakes and draws in each of the quiet moments in tests/loop_test.cpp, one after the other."""
+    PARTS["tests/loop_test.cpp"] = 1
+    return run_tests(["tests/loop_test.cpp"], ["--wakes"])
+
+
 def join_films(films):
     if not os.path.isdir(films):
         return True   # only still ones were drawn
@@ -689,11 +696,12 @@ def main():
     ap.add_argument("--quick", action="store_true", help="with --test: only the tests that need no screen")
     ap.add_argument("--x86", action="store_true", help="with --test: as 32-bit programs")
     ap.add_argument("--shots", nargs="*", metavar="NAME", help="list the pictures that look different, or keep those named")
+    ap.add_argument("--wakes", action="store_true", help="count how often the loop wakes and draws while nothing happens")
     ap.add_argument("--readmes", nargs="*", metavar="NAME", help="draw the readmes' pictures in docs/images again: those named, or all")
     ap.add_argument("--fuzz", type=int, metavar="SECONDS", help="fuzz the parsers that read from the internet")
     args = ap.parse_args()
     # Without these, it would write dist/ and leave the rest of what was asked for out.
-    modes = {"--test": args.test is not None, "--shots": args.shots is not None, "--readmes": args.readmes is not None, "--fuzz": args.fuzz is not None,
+    modes = {"--test": args.test is not None, "--shots": args.shots is not None, "--wakes": args.wakes, "--readmes": args.readmes is not None, "--fuzz": args.fuzz is not None,
              "--install": args.install, "--verify": args.verify, "--check or --testing": args.check or (args.testing and not args.install)}
     if len(asked := [name for name, on in modes.items() if on]) > 1:
         ap.error(f"one at a time: {', '.join(asked)}")
@@ -716,6 +724,8 @@ def main():
         return 0 if passed else 1
     if args.shots is not None:
         return 0 if (keep_shots(args.shots) if args.shots else show_shots()) else 1
+    if args.wakes:
+        return 0 if count_wakes() else 1
     if args.readmes is not None:
         return 0 if draw_readmes(args.readmes) else 1
     if args.fuzz:

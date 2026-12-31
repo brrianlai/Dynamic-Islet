@@ -1,4 +1,4 @@
-// Runs the island's own loop on a desktop nobody sees and counts the frames it draws (see build/build.py --test).
+// Runs the island's own loop on a desktop nobody sees and counts its frames and wakes (see build/build.py --test and --wakes).
 int g_failures = 0, g_last = 0;
 #define CHECK(cond) \
     do { if (!(cond)) { ++g_failures; std::printf("  FAILED %s:%d  %s (%d frames)\n", __func__, __LINE__, #cond, g_last); } } while (0)
@@ -1567,6 +1567,66 @@ void PointAtTheIsland() {
     });
 }
 void PointAway() { OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; }); }
+// What the loop does while nothing happens
+//
+// Each on its own in the tests, with the most it may take. With `--wakes`, one after the other, and it says how much it was.
+struct Quiet {
+    const char* name;
+    void (*begin)();
+    bool (*there)();   // whether that is what it shows. On the window's thread
+    void (*end)();
+    double least, frames, wakes;   // in a second: the fewest and the most frames, and the most wakes
+};
+std::optional<AnotherAppsWindow> g_game;
+bool ShowsOnly(IslandKind kind) { return g_onIsland.kinds == std::vector{kind} && !g_store.view.open && !g_menu.Here() && Shows(); }
+bool ShowsTheClock() { return ShowsOnly(IslandKind::Idle); }
+void Nothing() {}
+void NoSong() { PostEvent(Media::Polled{.tick = static_cast<int64_t>(GetTickCount64())}); }
+void InFront(HWND app) {
+    g_pretendFront = app;
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+}
+const Quiet kQuiet[] = {
+    {"Clock", Nothing, ShowsTheClock, Nothing, 0, 0.5, 40},
+    {"Clock, open under the pointer", PointAtTheIsland, [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Clock; }, PointAway, 0, 0.5, 75},
+    {"Paused player", [] { PlaySong(L"A Song", false); }, [] { return ShowsOnly(IslandKind::Media); }, NoSong, 0, 0.5, 40},
+    {"Paused player, open", [] { PlaySong(L"A Song", false), OnWindow([] { GoToTab(Tab::Media); }), Pin(true); },
+     [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Media; }, [] { Pin(false), OnWindow([] { GoToTab(Tab::Clock); }), NoSong(); }, 0, 0.5, 40},
+    {"Running timer", [] { OnWindow([] { Tools::StartTimer(Tools::ToolMs(600000), L""); }); },
+     [] { return ToolsNow().timer.phase == Tools::TimerState::Phase::Running && g_onIsland.kinds == std::vector{IslandKind::Idle, IslandKind::ToolLive}; }, [] { OnWindow([] { Tools::ResetTimer(); }); }, 0.7, 2.5, 40},
+    {"Open menu", [] { OnWindow([] { OpenMenu({200, 200}, [] { return ContextMenuItems({}); }); }); }, [] { return g_menu.Open(); },
+     [] { OnWindow([] { g_menu.CloseNow(MenuWindow::Keyboard::GiveBack); }); }, 0, 0.5, 40},
+    {"Hidden by hand", [] { OnWindow([] { g_store.view.manuallyHidden = true; }); }, [] { return !Shows() && g_store.view.manuallyHidden; }, [] { OnWindow([] { g_store.view.manuallyHidden = false; }); }, 0, 0, 1},
+    {"Behind a full-screen app", [] {
+        g_game.emplace(RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+        InFront(g_game->window);
+    }, [] { return !Shows() && BehindFullScreen(); }, [] { InFront(nullptr), g_game.reset(); }, 0, 0, 1},
+};
+void StaysQuiet(int which, bool says = false) {
+    const Quiet& quiet = kQuiet[which];
+    static bool (*s_ask)();
+    static bool s_there;
+    const auto there = [](bool (*ask)()) { return s_ask = ask, OnWindowQuietly([] { s_there = s_ask(); }), s_there; };
+    PointAway();
+    OnWindow([] { GoToTab(Tab::Clock); });
+    CHECK(Settles() && there(ShowsTheClock));   // nothing is left of the one before
+    quiet.begin();
+    Sleep(5000);   // the page dots go
+    CHECK(there(quiet.there));
+    constexpr double kSeconds = 4.0;
+    const uint64_t before = g_wakes;
+    const double from = NowSeconds();
+    const int drawn = Frames(kSeconds);
+    const double took = NowSeconds() - from, frames = drawn / took, wakes = static_cast<double>(g_wakes - before) / took;
+    CHECK(there(quiet.there));
+    const bool well = frames >= quiet.least && frames <= quiet.frames && wakes <= quiet.wakes;
+    if (says || !well) std::printf("%-32s %5.1f frames/s %6.1f wakes/s\n", quiet.name, frames, wakes);
+    std::fflush(stdout);
+    CHECK(well);
+    quiet.end();
+    CHECK(Within(3.0, [&] { return there(ShowsTheClock); }));
+}
 bool IsOpen() {
     static bool s_open;
     OnWindowQuietly([] { s_open = g_store.view.open && g_pillClientRect.bottom - g_pillClientRect.top > 150.0f; });
@@ -2007,7 +2067,8 @@ int main() {
     Tools::ShortcutKeys::pretend = true;
     Change([](Settings& s) { s.toolSound = s.batteryAlerts = s.outputPill = s.weather = false; s.position = Position::BottomLeft; });   // away from the pointer
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
-    if (!part || _wtoi(part + 7) == 0) ItWaitsForTheGraphics();
+    const bool wakes = wcsstr(GetCommandLineW(), L"--wakes") != nullptr;
+    if (!wakes && (!part || _wtoi(part + 7) == 0)) ItWaitsForTheGraphics();
     const HANDLE loop = g_loop = CreateThread(nullptr, 0, Loop, nullptr, 0, nullptr);
     for (int i = 0; i < 1000 && !g_hwnd && WaitForSingleObject(loop, 10) == WAIT_TIMEOUT; ++i) {}
     if (!g_hwnd) {
@@ -2027,9 +2088,12 @@ int main() {
                                     APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, ElsewhereItStaysBehindTheRecordingBar, PositionsChangeWhateverItShows,
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
-                                    [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel};
+                                    [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel,
+                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }};
+    static_assert(std::size(kQuiet) == 8);   // all of them are above
+    for (int i = 0; wakes && i < static_cast<int>(std::size(kQuiet)); ++i) StaysQuiet(i, true);
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
-        if (!part || _wtoi(part + 7) == i) kParts[i]();
+        if (!wakes && (!part || _wtoi(part + 7) == i)) kParts[i]();
     }
     SetEvent(g_stopEvent);
     CHECK(WaitForSingleObject(loop, 3000) == WAIT_OBJECT_0);

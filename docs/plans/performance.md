@@ -8,15 +8,15 @@
 
 - Use an optimized build. `--install` builds without optimization, so its numbers don't count.
 - Compare on the same PC with the same screen, refresh rate, scale, settings, and power state. Repeat each run a few times to see how much it varies by itself.
-- `python build/measure.py --seconds 20` shows processor time, thread switches, and memory of the running island. The loop tests count frames and wakes.
+- `python build/measure.py --seconds 20` shows processor time, thread switches, and memory of the running island. `python build/build.py --wakes` counts the loop's frames and wakes, on the tests' own desktop.
 - Keep counters and timers between `// @testing` markers.
 - Change one thing at a time. Keep a change only if it helps by more than the usual variation and makes nothing else worse.
 
 ## 1. Idle
 
-At rest, the loop still wakes at least 30 times a second to see where the pointer is, since a click-through window isn't told. With the pointer near, it is about 60. This goes on all day, so it matters more than the cost of a frame.
+At rest, the loop still wakes about 22 times a second to see where the pointer is, since a click-through window isn't told. With the pointer on it, it is about 33. It asks for 33 and 16 ms, and Windows' timer makes them longer, so it can be up to 30 and 60 where that is finer ([all numbers](architecture.md#before-changing-the-loop)). This goes on all day, so it matters more than the cost of a frame.
 
-1. Record wakes and processor time with the clock at rest, a paused player, and the pointer away and on the pill.
+1. Record processor time for the same moments as the wakes.
 2. Try waiting longer while the pointer is far away or hasn't moved, and mouse input from Windows (raw input) instead of looking. Raw input also wakes the thread for every movement anywhere, so compare both while the mouse is in use.
 3. Hovering must feel the same. Compare the time from reaching the pill to the first frame.
 

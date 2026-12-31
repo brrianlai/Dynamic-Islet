@@ -26675,6 +26675,7 @@ struct CompositorClock {
 	}
 };
 
+
 // Island loop
 //
 // The window thread, over and over: take in messages and events, look where the pointer is, and wait. Only when

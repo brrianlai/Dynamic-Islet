@@ -6,11 +6,17 @@ The [bugs](fixes.md#found-while-planning-phase-2) come first. The steps below on
 
 ## Before changing the loop
 
-The loop tests count frames, but not how often the loop wakes. `build/measure.py` shows thread switches, which is only close to that.
+`python build/build.py --wakes` counts how often the loop wakes and draws while nothing happens. Compare both with these after each step, along with the pictures. These are from 30 December 2026. On the same PC, runs were about 1 wake a second apart at most.
 
-- Add a wake counter to the loop between `// @testing` markers, and read it in `tests/loop_test.cpp` as `Frames` does.
-- Record frames and wakes with the clock at rest, a paused player, a running timer, an open menu, and the island hidden.
-- Compare both after each step, along with the pictures.
+| | Frames a second | Wakes a second |
+| --- | --- | --- |
+| Clock | 0 | 22 |
+| Clock, open under the pointer | 0 | 33 |
+| Paused player, closed or open | 0 | 22 |
+| Running timer | 1 | 22 |
+| Open menu | 0 | 23 |
+| Hidden by hand | 0 | 0 |
+| Behind a full-screen app | 0 | 0.2 at most |
 
 ## 1. Full screen
 
