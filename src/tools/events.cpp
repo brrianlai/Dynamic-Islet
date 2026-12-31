@@ -11,21 +11,30 @@ Outcome Apply(State& s, TimerStarted&& e, const ToolTime& now) {
 	return {.changed = true};
 }
 
-Outcome Apply(State& s, TimerToggled&&, const ToolTime& now) {
+Outcome Apply(State& s, TimerPaused&&, const ToolTime& now) {
 	TimerState& t = s.timer;
-	switch (t.phase) {
-		case TimerState::Phase::Idle: return Apply(s, TimerStarted{t.duration, t.message}, now);
-		case TimerState::Phase::Running:
-			t.left = t.Remaining(now.clock);
-			t.pausedAt = now.clock;
-			t.phase = TimerState::Phase::Paused;
-			break;
-		case TimerState::Phase::Paused:
-			t.endsAt = now.clock + t.left;
-			t.phase = TimerState::Phase::Running;
-			break;
-	}
+	if (t.phase != TimerState::Phase::Running) return {};
+	t.left = t.Remaining(now.clock);
+	t.pausedAt = now.clock;
+	t.phase = TimerState::Phase::Paused;
 	return {.changed = true};
+}
+
+Outcome Apply(State& s, TimerResumed&&, const ToolTime& now) {
+	TimerState& t = s.timer;
+	if (t.phase != TimerState::Phase::Paused) return {};
+	t.endsAt = now.clock + t.left;
+	t.phase = TimerState::Phase::Running;
+	return {.changed = true};
+}
+
+Outcome Apply(State& s, TimerToggled&&, const ToolTime& now) {
+	switch (s.timer.phase) {
+		case TimerState::Phase::Idle: return Apply(s, TimerStarted{s.timer.duration, s.timer.message}, now);
+		case TimerState::Phase::Running: return Apply(s, TimerPaused{}, now);
+		case TimerState::Phase::Paused: return Apply(s, TimerResumed{}, now);
+	}
+	return {};
 }
 
 // For a timer that is going, or paused.
@@ -56,22 +65,36 @@ Outcome Apply(State& s, TimerCanceled&&, const ToolTime&) {
 	return {.changed = true};
 }
 
-Outcome Apply(State& s, StopwatchToggled&&, const ToolTime& now) {
+Outcome Apply(State& s, StopwatchPaused&&, const ToolTime& now) {
 	StopwatchState& w = s.stopwatch;
-	if (w.running) {
-		w.banked = w.Elapsed(now.clock);
-		w.stoppedAt = now.clock;
-	} else {
-		w.startedAt = now.clock;
-	}
-	w.running = !w.running;
+	if (!w.running) return {};
+	w.banked = w.Elapsed(now.clock);
+	w.stoppedAt = now.clock;
+	w.running = false;
 	return {.changed = true};
+}
+
+Outcome Apply(State& s, StopwatchResumed&&, const ToolTime& now) {
+	StopwatchState& w = s.stopwatch;
+	if (w.running) return {};
+	w.startedAt = now.clock;
+	w.running = true;
+	return {.changed = true};
+}
+
+Outcome Apply(State& s, StopwatchToggled&&, const ToolTime& now) {
+	return s.stopwatch.running ? Apply(s, StopwatchPaused{}, now) : Apply(s, StopwatchResumed{}, now);
 }
 
 Outcome Apply(State& s, StopwatchLapped&&, const ToolTime& now) {
 	StopwatchState& w = s.stopwatch;
-	if (w.running) w.laps.push_back(w.Elapsed(now.clock));
-	else w = {};
+	if (!w.running) return {};
+	w.laps.push_back(w.Elapsed(now.clock));
+	return {.changed = true};
+}
+
+Outcome Apply(State& s, StopwatchCleared&&, const ToolTime&) {
+	s.stopwatch = {};
 	return {.changed = true};
 }
 

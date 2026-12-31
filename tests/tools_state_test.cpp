@@ -103,8 +103,21 @@ void TheStopwatchKeepsItsTime() {
     CHECK(b.S().stopwatch.Elapsed(b.now.clock) == seconds(15));
     CHECK(b.S().stopwatch.laps.size() == 1 && b.S().stopwatch.laps[0] == seconds(10));
     b.Send(Tools::StopwatchToggled{});
-    b.Send(Tools::StopwatchLapped{});
+    CHECK(!b.Send(Tools::StopwatchLapped{}).changed && b.S().stopwatch.laps.size() == 1);
+    b.Send(Tools::StopwatchCleared{});
     CHECK(!b.S().stopwatch.Active() && b.S().stopwatch.laps.empty());
+}
+// Picked from a menu that was open while it changed: "Pause" never starts anything, nor "Resume" what isn't paused.
+void PauseAndResumeDoOnlyThat() {
+    Bench b;
+    b.Send(Tools::TimerStarted{minutes(1), L""});
+    b.Wait(60);   // it ends with the menu open
+    CHECK(!b.Send(Tools::TimerPaused{}).changed && !b.Send(Tools::TimerResumed{}).changed && b.S().timer.phase == Tools::TimerState::Phase::Idle);
+    b.Send(Tools::TimerStarted{minutes(1), L""});
+    CHECK(!b.Send(Tools::TimerResumed{}).changed && b.Send(Tools::TimerPaused{}).changed && !b.Send(Tools::TimerPaused{}).changed);
+    CHECK(b.Send(Tools::TimerResumed{}).changed && b.S().timer.phase == Tools::TimerState::Phase::Running);
+    CHECK(!b.Send(Tools::StopwatchPaused{}).changed && b.Send(Tools::StopwatchResumed{}).changed && !b.Send(Tools::StopwatchResumed{}).changed);
+    CHECK(b.Send(Tools::StopwatchPaused{}).changed && !b.S().stopwatch.running);
 }
 void RemindersQueueUp() {
     Bench b;
@@ -276,6 +289,7 @@ int main() {
     SnoozeRunsItAgain();
     AMenuAnswersItsOwnAlert();
     TheStopwatchKeepsItsTime();
+    PauseAndResumeDoOnlyThat();
     RemindersQueueUp();
     ATimerGoesBeforeReminders();
     ATimerAndAReminderTogetherRingOnce();

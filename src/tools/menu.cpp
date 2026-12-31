@@ -21,15 +21,19 @@ LiveTool LiveToolAt(const HitRegion& hit, int x, const Settings& settings) {
 MenuIcon PauseOrPlay(bool running) {
 	return running ? MenuIcon(FluentGlyphs::kPause) : MenuIcon(SharedGlyphs::kPlay, 58.0f);
 }
+// Each does what it says, also when the tool has changed while the menu was open: a timer that has ended stays that way.
+MenuItem PauseOrResume(const wchar_t* name, bool running, std::function<void()> run) {
+	return {.label = std::format(L"{} {}", running ? L"Pause" : L"Resume", name), .icon = PauseOrPlay(running), .run = std::move(run)};
+}
 MenuItems LiveToolItems(LiveTool tool) {
 	if (tool == LiveTool::Timer) {
 		const bool running = Latest().timer.phase == TimerState::Phase::Running;
-		return {{.label = running ? L"Pause timer" : L"Resume timer", .icon = PauseOrPlay(running), .run = ToggleTimer},
+		return {PauseOrResume(L"timer", running, [running] { running ? Do(TimerPaused{}) : Do(TimerResumed{}); }),
 				{.label = L"Clear timer", .icon = FluentGlyphs::kDismiss, .run = ResetTimer}};
 	}
 	const bool running = Latest().stopwatch.running;
-	MenuItems items = {{.label = running ? L"Pause stopwatch" : L"Resume stopwatch", .icon = PauseOrPlay(running), .run = ToggleStopwatch}};
-	if (running) items.push_back({.label = L"Lap", .icon = FluentGlyphs::kFlag, .run = LapOrResetStopwatch});
+	MenuItems items = {PauseOrResume(L"stopwatch", running, [running] { running ? Do(StopwatchPaused{}) : Do(StopwatchResumed{}); })};
+	if (running) items.push_back({.label = L"Lap", .icon = FluentGlyphs::kFlag, .run = [] { Do(StopwatchLapped{}); }});
 	items.push_back({.label = L"Clear stopwatch", .icon = FluentGlyphs::kDismiss, .run = ClearStopwatch});
 	return items;
 }
@@ -67,7 +71,7 @@ MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
 		return {{.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)}};
 	}
 	const bool stopwatch = g_ui.page == ToolPage::kStopwatch || (grid && (hit.index == ToolHit::kStopwatch || hit.index == ToolHit::kSwStart));
-	if (stopwatch && !Latest().stopwatch.Active()) return {{.label = L"Start stopwatch", .icon = FluentGlyphs::kStopwatch, .run = ToggleStopwatch}};
+	if (stopwatch && !Latest().stopwatch.Active()) return {{.label = L"Start stopwatch", .icon = FluentGlyphs::kStopwatch, .run = [] { Do(StopwatchResumed{}); }}};
 	return {};
 }
 

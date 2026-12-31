@@ -156,13 +156,13 @@ void NudgeTimer(int by) {   // to the next whole minute
 }
 void ResetTimer() { Do(TimerCanceled{}); }
 void ToggleStopwatch() { Do(StopwatchToggled{}); }
-void LapOrResetStopwatch() {
-	if (!Latest().stopwatch.running) g_ui.lapScroll = ScrollList{};
-	Do(StopwatchLapped{});
-}
 void ClearStopwatch() {
-	if (Latest().stopwatch.running) ToggleStopwatch();
-	if (Latest().stopwatch.Active()) LapOrResetStopwatch();
+	g_ui.lapScroll = ScrollList{};
+	Do(StopwatchCleared{});
+}
+void LapOrResetStopwatch() {
+	if (Latest().stopwatch.running) Do(StopwatchLapped{});
+	else ClearStopwatch();
 }
 
 void LaunchToolApp(int id) {

@@ -397,7 +397,7 @@ int main() {
         Tools::Do(Tools::RemindersLoaded{});
         for (int i = 0; i < 3; ++i) Tools::Do(Tools::AlertAnswered{});
         if (Tools::Latest().stopwatch.running) Tools::Do(Tools::StopwatchToggled{});
-        Tools::Do(Tools::StopwatchLapped{});
+        Tools::Do(Tools::StopwatchCleared{});
     });
     PostEvent(Alerts::AlertsDismissed{});
     PostEvent(Media::Polled{.tick = static_cast<int64_t>(GetTickCount64())});

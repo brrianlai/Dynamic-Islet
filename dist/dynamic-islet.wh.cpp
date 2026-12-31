@@ -4285,11 +4285,16 @@ struct State {
 
 struct TimerStarted { ToolMs duration{0}; std::wstring message; };
 struct TimerToggled {};                 // start, pause or resume
+struct TimerPaused {};                  // these two do nothing in any other state, for a menu that was open meanwhile
+struct TimerResumed {};
 struct TimerExtended { ToolMs more{0}; };
 struct TimerScrubbed { ToolMs length{0}; std::optional<std::wstring> message; };   // what is left, or the length to start with. Without a message, it keeps its name
 struct TimerCanceled {};
 struct StopwatchToggled {};
-struct StopwatchLapped {};              // a lap while it runs, a reset while it is stopped
+struct StopwatchPaused {};
+struct StopwatchResumed {};             // or started
+struct StopwatchLapped {};              // only while it runs
+struct StopwatchCleared {};
 struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; };   // id 0: a new one, if there is room
 struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
@@ -4303,7 +4308,8 @@ struct AlertAnswered {
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };
 
-using Action = std::variant<TimerStarted, TimerToggled, TimerExtended, TimerScrubbed, TimerCanceled, StopwatchToggled, StopwatchLapped,
+using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResumed, TimerExtended, TimerScrubbed, TimerCanceled,
+							   StopwatchToggled, StopwatchPaused, StopwatchResumed, StopwatchLapped, StopwatchCleared,
 							   ReminderSaved, ReminderDeleted, RemindersCleared, RemindersBroughtBack, ReminderTicked, AlertAnswered, TimePassed,
 							   RemindersLoaded>;
 // An action, with the moment it happened.
@@ -6160,21 +6166,30 @@ Outcome Apply(State& s, TimerStarted&& e, const ToolTime& now) {
 	return {.changed = true};
 }
 
-Outcome Apply(State& s, TimerToggled&&, const ToolTime& now) {
+Outcome Apply(State& s, TimerPaused&&, const ToolTime& now) {
 	TimerState& t = s.timer;
-	switch (t.phase) {
-		case TimerState::Phase::Idle: return Apply(s, TimerStarted{t.duration, t.message}, now);
-		case TimerState::Phase::Running:
-			t.left = t.Remaining(now.clock);
-			t.pausedAt = now.clock;
-			t.phase = TimerState::Phase::Paused;
-			break;
-		case TimerState::Phase::Paused:
-			t.endsAt = now.clock + t.left;
-			t.phase = TimerState::Phase::Running;
-			break;
-	}
+	if (t.phase != TimerState::Phase::Running) return {};
+	t.left = t.Remaining(now.clock);
+	t.pausedAt = now.clock;
+	t.phase = TimerState::Phase::Paused;
 	return {.changed = true};
+}
+
+Outcome Apply(State& s, TimerResumed&&, const ToolTime& now) {
+	TimerState& t = s.timer;
+	if (t.phase != TimerState::Phase::Paused) return {};
+	t.endsAt = now.clock + t.left;
+	t.phase = TimerState::Phase::Running;
+	return {.changed = true};
+}
+
+Outcome Apply(State& s, TimerToggled&&, const ToolTime& now) {
+	switch (s.timer.phase) {
+		case TimerState::Phase::Idle: return Apply(s, TimerStarted{s.timer.duration, s.timer.message}, now);
+		case TimerState::Phase::Running: return Apply(s, TimerPaused{}, now);
+		case TimerState::Phase::Paused: return Apply(s, TimerResumed{}, now);
+	}
+	return {};
 }
 
 // For a timer that is going, or paused.
@@ -6205,22 +6220,36 @@ Outcome Apply(State& s, TimerCanceled&&, const ToolTime&) {
 	return {.changed = true};
 }
 
-Outcome Apply(State& s, StopwatchToggled&&, const ToolTime& now) {
+Outcome Apply(State& s, StopwatchPaused&&, const ToolTime& now) {
 	StopwatchState& w = s.stopwatch;
-	if (w.running) {
-		w.banked = w.Elapsed(now.clock);
-		w.stoppedAt = now.clock;
-	} else {
-		w.startedAt = now.clock;
-	}
-	w.running = !w.running;
+	if (!w.running) return {};
+	w.banked = w.Elapsed(now.clock);
+	w.stoppedAt = now.clock;
+	w.running = false;
 	return {.changed = true};
+}
+
+Outcome Apply(State& s, StopwatchResumed&&, const ToolTime& now) {
+	StopwatchState& w = s.stopwatch;
+	if (w.running) return {};
+	w.startedAt = now.clock;
+	w.running = true;
+	return {.changed = true};
+}
+
+Outcome Apply(State& s, StopwatchToggled&&, const ToolTime& now) {
+	return s.stopwatch.running ? Apply(s, StopwatchPaused{}, now) : Apply(s, StopwatchResumed{}, now);
 }
 
 Outcome Apply(State& s, StopwatchLapped&&, const ToolTime& now) {
 	StopwatchState& w = s.stopwatch;
-	if (w.running) w.laps.push_back(w.Elapsed(now.clock));
-	else w = {};
+	if (!w.running) return {};
+	w.laps.push_back(w.Elapsed(now.clock));
+	return {.changed = true};
+}
+
+Outcome Apply(State& s, StopwatchCleared&&, const ToolTime&) {
+	s.stopwatch = {};
 	return {.changed = true};
 }
 
@@ -19871,13 +19900,13 @@ void NudgeTimer(int by) {   // to the next whole minute
 }
 void ResetTimer() { Do(TimerCanceled{}); }
 void ToggleStopwatch() { Do(StopwatchToggled{}); }
-void LapOrResetStopwatch() {
-	if (!Latest().stopwatch.running) g_ui.lapScroll = ScrollList{};
-	Do(StopwatchLapped{});
-}
 void ClearStopwatch() {
-	if (Latest().stopwatch.running) ToggleStopwatch();
-	if (Latest().stopwatch.Active()) LapOrResetStopwatch();
+	g_ui.lapScroll = ScrollList{};
+	Do(StopwatchCleared{});
+}
+void LapOrResetStopwatch() {
+	if (Latest().stopwatch.running) Do(StopwatchLapped{});
+	else ClearStopwatch();
 }
 
 void LaunchToolApp(int id) {
@@ -21162,15 +21191,19 @@ LiveTool LiveToolAt(const HitRegion& hit, int x, const Settings& settings) {
 MenuIcon PauseOrPlay(bool running) {
 	return running ? MenuIcon(FluentGlyphs::kPause) : MenuIcon(SharedGlyphs::kPlay, 58.0f);
 }
+// Each does what it says, also when the tool has changed while the menu was open: a timer that has ended stays that way.
+MenuItem PauseOrResume(const wchar_t* name, bool running, std::function<void()> run) {
+	return {.label = std::format(L"{} {}", running ? L"Pause" : L"Resume", name), .icon = PauseOrPlay(running), .run = std::move(run)};
+}
 MenuItems LiveToolItems(LiveTool tool) {
 	if (tool == LiveTool::Timer) {
 		const bool running = Latest().timer.phase == TimerState::Phase::Running;
-		return {{.label = running ? L"Pause timer" : L"Resume timer", .icon = PauseOrPlay(running), .run = ToggleTimer},
+		return {PauseOrResume(L"timer", running, [running] { running ? Do(TimerPaused{}) : Do(TimerResumed{}); }),
 				{.label = L"Clear timer", .icon = FluentGlyphs::kDismiss, .run = ResetTimer}};
 	}
 	const bool running = Latest().stopwatch.running;
-	MenuItems items = {{.label = running ? L"Pause stopwatch" : L"Resume stopwatch", .icon = PauseOrPlay(running), .run = ToggleStopwatch}};
-	if (running) items.push_back({.label = L"Lap", .icon = FluentGlyphs::kFlag, .run = LapOrResetStopwatch});
+	MenuItems items = {PauseOrResume(L"stopwatch", running, [running] { running ? Do(StopwatchPaused{}) : Do(StopwatchResumed{}); })};
+	if (running) items.push_back({.label = L"Lap", .icon = FluentGlyphs::kFlag, .run = [] { Do(StopwatchLapped{}); }});
 	items.push_back({.label = L"Clear stopwatch", .icon = FluentGlyphs::kDismiss, .run = ClearStopwatch});
 	return items;
 }
@@ -21208,7 +21241,7 @@ MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
 		return {{.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)}};
 	}
 	const bool stopwatch = g_ui.page == ToolPage::kStopwatch || (grid && (hit.index == ToolHit::kStopwatch || hit.index == ToolHit::kSwStart));
-	if (stopwatch && !Latest().stopwatch.Active()) return {{.label = L"Start stopwatch", .icon = FluentGlyphs::kStopwatch, .run = ToggleStopwatch}};
+	if (stopwatch && !Latest().stopwatch.Active()) return {{.label = L"Start stopwatch", .icon = FluentGlyphs::kStopwatch, .run = [] { Do(StopwatchResumed{}); }}};
 	return {};
 }
 

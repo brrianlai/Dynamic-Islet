@@ -98,11 +98,16 @@ struct State {
 
 struct TimerStarted { ToolMs duration{0}; std::wstring message; };
 struct TimerToggled {};                 // start, pause or resume
+struct TimerPaused {};                  // these two do nothing in any other state, for a menu that was open meanwhile
+struct TimerResumed {};
 struct TimerExtended { ToolMs more{0}; };
 struct TimerScrubbed { ToolMs length{0}; std::optional<std::wstring> message; };   // what is left, or the length to start with. Without a message, it keeps its name
 struct TimerCanceled {};
 struct StopwatchToggled {};
-struct StopwatchLapped {};              // a lap while it runs, a reset while it is stopped
+struct StopwatchPaused {};
+struct StopwatchResumed {};             // or started
+struct StopwatchLapped {};              // only while it runs
+struct StopwatchCleared {};
 struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; };   // id 0: a new one, if there is room
 struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
@@ -119,7 +124,8 @@ struct AlertTried { bool timer = false; };   // from the test menu: only how it 
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };
 
-using Action = std::variant<TimerStarted, TimerToggled, TimerExtended, TimerScrubbed, TimerCanceled, StopwatchToggled, StopwatchLapped,
+using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResumed, TimerExtended, TimerScrubbed, TimerCanceled,
+							   StopwatchToggled, StopwatchPaused, StopwatchResumed, StopwatchLapped, StopwatchCleared,
 							   ReminderSaved, ReminderDeleted, RemindersCleared, RemindersBroughtBack, ReminderTicked, AlertAnswered, TimePassed,
 // @testing
 							   AlertTried,
