@@ -15,9 +15,9 @@ std::optional<Alerts::ClosedBattery> BatteryOf(const IdleStrip& idle, const D2D1
 }
 
 // After an alert, the closed pill may still be on its way to its size. Its content is laid out for that size until it
-// gets there, or it would hop.
+// gets there, or it would hop. An island that opened meanwhile closes as always: its page fades into the pill.
 bool Renderer::Late(const PillLook& look, IslandKind kind, const Box& content) {
-	return (PillSwap::IsAlert(kind) || (PillSwap::IsAlert(look.prevKind) && look.size.height <= IdleStripLayout::kHeight + 2.0f)) &&
+	return (PillSwap::IsAlert(kind) || (PillSwap::IsAlert(look.prevKind) && !look.opened && look.size.height <= IdleStripLayout::kHeight + 2.0f)) &&
 		   std::fabs(content.W() - look.size.width * look.zoom) > 0.5f;
 }
 
@@ -114,6 +114,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
 			// Still opening or closing, it isn't laid out as it is at rest.
 			if (ProviderFor(look.kind).HasTabs() && look.height > IdleStripLayout::kHeight + 12.0f) look.prevSize.height = look.height;
 			look.swapAt = now;
+			look.opened = false;
 			look.leaving.reset();
 			if (IsAlert(look.kind)) {   // by now it may be gone from the state
 				look.leaving = state;
@@ -125,7 +126,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
 			look.prevAlpha *= look.vanish.Alpha();
 			look.vanish.Reset();
 		}
-	} else if (changed) {
+	} else if (changed && !look.wasVisible) {   // on the screen, a fade that is under way goes on
 		look.swapAt = -10.0;
 		look.handover = false;
 	}
@@ -133,6 +134,7 @@ void Renderer::StepLook(PillLook& look, const AppState& state, const Activity& a
 	look.item = item;
 	look.valid = true;
 	if (!primaryPill || !islandHiding_) look.size = {activity.Rest().width / size, activity.Rest().height / size};   // what leaves keeps its size
+	look.opened |= ProviderFor(kind).HasTabs() && look.size.height >= IslandSprings::kClosedMost;
 	if (IsAlert(kind)) look.alerts = state.alerts, look.tools = state.tools;
 }
 
@@ -171,14 +173,16 @@ void Renderer::DrawSwap(const PillLook& look, const PillContext& context, Island
 	}
 	ForgetHitsSince(before);
 	if (newAlpha <= 0.01f || (look.swapHidden && islandHiding_)) return;
-	DrawFading(context, context.state, kind, content, shape.Get(), grown(look.size), newAlpha, PillSwap::ArrivalZoom(since));
+	const D2D1_SIZE_F size = look.opened ? D2D1::SizeF(content.W(), content.H()) : grown(look.size);
+	DrawFading(context, context.state, kind, content, shape.Get(), size, newAlpha, PillSwap::ArrivalZoom(since));
 }
 
 // The battery itself moves between the closed island and a battery alert.
 void Renderer::DrawBatteryHandover(PillLook& look, const PillContext& context, IslandKind kind, const Box& content, float radius) {
 	const bool alert = PillSwap::IsAlert(kind);
 	const float way = look.arrived.To(alert ? 1.0f : 0.0f, Springs::kSlide), closedAlpha = 1.0f - SmoothStep01(way / 0.45f);
-	const D2D1_SIZE_F rest = alert ? look.prevSize : look.size, size = {rest.width * look.zoom, rest.height * look.zoom};
+	const D2D1_SIZE_F rest = alert ? look.prevSize : look.size;
+	const D2D1_SIZE_F size = !alert && look.opened ? D2D1::SizeF(content.W(), content.H()) : D2D1::SizeF(rest.width * look.zoom, rest.height * look.zoom);
 	const ComPtr<ID2D1Geometry> shape = GetShapeGeometry(content, radius);
 	const HitMark before = MarkHits();
 	idle_.batteryAway_ = true;

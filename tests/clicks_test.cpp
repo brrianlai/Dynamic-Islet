@@ -72,6 +72,8 @@ void TheRest() {
     AnotherMessageFadesIn();
     OnlyThePillUnderThePointerLifts();
     AnAlertMeetsAHalfOpenIsland();
+    AnAlertFadesOutBeforeAnIdlePlayer();
+    ClosingSoonAfterAnAlertDoesNotHop();
 }
 
 void TheMenusAndTheWindow() {

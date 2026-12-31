@@ -274,6 +274,88 @@ void AnAlertMeetsAHalfOpenIsland() {
     Reducer::Apply(state, Alerts::LockKeyPressed{true}, g_testNow);
     CHECK(frame(caps, 300.0f, 140.0f) < 60.0f && g_testRenderer->mainLook_.prevSize.height > 100.0f);
 }
+// With music that was paused for long, the island opens from an alert to the clock and, a frame later, to the player, which
+// looks the same. The alert goes on fading out all the while, whether it was pointed at or dismissed.
+void AnAlertFadesOutBeforeAnIdlePlayer() {
+    GoToTab(Tab::Clock);
+    Media::g_ui.idle = true;
+    for (const bool dismissed : {false, true}) {
+        const IslandKind alert = dismissed ? IslandKind::Notification : IslandKind::LockKey;
+        AppState state;
+        state.media.Edit().available = true, state.media.Edit().title = L"Song";
+        const auto show = [&](IslandKind kind) {
+            const Activity main = ActivityForKind(kind, {*g_testRenderer, state, g_testSettings, g_testNow += 1.0 / 60.0});
+            g_testRenderer->Render(state, g_testSettings, main, std::nullopt, 0.0f, main.width, main.height, false, false, g_testNow);
+        };
+        const auto& look = g_testRenderer->mainLook_;
+        for (int i = 0; i < 120; ++i) show(i < 60 ? IslandKind::Media : IslandKind::Idle);   // the clock has taken over
+        if (dismissed) Reducer::Apply(state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .aumid = L"Mail.App", .title = L"Alex", .body = L"See you at six?"}}}, g_testNow);
+        else Reducer::Apply(state, Alerts::LockKeyPressed{true}, g_testNow);
+        for (int i = 0; i < 60; ++i) show(alert);
+        const D2D1_SIZE_F size = look.size;
+        const auto opens = [&](IslandKind kind, float grown) {
+            const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow += 1.0 / 60.0};
+            g_testRenderer->Render(state, g_testSettings, ActivityForKind(kind, c, false, true), std::nullopt, 0.0f, size.width + grown, size.height + grown, false, false, g_testNow);
+        };
+        FrameChange change;
+        change.Step();
+        if (dismissed) Reducer::Apply(state, Alerts::AlertsDismissed{}, g_testNow);
+        opens(IslandKind::Idle, 0.0f);
+        const double from = look.swapAt;
+        const float alpha = look.prevAlpha;
+        CHECK(from == g_testNow && look.prevKind == alert && look.leaving);
+        change.Step();
+        opens(IslandKind::Media, 0.0f);
+        CHECK(look.kind == IslandKind::Media && look.swapAt == from && look.prevKind == alert && look.prevAlpha == alpha && look.leaving);
+        float most = change.Step();
+        for (int i = 0; i < 2; ++i) opens(IslandKind::Media, 0.0f), most = std::max(most, change.Step());
+        if (most >= 20.0f) std::printf("    %.1f in one frame\n", most);
+        CHECK(most < 20.0f);
+        // Once it is over, nothing of it stays, and the same change back begins no other.
+        for (int i = 0; i < 60; ++i) opens(IslandKind::Media, 3.0f * i);
+        CHECK(!look.leaving);
+        opens(IslandKind::Idle, 177.0f);
+        CHECK(look.swapAt == from && !look.leaving);
+    }
+    Media::g_ui.idle = false;
+}
+// Opened from an alert and closed again soon after, with the alert still fading out or gone, the page fades into the closed
+// island as always. Also from a charging alert, whose battery goes back to the closed island.
+void ClosingSoonAfterAnAlertDoesNotHop() {
+    GoToTab(Tab::Clock);
+    Settings settings = g_testSettings;
+    settings.batteryInPill = PillBattery::On, settings.batteryAlerts = true;
+    for (const IslandKind alert : {IslandKind::LockKey, IslandKind::Battery}) {
+        for (const IslandKind kind : {IslandKind::Idle, IslandKind::Media}) {
+            Media::g_ui.idle = kind == IslandKind::Media;
+            for (const int openFor : {15, 60}) {
+                AppState state;
+                state.alerts.Edit().battery = {.percent = 20, .plugged = true};
+                state.media.Edit().available = Media::g_ui.idle, state.media.Edit().title = L"Song";
+                FrameChange change;
+                // Returns the most that changed from one frame to the next.
+                const auto show = [&](IslandKind what, bool open, int frames, float width, float height) {
+                    float most = 0.0f;
+                    for (int i = 0; i < frames; ++i) {
+                        const Activity main = ActivityForKind(what, {*g_testRenderer, state, settings, g_testNow += 1.0 / 60.0}, false, open);
+                        g_testRenderer->Render(state, settings, main, std::nullopt, 0.0f, width, height, false, false, g_testNow);
+                        most = std::max(most, change.Step());
+                    }
+                    return most;
+                };
+                show(kind, false, 90, 250.0f, 36.0f);
+                Reducer::Apply(state, Alerts::LockKeyPressed{true}, g_testNow);
+                state.alerts.Edit().batteryAlert = {true, Alerts::BatteryAlertKind::Charging, L"Charging", L"20%", 20, g_testNow, 1e9};
+                show(alert, false, 60, 250.0f, 44.0f);
+                show(kind, true, openFor, 380.0f, 184.0f);
+                const float most = show(kind, false, 4, 380.0f, 184.0f);   // it is still as large
+                if (most >= 60.0f) std::printf("    %.1f in one frame, open for %d\n", most, openFor);
+                CHECK(most < 60.0f);
+            }
+        }
+    }
+    Media::g_ui.idle = false;
+}
 // The battery stays on the right while its alert comes and goes, also when that turns round on the way.
 void TheBatteryStaysForItsAlert() {
     using Alerts::BatteryAlertKind;

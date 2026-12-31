@@ -397,6 +397,7 @@ class Renderer : public RenderCore {
 		double swapAt = -10.0;
 		float prevAlpha = 1.0f, prevZoom = 1.0f;   // how far that one had come up itself
 		bool prevHeld = false;             // it was leaving with the island (Vanish)
+		bool opened = false;               // the island has been open since then
 		bool swapHidden = false;           // the island was going away by then, so the new one doesn't come up
 		D2D1_SIZE_F size{}, prevSize{};    // at rest; of one that was still open, as large as it was
 		float height = 0.0f, zoom = 1.0f;  // as drawn, and how much larger while the pointer is on it
