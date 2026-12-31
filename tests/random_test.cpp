@@ -345,7 +345,7 @@ int main() {
         std::printf("random test skipped: no desktop to run it on\n");
         return 2;
     }
-    Tasks::stopping = true;   // nothing here may reach this PC's sound, radios, screen or apps
+    Tasks::refuseWork = true;   // nothing here may reach this PC's sound, radios, screen or apps
     g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     RenderCore::driver = D3D_DRIVER_TYPE_WARP;
     Tools::g_ui.loaded = true;
@@ -401,6 +401,7 @@ int main() {
     });
     PostEvent(Alerts::AlertsDismissed{});
     PostEvent(Media::Polled{.tick = static_cast<int64_t>(GetTickCount64())});
+    PostEvent(Alerts::AlertTimesSet{{.quick = 4.25}});   // no alert above picks this one
     const auto frames = [] { return std::atomic_ref(g_frame.number).load(); };
     int still = 0;   // half seconds in a row. One alone may be a single slow frame on a busy PC
     for (int i = 0; i < 40 && still < 3; ++i) {
@@ -410,13 +411,15 @@ int main() {
     }
     const bool rests = still == 3;
     CHECK(rests);
-    static bool s_open;
+    static bool s_open, s_arrived;
     static std::string s_said;
     OnWindow([] {
         const PillClientRect& pill = g_pillClientRect;
+        s_arrived = StateStore::OnWindowThread().alerts->times.quick == 4.25;
         s_open = g_store.view.open || pill.bottom - pill.top > 80.0f * ScreenScale();
         s_said = std::format("kind {}, {:.0f} x {:.0f}", static_cast<int>(g_onIsland.kinds.front()), pill.right - pill.left, pill.bottom - pill.top);
     });
+    CHECK(s_arrived);   // or the songs, alerts, and weather above weren't tested either
     CHECK(!s_open);
     if (!rests || s_open) std::printf("    %s\n", s_said.c_str());
     SetEvent(g_stopEvent);

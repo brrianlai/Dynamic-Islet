@@ -68,6 +68,9 @@ Function* FromCombase(const char* name) {
 	return combase ? reinterpret_cast<Function*>(GetProcAddress(combase, name)) : nullptr;
 }
 bool Stopping() { return stopping.load(); }
+// @testing
+bool refuseWork = false;   // set by the tests that click: nothing may reach this PC's sound, radios, screen, or apps
+// @end testing
 
 winrt::fire_and_forget RunRegistered(Task<> task) {
 	co_await winrt::resume_background();
@@ -87,6 +90,9 @@ winrt::fire_and_forget RunRegistered(Task<> task) {
 // Registration and Stop share a lock. Once accepted, Stop waits for this task
 // even if the pool has not yet begun executing it.
 bool Run(Task<> task) {
+	// @testing
+	if (refuseWork) return false;
+	// @end testing
 	{
 		std::lock_guard lock(mutex);
 		if (Stopping()) return false;

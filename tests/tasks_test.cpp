@@ -140,6 +140,19 @@ void StoppingEndsEverything() {
 	CHECK(Within(5000, [&] { return resumed.load(); }));
 	CHECK(Tasks::Stop(3000) && !ran);
 }
+// How the click tests keep away from this PC, while what they post still arrives.
+void RefusedWorkNeverStarts() {
+    static WorkQueue queue;
+    static std::atomic<int> ran{0};
+    Tasks::refuseWork = true;
+    queue.Post([] { ++ran; });
+    CHECK(!Tasks::Run([]() -> Task<> { ++ran; co_return; }()));
+    Tasks::refuseWork = false;
+    Sleep(20);
+    CHECK(ran == 0);
+    queue.Post([] { ++ran; });
+    CHECK(Within(5000, [] { return ran == 1; }));   // only this one
+}
 int main() {
     Tasks::Start();
     ResultsAndErrorsComeBack();
@@ -147,6 +160,7 @@ int main() {
     ASignalIsKept();
     AQueueKeepsItsOrder();
     WhatHangsIsGivenUp();
+    RefusedWorkNeverStarts();
     StoppingEndsEverything();
     if (!g_failures) std::printf("all task tests passed\n");
     return g_failures ? 1 : 0;

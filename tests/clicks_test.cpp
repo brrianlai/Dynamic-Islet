@@ -121,7 +121,7 @@ int main() {
         std::printf("click tests skipped: no desktop to run them on\n");
         return 2;
     }
-    Tasks::stopping = true;   // no click here may reach this PC's sound, radios, screen or apps
+    Tasks::refuseWork = true;   // no click here may reach this PC's sound, radios, screen or apps
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     WNDCLASSW wc{};
     wc.lpfnWndProc = DefWindowProcW;
