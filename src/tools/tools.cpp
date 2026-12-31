@@ -28,6 +28,9 @@ namespace ToolHit {
 	constexpr int kUpcoming = 142, kUpcomingCount = 3; // the reminders beside the calendar
 	constexpr int kReminderFirst = 1000;               // the reminder list: 1000 on opens one, 2000 on ticks it off
 	constexpr int kReminderTick = 2000;
+	constexpr bool IsReminder(int id) { return id >= kReminderFirst || (id >= kUpcoming && id < kUpcoming + kUpcomingCount); }
+	// The same for every row: a reminder can change rows between a press and its release.
+	constexpr int WithoutRow(int id) { return id >= kReminderTick ? kReminderTick : id >= kReminderFirst ? kReminderFirst : IsReminder(id) ? kUpcoming : id; }
 	constexpr bool IsPlainArea(int id) { return id == kLapList || id == kReminderList; }
 }
 constexpr int kTimerPresetsMin[ToolHit::kPresetCount] = {5, 15, 30};

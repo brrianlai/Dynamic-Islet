@@ -29,6 +29,89 @@ void TheRoundButtonKeepsItsReminderLit() {
     StateStore::app.tools.Edit() = before;
 }
 
+// A row is its reminder, also when the list has changed since it was drawn or pressed.
+void ARowIsTheReminderItShowed() {
+    using namespace Tools::ToolHit;
+    AppState state;
+    const Tools::State before = *StateStore::app.tools;
+    const auto kept = g_publishedSettings;
+    Settings settings = g_testSettings;
+    settings.controlCenter = true;
+    g_publishedSettings = std::make_shared<Settings>(settings);
+    const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 570.0f, 276.0f, true});
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    const auto draw = [&] { for (int i = 0; i < 12; ++i) Draw(state, open, std::nullopt); };
+    const auto show = [&](Tab tab) {
+        ToolsNow().reminders.clear();
+        for (int i = 1; i <= 3; ++i) ToolsNow().reminders.push_back({.id = i, .dueUnix = UnixNowSeconds() + 86400 * i, .message = L"One"});
+        GoToTab(tab);
+        Tools::g_ui.page = tab == Tab::Control ? Tools::ToolPage::kReminders : Tools::ToolPage::kGrid;
+        Tools::g_ui.found = {};
+        draw();
+    };
+    const auto firstGoes = [] { std::erase_if(ToolsNow().reminders, [](const Tools::Reminder& r) { return r.id == 1; }); };
+    const auto ticked = [] { return std::ranges::count_if(ToolsNow().reminders, [](const Tools::Reminder& r) { return r.tickedAt > 0.0; }); };
+    const auto region = [](int id) {
+        const HitRegion* at = RegionOf(g_store.hits.regions, Spot{HitKind::Tool, id});
+        CHECK(at);
+        return at ? *at : HitRegion{};
+    };
+    const auto where = [](const HitRegion& r) { return MAKELPARAM(static_cast<int>((r.l + r.r) * 0.5f), static_cast<int>((r.t + r.b) * 0.5f)); };
+    for (const Tab tab : {Tab::Control, Tab::Calendar}) {
+        const int row = tab == Tab::Control ? kReminderFirst : kUpcoming;
+        for (const int id : {row + 1, kReminderTick + 1}) {
+            // Pressed, and another one is there by the release.
+            show(tab);
+            const LPARAM at = where(region(id));
+            OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at);
+            firstGoes();
+            draw();
+            OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at);
+            CHECK(ticked() == 0 && CurrentTab(settings) == tab && Tools::g_ui.page != Tools::ToolPage::kReminderForm);
+            // Released over the one that was pressed, on its way up to the row before: it is still that one's click.
+            show(tab);
+            HitRegion pressed = region(id);
+            OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, where(pressed));
+            firstGoes();
+            Draw(state, open, std::nullopt);
+            pressed = region(id - 1);
+            CHECK(pressed.item == 2);
+            OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, where(pressed));
+            CHECK(id == kReminderTick + 1 ? ticked() == 1 : tab == Tab::Control ? Tools::g_form.reminderId == 2 : Tools::g_ui.found.id == 2);
+            if (Tools::g_ui.page == Tools::ToolPage::kReminderForm) Tools::CloseForm();
+            // Not drawn again yet: it is the one that still shows there.
+            show(tab);
+            firstGoes();
+            CHECK(Click(id));
+            if (id == kReminderTick + 1) CHECK(ToolsNow().reminders[0].tickedAt > 0.0 && ToolsNow().reminders[1].tickedAt == 0.0);
+            else if (tab == Tab::Control) CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.reminderId == 2);
+            else CHECK(Tools::g_ui.found.id == 2);
+            if (Tools::g_ui.page == Tools::ToolPage::kReminderForm) Tools::CloseForm();
+            // The same for the menu.
+            show(tab);
+            const HitRegion on = region(id);
+            firstGoes();
+            const MenuItems items = ContextMenuItems(MenuUnder(on, 10, settings));
+            const auto clear = std::ranges::find(items, L"Clear reminder", &MenuItem::label);
+            CHECK(clear != items.end());
+            if (clear != items.end()) clear->run();
+            CHECK(ToolsNow().reminders[0].removed && !ToolsNow().reminders[1].removed);
+        }
+    }
+    // One that is gone does nothing.
+    show(Tab::Control);
+    firstGoes();
+    CHECK(Click(kReminderFirst) && Click(kReminderTick) && ticked() == 0 && Tools::g_ui.page == Tools::ToolPage::kReminders);
+    // Nor does its menu offer to clear the others.
+    for (const int id : {kReminderFirst, kReminderTick}) CHECK(Tools::ReminderItemsAt(region(id), settings).empty());
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    Tools::g_ui.found = {};
+    StateStore::app.tools.Edit() = before;
+    g_store.view.clickExpanded = false, g_store.view.openUntil = 0.0;
+    g_pillClientRect = was;
+    g_publishedSettings = kept;
+}
+
 // Pulled past an end, the ruler comes back. The time stays at the last minute there is.
 void TheDialHasNoMinutesPastItsEnds() {
     using Tools::ToolMs;
@@ -140,7 +223,7 @@ void BackReturnsToTheCalendar() {
         const std::vector<Tools::Reminder> kept = std::exchange(ToolsNow().reminders, {{1, UnixNowSeconds() + 86400, L"One"}});
         Tools::RunToolHit(Tools::ToolHit::kUpcoming, *CurrentSettings());
         const bool opened = std::exchange(g_store.view.open, true);
-        const MenuItems items = Tools::ReminderItemsAt({.kind = HitKind::Tool, .index = id ? Tools::ToolHit::kReminderFirst : 0}, *CurrentSettings());
+        const MenuItems items = Tools::ReminderItemsAt({.kind = HitKind::Tool, .index = id ? Tools::ToolHit::kReminderFirst : 0, .item = id}, *CurrentSettings());
         CHECK(!items.empty() && items[0].label == (id ? L"Edit reminder" : L"New reminder"));
         if (!items.empty()) items[0].run();
         CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm);

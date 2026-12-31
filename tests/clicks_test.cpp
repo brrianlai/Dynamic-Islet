@@ -16,6 +16,7 @@ void TheTabsAndControls() {
     TheWheelTurnsTheSliders();
     WakingUpCountsOnce();
     TheRoundButtonKeepsItsReminderLit();
+    ARowIsTheReminderItShowed();
     LowPowerModeAndALowBatteryAreOneAlert();
     TheBatteryPageSaysWhatItIsDoing();
     TheBatteryShowsOnTheClosedIsland();

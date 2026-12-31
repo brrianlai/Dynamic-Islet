@@ -1320,7 +1320,8 @@ class AtTheControls {
         g_store.pointer.pressed = Spot{HitKind::Tool, button};
         Wait(6);
         g_store.pointer.pressed = Spot{};
-        Tools::RunToolHit(button, g_shown);
+        const HitRegion* hit = RegionOf(g_store.hits.regions, {HitKind::Tool, button});
+        Tools::RunToolHit(button, g_shown, hit ? hit->item : 0);
     }
     void DragTimer(float from, float to, int frames) {
         g_store.pointer.pressed = Spot{HitKind::Tool, Tools::ToolHit::kDial};

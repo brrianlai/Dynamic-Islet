@@ -53,8 +53,8 @@ class RemindersPage : ToolPart {
 			const Box all{line.left - kBeyond, line.top, line.right, line.bottom};
 			const D2D1_POINT_2F circle{line.left + kTick, line.Center().y};
 			DrawRow(ui, r, row, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
-			core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound));
-			if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->partOf = id;
+			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound))) hit->item = r.id;
+			if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
 		}
 		upcoming_.Done();
 		return room;
@@ -119,8 +119,8 @@ class RemindersPage : ToolPart {
 			const auto [tick, words] = Columns(box.Inset(kBeyond, 0.0f), {Fixed(kBackIndent), Share()});
 			const D2D1_POINT_2F circle{tick.left + 8.0f, box.Center().y};
 			if (live) {
-				ListHit(view, id, box, RenderCore::Whole(box, kRowRound));
-				if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->partOf = id;
+				if (HitRegion* hit = ListHit(view, id, box, RenderCore::Whole(box, kRowRound))) hit->item = r.id;
+				if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
 			}
 			const float found = r.id == g_ui.found.id ? StepFound(scroll, static_cast<float>(i) * kReminderRowH) : 0.0f;
 			if (y > view.bottom || y + kReminderRowH < view.top) continue;

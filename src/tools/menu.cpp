@@ -75,28 +75,24 @@ MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
 	return {};
 }
 
-// On a reminder: changes or clears that one, or brings it back. Elsewhere on their page, or on the card that leads
+// On a reminder: changes or clears that one, or brings it back; nothing if it is gone. Elsewhere on their page, or on the card that leads
 // there: all of them.
 MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 	if (!IslandLooksOpen(settings)) return {};
-	const std::vector<Reminder> list = UpcomingReminders(Latest());
 	const int id = hit.kind == HitKind::Tool ? hit.index : 0;
 	const Tab tab = CurrentTab(settings);
 	const bool page = tab == Tab::Control && g_ui.page == ToolPage::kReminders;
-	int row = -1;
-	if (page || tab == Tab::Calendar) {
-		if (id >= ToolHit::kReminderFirst) row = (id - ToolHit::kReminderFirst) % (ToolHit::kReminderTick - ToolHit::kReminderFirst);
-		else if (id >= ToolHit::kUpcoming && id < ToolHit::kUpcoming + ToolHit::kUpcomingCount) row = id - ToolHit::kUpcoming;
-	}
-	if (row >= 0 && row < static_cast<int>(list.size()) && !list[row].firing) {
-		if (list[row].tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [which = list[row].id] { Do(ReminderTicked{which}); }}};
-		MenuItems items = {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [which = list[row].id] {
+	const Reminder* reminder = ToolHit::IsReminder(id) ? Latest().Find(hit.item) : nullptr;
+	if (ToolHit::IsReminder(id) && !reminder) return {};   // gone since it was drawn
+	if (reminder && !reminder->firing) {
+		if (reminder->tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [which = reminder->id] { Do(ReminderTicked{which}); }}};
+		MenuItems items = {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [which = reminder->id] {
 			LeadTo([which] {
 				OpenOnTab(Tab::Control);
 				OpenReminderForm(which, *CurrentSettings());
 			});
 		}}};
-		items.push_back({.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [which = list[row].id] { Do(ReminderDeleted{which}); }});
+		items.push_back({.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [which = reminder->id] { Do(ReminderDeleted{which}); }});
 		return items;
 	}
 	const bool card = tab == Tab::Control && g_ui.page == ToolPage::kGrid && id == ToolHit::kReminders;
@@ -108,7 +104,7 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 			OpenReminderForm(0, *CurrentSettings());
 		});
 	}, .enabled = !Latest().Full()}};
-	if (std::ranges::any_of(list, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
+	if (std::ranges::any_of(Latest().reminders, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
 	if (Latest().AnyRemoved()) items.push_back({.label = L"Undo clear", .icon = FluentGlyphs::kUndo, .run = [] { Do(RemindersBroughtBack{}); }});
 	return items;
 }

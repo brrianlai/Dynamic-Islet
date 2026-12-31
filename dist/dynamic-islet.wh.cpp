@@ -3344,7 +3344,7 @@ struct HitRegion {
 	float radius = 0.0f;
 	int page = 0;
 	float alpha = 1.0f;        // how much of it there is to see
-	int64_t item = 0;          // the ID of the alert it was drawn for: another one can take its place
+	int64_t item = 0;          // the ID of the reminder or alert it was drawn for: another one can take its place
 	int partOf = -1;           // the index of the one of its kind that it lies on: a reminder's circle. Tab goes there right after that
 	bool outOfSight = false;   // scrolled away in a list, or under the volume slider: only the keys reach it, and bring it back
 };
@@ -4303,6 +4303,10 @@ struct State {
 	int64_t nextId = 1;
 	int clearings = 0;                  // for undoing the last one
 	bool Full() const { return reminders.size() >= kMaxReminders; }   // with those ticked off, as they can come back
+	const Reminder* Find(int64_t id) const {
+		const auto at = std::ranges::find(reminders, id, &Reminder::id);
+		return at == reminders.end() ? nullptr : &*at;
+	}
 	bool AnyRemoved() const { return std::ranges::any_of(reminders, &Reminder::removed); }
 	// The last time one was ticked off. The ticked ones leave together, so no row moves while others are being ticked.
 	double LastTick() const {
@@ -19905,6 +19909,9 @@ namespace ToolHit {
 	constexpr int kUpcoming = 142, kUpcomingCount = 3; // the reminders beside the calendar
 	constexpr int kReminderFirst = 1000;               // the reminder list: 1000 on opens one, 2000 on ticks it off
 	constexpr int kReminderTick = 2000;
+	constexpr bool IsReminder(int id) { return id >= kReminderFirst || (id >= kUpcoming && id < kUpcoming + kUpcomingCount); }
+	// The same for every row: a reminder can change rows between a press and its release.
+	constexpr int WithoutRow(int id) { return id >= kReminderTick ? kReminderTick : id >= kReminderFirst ? kReminderFirst : IsReminder(id) ? kUpcoming : id; }
 	constexpr bool IsPlainArea(int id) { return id == kLapList || id == kReminderList; }
 }
 constexpr int kTimerPresetsMin[ToolHit::kPresetCount] = {5, 15, 30};
@@ -21279,19 +21286,16 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
 	else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
 	else if (in(kUpcoming, kUpcomingCount)) {
-		const std::vector<Reminder> list = UpcomingReminders(Latest());
-		if (const size_t row = id - kUpcoming; row < list.size()) g_ui.found = {list[row].id};
+		g_ui.found = {item};
 		LeadTo([] {
 			g_ui.page = ToolPage::kReminders;
 			GoToTab(Tab::Control);
 		});
 	}
+	else if (id >= kReminderTick) Do(ReminderTicked{item});
 	else if (id >= kReminderFirst) {
-		const std::vector<Reminder> list = UpcomingReminders(Latest());
-		const size_t row = (id - kReminderFirst) % (kReminderTick - kReminderFirst);
-		if (row >= list.size()) return;
-		if (id >= kReminderTick) Do(ReminderTicked{list[row].id});
-		else if (list[row].tickedAt <= 0.0) OpenReminderForm(list[row].id, settings);
+		const Reminder* reminder = Latest().Find(item);
+		if (reminder && reminder->tickedAt <= 0.0) OpenReminderForm(item, settings);
 	}
 	else if (id == kTimerStart) ToggleTimer();
 	else if (id == kTimerReset) ResetTimer();
@@ -21379,28 +21383,24 @@ MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
 	return {};
 }
 
-// On a reminder: changes or clears that one, or brings it back. Elsewhere on their page, or on the card that leads
+// On a reminder: changes or clears that one, or brings it back; nothing if it is gone. Elsewhere on their page, or on the card that leads
 // there: all of them.
 MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 	if (!IslandLooksOpen(settings)) return {};
-	const std::vector<Reminder> list = UpcomingReminders(Latest());
 	const int id = hit.kind == HitKind::Tool ? hit.index : 0;
 	const Tab tab = CurrentTab(settings);
 	const bool page = tab == Tab::Control && g_ui.page == ToolPage::kReminders;
-	int row = -1;
-	if (page || tab == Tab::Calendar) {
-		if (id >= ToolHit::kReminderFirst) row = (id - ToolHit::kReminderFirst) % (ToolHit::kReminderTick - ToolHit::kReminderFirst);
-		else if (id >= ToolHit::kUpcoming && id < ToolHit::kUpcoming + ToolHit::kUpcomingCount) row = id - ToolHit::kUpcoming;
-	}
-	if (row >= 0 && row < static_cast<int>(list.size()) && !list[row].firing) {
-		if (list[row].tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [which = list[row].id] { Do(ReminderTicked{which}); }}};
-		MenuItems items = {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [which = list[row].id] {
+	const Reminder* reminder = ToolHit::IsReminder(id) ? Latest().Find(hit.item) : nullptr;
+	if (ToolHit::IsReminder(id) && !reminder) return {};   // gone since it was drawn
+	if (reminder && !reminder->firing) {
+		if (reminder->tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [which = reminder->id] { Do(ReminderTicked{which}); }}};
+		MenuItems items = {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [which = reminder->id] {
 			LeadTo([which] {
 				OpenOnTab(Tab::Control);
 				OpenReminderForm(which, *CurrentSettings());
 			});
 		}}};
-		items.push_back({.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [which = list[row].id] { Do(ReminderDeleted{which}); }});
+		items.push_back({.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [which = reminder->id] { Do(ReminderDeleted{which}); }});
 		return items;
 	}
 	const bool card = tab == Tab::Control && g_ui.page == ToolPage::kGrid && id == ToolHit::kReminders;
@@ -21412,7 +21412,7 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 			OpenReminderForm(0, *CurrentSettings());
 		});
 	}, .enabled = !Latest().Full()}};
-	if (std::ranges::any_of(list, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
+	if (std::ranges::any_of(Latest().reminders, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
 	if (Latest().AnyRemoved()) items.push_back({.label = L"Undo clear", .icon = FluentGlyphs::kUndo, .run = [] { Do(RemindersBroughtBack{}); }});
 	return items;
 }
@@ -22612,8 +22612,8 @@ class RemindersPage : ToolPart {
 			const Box all{line.left - kBeyond, line.top, line.right, line.bottom};
 			const D2D1_POINT_2F circle{line.left + kTick, line.Center().y};
 			DrawRow(ui, r, row, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
-			core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound));
-			if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->partOf = id;
+			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound))) hit->item = r.id;
+			if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
 		}
 		upcoming_.Done();
 		return room;
@@ -22678,8 +22678,8 @@ class RemindersPage : ToolPart {
 			const auto [tick, words] = Columns(box.Inset(kBeyond, 0.0f), {Fixed(kBackIndent), Share()});
 			const D2D1_POINT_2F circle{tick.left + 8.0f, box.Center().y};
 			if (live) {
-				ListHit(view, id, box, RenderCore::Whole(box, kRowRound));
-				if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->partOf = id;
+				if (HitRegion* hit = ListHit(view, id, box, RenderCore::Whole(box, kRowRound))) hit->item = r.id;
+				if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
 			}
 			const float found = r.id == g_ui.found.id ? StepFound(scroll, static_cast<float>(i) * kReminderRowH) : 0.0f;
 			if (y > view.bottom || y + kReminderRowH < view.top) continue;
@@ -25939,7 +25939,10 @@ class PointerInput {
 		if (hit.kind == HitKind::Scrubber) return Drag::Scrubber;
 		return hit.kind == HitKind::Tool && hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
 	}
-	static bool Same(const HitRegion& a, const HitRegion& b) { return a.kind == b.kind && a.index == b.index && a.item == b.item; }
+	static bool Same(const HitRegion& a, const HitRegion& b) {
+		const auto which = [](const HitRegion& r) { return r.kind == HitKind::Tool ? Tools::ToolHit::WithoutRow(r.index) : r.index; };
+		return a.kind == b.kind && which(a) == which(b) && a.item == b.item;
+	}
 
 	// What lights up under the pointer. A held control stays pressed only while the pointer is on it.
 	void Show(int x, int y) const {

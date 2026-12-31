@@ -67,6 +67,7 @@
 - Playback controls reach the player that was showing
 - Another version of the same song gets its own lyrics
 - Snooze and dismiss only answer the alert they were pressed on
+- Clicking a reminder reaches the one that was showing, also if the list has just changed
 - Timers and reminders ring while the graphics driver restarts
 - An open menu no longer keeps the island busy
 

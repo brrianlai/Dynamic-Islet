@@ -126,7 +126,10 @@ class PointerInput {
 		if (hit.kind == HitKind::Scrubber) return Drag::Scrubber;
 		return hit.kind == HitKind::Tool && hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
 	}
-	static bool Same(const HitRegion& a, const HitRegion& b) { return a.kind == b.kind && a.index == b.index && a.item == b.item; }
+	static bool Same(const HitRegion& a, const HitRegion& b) {
+		const auto which = [](const HitRegion& r) { return r.kind == HitKind::Tool ? Tools::ToolHit::WithoutRow(r.index) : r.index; };
+		return a.kind == b.kind && which(a) == which(b) && a.item == b.item;
+	}
 
 	// What lights up under the pointer. A held control stays pressed only while the pointer is on it.
 	void Show(int x, int y) const {

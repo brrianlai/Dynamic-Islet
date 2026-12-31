@@ -49,19 +49,16 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
 	else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
 	else if (in(kUpcoming, kUpcomingCount)) {
-		const std::vector<Reminder> list = UpcomingReminders(Latest());
-		if (const size_t row = id - kUpcoming; row < list.size()) g_ui.found = {list[row].id};
+		g_ui.found = {item};
 		LeadTo([] {
 			g_ui.page = ToolPage::kReminders;
 			GoToTab(Tab::Control);
 		});
 	}
+	else if (id >= kReminderTick) Do(ReminderTicked{item});
 	else if (id >= kReminderFirst) {
-		const std::vector<Reminder> list = UpcomingReminders(Latest());
-		const size_t row = (id - kReminderFirst) % (kReminderTick - kReminderFirst);
-		if (row >= list.size()) return;
-		if (id >= kReminderTick) Do(ReminderTicked{list[row].id});
-		else if (list[row].tickedAt <= 0.0) OpenReminderForm(list[row].id, settings);
+		const Reminder* reminder = Latest().Find(item);
+		if (reminder && reminder->tickedAt <= 0.0) OpenReminderForm(item, settings);
 	}
 	else if (id == kTimerStart) ToggleTimer();
 	else if (id == kTimerReset) ResetTimer();

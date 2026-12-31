@@ -13,7 +13,7 @@ struct HitRegion {
 	float radius = 0.0f;
 	int page = 0;
 	float alpha = 1.0f;        // how much of it there is to see
-	int64_t item = 0;          // the ID of the alert it was drawn for: another one can take its place
+	int64_t item = 0;          // the ID of the reminder or alert it was drawn for: another one can take its place
 	int partOf = -1;           // the index of the one of its kind that it lies on: a reminder's circle. Tab goes there right after that
 	bool outOfSight = false;   // scrolled away in a list, or under the volume slider: only the keys reach it, and bring it back
 };

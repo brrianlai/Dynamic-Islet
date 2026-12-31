@@ -212,7 +212,7 @@ void AFullListTakesNoMore() {
     Tools::g_ui.page = Tools::ToolPage::kReminders;
     Tools::RunToolHit(Tools::ToolHit::kReminderNew, s);
     CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
-    Tools::RunToolHit(Tools::ToolHit::kReminderFirst, s);
+    Tools::RunToolHit(Tools::ToolHit::kReminderFirst, s, FirstReminder());
     CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.Ready());
     Type(L"b");
     Tools::SubmitForm();
@@ -581,11 +581,12 @@ void TickingOffAReminder() {
     s.toolSound = false;
     Tools::g_ui.loaded = true;
     ToolsNow().reminders = {{1, UnixNowSeconds() + 500, L"a"}, {2, UnixNowSeconds() + 100, L"b"}};
-    Tools::RunToolHit(Tools::ToolHit::kReminderTick, s);   // the first row is the soonest one
+    CHECK(FirstReminder() == 2);   // the soonest one
+    Tools::RunToolHit(Tools::ToolHit::kReminderTick, s, 2);
     CHECK(ToolsNow().reminders[1].tickedAt > 0.0 && ToolsNow().reminders[0].tickedAt == 0.0);
-    Tools::RunToolHit(Tools::ToolHit::kReminderTick, s);
+    Tools::RunToolHit(Tools::ToolHit::kReminderTick, s, 2);
     CHECK(ToolsNow().reminders[1].tickedAt == 0.0);
-    Tools::RunToolHit(Tools::ToolHit::kReminderTick, s);
+    Tools::RunToolHit(Tools::ToolHit::kReminderTick, s, 2);
     Tools::PollTools(s);
     CHECK(ToolsNow().reminders.size() == 2);    // still there for a moment
     Sleep(static_cast<DWORD>(Tools::kTickSec * 1000.0) + 50);
