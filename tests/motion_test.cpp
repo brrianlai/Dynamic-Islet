@@ -210,6 +210,21 @@ void TheTimerAndPickerMoveEvenly() {
     const auto card = [=] { timer(), g_ui.page = ToolPage::kGrid, start(); };
     MovesEvenly({"card_timer_pauses", {{0, [] { ToggleTimer(); }}}}, card);
     MovesEvenly({"card_timer_pauses_and_resumes", {{0, [] { ToggleTimer(); }}, {8, start}}}, card);
+    // A new lap moves into place also while its page leaves, and when it comes back halfway.
+    const auto laps = [] { ResetTimer(), g_ui.page = ToolPage::kStopwatch, g_ui.lapScroll = {}, ToolsNow().stopwatch = {.running = true, .laps = {ToolMs(20000), ToolMs(45000)}}; };
+    const auto lap = [] { ToolsNow().stopwatch.laps.push_back(ToolMs(70000)); };
+    const auto back = [] { g_ui.page = ToolPage::kGrid; };
+    const auto lapAndBack = [=] { lap(), back(); };
+    g_eachFrame = [] { ToolsNow().stopwatch.startedAt = ToolClock::now() - ToolMs(83100); };
+    MovesEvenly({"lap_then_back", {{0, lap}, {4, back}}}, laps);
+    MovesEvenly({"lap_and_back", {{0, lapAndBack}}}, laps);
+    MovesEvenly({"lap_and_back_and_there_again", {{0, lapAndBack}, {8, [] { g_ui.page = ToolPage::kStopwatch; }}}}, laps);
+    laps();
+    for (int i = 0; i < 60; ++i) Draw(Open(), std::nullopt, 1);
+    lapAndBack();
+    Draw(Open(), std::nullopt, 1);
+    if (const float left = g_ui.lapScroll.at.value; left < 10.0f) ++g_failures, std::printf("  FAILED: a lap in the frame that its page leaves is there at once (%.1f)\n", left);
+    ToolsNow().stopwatch = {};
     g_eachFrame = nullptr;
     timer();
     const auto month = [](int by) { return [by] { MovePickerMonth(by); }; };

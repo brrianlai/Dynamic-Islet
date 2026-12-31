@@ -55,6 +55,7 @@
 - A low battery warning waits under other alerts instead of being lost
 - Pause and resume in the right-click menu no longer restart a timer that has just ended
 - Ticks and arrows in menus are still there after the graphics driver restarts
+- A new lap moves into place also when going back right away
 
 ### Performance
 

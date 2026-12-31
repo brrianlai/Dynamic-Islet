@@ -63,7 +63,7 @@ class StopwatchPage : ToolPart {
 		}
 		constexpr float kLapH = 26.5f;
 		const Box view{kLapsLeft, 70.0f - 0.5f * kLapH, kPage.right, 70.0f + 3.5f * kLapH};
-		if (n > lapsShown_ && lapsShown_ && live) scroll.Insert(kLapH * static_cast<float>(n - lapsShown_));
+		if (n > lapsShown_ && lapsShown_) scroll.Insert(kLapH * static_cast<float>(n - lapsShown_));
 		lapsShown_ = n;
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kLapList, view.Inset(-6.0f, 0.0f));
 		const ListView shown(core_, scroll, view, kLapH * static_cast<float>(n + 1), 18.0f);
