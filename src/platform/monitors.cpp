@@ -146,7 +146,13 @@ float GetMonitorDpiScale(HMONITOR monitor) {
 	return static_cast<float>(across) / 96.0f;
 }
 
+// @testing
+int g_pretendRefreshRate = 0;
+// @end testing
 int GetMonitorRefreshRate(HMONITOR monitor) {
+	// @testing
+	if (g_pretendRefreshRate) return g_pretendRefreshRate;
+	// @end testing
 	MONITORINFOEXW info = {};
 	info.cbSize = sizeof(info);
 	DEVMODEW mode = {.dmSize = sizeof(mode)};

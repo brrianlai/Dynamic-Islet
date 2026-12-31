@@ -26959,7 +26959,11 @@ class IslandLoop {
 			Alerts::BatteryWatch::Check(SettingsHere());
 			if (Alerts::BatteryWatch::PluggedIn()) checks_.At(kBattery, now_ + 20.0);
 		}
-		if (!g_menu.Open() && checks_.Due(kFullscreen, now_)) {   // the menu itself is in front
+		// An open menu is itself in front, so this waits until it has closed.
+		const bool menuOpen = g_menu.Open();
+		if (std::exchange(menuWasOpen_, menuOpen) && !menuOpen) checks_.At(kFullscreen, now_);
+		if (menuOpen) checks_.Clear(kFullscreen);
+		if (checks_.Due(kFullscreen, now_)) {
 			checks_.At(kFullscreen, now_ + (std::exchange(frontMoving_, false) ? kSettleSec : 5.0));
 			frontSeenAt_ = now_;
 			LookForFullScreen();
@@ -27269,6 +27273,7 @@ class IslandLoop {
 	std::unique_ptr<Renderer> renderer_;
 	CompositorClock compositor_;
 	wil::unique_handle timer_{CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)};
+	bool menuWasOpen_ = false;
 	Deadlines<kChecks> checks_;
 
 	// This pass.

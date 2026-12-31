@@ -165,6 +165,12 @@ void AnOpenTimerTicksUntilItIsPaused() {
     OnWindow([] { Tools::ResetTimer(); });
     Pin(false);
 }
+// How long the loop has kept the processor busy so far, in seconds.
+double LoopWorked() {
+    FILETIME made, ended, kernel, user;
+    GetThreadTimes(g_loop, &made, &ended, &kernel, &user);
+    return static_cast<double>((static_cast<int64_t>(kernel.dwHighDateTime + user.dwHighDateTime) << 32) + kernel.dwLowDateTime + user.dwLowDateTime) / 1e7;
+}
 // Nothing to show a picture through: it tries again now and then, instead of as fast as it can, and comes back by itself.
 void WithoutASwapChainItWaits() {
     static winrt::Windows::UI::Composition::Compositor s_kept{nullptr};
@@ -174,14 +180,9 @@ void WithoutASwapChainItWaits() {
         g_menuRenderer->backBuffer_.Reset();
         g_menuRenderer->swapChain_.Reset();
     });
-    const auto used = [] {
-        FILETIME made, ended, kernel, user;
-        GetThreadTimes(g_loop, &made, &ended, &kernel, &user);
-        return static_cast<double>((static_cast<int64_t>(kernel.dwHighDateTime + user.dwHighDateTime) << 32) + kernel.dwLowDateTime + user.dwLowDateTime) / 1e7;
-    };
-    const double before = used();
+    const double before = LoopWorked();
     Sleep(2000);
-    CHECK(used() - before < 0.7);
+    CHECK(LoopWorked() - before < 0.7);
     OnWindow([] { Compose::compositor = std::exchange(s_kept, nullptr); });
     static bool s_shows;
     CHECK(Within(5.0, [] { OnWindow([] { s_shows = g_menuRenderer->swapChain_ && g_menuRenderer->backBuffer_; }); return s_shows; }));
@@ -1482,6 +1483,20 @@ void TheGraphicsCanBeMadeAgain() {
     Pin(false);
 }
 
+// The look for a full-screen app waits until the menu has closed, and nothing else is due.
+void AnOpenMenuLetsTheLoopSleep(int hz) {
+    OnWindow([hz] { g_pretendRefreshRate = hz, LookAgain(kMonitors); });
+    OnWindow([] { OpenMenu({200, 200}, [] { return ContextMenuItems({}); }); });
+    static bool s_open;
+    Sleep(6000);
+    OnWindow([] { s_open = g_menu.Open(); });
+    const double before = LoopWorked();
+    CHECK(s_open && Frames(1.0) <= 1);
+    CHECK(LoopWorked() - before < 0.3);
+    OnWindow([] { g_menu.CloseNow(MenuWindow::Keyboard::GiveBack); });
+    CHECK(Settles());
+}
+
 // Nobody there
 //
 // As if the mouse and the keyboard had last been used so many seconds ago.
@@ -1972,7 +1987,8 @@ int main() {
                                     AnOffsetGlides<Position::TopCenter>, AnOffsetGlides<Position::TopLeft>, AnOffsetGlides<Position::TopRight>, AnOffsetGlides<Position::BottomCenter>, AnOffsetGlides<Position::BottomLeft>, AnOffsetGlides<Position::BottomRight>,
                                     APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, ElsewhereItStaysBehindTheRecordingBar, PositionsChangeWhateverItShows,
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
-                                    [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain};
+                                    [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain,
+                                    [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }};
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();
     }

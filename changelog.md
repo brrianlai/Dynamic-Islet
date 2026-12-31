@@ -59,6 +59,7 @@
 - A clicked notification stays in Windows if its app can't be opened
 - Dismissing a notification no longer removes a newer one that replaced it
 - Notifications that are waiting go when their app is excluded
+- An open menu no longer keeps the island busy
 
 ### Performance
 
