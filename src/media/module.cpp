@@ -24,7 +24,7 @@ const struct MediaActivity : ActivityProvider {
 	bool HasTabs() const override { return true; }
 	bool CrossFades() const override { return true; }
 	bool HasWaveform() const override { return true; }
-	bool OnClick(const AppState&, const Settings&, bool beside) const override {
+	bool OnClick(const AppState&, const Settings&, int, bool beside) const override {
 		if (beside) OpenRelevantApp();
 		return beside;   // the main pill has buttons
 	}

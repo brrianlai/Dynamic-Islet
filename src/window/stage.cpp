@@ -20,6 +20,13 @@ struct PillClientRect {
 };
 PillClientRect g_pillClientRect;
 
+// The window is hidden: there is nothing to click until the next frame.
+void ForgetFrame() {
+	g_store.hits = {};
+	g_onIsland = {};
+	g_pillClientRect = {};
+}
+
 // `scale`: of the island, or the larger one while it changes.
 StageLayout ComputeStageLayout(const Settings& settings, float pillW, float pillH, float scale) {
 	StageLayout s;

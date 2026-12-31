@@ -33,9 +33,9 @@ const struct ToolLiveActivity : ActivityProvider {
 		c.renderer.tools_.live_.DrawLiveBubble(*c.state.tools, rect, SmoothStep01((c.renderer.sidePresent_ - 0.45f) / 0.5f));
 	}
 	// Resting on it, or a click, opens the island on its page.
-	void OnPointedAt(const Settings& settings) const override { ShowLiveTool(settings); }
-	bool OnClick(const AppState&, const Settings& settings, bool beside) const override {
-		if (beside) ShowLiveTool(settings);
+	void OnPointedAt(const Settings& settings, int x) const override { VisitTool(ToolAt({}, x), settings); }
+	bool OnClick(const AppState&, const Settings& settings, int x, bool beside) const override {
+		if (beside) VisitTool(ToolAt({}, x), settings);
 		return false;
 	}
 } g_toolLiveActivity;

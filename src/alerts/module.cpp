@@ -94,8 +94,8 @@ const struct BatteryActivity : PassingAlert {
 	}
 	bool Clickable(const AppState& state) const override { return IsLow(state.alerts->batteryAlert.kind); }
 	// Opens Windows' settings for the battery. The energy saver on a PC without a battery is under power settings.
-	bool OnClick(const AppState& state, const Settings& settings, bool beside) const override {
-		if (beside || !Clickable(state)) return PassingAlert::OnClick(state, settings, beside);
+	bool OnClick(const AppState& state, const Settings& settings, int x, bool beside) const override {
+		if (beside || !Clickable(state)) return PassingAlert::OnClick(state, settings, x, beside);
 		const wchar_t* page = state.alerts->batteryAlert.percent < 0 ? L"ms-settings:powersleep" : L"ms-settings:batterysaver";
 		g_slowWork.Post([page] { ShellExecuteW(nullptr, L"open", page, nullptr, nullptr, SW_SHOWNORMAL); });
 		g_store.view.clickExpanded = false;
@@ -113,7 +113,7 @@ const struct NotificationActivity : PassingAlert {
 	double Item(const AppState& state) const override { return state.alerts->notification.shownAt; }
 	bool Clickable(const AppState&) const override { return true; }
 	// A click opens the sender.
-	bool OnClick(const AppState& state, const Settings&, bool beside) const override {
+	bool OnClick(const AppState& state, const Settings&, int, bool beside) const override {
 		if (beside) return false;
 		Send(NotificationOpened{state.alerts->notification});
 		g_store.view.clickExpanded = false;

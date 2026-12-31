@@ -5,13 +5,12 @@ std::vector<Reminder> UpcomingReminders(const State& tools) {   // soonest first
 	std::ranges::stable_sort(list, {}, &Reminder::dueUnix);
 	return list;
 }
-// Pointing at the timer or stopwatch beside the island: open on its page, this once. The timer goes first.
-void ShowLiveTool(const Settings& settings) {
-	if (!TabEnabled(settings, Tab::Control)) return;
-	const LiveTool tool = LiveToolNow(Latest());
-	if (tool == LiveTool::None) return;
+// Pointing at the timer or stopwatch beside the island: open on its page, this once.
+void VisitTool(const ToolHere& tool, const Settings& settings) {
+	const bool timer = tool.what == ToolHere::What::Timer;
+	if (!TabEnabled(settings, Tab::Control) || (!timer && tool.what != ToolHere::What::Stopwatch)) return;
 	if (g_ui.pageBehind < 0 || g_ui.page != g_ui.visitPage) g_ui.pageBehind = g_ui.page;   // pointed at again, it is still the first one
-	g_ui.page = g_ui.visitPage = tool == LiveTool::Timer ? ToolPage::kTimer : ToolPage::kStopwatch;
+	g_ui.page = g_ui.visitPage = timer ? ToolPage::kTimer : ToolPage::kStopwatch;
 	VisitTab(Tab::Control);
 }
 // The island has closed: the page from before is there again, unless the user went on to another one.

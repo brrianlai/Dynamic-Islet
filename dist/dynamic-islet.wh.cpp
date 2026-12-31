@@ -3394,7 +3394,7 @@ Away AwayAfterShrink(const ScreenFacts& facts, bool open, bool gone, bool heldAl
 // Hit regions
 //
 // The draw code records each control's click area as it draws it, in client pixels and through its transform. The frame
-// publishes the list when it is presented. So click areas always match the picture, and a control that isn't on screen
+// publishes the list once it is on the screen. So click areas always match the picture, and a control that isn't on screen
 // has none.
 enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, WeatherSegment, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
 struct HitRegion {
@@ -3418,6 +3418,13 @@ struct Spot {
 	bool operator==(const Spot&) const = default;
 };
 constexpr int kSpeaker = 5;   // of HitKind::Transport, after the player's own buttons
+
+enum class Tab : int;
+// A page of the open island, as it was drawn.
+struct OpenPage {
+	Tab tab{};
+	int toolPage = 0;   // a ToolPage, on the Control tab
+};
 
 // Frame requests
 //
@@ -3567,6 +3574,7 @@ struct IslandStore {
 		std::vector<HitRegion> regions;
 		float scrubL = 0.0f, scrubR = 0.0f;          // the scrubber bar's ends, client px
 		bool scrubValid = false;
+		std::optional<OpenPage> page;                // there to be clicked, also between its buttons. None on a closed island
 	} hits;
 };
 IslandStore g_store;
@@ -4286,6 +4294,8 @@ namespace Tools {
 
 using ToolClock = std::chrono::steady_clock;
 using ToolMs = std::chrono::milliseconds;
+
+enum class LiveTool { None, Timer, Stopwatch };   // the one on the small pill (LiveToolNow)
 
 struct TimerState {
 	enum class Phase { Idle, Running, Paused };
@@ -7200,11 +7210,11 @@ class ActivityProvider {
 	virtual bool CrossFades() const { return false; }              // fades to and from the others that do
 	virtual double Item(const AppState&) const { return 0.0; }     // which one of its alerts is up: the next one fades in too
 	virtual bool HasWaveform() const { return false; }             // needs the sound captured
-	virtual void OnPointedAt(const Settings&) const {}             // the pointer came to rest on it, beside the main pill
+	virtual void OnPointedAt(const Settings&, int /*x*/) const {}  // the pointer came to rest on it, beside the main pill
 	virtual MenuItems Menu(const Settings&) const { return {}; }
 	virtual bool Clickable(const AppState&) const { return false; }   // the whole pill can be clicked: the pointer is a hand
 	// True when that is all the click does.
-	virtual bool OnClick(const AppState&, const Settings&, bool /*beside*/) const { return false; }
+	virtual bool OnClick(const AppState&, const Settings&, int /*x*/, bool /*beside*/) const { return false; }
 	virtual bool MadeWay(const AppState&, double /*now*/) const { return false; }   // an alert that is still up, but not over an open island
 };
 
@@ -7291,12 +7301,13 @@ std::optional<Alerts::AlertDismissed> AlertToDismiss(IslandKind kind, const AppS
 	}
 }
 
-// What the island shows, as of the loop's last pass. Clicks, the cursor and the menus go by this, not by newer state.
-// Window thread only.
+// What the island shows, as of the last frame on the screen. Clicks, the cursor and the menus go by this, not by newer
+// state. The renderer publishes it with the click areas. Window thread only.
 struct ShownPill {
 	IslandKind kind = IslandKind::Idle;
 	double item = 0.0;   // which of its alerts it is (ActivityProvider::Item)
 	std::optional<Alerts::AlertDismissed> alert;
+	Tools::LiveTool live = Tools::LiveTool::None;   // on the timer's and stopwatch's pill
 	bool operator==(const ShownPill&) const = default;
 };
 struct OnIsland {
@@ -7304,8 +7315,9 @@ struct OnIsland {
 	double item = 0.0;                                 // of the main one
 	float split = 0.0f;                                // the client x between the two, 0 while there is only one
 	std::optional<Alerts::AlertDismissed> alert;
+	Tools::LiveTool live = Tools::LiveTool::None;      // of the one beside it
 	bool IsBeside(float x) const { return kinds.size() > 1 && split > 0.0f && x > split; }
-	ShownPill PillAt(float x) const { return IsBeside(x) ? ShownPill{kinds[1]} : ShownPill{kinds[0], item, alert}; }
+	ShownPill PillAt(float x) const { return IsBeside(x) ? ShownPill{.kind = kinds[1], .live = live} : ShownPill{.kind = kinds[0], .item = item, .alert = alert}; }
 	const ActivityProvider& At(float x) const { return ProviderFor(PillAt(x).kind); }
 	bool Covered() const { return !ProviderFor(kinds.front()).HasTabs(); }   // by an alert that hides the pages
 } g_onIsland;
@@ -9151,6 +9163,13 @@ struct PillClientRect {
 	bool valid = false;
 };
 PillClientRect g_pillClientRect;
+
+// The window is hidden: there is nothing to click until the next frame.
+void ForgetFrame() {
+	g_store.hits = {};
+	g_onIsland = {};
+	g_pillClientRect = {};
+}
 
 // `scale`: of the island, or the larger one while it changes.
 StageLayout ComputeStageLayout(const Settings& settings, float pillW, float pillH, float scale) {
@@ -13767,20 +13786,23 @@ namespace KeyLight { constexpr float kReach = 4.0f, kStrength = 0.26f; }
 // The click areas and keyboard outlines recorded for a frame, in window coordinates.
 class CanvasHits : public GpuSurface {
    public:
-	// Recorded while this frame draws, published once it is presented.
+	// Recorded while this frame draws, published once it is on the screen (Renderer::PublishFrame).
 	std::vector<HitRegion> frameHits_;
 	float frameScrubL_ = 0.0f, frameScrubR_ = 0.0f;
 	bool frameScrubValid_ = false;
+	// The page that can be clicked, also between its buttons. While two are drawn, the one there is more to see of.
+	std::optional<OpenPage> framePage_;
 	// What is drawn but can't be clicked, as while the island closes. The keyboard light still follows it.
 	std::vector<HitRegion> fadingHits_;
 	float alpha_ = 1.0f;   // of what is drawn now, through the fades around it
 	// What could be clicked by some point in the frame, to go back to when what was drawn since is on its way out.
-	struct HitMark { size_t count; bool scrubValid; };
-	HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_}; }
+	struct HitMark { size_t count; bool scrubValid; std::optional<OpenPage> page; };
+	HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_, framePage_}; }
 	void ForgetHitsSince(const HitMark& mark) {
 		fadingHits_.insert(fadingHits_.end(), frameHits_.begin() + static_cast<ptrdiff_t>(mark.count), frameHits_.end());
 		frameHits_.resize(mark.count);
 		frameScrubValid_ = mark.scrubValid;
+		framePage_ = mark.page;
 	}
 	bool hitsEnabled_ = true;   // off while the expanded content is too small or faded to click
 
@@ -13866,6 +13888,7 @@ class CanvasHits : public GpuSurface {
 		frameKeys_.reset();
 		framePages_.assign(1, {});
 		frameScrubValid_ = false;
+		framePage_.reset();
 		hitsEnabled_ = true;
 	}
 	void PublishHits() {
@@ -13873,6 +13896,7 @@ class CanvasHits : public GpuSurface {
 		g_store.hits.scrubL = frameScrubL_;
 		g_store.hits.scrubR = frameScrubR_;
 		g_store.hits.scrubValid = frameScrubValid_;
+		g_store.hits.page = framePage_;
 	}
 };
 // @source src/render/rounded_shapes.cpp
@@ -15107,6 +15131,12 @@ struct PageTurn {
 			if (i < leaving.size()) DrawOne(core, leaving[i], draw, false);
 		}
 		return true;
+	}
+
+	// The page there is the most to see of.
+	int Clearest() const {
+		const auto most = std::ranges::max_element(leaving, {}, &Moving::alpha);
+		return most != leaving.end() && most->alpha > shown.alpha ? most->page : shown.page;
 	}
 
    private:
@@ -20074,7 +20104,6 @@ void LaunchToolApp(int id) {
 
 // One that runs before one that is paused, and then the timer before the stopwatch. One that is paused leaves the pill
 // after a few minutes, but keeps its time, and comes back when it is resumed.
-enum class LiveTool { None, Timer, Stopwatch };
 LiveTool LiveToolNow(const State& tools) {
 	const auto stays = [now = ToolClock::now()](ToolClock::time_point since) { return now - since < std::chrono::minutes(5); };
 	const TimerState& t = tools.timer;
@@ -21252,6 +21281,49 @@ void FormChar(wchar_t c) {
 }
 
 }
+// @source src/tools/tool_at.cpp
+// Which tool the pointer is on, by what is on the screen: for clicks, hovering, and the right-click menu alike.
+namespace Tools {
+
+struct ToolHere {
+	enum class What { None, Alert, Timer, Stopwatch, Reminder, Reminders };   // Reminders: their page, or the card that leads there
+	What what = What::None;
+	int64_t item = 0;   // the ID of the alert or the reminder
+};
+
+// `hit`: what HitAt says there is. A page's own tool is anywhere on that page, and on the card that leads there.
+ToolHere ToolAt(const HitRegion& hit, int x) {
+	using enum ToolHere::What;
+	const ShownPill pill = g_onIsland.PillAt(static_cast<float>(x));
+	if (pill.kind == IslandKind::ToolAlert) {
+		const State& tools = Latest();
+		const bool still = !tools.alerts.empty() && tools.alertShownAt == pill.item;   // else the next one isn't on the screen yet
+		return still ? ToolHere{Alert, tools.alerts.front().id} : ToolHere{};
+	}
+	if (pill.kind == IslandKind::ToolLive) {
+		return {pill.live == LiveTool::Timer ? Timer : pill.live == LiveTool::Stopwatch ? Stopwatch : None};
+	}
+	const auto& page = g_store.hits.page;
+	if (!page) return {};
+	const int id = hit.kind == HitKind::Tool ? hit.index : 0;
+	if (ToolHit::IsReminder(id)) return {Reminder, hit.item};   // the calendar has them too
+	if (page->tab != Tab::Control) return {};
+	switch (page->toolPage) {
+		case ToolPage::kTimer: return {Timer};
+		case ToolPage::kStopwatch: return {Stopwatch};
+		case ToolPage::kReminders: return {Reminders};
+		case ToolPage::kGrid: break;
+		default: return {};
+	}
+	switch (id) {
+		case ToolHit::kTimer: case ToolHit::kTimerStart: return {Timer};
+		case ToolHit::kStopwatch: case ToolHit::kSwStart: return {Stopwatch};
+		case ToolHit::kReminders: return {Reminders};
+		default: return {};
+	}
+}
+
+}
 // @source src/tools/clicks.cpp
 namespace Tools {
 
@@ -21260,13 +21332,12 @@ std::vector<Reminder> UpcomingReminders(const State& tools) {   // soonest first
 	std::ranges::stable_sort(list, {}, &Reminder::dueUnix);
 	return list;
 }
-// Pointing at the timer or stopwatch beside the island: open on its page, this once. The timer goes first.
-void ShowLiveTool(const Settings& settings) {
-	if (!TabEnabled(settings, Tab::Control)) return;
-	const LiveTool tool = LiveToolNow(Latest());
-	if (tool == LiveTool::None) return;
+// Pointing at the timer or stopwatch beside the island: open on its page, this once.
+void VisitTool(const ToolHere& tool, const Settings& settings) {
+	const bool timer = tool.what == ToolHere::What::Timer;
+	if (!TabEnabled(settings, Tab::Control) || (!timer && tool.what != ToolHere::What::Stopwatch)) return;
 	if (g_ui.pageBehind < 0 || g_ui.page != g_ui.visitPage) g_ui.pageBehind = g_ui.page;   // pointed at again, it is still the first one
-	g_ui.page = g_ui.visitPage = tool == LiveTool::Timer ? ToolPage::kTimer : ToolPage::kStopwatch;
+	g_ui.page = g_ui.visitPage = timer ? ToolPage::kTimer : ToolPage::kStopwatch;
 	VisitTab(Tab::Control);
 }
 // The island has closed: the page from before is there again, unless the user went on to another one.
@@ -21326,24 +21397,6 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 // @source src/tools/menu.cpp
 namespace Tools {
 
-// A closed pill is never this tall.
-bool IslandLooksOpen(const Settings& settings) { return g_pillClientRect.bottom - g_pillClientRect.top > 100.0f * SizeScale(settings); }
-
-// The running or paused timer or stopwatch under the pointer: its small pill, its button, or anywhere on its page.
-LiveTool LiveToolAt(const HitRegion& hit, int x, const Settings& settings) {
-	LiveTool tool = LiveTool::None;
-	if (IslandLooksOpen(settings)) {
-		if (CurrentTab(settings) != Tab::Control) return LiveTool::None;
-		const bool grid = g_ui.page == ToolPage::kGrid && hit.kind == HitKind::Tool;
-		if (g_ui.page == ToolPage::kTimer || (grid && (hit.index == ToolHit::kTimer || hit.index == ToolHit::kTimerStart))) tool = LiveTool::Timer;
-		if (g_ui.page == ToolPage::kStopwatch || (grid && (hit.index == ToolHit::kStopwatch || hit.index == ToolHit::kSwStart))) tool = LiveTool::Stopwatch;
-	} else if (const float at = static_cast<float>(x); g_onIsland.IsBeside(at) && g_onIsland.At(at).kind == IslandKind::ToolLive) {
-		tool = LiveToolNow(Latest());
-	}
-	if (tool == LiveTool::Timer && Latest().timer.phase == TimerState::Phase::Idle) return LiveTool::None;
-	if (tool == LiveTool::Stopwatch && !Latest().stopwatch.Active()) return LiveTool::None;
-	return tool;
-}
 MenuIcon PauseOrPlay(bool running) {
 	return running ? MenuIcon(FluentGlyphs::kPause) : MenuIcon(SharedGlyphs::kPlay, 58.0f);
 }
@@ -21370,59 +21423,32 @@ MenuItems ToolPageItems(const Settings& settings) {
 			{.label = L"Stopwatch", .icon = FluentGlyphs::kStopwatch, .run = open(ToolPage::kStopwatch)}};
 }
 
-// On a finished timer or a due reminder: the alert's own two buttons, for the one that was there as the menu opened.
-MenuItems AlertItemsAt(int x, const Settings& settings) {
-	if (g_onIsland.PillAt(static_cast<float>(x)).kind != IslandKind::ToolAlert || Latest().alerts.empty()) return {};
-	const ToolAlertItem& alert = Latest().alerts.front();
+// A finished timer or a due reminder: the alert's own two buttons, for the one that was there as the menu opened.
+MenuItems AlertItems(int64_t id, const Settings& settings) {
+	const auto alert = std::ranges::find(Latest().alerts, id, &ToolAlertItem::id);
+	if (alert == Latest().alerts.end()) return {};
 	const auto item = [&](bool snooze, const char* icon) {
-		return MenuItem{.label = AnswerLabel(alert.timer, snooze, settings.snoozeMin), .icon = icon, .run = [answer = AlertAnswered{snooze, settings.snoozeMin, alert.id}] { Do(answer); }};
+		return MenuItem{.label = AnswerLabel(alert->timer, snooze, settings.snoozeMin), .icon = icon, .run = [answer = AlertAnswered{snooze, settings.snoozeMin, id}] { Do(answer); }};
 	};
-	return {item(true, alert.timer ? FluentGlyphs::kAdd : FluentGlyphs::kTimer), item(false, alert.timer ? FluentGlyphs::kDismiss : FluentGlyphs::kCheck)};
+	return {item(true, alert->timer ? FluentGlyphs::kAdd : FluentGlyphs::kTimer), item(false, alert->timer ? FluentGlyphs::kDismiss : FluentGlyphs::kCheck)};
 }
 
-// On the card or the page of a timer or stopwatch that isn't going: starts it.
-MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
-	if (!IslandLooksOpen(settings) || CurrentTab(settings) != Tab::Control) return {};
-	const bool grid = g_ui.page == ToolPage::kGrid && hit.kind == HitKind::Tool;
-	const bool timer = g_ui.page == ToolPage::kTimer || (grid && (hit.index == ToolHit::kTimer || hit.index == ToolHit::kTimerStart));
-	if (timer && Latest().timer.phase == TimerState::Phase::Idle) {
-		MenuItems lengths;
-		for (const int minutes : kTimerPresetsMin) lengths.push_back({.label = std::format(L"{} min", minutes), .run = [minutes] { StartTimer(std::chrono::minutes(minutes), L""); }});
-		lengths.push_back({.label = L"Custom\u2026", .run = [] {
-			LeadTo([] {
-				OpenOnTab(Tab::Control);
-				OpenTimerForm();
-			});
-		}});
-		return {{.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)}};
-	}
-	const bool stopwatch = g_ui.page == ToolPage::kStopwatch || (grid && (hit.index == ToolHit::kStopwatch || hit.index == ToolHit::kSwStart));
-	if (stopwatch && !Latest().stopwatch.Active()) return {{.label = L"Start stopwatch", .icon = FluentGlyphs::kStopwatch, .run = [] { Do(StopwatchResumed{}); }}};
-	return {};
+// A timer or stopwatch that isn't going: starts it.
+MenuItem StartTimerItem() {
+	MenuItems lengths;
+	for (const int minutes : kTimerPresetsMin) lengths.push_back({.label = std::format(L"{} min", minutes), .run = [minutes] { StartTimer(std::chrono::minutes(minutes), L""); }});
+	lengths.push_back({.label = L"Custom\u2026", .run = [] {
+		LeadTo([] {
+			OpenOnTab(Tab::Control);
+			OpenTimerForm();
+		});
+	}});
+	return {.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)};
 }
+MenuItem StartStopwatchItem() { return {.label = L"Start stopwatch", .icon = FluentGlyphs::kStopwatch, .run = [] { Do(StopwatchResumed{}); }}; }
 
-// On a reminder: changes or clears that one, or brings it back; nothing if it is gone. Elsewhere on their page, or on the card that leads
-// there: all of them.
-MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
-	if (!IslandLooksOpen(settings)) return {};
-	const int id = hit.kind == HitKind::Tool ? hit.index : 0;
-	const Tab tab = CurrentTab(settings);
-	const bool page = tab == Tab::Control && g_ui.page == ToolPage::kReminders;
-	const Reminder* reminder = ToolHit::IsReminder(id) ? Latest().Find(hit.item) : nullptr;
-	if (ToolHit::IsReminder(id) && !reminder) return {};   // gone since it was drawn
-	if (reminder && !reminder->firing) {
-		if (reminder->tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [which = reminder->id] { Do(ReminderTicked{which}); }}};
-		MenuItems items = {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [which = reminder->id] {
-			LeadTo([which] {
-				OpenOnTab(Tab::Control);
-				OpenReminderForm(which, *CurrentSettings());
-			});
-		}}};
-		items.push_back({.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [which = reminder->id] { Do(ReminderDeleted{which}); }});
-		return items;
-	}
-	const bool card = tab == Tab::Control && g_ui.page == ToolPage::kGrid && id == ToolHit::kReminders;
-	if (!(page || card)) return {};
+// All of the reminders.
+MenuItems RemindersItems() {
 	MenuItems items = {{.label = L"New reminder", .icon = FluentGlyphs::kAdd, .run = [] {
 		LoadReminders();
 		LeadTo([] {
@@ -21433,6 +21459,33 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 	if (std::ranges::any_of(Latest().reminders, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
 	if (Latest().AnyRemoved()) items.push_back({.label = L"Undo clear", .icon = FluentGlyphs::kUndo, .run = [] { Do(RemindersBroughtBack{}); }});
 	return items;
+}
+// One reminder: changes or clears it, or brings it back. Nothing if it is gone.
+MenuItems ReminderItems(int64_t id, const Settings& settings) {
+	const Reminder* reminder = Latest().Find(id);
+	if (!reminder) return {};
+	if (reminder->firing) return CurrentTab(settings) == Tab::Control && g_ui.page == ToolPage::kReminders ? RemindersItems() : MenuItems{};   // it is answered on its alert
+	if (reminder->tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [id] { Do(ReminderTicked{id}); }}};
+	return {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [id] {
+				LeadTo([id] {
+					OpenOnTab(Tab::Control);
+					OpenReminderForm(id, *CurrentSettings());
+				});
+			}},
+			{.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [id] { Do(ReminderDeleted{id}); }}};
+}
+
+// What a right click on a tool offers. Empty if it is on none.
+MenuItems ToolItems(const ToolHere& tool, const Settings& settings) {
+	switch (tool.what) {
+		case ToolHere::What::Alert: return AlertItems(tool.item, settings);
+		case ToolHere::What::Timer: return Latest().timer.phase == TimerState::Phase::Idle ? MenuItems{StartTimerItem()} : LiveToolItems(LiveTool::Timer);
+		case ToolHere::What::Stopwatch: return Latest().stopwatch.Active() ? LiveToolItems(LiveTool::Stopwatch) : MenuItems{StartStopwatchItem()};
+		case ToolHere::What::Reminder: return ReminderItems(tool.item, settings);
+		case ToolHere::What::Reminders: return RemindersItems();
+		case ToolHere::What::None: break;
+	}
+	return {};
 }
 
 }
@@ -22119,6 +22172,12 @@ class LiveView : ToolPart {
 		const float turned = bubbleTurned_.Ramp(bubbleTool_ == LiveTool::Stopwatch ? 1.0f : 0.0f, kSec);
 		DrawBubble(LiveTool::Timer, rect, alpha * SmoothStep01(1.0f - turned / kShare));
 		DrawBubble(LiveTool::Stopwatch, rect, alpha * SmoothStep01(1.0f - (1.0f - turned) / kShare));
+	}
+
+	// The one that is seen on the small pill: as one gives way to the other, whichever is clearer.
+	LiveTool Seen(const State& tools) const {
+		if (LiveToolNow(tools) == LiveTool::None) return LiveTool::None;
+		return bubbleTurned_ > 0.5f ? LiveTool::Stopwatch : LiveTool::Timer;
 	}
 
 	// 0..1.
@@ -23291,7 +23350,9 @@ class View {
 		const auto where = [](int page) { return PageTurn::Place{ToolPage::Depth(page), ToolPage::IsSheet(page)}; };
 		const auto draw = [&](int page, bool live) { DrawPage(page, state, ui, settings, now, live); };
 		const int page = g_ui.page;
-		if (turn_.Turning(core_, page, where, draw)) return;
+		const bool turning = turn_.Turning(core_, page, where, draw);
+		if (core_.framePage_ && core_.framePage_->tab == Tab::Control) core_.framePage_->toolPage = turn_.Clearest();
+		if (turning) return;
 		const RenderCore::OnPage on(core_, page);
 		// While the time flies in across the page, the rest of it waits for that.
 		if (kit_.timeTravels_) DrawFaded(core_, SmoothStep01((kit_.timeWay_ - 0.50f) / 0.45f), 0.0f, [&] { draw(page, true); });
@@ -23369,6 +23430,7 @@ class TabStrip {
 		canvas_.tabAnimating_ = tabPos_.Moving();
 		if (!canvas_.tabAnimating_) {
 			standIn_ = kNone;
+			NotePage(tabs[tabIdx]);
 			const Canvas::OnPage page(canvas_, static_cast<int>(tabs[tabIdx]));
 			drawTab(tabs[tabIdx]);
 			return;
@@ -23379,6 +23441,7 @@ class TabStrip {
 		};
 		// The nearer one last, on top.
 		const int upper = static_cast<int>(std::floor(tabPos_)), nearer = tabPos_ - static_cast<float>(upper) < 0.5f ? upper : upper + 1;
+		NotePage(TabAt(nearer));
 		draw(2 * upper + 1 - nearer);
 		draw(nearer);
 	}
@@ -23425,6 +23488,9 @@ class TabStrip {
 	}
 
    private:
+	void NotePage(Tab tab) {
+		if (canvas_.hitsEnabled_) canvas_.framePage_ = OpenPage{tab};
+	}
 	void TurnTo(int tabIdx, const std::vector<Tab>& tabs) {
 		const int count = static_cast<int>(tabs.size());
 		// At once if the island has only just opened.
@@ -23831,7 +23897,9 @@ class Renderer : public RenderCore {
 		const float mainScale = hoverSpring_.To(pinned || (hover && !besidePointed_) ? lifted : 1.0f, Springs::kLift, 0.0005f);
 		const float sideScale = sideSpring_.To(hover && besidePointed_ ? lifted : 1.0f, Springs::kLift, 0.0005f);
 		DrawPills(state, settings, primary, secondary, at, mainScale, sideScale, now);
-		return EndPicture() && Present(at, full, now);
+		if (!EndPicture() || !Present(at, full, now)) return false;
+		PublishFrame(state, settings, primary, secondary, at);
+		return true;
 	}
 
 	std::array<Animated, 5> light_;   // the keyboard light, in client px: left, top, right, bottom, and its corners
@@ -23917,10 +23985,7 @@ class Renderer : public RenderCore {
 		TextCache::EndFrame();
 		TextCache::g_resting = nullptr;
 		if (resting_.Settling()) KeepAnimating();
-		if (SUCCEEDED(drawn)) {
-			PublishHits();
-			return true;
-		}
+		if (SUCCEEDED(drawn)) return true;
 		if (drawn == D2DERR_RECREATE_TARGET) {
 			recreateTarget_ = true;
 			RequestFrame();
@@ -24093,9 +24158,16 @@ class Renderer : public RenderCore {
 		lastOrigin_ = at.stage.origin;
 		lastBounds_ = at.bounds;
 		if (full) lastFullPaint_ = now;
-		g_onIsland.split = at.pair && at.sideOut > 0.5f ? at.left + at.mainWidth + at.gap * 0.5f : 0.0f;
-		g_pillClientRect = PillClientRect{at.left, at.top, at.left + at.width, at.top + at.height, true};
 		return true;
+	}
+	// What can be clicked, all of it from the same frame. One that couldn't be shown changes none of it.
+	void PublishFrame(const AppState& state, const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary, const Placed& at) {
+		PublishHits();
+		g_onIsland = {.kinds = {primary.kind}, .item = ProviderFor(primary.kind).Item(state),
+					  .split = at.pair && at.sideOut > 0.5f ? at.left + at.mainWidth + at.gap * 0.5f : 0.0f, .alert = AlertToDismiss(primary.kind, state)};
+		if (secondary) g_onIsland.kinds.push_back(secondary->kind);
+		if (secondary && secondary->kind == IslandKind::ToolLive) g_onIsland.live = tools_.live_.Seen(*state.tools);
+		g_pillClientRect = {at.left, at.top, at.left + at.width, at.top + at.height, true};
 	}
 
    public:
@@ -24773,8 +24845,8 @@ const struct BatteryActivity : PassingAlert {
 	}
 	bool Clickable(const AppState& state) const override { return IsLow(state.alerts->batteryAlert.kind); }
 	// Opens Windows' settings for the battery. The energy saver on a PC without a battery is under power settings.
-	bool OnClick(const AppState& state, const Settings& settings, bool beside) const override {
-		if (beside || !Clickable(state)) return PassingAlert::OnClick(state, settings, beside);
+	bool OnClick(const AppState& state, const Settings& settings, int x, bool beside) const override {
+		if (beside || !Clickable(state)) return PassingAlert::OnClick(state, settings, x, beside);
 		const wchar_t* page = state.alerts->batteryAlert.percent < 0 ? L"ms-settings:powersleep" : L"ms-settings:batterysaver";
 		g_slowWork.Post([page] { ShellExecuteW(nullptr, L"open", page, nullptr, nullptr, SW_SHOWNORMAL); });
 		g_store.view.clickExpanded = false;
@@ -24792,7 +24864,7 @@ const struct NotificationActivity : PassingAlert {
 	double Item(const AppState& state) const override { return state.alerts->notification.shownAt; }
 	bool Clickable(const AppState&) const override { return true; }
 	// A click opens the sender.
-	bool OnClick(const AppState& state, const Settings&, bool beside) const override {
+	bool OnClick(const AppState& state, const Settings&, int, bool beside) const override {
 		if (beside) return false;
 		Send(NotificationOpened{state.alerts->notification});
 		g_store.view.clickExpanded = false;
@@ -24864,7 +24936,7 @@ const struct MediaActivity : ActivityProvider {
 	bool HasTabs() const override { return true; }
 	bool CrossFades() const override { return true; }
 	bool HasWaveform() const override { return true; }
-	bool OnClick(const AppState&, const Settings&, bool beside) const override {
+	bool OnClick(const AppState&, const Settings&, int, bool beside) const override {
 		if (beside) OpenRelevantApp();
 		return beside;   // the main pill has buttons
 	}
@@ -24954,9 +25026,9 @@ const struct ToolLiveActivity : ActivityProvider {
 		c.renderer.tools_.live_.DrawLiveBubble(*c.state.tools, rect, SmoothStep01((c.renderer.sidePresent_ - 0.45f) / 0.5f));
 	}
 	// Resting on it, or a click, opens the island on its page.
-	void OnPointedAt(const Settings& settings) const override { ShowLiveTool(settings); }
-	bool OnClick(const AppState&, const Settings& settings, bool beside) const override {
-		if (beside) ShowLiveTool(settings);
+	void OnPointedAt(const Settings& settings, int x) const override { VisitTool(ToolAt({}, x), settings); }
+	bool OnClick(const AppState&, const Settings& settings, int x, bool beside) const override {
+		if (beside) VisitTool(ToolAt({}, x), settings);
 		return false;
 	}
 } g_toolLiveActivity;
@@ -25052,12 +25124,9 @@ std::function<MenuItems()> MenuUnder(const HitRegion& hit, int x, const Settings
 			return items;
 		};
 	};
-	if (MenuItems items = Tools::AlertItemsAt(x, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
-	if (const Tools::LiveTool tool = Tools::LiveToolAt(hit, x, settings); tool != Tools::LiveTool::None) return withLyrics([tool] { return LiveToolItems(tool); });
-	if (MenuItems items = Tools::IdleToolItemsAt(hit, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
-	if (MenuItems items = Tools::ReminderItemsAt(hit, settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
-	if (Tools::IslandLooksOpen(settings)) {
-		const Tab tab = CurrentTab(settings);
+	if (MenuItems items = Tools::ToolItems(Tools::ToolAt(hit, x), settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
+	if (g_store.hits.page) {
+		const Tab tab = g_store.hits.page->tab;
 		const auto page = [open = ProviderFor(tab)] { return open->Menu(*CurrentSettings()); };
 		return tab == Tab::Media ? page : withLyrics(page);
 	}
@@ -26062,7 +26131,7 @@ class PointerInput {
 		}
 		const float at = static_cast<float>(x);
 		const ActivityProvider& pill = g_onIsland.At(at);
-		if (pill.OnClick(*state, settings, g_onIsland.IsBeside(at))) return true;
+		if (pill.OnClick(*state, settings, x, g_onIsland.IsBeside(at))) return true;
 		if (settings.expandOnHover || view.Pinned() || view.clickExpanded) return false;
 		view.clickExpanded = true;
 		return true;
@@ -26947,6 +27016,7 @@ class IslandLoop {
 		EndInteraction();
 		compositor_.SetBoost(false);
 		ShowWindow(hwnd_, SW_HIDE);
+		ForgetFrame();
 		RequestFullRepaint();
 		NeedAudio(false);
 	}
@@ -27134,7 +27204,7 @@ class IslandLoop {
 		checks_.At(kIdleMusic, idle ? kForever : idleMusic_.DueAt(minutes));
 		Media::g_ui.idle = idle;
 		Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.Pinned(), springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,
-													 Media::g_ui.idleCollapsed, g_onIsland.Covered());
+													 Media::g_ui.idleCollapsed, !ProviderFor(shownKind_).HasTabs());
 	}
 
 	void LookForFullScreen() {
@@ -27156,17 +27226,16 @@ class IslandLoop {
 		const bool snipping = ClipUi::ClipUiActiveCached();
 		const Alerts::StatusSnapshot& status = state_->alerts->status;
 		if ((!g_store.view.front.load().HushesDoNotDisturb() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
-		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
+		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownKind_ == IslandKind::Status && shownItem_ == status.changedAt});
 	}
 
-	// Sets g_onIsland and whether there is a Media tab.
+	// Sets whether there is a Media tab.
 	Scene ChooseScene() {
-		const std::vector<IslandKind>& kinds = g_onIsland.kinds = Choose();
+		const std::vector<IslandKind> kinds = Choose();
 		TellIfBlocked();
 		g_store.tabs.mediaViewActive = Media::HasPlayer(*state_, SettingsHere());
 		const ActivityProvider& shown = ProviderFor(kinds[0]);
-		g_onIsland.item = shown.Item(*state_);
-		g_onIsland.alert = AlertToDismiss(shown.kind, *state_);
+		shownItem_ = shown.Item(*state_);
 		Scene scene{.provider = &shown};
 		if (kinds.size() >= 2) scene.beside = ActivityForKind(kinds[1], Context(), true);
 		// A push, but only for something new, and not on an open island.
@@ -27190,8 +27259,9 @@ class IslandLoop {
 		checks_.At(kHeldOpen, heldOpen_ ? openUntil : kForever);
 		const bool over = !Leaves() && (menuOpen ? wasMeant : pointerOver_ || heldOpen_ || (wasMeant && g_pointerInput.Dragging()));
 		const bool rests = hover_.Step(over, menuOpen && !Leaves(), now_) && !wasMeant;
-		if (rests && scene.beside && scene.provider->HasTabs() && g_onIsland.IsBeside(static_cast<float>(cursor_.x - placement_.StageLeft()))) {
-			ProviderFor(scene.beside->kind).OnPointedAt(SettingsHere());
+		if (rests && scene.provider->HasTabs()) {
+			const int x = cursor_.x - placement_.StageLeft();
+			if (const float at = static_cast<float>(x); g_onIsland.IsBeside(at)) g_onIsland.At(at).OnPointedAt(SettingsHere(), x);
 		}
 		const double wheelAt = g_store.tabs.wheelAt;
 		if (std::exchange(wheelAt_, wheelAt) != wheelAt || (over && pointerMoved_)) renderer_->tabs_.WakeDots(now_);
@@ -27244,7 +27314,7 @@ class IslandLoop {
 		// while the pointer stays.
 		const bool opens = pointerOver_ && scene.provider->HasTabs() && !Tools::g_ui.holdClosed;
 		if (!scene.Opened() && !g_menu.Open() && !opens) g_store.keys.ready = false;
-		const bool ready = g_store.keys.ready && scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active && !g_onIsland.Covered();
+		const bool ready = g_store.keys.ready && scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active && scene.provider->HasTabs();
 		if (!Tools::g_tabKeys.Want(ready)) g_store.keys.ready = false;   // another program has it: no use in asking each time
 		Tools::g_escapeKey.Want(ready && tab && tab->CanGoBack());   // goes back (a form sees its own Esc)
 		Tools::g_pageKeys.Want(ready && tab && !tab->HidesDots());   // a page inside a tab stays where it is
@@ -27257,7 +27327,7 @@ class IslandLoop {
 		constexpr double kNewTrackSec = 5.0;
 		const Media::State& media = *state_->media;
 		const double until = media.titleChangedAt + kNewTrackSec;
-		scene.newTrack = SettingsHere().mediaAutoExpand && !MediaExpandBlocked(media) && g_onIsland.kinds[0] == IslandKind::Media &&
+		scene.newTrack = SettingsHere().mediaAutoExpand && !MediaExpandBlocked(media) && scene.provider->kind == IslandKind::Media &&
 						 media.playing.reported && !media.title.empty() && now_ < until;
 		checks_.At(kNewTrack, scene.newTrack ? until : kForever);
 	}
@@ -27270,7 +27340,7 @@ class IslandLoop {
 
 	// How big the pills are at rest, and whether they show at all. The sound is captured while a waveform does.
 	void SizeUp(Scene& scene) {
-		scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !OutOfSight() && (scene.Opened() || scene.newTrack));
+		scene.main = ActivityForKind(scene.provider->kind, Context(), false, !OutOfSight() && (scene.Opened() || scene.newTrack));
 		// An open island has nothing beside it. An alert doesn't open.
 		if (scene.beside && scene.provider->HasTabs() && ProviderFor(scene.beside->kind).place == Place::Beside &&
 			(scene.Opened() || g_store.view.clickExpanded)) {
@@ -27407,7 +27477,8 @@ class IslandLoop {
 	double rebuiltAt_ = -1.0;   // when the renderer was last made again
 	bool frontMoving_ = false;
 	double steppedAt_ = NowSeconds(), nextFrame_ = 0.0, wheelAt_ = 0.0;
-	IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;
+	IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;   // of the last pass
+	double shownItem_ = 0.0;   // which of its alerts that was
 	bool arrived_ = false;   // since the last pass
 	bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, behind_ = false, hasPlayer_ = false;
 	POINT cursor_ = {};

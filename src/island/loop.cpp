@@ -275,6 +275,7 @@ class IslandLoop {
 		EndInteraction();
 		compositor_.SetBoost(false);
 		ShowWindow(hwnd_, SW_HIDE);
+		ForgetFrame();
 		RequestFullRepaint();
 		NeedAudio(false);
 	}
@@ -468,7 +469,7 @@ class IslandLoop {
 		checks_.At(kIdleMusic, idle ? kForever : idleMusic_.DueAt(minutes));
 		Media::g_ui.idle = idle;
 		Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.Pinned(), springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,
-													 Media::g_ui.idleCollapsed, g_onIsland.Covered());
+													 Media::g_ui.idleCollapsed, !ProviderFor(shownKind_).HasTabs());
 	}
 
 	void LookForFullScreen() {
@@ -490,17 +491,16 @@ class IslandLoop {
 		const bool snipping = ClipUi::ClipUiActiveCached();
 		const Alerts::StatusSnapshot& status = state_->alerts->status;
 		if ((!g_store.view.front.load().HushesDoNotDisturb() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
-		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
+		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownKind_ == IslandKind::Status && shownItem_ == status.changedAt});
 	}
 
-	// Sets g_onIsland and whether there is a Media tab.
+	// Sets whether there is a Media tab.
 	Scene ChooseScene() {
-		const std::vector<IslandKind>& kinds = g_onIsland.kinds = Choose();
+		const std::vector<IslandKind> kinds = Choose();
 		TellIfBlocked();
 		g_store.tabs.mediaViewActive = Media::HasPlayer(*state_, SettingsHere());
 		const ActivityProvider& shown = ProviderFor(kinds[0]);
-		g_onIsland.item = shown.Item(*state_);
-		g_onIsland.alert = AlertToDismiss(shown.kind, *state_);
+		shownItem_ = shown.Item(*state_);
 		Scene scene{.provider = &shown};
 		if (kinds.size() >= 2) scene.beside = ActivityForKind(kinds[1], Context(), true);
 		// A push, but only for something new, and not on an open island.
@@ -524,8 +524,9 @@ class IslandLoop {
 		checks_.At(kHeldOpen, heldOpen_ ? openUntil : kForever);
 		const bool over = !Leaves() && (menuOpen ? wasMeant : pointerOver_ || heldOpen_ || (wasMeant && g_pointerInput.Dragging()));
 		const bool rests = hover_.Step(over, menuOpen && !Leaves(), now_) && !wasMeant;
-		if (rests && scene.beside && scene.provider->HasTabs() && g_onIsland.IsBeside(static_cast<float>(cursor_.x - placement_.StageLeft()))) {
-			ProviderFor(scene.beside->kind).OnPointedAt(SettingsHere());
+		if (rests && scene.provider->HasTabs()) {
+			const int x = cursor_.x - placement_.StageLeft();
+			if (const float at = static_cast<float>(x); g_onIsland.IsBeside(at)) g_onIsland.At(at).OnPointedAt(SettingsHere(), x);
 		}
 		const double wheelAt = g_store.tabs.wheelAt;
 		if (std::exchange(wheelAt_, wheelAt) != wheelAt || (over && pointerMoved_)) renderer_->tabs_.WakeDots(now_);
@@ -578,7 +579,7 @@ class IslandLoop {
 		// while the pointer stays.
 		const bool opens = pointerOver_ && scene.provider->HasTabs() && !Tools::g_ui.holdClosed;
 		if (!scene.Opened() && !g_menu.Open() && !opens) g_store.keys.ready = false;
-		const bool ready = g_store.keys.ready && scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active && !g_onIsland.Covered();
+		const bool ready = g_store.keys.ready && scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active && scene.provider->HasTabs();
 		if (!Tools::g_tabKeys.Want(ready)) g_store.keys.ready = false;   // another program has it: no use in asking each time
 		Tools::g_escapeKey.Want(ready && tab && tab->CanGoBack());   // goes back (a form sees its own Esc)
 		Tools::g_pageKeys.Want(ready && tab && !tab->HidesDots());   // a page inside a tab stays where it is
@@ -591,7 +592,7 @@ class IslandLoop {
 		constexpr double kNewTrackSec = 5.0;
 		const Media::State& media = *state_->media;
 		const double until = media.titleChangedAt + kNewTrackSec;
-		scene.newTrack = SettingsHere().mediaAutoExpand && !MediaExpandBlocked(media) && g_onIsland.kinds[0] == IslandKind::Media &&
+		scene.newTrack = SettingsHere().mediaAutoExpand && !MediaExpandBlocked(media) && scene.provider->kind == IslandKind::Media &&
 						 media.playing.reported && !media.title.empty() && now_ < until;
 		checks_.At(kNewTrack, scene.newTrack ? until : kForever);
 	}
@@ -604,7 +605,7 @@ class IslandLoop {
 
 	// How big the pills are at rest, and whether they show at all. The sound is captured while a waveform does.
 	void SizeUp(Scene& scene) {
-		scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !OutOfSight() && (scene.Opened() || scene.newTrack));
+		scene.main = ActivityForKind(scene.provider->kind, Context(), false, !OutOfSight() && (scene.Opened() || scene.newTrack));
 		// An open island has nothing beside it. An alert doesn't open.
 		if (scene.beside && scene.provider->HasTabs() && ProviderFor(scene.beside->kind).place == Place::Beside &&
 			(scene.Opened() || g_store.view.clickExpanded)) {
@@ -741,7 +742,8 @@ class IslandLoop {
 	double rebuiltAt_ = -1.0;   // when the renderer was last made again
 	bool frontMoving_ = false;
 	double steppedAt_ = NowSeconds(), nextFrame_ = 0.0, wheelAt_ = 0.0;
-	IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;
+	IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;   // of the last pass
+	double shownItem_ = 0.0;   // which of its alerts that was
 	bool arrived_ = false;   // since the last pass
 	bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, behind_ = false, hasPlayer_ = false;
 	POINT cursor_ = {};

@@ -19,6 +19,7 @@ class TabStrip {
 		canvas_.tabAnimating_ = tabPos_.Moving();
 		if (!canvas_.tabAnimating_) {
 			standIn_ = kNone;
+			NotePage(tabs[tabIdx]);
 			const Canvas::OnPage page(canvas_, static_cast<int>(tabs[tabIdx]));
 			drawTab(tabs[tabIdx]);
 			return;
@@ -29,6 +30,7 @@ class TabStrip {
 		};
 		// The nearer one last, on top.
 		const int upper = static_cast<int>(std::floor(tabPos_)), nearer = tabPos_ - static_cast<float>(upper) < 0.5f ? upper : upper + 1;
+		NotePage(TabAt(nearer));
 		draw(2 * upper + 1 - nearer);
 		draw(nearer);
 	}
@@ -75,6 +77,9 @@ class TabStrip {
 	}
 
    private:
+	void NotePage(Tab tab) {
+		if (canvas_.hitsEnabled_) canvas_.framePage_ = OpenPage{tab};
+	}
 	void TurnTo(int tabIdx, const std::vector<Tab>& tabs) {
 		const int count = static_cast<int>(tabs.size());
 		// At once if the island has only just opened.

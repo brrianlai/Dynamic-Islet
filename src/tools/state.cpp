@@ -6,6 +6,8 @@ namespace Tools {
 using ToolClock = std::chrono::steady_clock;
 using ToolMs = std::chrono::milliseconds;
 
+enum class LiveTool { None, Timer, Stopwatch };   // the one on the small pill (LiveToolNow)
+
 struct TimerState {
 	enum class Phase { Idle, Running, Paused };
 	Phase phase = Phase::Idle;

@@ -616,12 +616,12 @@ void AVisitToTheTimerLeavesThePageAlone() {
     StartTimer(ToolMs(600000), L"");
     for (const int before : {static_cast<int>(ToolPage::kGrid), static_cast<int>(ToolPage::kReminders)}) {
         g_ui.page = before;
-        ShowLiveTool(s), ShowLiveTool(s);   // on it, off and on it again
+        VisitTool({ToolHere::What::Timer}, s), VisitTool({ToolHere::What::Timer}, s);   // on it, off and on it again
         CHECK(g_ui.page == ToolPage::kTimer);
         SettleClosedPage();
         CHECK(g_ui.page == before);
     }
-    ShowLiveTool(s);
+    VisitTool({ToolHere::What::Timer}, s);
     g_ui.page = ToolPage::kGrid;            // the user went on from there
     SettleClosedPage();
     CHECK(g_ui.page == ToolPage::kGrid);
@@ -637,12 +637,12 @@ void AnUnfinishedReminderIsKept() {
     OpenReminderForm(0, s);
     Type(L"Milk");
     StartTimer(ToolMs(600000), L"");
-    ShowLiveTool(s);   // the pointer comes to the timer beside the island
+    VisitTool({ToolHere::What::Timer}, s);   // the pointer comes to the timer beside the island
     CHECK(g_ui.page == ToolPage::kTimer);
     SettleClosedTab(s, 0.0);
     SettleClosedPage();
     CHECK(g_ui.page == ToolPage::kReminderForm && g_form.message.text == L"Milk" && g_form.ForReminder());
-    ShowLiveTool(s);
+    VisitTool({ToolHere::What::Timer}, s);
     g_ui.page = ToolPage::kReminders;   // on from there by the user
     SettleClosedPage();
     CHECK(g_ui.page == ToolPage::kReminders);

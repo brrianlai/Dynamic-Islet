@@ -78,7 +78,9 @@ class Renderer : public RenderCore {
 		const float mainScale = hoverSpring_.To(pinned || (hover && !besidePointed_) ? lifted : 1.0f, Springs::kLift, 0.0005f);
 		const float sideScale = sideSpring_.To(hover && besidePointed_ ? lifted : 1.0f, Springs::kLift, 0.0005f);
 		DrawPills(state, settings, primary, secondary, at, mainScale, sideScale, now);
-		return EndPicture() && Present(at, full, now);
+		if (!EndPicture() || !Present(at, full, now)) return false;
+		PublishFrame(state, settings, primary, secondary, at);
+		return true;
 	}
 
 	std::array<Animated, 5> light_;   // the keyboard light, in client px: left, top, right, bottom, and its corners
@@ -164,10 +166,7 @@ class Renderer : public RenderCore {
 		TextCache::EndFrame();
 		TextCache::g_resting = nullptr;
 		if (resting_.Settling()) KeepAnimating();
-		if (SUCCEEDED(drawn)) {
-			PublishHits();
-			return true;
-		}
+		if (SUCCEEDED(drawn)) return true;
 		if (drawn == D2DERR_RECREATE_TARGET) {
 			recreateTarget_ = true;
 			RequestFrame();
@@ -343,9 +342,16 @@ class Renderer : public RenderCore {
 		lastOrigin_ = at.stage.origin;
 		lastBounds_ = at.bounds;
 		if (full) lastFullPaint_ = now;
-		g_onIsland.split = at.pair && at.sideOut > 0.5f ? at.left + at.mainWidth + at.gap * 0.5f : 0.0f;
-		g_pillClientRect = PillClientRect{at.left, at.top, at.left + at.width, at.top + at.height, true};
 		return true;
+	}
+	// What can be clicked, all of it from the same frame. One that couldn't be shown changes none of it.
+	void PublishFrame(const AppState& state, const Settings& settings, const Activity& primary, const std::optional<Activity>& secondary, const Placed& at) {
+		PublishHits();
+		g_onIsland = {.kinds = {primary.kind}, .item = ProviderFor(primary.kind).Item(state),
+					  .split = at.pair && at.sideOut > 0.5f ? at.left + at.mainWidth + at.gap * 0.5f : 0.0f, .alert = AlertToDismiss(primary.kind, state)};
+		if (secondary) g_onIsland.kinds.push_back(secondary->kind);
+		if (secondary && secondary->kind == IslandKind::ToolLive) g_onIsland.live = tools_.live_.Seen(*state.tools);
+		g_pillClientRect = {at.left, at.top, at.left + at.width, at.top + at.height, true};
 	}
 
    public:

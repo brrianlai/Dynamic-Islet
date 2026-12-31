@@ -21,6 +21,12 @@ class LiveView : ToolPart {
 		DrawBubble(LiveTool::Stopwatch, rect, alpha * SmoothStep01(1.0f - (1.0f - turned) / kShare));
 	}
 
+	// The one that is seen on the small pill: as one gives way to the other, whichever is clearer.
+	LiveTool Seen(const State& tools) const {
+		if (LiveToolNow(tools) == LiveTool::None) return LiveTool::None;
+		return bubbleTurned_ > 0.5f ? LiveTool::Stopwatch : LiveTool::Timer;
+	}
+
 	// 0..1.
 	static float TimeLeft(const TimerState& t, ToolClock::time_point now) {
 		return t.total.count() > 0 ? std::clamp(static_cast<float>(t.Remaining(now).count()) / t.total.count(), 0.0f, 1.0f) : 0.0f;

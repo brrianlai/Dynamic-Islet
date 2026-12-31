@@ -228,7 +228,7 @@ class PointerInput {
 		}
 		const float at = static_cast<float>(x);
 		const ActivityProvider& pill = g_onIsland.At(at);
-		if (pill.OnClick(*state, settings, g_onIsland.IsBeside(at))) return true;
+		if (pill.OnClick(*state, settings, x, g_onIsland.IsBeside(at))) return true;
 		if (settings.expandOnHover || view.Pinned() || view.clickExpanded) return false;
 		view.clickExpanded = true;
 		return true;

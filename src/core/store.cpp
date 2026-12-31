@@ -1,7 +1,7 @@
 // Hit regions
 //
 // The draw code records each control's click area as it draws it, in client pixels and through its transform. The frame
-// publishes the list when it is presented. So click areas always match the picture, and a control that isn't on screen
+// publishes the list once it is on the screen. So click areas always match the picture, and a control that isn't on screen
 // has none.
 enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, WeatherSegment, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
 struct HitRegion {
@@ -25,6 +25,13 @@ struct Spot {
 	bool operator==(const Spot&) const = default;
 };
 constexpr int kSpeaker = 5;   // of HitKind::Transport, after the player's own buttons
+
+enum class Tab : int;
+// A page of the open island, as it was drawn.
+struct OpenPage {
+	Tab tab{};
+	int toolPage = 0;   // a ToolPage, on the Control tab
+};
 
 // Frame requests
 //
@@ -181,6 +188,7 @@ struct IslandStore {
 		std::vector<HitRegion> regions;
 		float scrubL = 0.0f, scrubR = 0.0f;          // the scrubber bar's ends, client px
 		bool scrubValid = false;
+		std::optional<OpenPage> page;                // there to be clicked, also between its buttons. None on a closed island
 	} hits;
 };
 IslandStore g_store;

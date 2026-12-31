@@ -1848,7 +1848,7 @@ void MusicPlaysOnWithNobodyThere() {
     LastUsed(0);
     CHECK(ComesUp() && Within(1.0, [] { return g_audioCaptureNeeded.load(); }) && Frames(0.5) > 5);
     static bool s_beside;
-    CHECK(Within(3.0, [] { OnWindow([] { s_beside = g_onIsland.kinds.size() == 2; }); return s_beside; }));
+    CHECK(Within(6.0, [] { OnWindow([] { s_beside = g_onIsland.kinds.size() == 2; }); return s_beside; }));   // once the new song has closed again
     OnWindow([] { Tools::ClearStopwatch(); });
     PlaySong(L"A Third Song", false);
     CHECK(Settles());

@@ -37,7 +37,7 @@ Only the store accesses mutable `StateStore::app` directly. Window-thread reader
 
 `g_store` holds how the island is shown rather than what is true: expanded or not, the open tab, what the pointer is on, what can be clicked. A feature's own part of that is its `g_ui`. It belongs to the window thread. A `Drawn` field asks for a frame when it changes; the few that other threads read as well are `Watched`. In the test build, using a `Drawn` one from another thread is counted, and the loop tests fail on it.
 
-What the island shows is decided once in each pass of the loop, and kept in `g_onIsland` (`src/core/activities.cpp`). Clicks, the cursor, and the menus go by that, so they are about what is on the screen. The sound's waveform changes with every audio packet, so it stays outside the state, in `g_bands`.
+What the island shows is decided once in each pass of the loop, in its own `Scene`. Once a frame of it is on the screen, `Renderer::PublishFrame` publishes the pills (`g_onIsland` in `src/core/activities.cpp`), their place, the open page, and the click areas together. A frame that couldn't be shown changes none of them, and `ForgetFrame` clears them when the window is hidden. Clicks, the cursor, and the menus go by these, so they are about what is on the screen. The sound's waveform changes with every audio packet, so it stays outside the state, in `g_bands`.
 
 ## Modules
 
@@ -75,7 +75,7 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 
 ### Where to make changes
 
-- `src/tools/forms.cpp` holds the forms and date picker. In the same folder, `clicks.cpp` handles button actions, `menu.cpp` builds the menus and `shortcut_keys.cpp` manages keyboard shortcuts.
+- `src/tools/forms.cpp` holds the forms and date picker. In the same folder, `tool_at.cpp` says which tool or alert is at a point, for clicks, hovering, and the right-click menu, `clicks.cpp` handles button actions, `menu.cpp` builds the menus and `shortcut_keys.cpp` manages keyboard shortcuts.
 - In `src/alerts`, `battery.cpp` follows power changes and `battery_view.cpp` draws battery warnings and charging alerts. Battery and status events have separate state and providers. `TakePlace` in `events.cpp` says which alert a new one replaces. A low battery warning is never replaced by the others: it waits under them, and while the island is open.
 - `NotificationSubscriptions` in `src/alerts/notifications.cpp` owns the three Windows subscriptions for the lifetime of the app. `wnf.cpp` releases each handle automatically. `do_not_disturb.cpp` reads the initial profile and watches for changes. The notification reader polls more often when neither the listener nor Windows reports arrivals reliably.
 - `src/core/time_zones.cpp` resolves zones and converts times. `src/ui/time_format.cpp` formats the dates and times that appear on the island.

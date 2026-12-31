@@ -1,23 +1,5 @@
 namespace Tools {
 
-// A closed pill is never this tall.
-bool IslandLooksOpen(const Settings& settings) { return g_pillClientRect.bottom - g_pillClientRect.top > 100.0f * SizeScale(settings); }
-
-// The running or paused timer or stopwatch under the pointer: its small pill, its button, or anywhere on its page.
-LiveTool LiveToolAt(const HitRegion& hit, int x, const Settings& settings) {
-	LiveTool tool = LiveTool::None;
-	if (IslandLooksOpen(settings)) {
-		if (CurrentTab(settings) != Tab::Control) return LiveTool::None;
-		const bool grid = g_ui.page == ToolPage::kGrid && hit.kind == HitKind::Tool;
-		if (g_ui.page == ToolPage::kTimer || (grid && (hit.index == ToolHit::kTimer || hit.index == ToolHit::kTimerStart))) tool = LiveTool::Timer;
-		if (g_ui.page == ToolPage::kStopwatch || (grid && (hit.index == ToolHit::kStopwatch || hit.index == ToolHit::kSwStart))) tool = LiveTool::Stopwatch;
-	} else if (const float at = static_cast<float>(x); g_onIsland.IsBeside(at) && g_onIsland.At(at).kind == IslandKind::ToolLive) {
-		tool = LiveToolNow(Latest());
-	}
-	if (tool == LiveTool::Timer && Latest().timer.phase == TimerState::Phase::Idle) return LiveTool::None;
-	if (tool == LiveTool::Stopwatch && !Latest().stopwatch.Active()) return LiveTool::None;
-	return tool;
-}
 MenuIcon PauseOrPlay(bool running) {
 	return running ? MenuIcon(FluentGlyphs::kPause) : MenuIcon(SharedGlyphs::kPlay, 58.0f);
 }
@@ -44,59 +26,32 @@ MenuItems ToolPageItems(const Settings& settings) {
 			{.label = L"Stopwatch", .icon = FluentGlyphs::kStopwatch, .run = open(ToolPage::kStopwatch)}};
 }
 
-// On a finished timer or a due reminder: the alert's own two buttons, for the one that was there as the menu opened.
-MenuItems AlertItemsAt(int x, const Settings& settings) {
-	if (g_onIsland.PillAt(static_cast<float>(x)).kind != IslandKind::ToolAlert || Latest().alerts.empty()) return {};
-	const ToolAlertItem& alert = Latest().alerts.front();
+// A finished timer or a due reminder: the alert's own two buttons, for the one that was there as the menu opened.
+MenuItems AlertItems(int64_t id, const Settings& settings) {
+	const auto alert = std::ranges::find(Latest().alerts, id, &ToolAlertItem::id);
+	if (alert == Latest().alerts.end()) return {};
 	const auto item = [&](bool snooze, const char* icon) {
-		return MenuItem{.label = AnswerLabel(alert.timer, snooze, settings.snoozeMin), .icon = icon, .run = [answer = AlertAnswered{snooze, settings.snoozeMin, alert.id}] { Do(answer); }};
+		return MenuItem{.label = AnswerLabel(alert->timer, snooze, settings.snoozeMin), .icon = icon, .run = [answer = AlertAnswered{snooze, settings.snoozeMin, id}] { Do(answer); }};
 	};
-	return {item(true, alert.timer ? FluentGlyphs::kAdd : FluentGlyphs::kTimer), item(false, alert.timer ? FluentGlyphs::kDismiss : FluentGlyphs::kCheck)};
+	return {item(true, alert->timer ? FluentGlyphs::kAdd : FluentGlyphs::kTimer), item(false, alert->timer ? FluentGlyphs::kDismiss : FluentGlyphs::kCheck)};
 }
 
-// On the card or the page of a timer or stopwatch that isn't going: starts it.
-MenuItems IdleToolItemsAt(const HitRegion& hit, const Settings& settings) {
-	if (!IslandLooksOpen(settings) || CurrentTab(settings) != Tab::Control) return {};
-	const bool grid = g_ui.page == ToolPage::kGrid && hit.kind == HitKind::Tool;
-	const bool timer = g_ui.page == ToolPage::kTimer || (grid && (hit.index == ToolHit::kTimer || hit.index == ToolHit::kTimerStart));
-	if (timer && Latest().timer.phase == TimerState::Phase::Idle) {
-		MenuItems lengths;
-		for (const int minutes : kTimerPresetsMin) lengths.push_back({.label = std::format(L"{} min", minutes), .run = [minutes] { StartTimer(std::chrono::minutes(minutes), L""); }});
-		lengths.push_back({.label = L"Custom\u2026", .run = [] {
-			LeadTo([] {
-				OpenOnTab(Tab::Control);
-				OpenTimerForm();
-			});
-		}});
-		return {{.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)}};
-	}
-	const bool stopwatch = g_ui.page == ToolPage::kStopwatch || (grid && (hit.index == ToolHit::kStopwatch || hit.index == ToolHit::kSwStart));
-	if (stopwatch && !Latest().stopwatch.Active()) return {{.label = L"Start stopwatch", .icon = FluentGlyphs::kStopwatch, .run = [] { Do(StopwatchResumed{}); }}};
-	return {};
+// A timer or stopwatch that isn't going: starts it.
+MenuItem StartTimerItem() {
+	MenuItems lengths;
+	for (const int minutes : kTimerPresetsMin) lengths.push_back({.label = std::format(L"{} min", minutes), .run = [minutes] { StartTimer(std::chrono::minutes(minutes), L""); }});
+	lengths.push_back({.label = L"Custom\u2026", .run = [] {
+		LeadTo([] {
+			OpenOnTab(Tab::Control);
+			OpenTimerForm();
+		});
+	}});
+	return {.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)};
 }
+MenuItem StartStopwatchItem() { return {.label = L"Start stopwatch", .icon = FluentGlyphs::kStopwatch, .run = [] { Do(StopwatchResumed{}); }}; }
 
-// On a reminder: changes or clears that one, or brings it back; nothing if it is gone. Elsewhere on their page, or on the card that leads
-// there: all of them.
-MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
-	if (!IslandLooksOpen(settings)) return {};
-	const int id = hit.kind == HitKind::Tool ? hit.index : 0;
-	const Tab tab = CurrentTab(settings);
-	const bool page = tab == Tab::Control && g_ui.page == ToolPage::kReminders;
-	const Reminder* reminder = ToolHit::IsReminder(id) ? Latest().Find(hit.item) : nullptr;
-	if (ToolHit::IsReminder(id) && !reminder) return {};   // gone since it was drawn
-	if (reminder && !reminder->firing) {
-		if (reminder->tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [which = reminder->id] { Do(ReminderTicked{which}); }}};
-		MenuItems items = {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [which = reminder->id] {
-			LeadTo([which] {
-				OpenOnTab(Tab::Control);
-				OpenReminderForm(which, *CurrentSettings());
-			});
-		}}};
-		items.push_back({.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [which = reminder->id] { Do(ReminderDeleted{which}); }});
-		return items;
-	}
-	const bool card = tab == Tab::Control && g_ui.page == ToolPage::kGrid && id == ToolHit::kReminders;
-	if (!(page || card)) return {};
+// All of the reminders.
+MenuItems RemindersItems() {
 	MenuItems items = {{.label = L"New reminder", .icon = FluentGlyphs::kAdd, .run = [] {
 		LoadReminders();
 		LeadTo([] {
@@ -107,6 +62,33 @@ MenuItems ReminderItemsAt(const HitRegion& hit, const Settings& settings) {
 	if (std::ranges::any_of(Latest().reminders, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
 	if (Latest().AnyRemoved()) items.push_back({.label = L"Undo clear", .icon = FluentGlyphs::kUndo, .run = [] { Do(RemindersBroughtBack{}); }});
 	return items;
+}
+// One reminder: changes or clears it, or brings it back. Nothing if it is gone.
+MenuItems ReminderItems(int64_t id, const Settings& settings) {
+	const Reminder* reminder = Latest().Find(id);
+	if (!reminder) return {};
+	if (reminder->firing) return CurrentTab(settings) == Tab::Control && g_ui.page == ToolPage::kReminders ? RemindersItems() : MenuItems{};   // it is answered on its alert
+	if (reminder->tickedAt > 0.0) return {{.label = L"Undo", .icon = FluentGlyphs::kUndo, .run = [id] { Do(ReminderTicked{id}); }}};
+	return {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [id] {
+				LeadTo([id] {
+					OpenOnTab(Tab::Control);
+					OpenReminderForm(id, *CurrentSettings());
+				});
+			}},
+			{.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [id] { Do(ReminderDeleted{id}); }}};
+}
+
+// What a right click on a tool offers. Empty if it is on none.
+MenuItems ToolItems(const ToolHere& tool, const Settings& settings) {
+	switch (tool.what) {
+		case ToolHere::What::Alert: return AlertItems(tool.item, settings);
+		case ToolHere::What::Timer: return Latest().timer.phase == TimerState::Phase::Idle ? MenuItems{StartTimerItem()} : LiveToolItems(LiveTool::Timer);
+		case ToolHere::What::Stopwatch: return Latest().stopwatch.Active() ? LiveToolItems(LiveTool::Stopwatch) : MenuItems{StartStopwatchItem()};
+		case ToolHere::What::Reminder: return ReminderItems(tool.item, settings);
+		case ToolHere::What::Reminders: return RemindersItems();
+		case ToolHere::What::None: break;
+	}
+	return {};
 }
 
 }

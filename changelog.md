@@ -58,6 +58,7 @@
 - Pause and resume in the right-click menu no longer restart a timer that has just ended
 - Ticks and arrows in menus are still there after the graphics driver restarts
 - A new lap moves into place also when going back right away
+- The right-click menu fits what is on the screen while the island opens, closes, or changes size
 - System figures no longer change weight as a page closes
 - A page that is turned back halfway no longer changes its brightness at once
 - A clicked notification stays in Windows if its app can't be opened
@@ -97,3 +98,4 @@
 - Battery warnings and charging alerts have their own events and drawing code
 - Windows notification subscriptions start and stop together
 - The island tracks shortcut expansion separately from keyboard focus
+- Click areas and pills are published together, once their frame is on the screen

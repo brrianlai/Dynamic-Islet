@@ -84,6 +84,9 @@ void TheMenusAndTheWindow() {
     AToolAlertHasItsOwnMenu();
     EachPageHasItsOwnMenu();
     TheScreensAreInTheMenu();
+    AFailedFrameLeavesTheClicksAlone();
+    AToolIsTheOneOnTheScreen();
+    AMenuIsOfThePageOnTheScreen();
     SettingsCanBePicked();
     RemindersClearFromTheirMenu();
     IdleCardsStartFromTheirMenu();

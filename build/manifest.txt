@@ -155,6 +155,7 @@ src/alerts/bluetooth.cpp
 src/alerts/usb.cpp
 src/alerts/airplane.cpp
 src/tools/forms.cpp
+src/tools/tool_at.cpp
 src/tools/clicks.cpp
 src/tools/menu.cpp
 src/tools/shortcut_keys.cpp

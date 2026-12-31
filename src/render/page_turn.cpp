@@ -51,6 +51,12 @@ struct PageTurn {
 		return true;
 	}
 
+	// The page there is the most to see of.
+	int Clearest() const {
+		const auto most = std::ranges::max_element(leaving, {}, &Moving::alpha);
+		return most != leaving.end() && most->alpha > shown.alpha ? most->page : shown.page;
+	}
+
    private:
 	void Settle(int page) {
 		shown = {.page = page, .from = 1.0f, .alpha = 1.0f};

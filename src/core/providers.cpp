@@ -38,11 +38,11 @@ class ActivityProvider {
 	virtual bool CrossFades() const { return false; }              // fades to and from the others that do
 	virtual double Item(const AppState&) const { return 0.0; }     // which one of its alerts is up: the next one fades in too
 	virtual bool HasWaveform() const { return false; }             // needs the sound captured
-	virtual void OnPointedAt(const Settings&) const {}             // the pointer came to rest on it, beside the main pill
+	virtual void OnPointedAt(const Settings&, int /*x*/) const {}  // the pointer came to rest on it, beside the main pill
 	virtual MenuItems Menu(const Settings&) const { return {}; }
 	virtual bool Clickable(const AppState&) const { return false; }   // the whole pill can be clicked: the pointer is a hand
 	// True when that is all the click does.
-	virtual bool OnClick(const AppState&, const Settings&, bool /*beside*/) const { return false; }
+	virtual bool OnClick(const AppState&, const Settings&, int /*x*/, bool /*beside*/) const { return false; }
 	virtual bool MadeWay(const AppState&, double /*now*/) const { return false; }   // an alert that is still up, but not over an open island
 };
 

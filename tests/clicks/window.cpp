@@ -292,3 +292,37 @@ void WindowsTellsWhenToLookAgain() {
     OverlayWndProc(g_testWindow, WM_TIMECHANGE, 0, 0);
     CHECK(g_changes != changes);
 }
+
+// A frame that couldn't be drawn or shown changes nothing that can be clicked. The next good one changes all of it.
+void AFailedFrameLeavesTheClicksAlone() {
+    AppState state;
+    const PillContext context{*g_testRenderer, state, g_testSettings, g_testNow};
+    const Activity open = ActivityForKind(IslandKind::Idle, context, false, true), alert = ActivityForKind(IslandKind::ToolAlert, context);
+    const Activity closed = ActivityForKind(IslandKind::Idle, context), live = ActivityForKind(IslandKind::ToolLive, context, true);
+    const auto render = [&](const Activity& main, const std::optional<Activity>& side) {
+        g_testNow += 0.02;
+        return g_testRenderer->Render(state, g_testSettings, main, side, side ? 1.0f : 0.0f, main.width, main.height, false, false, g_testNow);
+    };
+    const auto seen = [] { return std::tuple{g_onIsland.kinds, g_onIsland.split, g_store.hits.page.has_value(), g_store.hits.regions.size(), g_pillClientRect.left, g_pillClientRect.bottom}; };
+    const UINT refreshes = GpuSurface::refreshes;
+    GoToTab(Tab::Control);
+    for (const bool drawn : {false, true}) {   // EndDraw fails, or Present does
+        Draw(state, open, std::nullopt);
+        g_testNow += 3.0;   // what was there before has faded
+        Draw(state, open, std::nullopt);
+        const auto before = seen();
+        CHECK(g_store.hits.page && !g_store.hits.regions.empty());
+        if (drawn) GpuSurface::refreshes = 99;   // more than Present takes
+        else g_testRenderer->target_->SetTarget(nullptr);
+        CHECK(!render(closed, live));
+        CHECK(seen() == before);
+        GpuSurface::refreshes = refreshes;
+        g_testRenderer->target_->SetTarget(g_testRenderer->backBuffer_.Get());
+        CHECK(render(closed, live));
+        CHECK((g_onIsland.kinds == std::vector{IslandKind::Idle, IslandKind::ToolLive}) && g_onIsland.split > 0.0f && !g_store.hits.page && g_store.hits.regions.empty());
+        CHECK(g_pillClientRect.bottom - g_pillClientRect.top == closed.height);
+    }
+    CHECK(render(alert, std::nullopt) && g_onIsland.Covered() && g_onIsland.split == 0.0f);
+    ForgetFrame();   // hidden
+    CHECK(!g_pillClientRect.valid && g_onIsland.kinds == std::vector{IslandKind::Idle} && g_store.hits.regions.empty());
+}

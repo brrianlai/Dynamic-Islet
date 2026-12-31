@@ -24,19 +24,11 @@ Done. `FrontFacts` and `DecideShowing` in `src/island/visibility.cpp` have the f
 
 ## 2. Clicks and the frame on the screen
 
-`ChooseScene` writes what the pills are before drawing. `EndPicture` publishes the click areas before `Present`, which then publishes the split and the pill's place. When a draw or `Present` fails, these belong to different frames. That is rare, so this stays a small change.
-
-- Publish the click areas, pills, split, and place together, after `Present` succeeds. The loop keeps what it is about to draw in its own `Scene`.
-- Correct the comment in `src/render/canvas_hits.cpp`, which already says that this happens.
-- Clear them when the island's window is hidden.
-- **Check.** A failed `EndDraw` and a failed `Present` while the pill changes. A click still means what is on the screen, and the next good frame changes everything at once.
+Done. `Renderer::PublishFrame` publishes the click areas, pills, split, and place together, and `ForgetFrame` clears them ([current design](../architecture.md#one-state)).
 
 ## 3. The tool under the pointer
 
-Left clicks, hovering, and the right-click menu each work out the tool in their own way. The menu goes by the height of the pill to tell whether the island is open.
-
-- Write one function that says which tool or alert is at a point, from what was published in step 2. Use it for all three, and for the menu's idle tools.
-- **Check.** Right-click and click while the island opens, closes, and changes size, and on the small pill beside the music.
+Done. `ToolAt` in `src/tools/tool_at.cpp` answers for clicks, hovering, and the menu ([current design](../architecture.md#where-to-make-changes)).
 
 ## 4. Ownership
 

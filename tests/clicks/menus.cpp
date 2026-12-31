@@ -3,17 +3,19 @@ void ALiveTimerHasItsOwnMenu() {
     Tools::ResetTimer();
     GoToTab(Tab::Control);
     Tools::g_ui.page = Tools::ToolPage::kTimer;
-    const PillClientRect before = std::exchange(g_pillClientRect, {0.0f, 0.0f, 570.0f, 276.0f, true});
-    CHECK(Tools::LiveToolAt({}, 10, g_testSettings) == Tools::LiveTool::None);   // nothing to clear
+    const auto before = g_store.hits.page;
+    ShowPage(g_testSettings);
+    CHECK(Tools::ToolItems(Tools::ToolAt({}, 10), g_testSettings).front().label == L"Start timer");   // nothing to clear
     Tools::StartTimer(Tools::ToolMs(60000), L"");
-    CHECK(Tools::LiveToolAt({}, 10, g_testSettings) == Tools::LiveTool::Timer);
+    CHECK(Tools::ToolItems(Tools::ToolAt({}, 10), g_testSettings).front().label == L"Pause timer");
     Tools::g_ui.page = Tools::ToolPage::kGrid;
-    CHECK(Tools::LiveToolAt({}, 10, g_testSettings) == Tools::LiveTool::None);
+    ShowPage(g_testSettings);
+    CHECK(Tools::ToolAt({}, 10).what == Tools::ToolHere::What::None);
     Tools::ResetTimer();
     Tools::ToggleStopwatch();
     Tools::ClearStopwatch();
     CHECK(!ToolsNow().stopwatch.Active());
-    g_pillClientRect = before;
+    g_store.hits.page = before;
 }
 
 // One reminder goes from wherever it is listed, all of them from the card that leads there. The circle is only as large as it looks.
@@ -22,7 +24,7 @@ void RemindersClearFromTheirMenu() {
     Settings settings = g_testSettings;
     settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
-    const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 570.0f, 276.0f, true});
+    const auto was = g_store.hits.page;
     const std::vector<Tools::Reminder> kept = ToolsNow().reminders;
     ToolsNow().reminders.clear();
     for (int i = 0; i < 5; ++i) ToolsNow().reminders.push_back({i + 1, UnixNowSeconds() + 86400 * (i + 1), L"One"});
@@ -80,9 +82,9 @@ void RemindersClearFromTheirMenu() {
     CHECK(left(4));
     clear(Tools::ToolHit::kReminders, L"Clear all reminders");
     ToolsNow().reminders = {ToolsNow().reminders.back()};
-    CHECK(Tools::ReminderItemsAt({}, settings).empty());
+    CHECK(Tools::ToolItems(Tools::ToolAt({}, 10), settings).empty());
     ToolsNow().reminders = kept;
-    g_pillClientRect = was;
+    g_store.hits.page = was;
     g_publishedSettings = before;
 }
 
@@ -136,9 +138,10 @@ void IdleCardsStartFromTheirMenu() {
     Settings settings = g_testSettings;
     settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
-    const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 570.0f, 276.0f, true});
+    const auto was = g_store.hits.page;
     GoToTab(Tab::Control);
     Tools::g_ui.page = Tools::ToolPage::kGrid;
+    ShowPage(settings);
     Tools::ResetTimer();
     Tools::ClearStopwatch();
     const auto first = [&](int id) { return ContextMenuItems(MenuUnder({.kind = HitKind::Tool, .index = id}, 10, settings)).front(); };
@@ -153,19 +156,20 @@ void IdleCardsStartFromTheirMenu() {
     CHECK(ToolsNow().stopwatch.running && first(Tools::ToolHit::kStopwatch).label == L"Pause stopwatch");
     Tools::ResetTimer();
     Tools::ClearStopwatch();
-    g_pillClientRect = was;
+    g_store.hits.page = was;
     g_publishedSettings = before;
 }
 // A finished timer and a due reminder offer their two buttons on a right click, under the alerts' own words.
 void AToolAlertHasItsOwnMenu() {
     const std::vector<IslandKind> kinds = std::exchange(g_onIsland.kinds, {IslandKind::ToolAlert});
-    const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 380.0f, 64.0f, true});
+    const auto was = std::exchange(g_store.hits.page, std::nullopt);
     Settings settings = g_testSettings;
     settings.snoozeMin = 5;
     for (const bool timer : {true, false}) {
         for (const size_t answer : {0, 1}) {
             StateStore::app.tools.Edit() = {};
             Tools::Do(Tools::AlertTried{timer});
+            g_onIsland.item = ToolsNow().alertShownAt;
             const MenuItems items = MenuUnder({}, 10, settings)();
             CHECK(items.size() == 2 && items[0].label == (timer ? L"+5 min" : L"Snooze") && items[1].label == (timer ? L"Stop" : L"Done"));
             items[answer].run();
@@ -175,7 +179,7 @@ void AToolAlertHasItsOwnMenu() {
     }
     Tools::ResetTimer();
     g_onIsland.kinds = kinds;
-    g_pillClientRect = was;
+    g_store.hits.page = was;
 }
 // Every page has its own items first, then a line, then the ones that are the same everywhere.
 void EachPageHasItsOwnMenu() {
@@ -183,10 +187,12 @@ void EachPageHasItsOwnMenu() {
     Settings settings = g_testSettings;
     settings.weather = settings.weatherInPill = settings.quickToggles = settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
-    const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 570.0f, 276.0f, true});
+    const auto was = g_store.hits.page;
+    ShowPage(settings);
     using Names = std::vector<std::wstring>;
     // The items of the page itself; the general ones are checked on the way.
     auto page = [&](const HitRegion& hit = {}) {
+        if (g_store.hits.page) ShowPage(settings);
         const MenuItems items = ContextMenuItems(MenuUnder(hit, 10, settings));
         Names names;
         for (const MenuItem& item : items) names.push_back(item.label);
@@ -305,7 +311,7 @@ void EachPageHasItsOwnMenu() {
     Tools::g_ui.page = Tools::ToolPage::kGrid;
 
     // Closed, it is about what the pill shows.
-    g_pillClientRect = {0.0f, 0.0f, 200.0f, 44.0f, true};
+    g_store.hits.page.reset();
     CHECK((page() == Names{L"Refresh weather", L"Timer", L"Stopwatch", L"", L"Time format", L"Show seconds", L"Units"}));
     auto publish = [&](bool weatherInPill) {
         settings.weatherInPill = weatherInPill;
@@ -330,12 +336,12 @@ void EachPageHasItsOwnMenu() {
 
     // It stays about the page it was opened on, also when the island closes behind it.
     publish(true);
-    g_pillClientRect = {0.0f, 0.0f, 570.0f, 276.0f, true};
     GoToTab(Tab::Toggles);
+    ShowPage(settings);
     const std::function<MenuItems()> opened = MenuUnder({}, 10, settings);
-    g_pillClientRect = {0.0f, 0.0f, 200.0f, 44.0f, true};
+    g_store.hits.page.reset();
     CHECK(opened().size() == 2 && opened()[0].label == L"Output");
-    g_pillClientRect = was;
+    g_store.hits.page = was;
     g_publishedSettings = before;
 }
 
@@ -518,4 +524,114 @@ void TheMenuStaysInFrontOfTheIsland() {
     menu.CloseNow();
     ShowWindow(g_testWindow, SW_HIDE);
     g_hwnd = before;
+}
+
+// Clicks, hovering, and the menu ask the same function, and it goes by what is drawn, also while the island is on its way or changes size.
+// While one page gives way to another, a right click is about the one there is more to see of.
+void AMenuIsOfThePageOnTheScreen() {
+    Settings settings = g_testSettings;
+    settings.controlCenter = true;
+    const Settings kept = std::exchange(g_testSettings, settings);
+    AppState state;
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    const auto shown = [] { return g_store.hits.page ? std::pair(g_store.hits.page->tab, g_store.hits.page->toolPage) : std::pair(Tab::Clock, -1); };
+    const auto settle = [&] { for (int i = 0; i < 20; ++i) Draw(state, open, std::nullopt); };
+    // Turns from what is shown to `next`, and says how many frames still went by the old one.
+    const auto turn = [&](const std::function<void()>& go, std::pair<Tab, int> next) {
+        settle();
+        const auto old = shown();
+        CHECK(old != next);
+        go();
+        int before = 0;
+        bool turned = false;
+        for (int i = 0; i < 100; ++i) {
+            g_testNow += 0.01;
+            g_testRenderer->Render(state, g_testSettings, open, std::nullopt, 0.0f, open.width, open.height, false, false, g_testNow);
+            const auto now = shown();
+            turned |= now == next;
+            CHECK(now == (turned ? next : old));   // it changes once, and to nothing else
+            before += !turned;
+        }
+        CHECK(turned && before >= 2 && before < 60);
+    };
+    GoToTab(Tab::Clock);
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    turn([] { GoToTab(Tab::Control); }, {Tab::Control, Tools::ToolPage::kTimer});
+    turn([] { Tools::g_ui.page = Tools::ToolPage::kGrid; }, {Tab::Control, Tools::ToolPage::kGrid});
+    turn([] { Tools::g_ui.page = Tools::ToolPage::kStopwatch; }, {Tab::Control, Tools::ToolPage::kStopwatch});
+    turn([] { GoToTab(Tab::Clock); }, {Tab::Clock, 0});
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    settle();
+    g_testSettings = kept;
+}
+
+void AToolIsTheOneOnTheScreen() {
+    using What = Tools::ToolHere::What;
+    AppState state;
+    Settings large = g_testSettings;
+    large.baseSizeScale = 2.0f;
+    const auto at = [](int x, const HitRegion& hit = {}) { return Tools::ToolAt(hit, x).what; };
+    const Tools::State kept = *StateStore::app.tools;
+    Tools::ResetTimer();
+    GoToTab(Tab::Control);
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    const PillContext context{*g_testRenderer, state, g_testSettings, g_testNow};
+    const Activity open = ActivityForKind(IslandKind::Idle, context, false, true), closed = ActivityForKind(IslandKind::Idle, context);
+    // Closed, but as tall as at twice the size: it is still a pill.
+    g_testRenderer->scaling_ = DrawnSize{2.0f, 2.0f};
+    const Activity twice = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, large, g_testNow});
+    Draw(state, twice, std::nullopt);
+    CHECK(!g_store.hits.page && at(static_cast<int>(g_pillClientRect.left) + 20) == What::None);
+    g_testRenderer->scaling_.reset();
+    // On its way open or closed, it is on the page for as long as the page's buttons answer.
+    int pages = 0, none = 0;
+    for (float height = closed.height; height <= open.height; height += 8.0f) {
+        Activity between = open;
+        between.height = height;
+        Draw(state, between, std::nullopt);
+        const bool page = at(static_cast<int>(g_pillClientRect.left) + 20) == What::Timer;
+        CHECK(page == !g_store.hits.regions.empty());
+        ++(page ? pages : none);
+    }
+    CHECK(pages > 5 && none > 1);
+    // The small pill beside the clock is the timer. The clock is no tool.
+    Tools::StartTimer(Tools::ToolMs(60000), L"");
+    Draw(state, closed, ActivityForKind(IslandKind::ToolLive, context, true));
+    CHECK(at(static_cast<int>(g_pillClientRect.right) - 20) == What::Timer && at(static_cast<int>(g_pillClientRect.left) + 20) == What::None);
+    // It stays the timer until the next frame, also when the stopwatch has taken over since.
+    const int beside = static_cast<int>(g_pillClientRect.right) - 20;
+    Tools::ToggleStopwatch();
+    Tools::ResetTimer();
+    CHECK(Tools::LiveToolNow(ToolsNow()) == Tools::LiveTool::Stopwatch && at(beside) == What::Timer);
+    // Nor does it change before the stopwatch is what can be seen there: 0.1 s is less than half of the way, and 0.2 s is more.
+    Draw(state, closed, ActivityForKind(IslandKind::ToolLive, context, true));
+    CHECK(at(beside) == What::Timer);
+    Draw(state, closed, ActivityForKind(IslandKind::ToolLive, context, true));
+    CHECK(at(beside) == What::Stopwatch);
+    // Cleared, there is nothing to click while its pill leaves.
+    Tools::ToggleStopwatch();
+    Tools::ClearStopwatch();
+    Draw(state, closed, ActivityForKind(IslandKind::ToolLive, context, true));
+    CHECK(at(beside) == What::None);
+    // So does the page, when another page or tab was picked since.
+    const auto first = [] { return MenuUnder({}, static_cast<int>(g_pillClientRect.left) + 20, g_testSettings)().front().label; };
+    Draw(state, open, std::nullopt);
+    CHECK(first() == L"Start timer");
+    Tools::g_ui.page = Tools::ToolPage::kReminders;
+    CHECK(first() == L"Start timer");
+    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    GoToTab(Tab::Toggles);
+    CHECK(first() == L"Start timer");
+    Draw(state, open, std::nullopt);
+    CHECK(first() == L"Output");
+    GoToTab(Tab::Control);
+    // The alert that shows, and not one that came since.
+    Tools::Do(Tools::AlertTried{true});
+    Draw(state, ActivityForKind(IslandKind::ToolAlert, context), std::nullopt);
+    CHECK(at(static_cast<int>(g_pillClientRect.left) + 20) == What::Alert);
+    ToolsNow().alertShownAt += 1.0;
+    CHECK(at(static_cast<int>(g_pillClientRect.left) + 20) == What::None);
+    StateStore::app.tools.Edit() = kept;
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    Draw(state, closed, std::nullopt);
 }

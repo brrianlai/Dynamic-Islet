@@ -40,12 +40,13 @@ std::optional<Alerts::AlertDismissed> AlertToDismiss(IslandKind kind, const AppS
 	}
 }
 
-// What the island shows, as of the loop's last pass. Clicks, the cursor and the menus go by this, not by newer state.
-// Window thread only.
+// What the island shows, as of the last frame on the screen. Clicks, the cursor and the menus go by this, not by newer
+// state. The renderer publishes it with the click areas. Window thread only.
 struct ShownPill {
 	IslandKind kind = IslandKind::Idle;
 	double item = 0.0;   // which of its alerts it is (ActivityProvider::Item)
 	std::optional<Alerts::AlertDismissed> alert;
+	Tools::LiveTool live = Tools::LiveTool::None;   // on the timer's and stopwatch's pill
 	bool operator==(const ShownPill&) const = default;
 };
 struct OnIsland {
@@ -53,8 +54,9 @@ struct OnIsland {
 	double item = 0.0;                                 // of the main one
 	float split = 0.0f;                                // the client x between the two, 0 while there is only one
 	std::optional<Alerts::AlertDismissed> alert;
+	Tools::LiveTool live = Tools::LiveTool::None;      // of the one beside it
 	bool IsBeside(float x) const { return kinds.size() > 1 && split > 0.0f && x > split; }
-	ShownPill PillAt(float x) const { return IsBeside(x) ? ShownPill{kinds[1]} : ShownPill{kinds[0], item, alert}; }
+	ShownPill PillAt(float x) const { return IsBeside(x) ? ShownPill{.kind = kinds[1], .live = live} : ShownPill{.kind = kinds[0], .item = item, .alert = alert}; }
 	const ActivityProvider& At(float x) const { return ProviderFor(PillAt(x).kind); }
 	bool Covered() const { return !ProviderFor(kinds.front()).HasTabs(); }   // by an alert that hides the pages
 } g_onIsland;

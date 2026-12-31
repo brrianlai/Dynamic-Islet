@@ -38,7 +38,7 @@ void ARowIsTheReminderItShowed() {
     Settings settings = g_testSettings;
     settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
-    const PillClientRect was = std::exchange(g_pillClientRect, {0.0f, 0.0f, 570.0f, 276.0f, true});
+    const auto was = g_store.hits.page;
     const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
     const auto draw = [&] { for (int i = 0; i < 12; ++i) Draw(state, open, std::nullopt); };
     const auto show = [&](Tab tab) {
@@ -103,12 +103,12 @@ void ARowIsTheReminderItShowed() {
     firstGoes();
     CHECK(Click(kReminderFirst) && Click(kReminderTick) && ticked() == 0 && Tools::g_ui.page == Tools::ToolPage::kReminders);
     // Nor does its menu offer to clear the others.
-    for (const int id : {kReminderFirst, kReminderTick}) CHECK(Tools::ReminderItemsAt(region(id), settings).empty());
+    for (const int id : {kReminderFirst, kReminderTick}) CHECK(Tools::ToolItems(Tools::ToolAt(region(id), 10), settings).empty());
     Tools::g_ui.page = Tools::ToolPage::kGrid;
     Tools::g_ui.found = {};
     StateStore::app.tools.Edit() = before;
     g_store.view.clickExpanded = false, g_store.view.openUntil = 0.0;
-    g_pillClientRect = was;
+    g_store.hits.page = was;
     g_publishedSettings = kept;
 }
 
@@ -223,7 +223,7 @@ void BackReturnsToTheCalendar() {
         const std::vector<Tools::Reminder> kept = std::exchange(ToolsNow().reminders, {{1, UnixNowSeconds() + 86400, L"One"}});
         Tools::RunToolHit(Tools::ToolHit::kUpcoming, *CurrentSettings());
         const bool opened = std::exchange(g_store.view.open, true);
-        const MenuItems items = Tools::ReminderItemsAt({.kind = HitKind::Tool, .index = id ? Tools::ToolHit::kReminderFirst : 0, .item = id}, *CurrentSettings());
+        const MenuItems items = Tools::ToolItems({id ? Tools::ToolHere::What::Reminder : Tools::ToolHere::What::Reminders, id}, *CurrentSettings());
         CHECK(!items.empty() && items[0].label == (id ? L"Edit reminder" : L"New reminder"));
         if (!items.empty()) items[0].run();
         CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm);

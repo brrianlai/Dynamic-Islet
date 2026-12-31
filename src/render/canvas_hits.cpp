@@ -4,20 +4,23 @@ namespace KeyLight { constexpr float kReach = 4.0f, kStrength = 0.26f; }
 // The click areas and keyboard outlines recorded for a frame, in window coordinates.
 class CanvasHits : public GpuSurface {
    public:
-	// Recorded while this frame draws, published once it is presented.
+	// Recorded while this frame draws, published once it is on the screen (Renderer::PublishFrame).
 	std::vector<HitRegion> frameHits_;
 	float frameScrubL_ = 0.0f, frameScrubR_ = 0.0f;
 	bool frameScrubValid_ = false;
+	// The page that can be clicked, also between its buttons. While two are drawn, the one there is more to see of.
+	std::optional<OpenPage> framePage_;
 	// What is drawn but can't be clicked, as while the island closes. The keyboard light still follows it.
 	std::vector<HitRegion> fadingHits_;
 	float alpha_ = 1.0f;   // of what is drawn now, through the fades around it
 	// What could be clicked by some point in the frame, to go back to when what was drawn since is on its way out.
-	struct HitMark { size_t count; bool scrubValid; };
-	HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_}; }
+	struct HitMark { size_t count; bool scrubValid; std::optional<OpenPage> page; };
+	HitMark MarkHits() const { return {frameHits_.size(), frameScrubValid_, framePage_}; }
 	void ForgetHitsSince(const HitMark& mark) {
 		fadingHits_.insert(fadingHits_.end(), frameHits_.begin() + static_cast<ptrdiff_t>(mark.count), frameHits_.end());
 		frameHits_.resize(mark.count);
 		frameScrubValid_ = mark.scrubValid;
+		framePage_ = mark.page;
 	}
 	bool hitsEnabled_ = true;   // off while the expanded content is too small or faded to click
 
@@ -103,6 +106,7 @@ class CanvasHits : public GpuSurface {
 		frameKeys_.reset();
 		framePages_.assign(1, {});
 		frameScrubValid_ = false;
+		framePage_.reset();
 		hitsEnabled_ = true;
 	}
 	void PublishHits() {
@@ -110,5 +114,6 @@ class CanvasHits : public GpuSurface {
 		g_store.hits.scrubL = frameScrubL_;
 		g_store.hits.scrubR = frameScrubR_;
 		g_store.hits.scrubValid = frameScrubValid_;
+		g_store.hits.page = framePage_;
 	}
 };

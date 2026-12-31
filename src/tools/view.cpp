@@ -20,7 +20,9 @@ class View {
 		const auto where = [](int page) { return PageTurn::Place{ToolPage::Depth(page), ToolPage::IsSheet(page)}; };
 		const auto draw = [&](int page, bool live) { DrawPage(page, state, ui, settings, now, live); };
 		const int page = g_ui.page;
-		if (turn_.Turning(core_, page, where, draw)) return;
+		const bool turning = turn_.Turning(core_, page, where, draw);
+		if (core_.framePage_ && core_.framePage_->tab == Tab::Control) core_.framePage_->toolPage = turn_.Clearest();
+		if (turning) return;
 		const RenderCore::OnPage on(core_, page);
 		// While the time flies in across the page, the rest of it waits for that.
 		if (kit_.timeTravels_) DrawFaded(core_, SmoothStep01((kit_.timeWay_ - 0.50f) / 0.45f), 0.0f, [&] { draw(page, true); });
