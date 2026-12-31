@@ -64,7 +64,7 @@ The parts go in this order. Each bug gets a commit of its own, before the code a
 
 The [fixes plan](plans/fixes.md#found-while-planning-phase-2) has the cause, the fix, and the checks for each.
 
-- [ ] [Expand shortcut without the keyboard](plans/fixes.md#expand-shortcut-without-the-keyboard). The island can stay open when Windows doesn't hand over the keyboard.
+- [x] [Expand shortcut without the keyboard](plans/fixes.md#expand-shortcut-without-the-keyboard). The island can stay open when Windows doesn't hand over the keyboard.
 - [ ] [Pinned over a full-screen app](plans/fixes.md#pinned-over-a-full-screen-app). The pinned island shows, but the expand shortcut does nothing.
 - [ ] [Alert buttons](plans/fixes.md#alert-buttons). A long press on Snooze or Dismiss can answer an alert that has just taken the first one's place.
 - [ ] [Reminder rows](plans/fixes.md#reminder-rows). A click goes by the row's number, so it can reach another reminder when the list changes.

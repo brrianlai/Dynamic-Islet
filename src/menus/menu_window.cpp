@@ -90,7 +90,7 @@ class MenuWindow {
 			}
 			else if (previous_ && IsWindow(previous_) && previous_ != g_hwnd) SetForegroundWindow(previous_);
 		}
-		if (keyboard != Keyboard::Resume || (typing_ && !IslandKeys::active)) g_store.view.shortcutExpanded = false;
+		if (keyboard != Keyboard::Resume || (typing_ && !IslandKeys::active)) IslandKeys::EndShortcut();
 		if (auto closed = std::exchange(closed_, {})) closed();
 	}
 	// The island is being hidden, or the graphics device is gone.

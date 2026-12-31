@@ -4,6 +4,7 @@ HWND AppInFront(HWND island);
 namespace IslandKeys {
 Drawn<bool> active{false};
 HWND previous = nullptr;
+HWND openedOver = nullptr;   // the app in front as the shortcut opened the island
 // @testing
 bool pretend = false;   // on the tests' desktop nobody gets the keyboard
 // @end testing
@@ -26,12 +27,23 @@ void Take() {
 		Wh_Log(L"Windows kept the keyboard with another window");
 	}
 }
+// The shortcut opened the island: this is the one place where that ends.
+void EndShortcut() {
+	g_store.view.shortcutExpanded = false;
+	openedOver = nullptr;
+}
+// Without the keyboard there is none to lose, so another app coming to the front ends it instead.
+void SeeInFront(HWND app) {
+	if (!g_store.view.shortcutExpanded || active || !app) return;
+	const HWND before = std::exchange(openedOver, app);
+	if (before && before != app) EndShortcut();
+}
 // Losing focus to another app ends shortcut expansion. Our menu borrows the focus without ending it.
 void Lost(bool toMenu = false) {
 	active = false;
 	previous = nullptr;
 	g_store.keys.browsing = false;
-	if (!toMenu) g_store.view.shortcutExpanded = false;
+	if (!toMenu) EndShortcut();
 }
 // Back to typing after the island's menu, which had the keyboard for a moment.
 void Resume(HWND before) {
@@ -41,7 +53,7 @@ void Resume(HWND before) {
 	previous = active ? before : nullptr;
 }
 void Release() {
-	g_store.view.shortcutExpanded = false;
+	EndShortcut();
 	g_store.keys.browsing = false;
 	if (!active) return;
 	active = false;
@@ -52,9 +64,9 @@ void Release() {
 bool TakeForShortcut() {
 	if (!g_hwnd) return false;
 	g_store.view.shortcutExpanded = true;
+	openedOver = AppInFront(g_hwnd);
 	Take();
-	const bool acquired = active;
-	g_store.keys.browsing = acquired;
+	g_store.keys.browsing = active.Value();
 	return true;
 }
 }

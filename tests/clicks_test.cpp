@@ -108,6 +108,7 @@ void TheMenusAndTheWindow() {
     TheSizeChangesAsAWhole();
     TypingGoesOnUnderAnAlert();
     TheOpenShortcutFollowsKeyboardHandoff();
+    WithoutTheKeyboardTheOpenShortcutEndsWithTheApp();
     TheMousesBackButtonLeavesAPage();
     TheLightComesAndGoes(), TheLightGoesWithItsPage(), TabGoesThroughTheButtons();
     EnterOpensTheVolumeSlider();

@@ -98,6 +98,7 @@ bool UpdateForegroundSuppression(IslandStore::View& view, HWND front, bool suppr
 
 bool RefreshForegroundSuppression(HWND island) {
 	const HWND front = AppInFront(island);
+	IslandKeys::SeeInFront(front);
 	auto& view = g_store.view;
 	const auto settings = CurrentSettings();
 	view.foregroundAppHidden = IsAppHidden(front, island, *settings);

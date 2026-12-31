@@ -62,6 +62,62 @@ void TheOpenShortcutFollowsKeyboardHandoff() {
     g_onIsland.kinds = kinds;
     g_hwnd = before;
 }
+// Windows can keep the keyboard with the app in front. The island then stays open until another app comes there.
+void WithoutTheKeyboardTheOpenShortcutEndsWithTheApp() {
+    auto& view = g_store.view;
+    const auto shortcut = [] { OverlayWndProc(g_testWindow, WM_HOTKEY, ID_OPEN_HOTKEY, 0); };
+    const auto window = [] { return CreateWindowExW(WS_EX_NOACTIVATE, L"IslandTest", L"", WS_POPUP | WS_VISIBLE, 0, 0, 40, 40, nullptr, nullptr, nullptr, nullptr); };
+    const auto look = [](HWND front) { g_pretendFront = front, RefreshForegroundSuppression(g_testWindow); };
+    const HWND first = window(), second = window(), before = g_hwnd.exchange(g_testWindow);
+    const auto kinds = std::exchange(g_onIsland.kinds, {IslandKind::Idle});
+    const bool wasClosed = Tools::g_ui.holdClosed;
+    look(first);
+    const auto open = [&] {
+        shortcut();
+        look(g_pretendFront);
+        CHECK(view.shortcutExpanded && !IslandKeys::active);
+    };
+    open();
+    look(second);
+    CHECK(!view.shortcutExpanded);
+    look(first);
+    CHECK(!view.shortcutExpanded);   // coming back to the first one doesn't open it again
+
+    open();
+    shortcut();   // and as always
+    CHECK(!view.shortcutExpanded);
+    open();
+    g_pointerInput.Down(g_testWindow, 1, 1);
+    CHECK(!view.shortcutExpanded && view.clickExpanded);
+    ReleaseCapture();
+    g_pointerInput.Lost();
+    view.clickExpanded = false;
+
+    // The island's own menu is no other app. What comes to the front afterward is.
+    open();
+    g_menu.Show(*g_testRenderer, {200, 200}, [] { return ContextMenuItems({}); }, {});
+    look(FindWindowW(L"DynamicIslet.Menu", nullptr));
+    CHECK(view.shortcutExpanded);
+    g_menu.CloseNow();
+    look(first);
+    CHECK(view.shortcutExpanded);
+    look(second);
+    CHECK(!view.shortcutExpanded);
+
+    // Once it has the keyboard, only losing that ends it.
+    const bool pretended = std::exchange(IslandKeys::pretend, true);
+    shortcut();
+    look(first);
+    CHECK(view.shortcutExpanded && IslandKeys::active);
+    IslandKeys::Release();
+    CHECK(!view.shortcutExpanded);
+    IslandKeys::pretend = pretended;
+    g_pretendFront = nullptr;
+    DestroyWindow(first), DestroyWindow(second);
+    Tools::g_ui.holdClosed = wasClosed;
+    g_onIsland.kinds = kinds;
+    g_hwnd = before;
+}
 // After a click on the island, Tab goes through all that can be clicked, row by row, and Enter does what a click does.
 void TabGoesThroughTheButtons() {
     AppState state;
