@@ -60,7 +60,7 @@
 - A page that is turned back halfway no longer changes its brightness at once
 - A clicked notification stays in Windows if its app can't be opened
 - Dismissing a notification no longer removes a newer one that replaced it
-- Notifications that are waiting go when their app is excluded
+- Notifications that are shown or waiting go when their app is excluded
 - A low power warning goes once the energy saver is off or the PC is plugged in
 - Dismissing an alert no longer cuts short the one under it
 - Another version of the same song gets its own lyrics

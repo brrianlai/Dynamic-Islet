@@ -206,12 +206,17 @@ Outcome Apply(AppState& app, Alerts::NotificationOpened&& e, double now) {
 	return out;
 }
 
-// One that waits may be from an app that no longer shows.
-Outcome Apply(AppState& app, Alerts::AppsChosen&& e, double) {
+// One that shows or waits may be from an app that no longer does. They all stay in Windows.
+Outcome Apply(AppState& app, Alerts::AppsChosen&& e, double now) {
 	const auto left = [&](const Alerts::NotificationSnapshot& toast) { return !Alerts::FromAChosenApp(e.apps, toast.app, toast.aumid); };
-	if (std::ranges::none_of(app.alerts->toasts, left)) return {};
-	std::erase_if(app.alerts.Edit().toasts, left);
-	return {.changed = true};
+	const bool shown = app.alerts->notification.active && left(app.alerts->notification);
+	if (!shown && std::ranges::none_of(app.alerts->toasts, left)) return {};
+	Alerts::State& alerts = app.alerts.Edit();
+	std::erase_if(alerts.toasts, left);
+	if (!shown) return {.changed = true};
+	const Outcome out = TakeNotificationDown(alerts, now);
+	LetCoveredWait(alerts, now);
+	return out;
 }
 
 // Those under it come up sooner, by what is left of the time they were to wait for it. True when there are any.

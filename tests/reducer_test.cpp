@@ -593,7 +593,22 @@ void AnExcludedAppNoLongerWaits() {
     for (const wchar_t* name : {L"Mail", L"Chat", L"News"}) Send(app, NotificationsArrived{{Toast(name, L"Hello")}}, 0);
     CHECK(app.alerts->toasts.size() == 2);
     CHECK(!Send(app, AppsChosen{}, 1).changed);
-    CHECK(Send(app, AppsChosen{{L"news"}}, 1).changed && app.alerts->toasts.size() == 1 && app.alerts->toasts[0].app == L"News");
+    CHECK(Send(app, AppsChosen{{L"mail", L"news"}}, 1).changed && app.alerts->notification.app == L"Mail" && app.alerts->toasts.size() == 1 && app.alerts->toasts[0].app == L"News");
+}
+// The one that shows goes as well, or it would be back once the island was open.
+void AnExcludedAppNoLongerShows() {
+    using namespace Alerts;
+    AppState app;
+    for (const wchar_t* name : {L"Mail", L"Chat", L"News"}) Send(app, NotificationsArrived{{Toast(name, L"Hello")}}, 0);
+    const Outcome next = Send(app, AppsChosen{{L"news"}}, 1);
+    CHECK(app.alerts->notification.active && app.alerts->notification.app == L"News" && app.alerts->toasts.empty());
+    CHECK(next.changed && next.effects.empty());   // it stays in Windows
+    CHECK(app.alerts->notification.expiresAt > 1);
+    CHECK(Send(app, AppsChosen{{L"mail"}}, 2).changed && !app.alerts->notification.active);
+    Send(app, AlertsHeld{true}, 3);
+    CHECK(Send(app, AlertsHeld{false}, 4).wake == Wake::None && !app.alerts->notification.active);
+    Send(app, NotificationsArrived{{Toast(L"Mail", L"Hello")}}, 5);
+    CHECK(!Send(app, AppsChosen{{L"mail"}}, 6).changed && app.alerts->notification.active);
 }
 
 // Blocked by a full-screen app, "On" is dropped, and so is the "Off" that follows. After that, it is as always.
@@ -887,6 +902,7 @@ void WhatWasUnderAFlickedAlertGetsItsTime() {
 
 int main() {
     WhatWasUnderAFlickedAlertGetsItsTime();
+    AnExcludedAppNoLongerShows();
     ALowBatteryWarningGoesOnceItIsOver();
     TheNextToEndIsKnown();
     ALowBatteryBeatsAndThenRests();
