@@ -847,6 +847,15 @@ void WhatWasUnderAFlickedAlertGetsItsTime() {
     Send(app, ShownNotification(app), 28);
     Send(app, LockKeyPressed{true}, 30);
     CHECK(Send(app, AlertDismissed{AlertKind::LockKey, app.alerts->lockKey.revision}, 31).wake == Wake::None);
+    // One that had hardly to wait for it isn't cut short.
+    app = {};
+    Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 0);
+    Send(app, LockKeyPressed{true}, 1);
+    Send(app, AlertDismissed{AlertKind::LockKey, app.alerts->lockKey.revision}, 1.5);
+    CHECK(std::fabs(app.alerts->notification.expiresAt - 6.0) < 0.01);
+    Send(app, LockKeyPressed{true}, 2);   // and again: only what this one added goes
+    Send(app, AlertDismissed{AlertKind::LockKey, app.alerts->lockKey.revision}, 2.5);
+    CHECK(std::fabs(app.alerts->notification.expiresAt - 6.0) < 0.01);
 }
 
 int main() {

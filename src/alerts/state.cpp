@@ -20,6 +20,7 @@ struct NotificationSnapshot {
 	double arrivedAt = 0.0;
 	double shownAt = 0.0;
 	double expiresAt = 0.0;
+	double waited = 0.0;      // of that, what was added while another alert covered it
 	uint64_t revision = 0;
 };
 // Counted from when it is shown. It may have waited for the island to close.
@@ -41,6 +42,7 @@ struct OutputSnapshot {
 	winrt::guid device{};   // its container id
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
+	double waited = 0.0;      // of that, what was added while another alert covered it
 	uint64_t revision = 0;
 };
 
@@ -52,6 +54,7 @@ struct StatusSnapshot {
 	std::wstring title, detail;   // "Connected" / "WH-1000XM5"
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
+	double waited = 0.0;      // of that, what was added while another alert covered it
 	bool on = false;              // for the modes
 	winrt::guid device{};         // for Bluetooth: its container id
 	uint64_t revision = 0;
@@ -67,6 +70,7 @@ struct BatteryAlertSnapshot {
 	int percent = 0;              // -1 without a battery
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
+	double waited = 0.0;      // of that, what was added while another alert covered it
 	uint64_t revision = 0;
 };
 

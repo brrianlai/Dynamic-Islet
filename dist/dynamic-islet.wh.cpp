@@ -4002,6 +4002,7 @@ struct NotificationSnapshot {
 	double arrivedAt = 0.0;
 	double shownAt = 0.0;
 	double expiresAt = 0.0;
+	double waited = 0.0;      // of that, what was added while another alert covered it
 	uint64_t revision = 0;
 };
 // Counted from when it is shown. It may have waited for the island to close.
@@ -4023,6 +4024,7 @@ struct OutputSnapshot {
 	winrt::guid device{};   // its container id
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
+	double waited = 0.0;      // of that, what was added while another alert covered it
 	uint64_t revision = 0;
 };
 
@@ -4034,6 +4036,7 @@ struct StatusSnapshot {
 	std::wstring title, detail;   // "Connected" / "WH-1000XM5"
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
+	double waited = 0.0;      // of that, what was added while another alert covered it
 	bool on = false;              // for the modes
 	winrt::guid device{};         // for Bluetooth: its container id
 	uint64_t revision = 0;
@@ -4049,6 +4052,7 @@ struct BatteryAlertSnapshot {
 	int percent = 0;              // -1 without a battery
 	double changedAt = 0.0;
 	double expiresAt = 0.0;
+	double waited = 0.0;      // of that, what was added while another alert covered it
 	uint64_t revision = 0;
 };
 
@@ -5647,6 +5651,7 @@ void AdvanceToast(Alerts::State& alerts, double now) {
 	alerts.toasts.pop_front();
 	alerts.notification.shownAt = now;
 	alerts.notification.expiresAt = now + NotificationTime(alerts);
+	alerts.notification.waited = 0.0;
 	alerts.notification.revision = ++alerts.lastRevision;
 }
 
@@ -5711,7 +5716,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		current = std::move(next);
 		return;
 	}
-	current.expiresAt = std::min(current.expiresAt, now + kQueuedNotificationSeconds);
+	if (const double soon = now + kQueuedNotificationSeconds; soon < current.expiresAt) current.expiresAt = soon, current.waited = 0.0;
 	PushToast(alerts.toasts, std::move(next));
 }
 
@@ -5725,15 +5730,19 @@ void TakePlace(Alerts::State& alerts, Alerts::AlertKind by) {
 	if (by == Status && !IsLow(alerts.batteryAlert.kind)) alerts.batteryAlert.active = false;
 }
 
+void StayUntil(auto& alert, double until) {
+	alert.waited += std::max(0.0, until - alert.expiresAt);
+	alert.expiresAt = std::max(alert.expiresAt, until);
+}
+
 // One passing alert shows at a time, in this order (see ChooseActivities). The ones underneath wait.
 void LetCoveredWait(Alerts::State& alerts, double now) {
-	double until = 0.0;
+	double until = alerts.lockKey.active && now < alerts.lockKey.expiresAt ? alerts.lockKey.expiresAt : 0.0;
 	auto next = [&](auto& alert) {
 		if (!alert.active || now >= alert.expiresAt) return;
-		if (until > 0.0) alert.expiresAt = std::max(alert.expiresAt, until + kReturnSeconds);
+		if (until > 0.0) StayUntil(alert, until + kReturnSeconds);
 		until = alert.expiresAt;
 	};
-	next(alerts.lockKey);
 	next(alerts.output);
 	next(alerts.status);
 	next(alerts.batteryAlert);
@@ -5779,7 +5788,7 @@ Outcome Apply(AppState& app, Alerts::AlertsHeld&& e, double now) {
 		const double stays = alerts.notification.expiresAt - now;
 		out = Apply(app, Alerts::BatteryAlertRaised{low->kind, low->title, low->detail, low->percent}, now);
 		Alerts::State& up = app.alerts.Edit();   // it goes first, and the notification then gets its full time
-		if (up.notification.active) up.notification.expiresAt = up.batteryAlert.expiresAt + stays;
+		if (up.notification.active) StayUntil(up.notification, up.batteryAlert.expiresAt + stays);
 	} else {
 		LetCoveredWait(alerts, now);
 	}
@@ -5833,25 +5842,29 @@ Outcome Apply(AppState& app, Alerts::AppsChosen&& e, double) {
 	return {.changed = true};
 }
 
-Outcome DismissQuick(Alerts::State& alerts, Alerts::AlertKind kind, double now) {
-	double left = 0.0;   // what is under it no longer waits for this long
-	const auto putAway = [&](bool it, auto& alert) { if (it && std::exchange(alert.active, false)) left = std::max(left, alert.expiresAt - now); };
-	putAway(kind == Alerts::AlertKind::LockKey, alerts.lockKey);
-	putAway(kind == Alerts::AlertKind::Output, alerts.output);
-	putAway(kind == Alerts::AlertKind::Status, alerts.status);
-	putAway(kind == Alerts::AlertKind::Battery, alerts.batteryAlert);
+// Those under it come up sooner, by what is left of the time they were to wait for it. True when there are any.
+bool PutAway(Alerts::State& alerts, Alerts::AlertKind kind, double now) {
+	double left = 0.0;
+	if (kind == Alerts::AlertKind::LockKey && std::exchange(alerts.lockKey.active, false)) left = alerts.lockKey.expiresAt - now;
 	bool more = false;
-	const auto comesUp = [&](auto& alert) {
+	const auto next = [&](Alerts::AlertKind its, auto& alert) {
 		if (!alert.active || now >= alert.expiresAt) return;
-		alert.expiresAt = std::max(alert.expiresAt - left, now + kReturnSeconds);
-		more = true;
+		if (its == kind) {
+			alert.active = false;
+			left = alert.expiresAt - now;
+		} else if (left > 0.0) {
+			const double sooner = std::min({left, alert.waited, std::max(0.0, alert.expiresAt - now - kReturnSeconds)});
+			alert.expiresAt -= sooner;
+			alert.waited -= sooner;
+			more = true;
+		}
 	};
-	comesUp(alerts.output);
-	comesUp(alerts.status);
-	comesUp(alerts.batteryAlert);
-	comesUp(alerts.notification);
+	next(Alerts::AlertKind::Output, alerts.output);
+	next(Alerts::AlertKind::Status, alerts.status);
+	next(Alerts::AlertKind::Battery, alerts.batteryAlert);
+	next(Alerts::AlertKind::Notification, alerts.notification);
 	LetCoveredWait(alerts, now);
-	return {.changed = true, .wake = more ? Wake::Pop : Wake::None};
+	return more;
 }
 
 Outcome Apply(AppState& app, Alerts::AlertDismissed&& e, double now) {
@@ -5864,7 +5877,7 @@ Outcome Apply(AppState& app, Alerts::AlertDismissed&& e, double now) {
 		case Alerts::AlertKind::Status: if (!matches(alerts.status)) return {}; break;
 		case Alerts::AlertKind::Battery: if (!matches(alerts.batteryAlert)) return {}; break;
 	}
-	return DismissQuick(app.alerts.Edit(), e.kind, now);
+	return {.changed = true, .wake = PutAway(app.alerts.Edit(), e.kind, now) ? Wake::Pop : Wake::None};
 }
 
 bool QuickIsUp(const Alerts::State& alerts) { return alerts.lockKey.active || alerts.output.active || alerts.status.active || (alerts.batteryAlert.active && !IsLow(alerts.batteryAlert.kind)); }
