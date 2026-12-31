@@ -118,6 +118,31 @@ void WithoutTheKeyboardTheOpenShortcutEndsWithTheApp() {
     g_onIsland.kinds = kinds;
     g_hwnd = before;
 }
+// Browsers make their full-screen window a pixel shorter while the island has the keyboard. That is only allowed for one that
+// has covered the screen, not for one that is on the list.
+void OnlyOneThatCoveredTheScreenMayBeAPixelShorter() {
+    const int wide = GetSystemMetrics(SM_CXSCREEN), high = GetSystemMetrics(SM_CYSCREEN);
+    const HWND app = CreateWindowExW(WS_EX_NOACTIVATE, L"IslandTest", L"", WS_POPUP | WS_VISIBLE, 0, 0, wide, high - 1, nullptr, nullptr, nullptr, nullptr);
+    auto& view = g_store.view;
+    const auto kept = g_publishedSettings;
+    const auto covers = [&] { return RefreshForegroundSuppression(g_testWindow), view.front.load().covers; };
+    g_pretendFront = app;
+    CHECK(!covers());
+    UpdateForegroundSuppression(view, app, {.listed = true, .autoHide = true});
+    CHECK(!covers());
+    MoveWindow(app, 0, 0, wide, high, FALSE);
+    CHECK(covers() && view.MakesWay());
+    MoveWindow(app, 0, 0, wide, high - 1, FALSE);
+    CHECK(covers());
+    Settings settings = *kept;
+    settings.autoHideFullscreen = false;   // it covers the screen all the same
+    g_publishedSettings = std::make_shared<Settings>(settings);
+    CHECK(covers() && !view.MakesWay() && !OutOfSight());
+    g_publishedSettings = kept;
+    g_pretendFront = nullptr;
+    DestroyWindow(app);
+    RefreshForegroundSuppression(g_testWindow);
+}
 // The shortcut and the wheel work wherever the island can be seen: over a full-screen app, that is pinned open or brought up.
 void TheOpenShortcutWorksOverAFullScreenApp() {
     auto& view = g_store.view;
@@ -129,7 +154,7 @@ void TheOpenShortcutWorksOverAFullScreenApp() {
     const bool wasClosed = Tools::g_ui.holdClosed, pretended = std::exchange(IslandKeys::pretend, true);
     g_pretendFront = game;
     RefreshForegroundSuppression(g_testWindow);
-    CHECK(view.isFullscreen);
+    CHECK(view.MakesWay());
     for (const auto& [pinned, revealed] : {std::pair{false, false}, {true, false}, {false, true}}) {
         view.pinnedExpanded = pinned, view.fullscreenOverrideVisible = revealed;
         shortcut();

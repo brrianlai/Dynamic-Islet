@@ -3328,6 +3328,66 @@ constexpr Box Cell(const Box& area, int columns, int rows, int i, float gap = 0.
 	const float x = area.left + static_cast<float>(column) * (w + gap), y = area.top + static_cast<float>(row) * (h + gap);
 	return {x, y, x + w, y + h};
 }
+// @source src/island/visibility.cpp
+// How the island is while nobody uses the mouse or keyboard.
+enum class UserIdle { No, Dimmed, Hidden };
+
+// `seconds`: since the last input. The other two are the settings, 0 for never. Due at the same time, hiding wins.
+UserIdle IdleAfter(double seconds, int dimSec, int hideSec) {
+	if (hideSec > 0 && seconds >= hideSec) return UserIdle::Hidden;
+	return dimSec > 0 && seconds >= dimSec ? UserIdle::Dimmed : UserIdle::No;
+}
+
+// The app in front, and whether the island makes way for it.
+struct FrontFacts {
+	bool covers = false;     // it covers the whole screen that the island is on
+	bool listed = false;     // it is one of the apps to hide for, whatever its size: alerts stay away as well
+	bool autoHide = false;   // the setting for those that cover the screen
+	bool MakesWay() const { return listed || (covers && autoHide); }
+	bool operator==(const FrontFacts&) const = default;
+};
+// Whether the island shows: over the app in front, and while nobody is there.
+struct ScreenFacts {
+	FrontFacts front;
+	bool revealed = false;     // brought up with the hotkey
+	bool pinned = false;
+	bool screenOff = false;    // the loop sleeps then, whatever else is true
+	bool alert = false;
+	bool newTrack = false;     // only a song that changed: not worth interrupting for
+	bool byHand = false;       // with the shortcut or the menu: alerts wait as well
+	bool idle = false;         // nobody has been there for so long that it hides
+	bool covered = false;      // any alert is up, also one that doesn't show over the app in front
+};
+enum class Showing { Yes, Suppressed };
+enum class Away { No, ByHand, FullScreen, Idle };
+
+// It isn't over the app in front, though an alert may still come up there.
+bool BehindFront(const ScreenFacts& f) { return f.front.MakesWay() && !f.revealed && !f.pinned; }
+// Nor with the screen off.
+bool OutOfSight(const ScreenFacts& f) { return f.screenOff || BehindFront(f); }
+bool IdleKeepsAway(const ScreenFacts& facts) { return facts.idle && !facts.covered; }
+
+Showing DecideShowing(const ScreenFacts& f) {
+	if (f.byHand || IdleKeepsAway(f)) return Showing::Suppressed;
+	if (!BehindFront(f)) return Showing::Yes;
+	return f.alert && !f.front.listed && !f.newTrack ? Showing::Yes : Showing::Suppressed;
+}
+
+// While parked, check whether an alert or the user's return can bring the window back.
+Away AwayAfterWake(Away before, const ScreenFacts& facts) {
+	if (facts.byHand) return Away::ByHand;
+	if (IdleKeepsAway(facts)) return Away::Idle;
+	if (before != Away::ByHand && DecideShowing(facts) == Showing::Suppressed) return Away::FullScreen;
+	return Away::No;
+}
+
+// The visible window shrinks before it parks. An alert that waited for it to close gets its turn first.
+Away AwayAfterShrink(const ScreenFacts& facts, bool open, bool gone, bool heldAlert) {
+	if (!gone || open || DecideShowing(facts) == Showing::Yes) return Away::No;
+	if (facts.byHand) return Away::ByHand;
+	if (!facts.idle) return Away::FullScreen;
+	return heldAlert ? Away::No : Away::Idle;
+}
 // @source src/core/store.cpp
 // Hit regions
 //
@@ -3444,16 +3504,18 @@ struct IslandStore {
 		Drawn<double> openUntil{0.0};                    // in NowSeconds, or until the pointer comes to it
 		Drawn<bool> manuallyHidden{false};               // menu or hotkey
 		bool autoHiddenParked = false;                   // over a full-screen or hidden app
-		bool foregroundAppHidden = false;
-		HWND suppressionWindow = nullptr;               // the external window the reveal belongs to
+		HWND frontWindow = nullptr;                      // the one that `front` is about, and the reveal belongs to
 		bool open = false;                               // as of the loop's last pass
 		bool opening = false;                            // the pointer is on the closed island, which is about to open
 		double lastNudgeTime = 0.0;
-		// Other threads read these too: BehindFullScreen.
+		// Other threads read these too: OutOfSight.
 		Watched<bool> pinnedExpanded{false};
 		Watched<bool> fullscreenOverrideVisible{false};  // by the hotkey
-		Watched<bool> isFullscreen{false};
+		Watched<FrontFacts> front{FrontFacts{}};         // as last looked at (RefreshForegroundSuppression)
 		Watched<bool> screenOff{false};
+		bool MakesWay() const { return front.load().MakesWay(); }
+		// What any thread may ask for; the loop knows the rest.
+		ScreenFacts Facts() const { return {.front = front, .revealed = fullscreenOverrideVisible, .pinned = pinnedExpanded, .screenOff = screenOff}; }
 	} view;
 
 	struct Tabs {
@@ -3514,11 +3576,10 @@ POINT MenuPlace() {
 	return g_store.keys.menuAt.value_or(at);
 }
 
-// A full-screen app is in front and the island isn't shown over it, or the screen is off: updates can wait.
-bool BehindFullScreen() {
-	const IslandStore::View& view = g_store.view;
-	return view.screenOff || (view.isFullscreen && !view.fullscreenOverrideVisible && !view.pinnedExpanded);
-}
+// The island isn't shown over the app in front, or the screen is off.
+bool OutOfSight() { return OutOfSight(g_store.view.Facts()); }
+// The weather, the player, and what else only matters once it is seen.
+bool UpdatesCanWait() { return OutOfSight(); }
 // @source generated/setting_values.cpp
 // Made by build/settings.py from mod/settings.yaml.
 enum class Position { TopCenter, TopLeft, TopRight, BottomCenter, BottomLeft, BottomRight };
@@ -7361,54 +7422,6 @@ class StayClosed {
    private:
 	bool alert_ = false, wasOpen_ = false;
 };
-// @source src/island/visibility.cpp
-// How the island is while nobody uses the mouse or keyboard.
-enum class UserIdle { No, Dimmed, Hidden };
-
-// `seconds`: since the last input. The other two are the settings, 0 for never. Due at the same time, hiding wins.
-UserIdle IdleAfter(double seconds, int dimSec, int hideSec) {
-	if (hideSec > 0 && seconds >= hideSec) return UserIdle::Hidden;
-	return dimSec > 0 && seconds >= dimSec ? UserIdle::Dimmed : UserIdle::No;
-}
-
-// Whether the island shows: over a full-screen app or a hidden one, and while nobody is there.
-struct ScreenFacts {
-	bool fullscreen = false;   // one is in front
-	bool appHidden = false;    // on the list, so alerts stay away as well
-	bool revealed = false;     // brought up with the hotkey
-	bool pinned = false;
-	bool alert = false;
-	bool newTrack = false;     // only a song that changed: not worth interrupting for
-	bool byHand = false;       // with the shortcut or the menu: alerts wait as well
-	bool idle = false;         // nobody has been there for so long that it hides
-	bool covered = false;      // any alert is up, also one that doesn't show over a full-screen app
-};
-enum class Showing { Yes, Suppressed };
-enum class Away { No, ByHand, FullScreen, Idle };
-
-bool IdleKeepsAway(const ScreenFacts& facts) { return facts.idle && !facts.covered; }
-
-Showing DecideShowing(const ScreenFacts& f) {
-	if (f.byHand || IdleKeepsAway(f)) return Showing::Suppressed;
-	if (!f.fullscreen || f.revealed || f.pinned) return Showing::Yes;
-	return f.alert && !f.appHidden && !f.newTrack ? Showing::Yes : Showing::Suppressed;
-}
-
-// While parked, check whether an alert or the user's return can bring the window back.
-Away AwayAfterWake(Away before, const ScreenFacts& facts) {
-	if (facts.byHand) return Away::ByHand;
-	if (IdleKeepsAway(facts)) return Away::Idle;
-	if (before != Away::ByHand && DecideShowing(facts) == Showing::Suppressed) return Away::FullScreen;
-	return Away::No;
-}
-
-// The visible window shrinks before it parks. An alert that waited for it to close gets its turn first.
-Away AwayAfterShrink(const ScreenFacts& facts, bool open, bool gone, bool heldAlert) {
-	if (!gone || open || DecideShowing(facts) == Showing::Yes) return Away::No;
-	if (facts.byHand) return Away::ByHand;
-	if (!facts.idle) return Away::FullScreen;
-	return heldAlert ? Away::No : Away::Idle;
-}
 // @source src/island/springs.cpp
 // The timer's or stopwatch's small pill. `rest`: its height at rest. `centered`: 0 level with the end of the main pill
 // that stays put .. 1 in its middle.
@@ -8353,7 +8366,7 @@ bool IsWindowFullscreen(HWND front, HWND island) {
 	const RECT& screen = info.rcMonitor;
 	// Chromium's browsers and apps make their full-screen window a pixel shorter while another window has the keyboard,
 	// such as the island. One with a title bar has left full screen.
-	const bool wasFullscreen = front == g_store.view.suppressionWindow && (GetWindowLongPtrW(front, GWL_STYLE) & WS_CAPTION) != WS_CAPTION;
+	const bool wasFullscreen = front == g_store.view.frontWindow && g_store.view.front.load().covers && (GetWindowLongPtrW(front, GWL_STYLE) & WS_CAPTION) != WS_CAPTION;
 	const LONG bottom = screen.bottom - (wasFullscreen ? 1 : 0);
 	if (area.left > screen.left || area.top > screen.top || area.right < screen.right || area.bottom < bottom) return false;
 
@@ -8403,13 +8416,13 @@ bool IsAppHidden(HWND front, HWND island, const Settings& settings) {
 	return HidesFor(settings.hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
 }
 
-// A reveal lasts for the same suppressed window. The island borrowing the keyboard does not end it.
-bool UpdateForegroundSuppression(IslandStore::View& view, HWND front, bool suppressed) {
-	const bool changed = view.isFullscreen.load() != suppressed;
-	if (!suppressed || view.suppressionWindow != front) view.fullscreenOverrideVisible = false;
-	view.suppressionWindow = suppressed ? front : nullptr;
-	view.isFullscreen = suppressed;
-	return changed;
+// A reveal lasts for as long as the island makes way for the same window. The island borrowing the keyboard does not end it.
+bool UpdateForegroundSuppression(IslandStore::View& view, HWND front, const FrontFacts& facts) {
+	const bool before = view.MakesWay(), now = facts.MakesWay();
+	if (!before || !now || view.frontWindow != front) view.fullscreenOverrideVisible = false;
+	view.frontWindow = front;
+	view.front = facts;
+	return before != now;
 }
 
 bool RefreshForegroundSuppression(HWND island) {
@@ -8417,8 +8430,9 @@ bool RefreshForegroundSuppression(HWND island) {
 	IslandKeys::SeeInFront(front);
 	auto& view = g_store.view;
 	const auto settings = CurrentSettings();
-	view.foregroundAppHidden = IsAppHidden(front, island, *settings);
-	const bool changed = UpdateForegroundSuppression(view, front, view.foregroundAppHidden || (settings->autoHideFullscreen && IsWindowFullscreen(front, island)));
+	const bool changed = UpdateForegroundSuppression(view, front, {.covers = IsWindowFullscreen(front, island),
+																   .listed = IsAppHidden(front, island, *settings),
+																   .autoHide = settings->autoHideFullscreen});
 	if (changed) RequestFullRepaint();   // DWM re-plans the surface as full-screen suppression changes
 	return changed;
 }
@@ -9995,7 +10009,7 @@ class PlayerWatch {
 		poll.userSwitch = g_mediaSourceChoice.SwitchedRecently(now);
 		PostEvent(std::move(poll));
 		co_return MediaWaitMs({.reachable = manager_ != nullptr, .awaitingCover = cover_.Awaited(last_, now),
-							   .titleFromWindow = titleFromWindow_, .coverCheckSec = cover_.NextLook(last_, now), .behind = BehindFullScreen()});
+							   .titleFromWindow = titleFromWindow_, .coverCheckSec = cover_.NextLook(last_, now), .behind = UpdatesCanWait()});
 	}
 
    private:
@@ -23878,7 +23892,7 @@ class Renderer : public RenderCore {
 		const bool forced = g_repaintAll.exchange(false);
 		islandResizing_ = moving || hoverSpring_.velocity != 0.0f || sideSpring_.velocity != 0.0f;
 		// Over a full-screen app, Windows takes the picture another way. It resizes only for a moment.
-		const bool overFullScreen = moving && g_store.view.isFullscreen.load(std::memory_order_relaxed);
+		const bool overFullScreen = moving && g_store.view.front.load().covers;
 		return !stageValid_ || at.resized || at.moved || now - lastFullPaint_ > 1.0 || forced || changed || settled || overFullScreen;
 	}
 
@@ -24669,7 +24683,7 @@ class PassingAlert : public ActivityProvider {
    public:
 	using ActivityProvider::ActivityProvider;
 	bool Active(const AppState& state, const Settings& settings, double now) const final {
-		return !IslandKeys::active && (Pressing(state) || !BehindFullScreen()) && Showing(state, settings, now);
+		return !IslandKeys::active && (Pressing(state) || !OutOfSight()) && Showing(state, settings, now);
 	}
 	bool OverFullScreen(const Settings& settings) const override { return settings.alertsInFullscreen; }
 	// Worth coming up for over a full-screen app. The others don't even replace one that is.
@@ -24717,7 +24731,7 @@ const struct StatusActivity : PassingAlert {
 	}
 	// Windows turns Do Not Disturb on for a full-screen app, which is no news on an island brought up over it either.
 	static bool WindowsOwn(const StatusSnapshot& status) {
-		return status.kind == StatusKind::DoNotDisturb && status.on && g_store.view.isFullscreen;
+		return status.kind == StatusKind::DoNotDisturb && status.on && g_store.view.MakesWay();
 	}
 	static bool Wanted(StatusKind kind, const Settings& settings) {
 		switch (kind) {
@@ -24984,7 +24998,7 @@ Task<> Follow() {
 			soon = soon && !ok;
 		}
 		if (co_await wake.Wait(wait)) failures = 0;
-		while (BehindFullScreen() && !Tasks::Stopping()) co_await inSight.Wait();   // new weather can wait until it is seen
+		while (UpdatesCanWait() && !Tasks::Stopping()) co_await inSight.Wait();   // new weather can wait until it is seen
 	}
 }
 
@@ -25079,7 +25093,7 @@ void LookOnceLockSettles() { g_lockSettleAt = GetTickCount64() + 30; }
 // Not during a game: those have their own uses for these keys.
 bool LockKeysWanted() {
 	const auto settings = CurrentSettings();
-	return (settings->capsLock || settings->numLock) && !BehindFullScreen();
+	return (settings->capsLock || settings->numLock) && !OutOfSight();
 }
 
 // Caps Lock and Num Lock, and Previous and Next so the new song slides the right way. They come through Raw Input, not a hook: it
@@ -25782,15 +25796,16 @@ void ApplyShortcuts() {
 	}
 }
 
-// Over a full-screen app, it brings the island in front, or lets it go again.
+// Over an app the island makes way for, it brings the island in front, or lets it go again.
 void HideOrShow() {
 	IslandStore::View& view = g_store.view;
 	RefreshForegroundSuppression(g_hwnd);
-	const bool hidden = view.isFullscreen ? !view.fullscreenOverrideVisible :
+	const bool over = view.MakesWay();
+	const bool hidden = over ? !view.fullscreenOverrideVisible :
 						view.manuallyHidden || view.autoHiddenParked || !IsWindowVisible(g_hwnd);
-	view.fullscreenOverrideVisible = view.isFullscreen && hidden;
-	view.manuallyHidden = !view.isFullscreen && !hidden;
-	if (hidden || view.isFullscreen) view.autoHiddenParked = false;
+	view.fullscreenOverrideVisible = over && hidden;
+	view.manuallyHidden = !over && !hidden;
+	if (hidden || over) view.autoHiddenParked = false;
 	if (!hidden) {
 		IslandKeys::Release();
 		view.clickExpanded = false;
@@ -26377,7 +26392,7 @@ void OpenOrCloseWithKeys() {
 	IslandStore::View& view = g_store.view;
 	if (!g_hwnd) return;
 	RefreshForegroundSuppression(g_hwnd);
-	const bool blocked = view.manuallyHidden || BehindFullScreen() || g_onIsland.Covered();
+	const bool blocked = view.manuallyHidden || OutOfSight() || g_onIsland.Covered();
 	switch (DecideExpansionShortcut(g_menu.Open(), view.shortcutExpanded, IslandKeys::active, blocked)) {
 		case ExpansionShortcut::Ignore: return;
 		case ExpansionShortcut::Close:
@@ -26776,7 +26791,7 @@ class IslandLoop {
 
 	// What rests behind a full-screen app starts again when that is over.
 	void NoteBehind() {
-		const bool behind = BehindFullScreen();
+		const bool behind = UpdatesCanWait();
 		if (std::exchange(behind_, behind) == behind) return;
 		NotifyInputThreadSettingChanged();
 		if (behind) return;
@@ -26812,7 +26827,7 @@ class IslandLoop {
 		// applies when the user is present.
 		const auto look = [this] {
 			const ActivityProvider& provider = ProviderFor(ChooseActivities(*state_, SettingsHere(), now_).front());
-			return ShowingFacts(provider, g_store.view.isFullscreen, g_store.view.pinnedExpanded);
+			return ShowingFacts(provider, g_store.view.pinnedExpanded);
 		};
 		ScreenFacts facts = look();
 		if (away_ == Away::Idle && !IdleKeepsAway(facts)) {
@@ -26881,7 +26896,7 @@ class IslandLoop {
 		if (PollTimers()) TriggerNudge(true);
 		NotePlacement(placement_.FollowMonitorWhileHidden());
 		LookForFullScreen();
-		const bool still = g_store.view.isFullscreen;
+		const bool still = g_store.view.MakesWay();
 		if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
 		return true;
 	}
@@ -26900,17 +26915,16 @@ class IslandLoop {
 		springs_.Bloom();   // from nothing, instead of jumping to its size
 	}
 
-	ScreenFacts ShowingFacts(const ActivityProvider& provider, bool fullscreen, bool pinned, bool newTrack = false) const {
+	ScreenFacts ShowingFacts(const ActivityProvider& provider, bool pinned, bool newTrack = false) const {
 		const IslandStore::View& view = g_store.view;
-		return {.fullscreen = fullscreen,
-				.appHidden = view.foregroundAppHidden,
-				.revealed = view.fullscreenOverrideVisible.load(),
-				.pinned = pinned,
-				.alert = provider.OverFullScreen(SettingsHere()),
-				.newTrack = newTrack,
-				.byHand = view.manuallyHidden,
-				.idle = HidesIdle(),
-				.covered = !provider.HasTabs()};
+		ScreenFacts facts = view.Facts();
+		facts.pinned = pinned;
+		facts.alert = provider.OverFullScreen(SettingsHere());
+		facts.newTrack = newTrack;
+		facts.byHand = view.manuallyHidden;
+		facts.idle = HidesIdle();
+		facts.covered = !provider.HasTabs();
+		return facts;
 	}
 	static constexpr double kBackSec = 0.1;   // how often it looks whether somebody is back
 	void EndInteraction() {
@@ -27126,9 +27140,9 @@ class IslandLoop {
 	// that is about to come up has a look first.
 	std::vector<IslandKind> Choose() {
 		std::vector<IslandKind> kinds = ChooseActivities(*state_, SettingsHere(), now_);
-		if (g_store.view.isFullscreen.load() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
+		if (g_store.view.MakesWay() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
 		LookForFullScreen();
-		return g_store.view.isFullscreen.load() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
+		return g_store.view.MakesWay() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
 	}
 
 	// Do Not Disturb is on, and its alert doesn't show: a full-screen app is in front, also with the island brought up
@@ -27136,7 +27150,7 @@ class IslandLoop {
 	void TellIfBlocked() const {
 		const bool snipping = ClipUi::ClipUiActiveCached();
 		const Alerts::StatusSnapshot& status = state_->alerts->status;
-		if ((!g_store.view.isFullscreen && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
+		if ((!g_store.view.MakesWay() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
 		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
 	}
 
@@ -27194,7 +27208,7 @@ class IslandLoop {
 	void StepOpen(Scene& scene, bool pointing) {
 		auto& view = g_store.view;
 		const IslandExpansion expanded = DecideExpansion({.hidden = Leaves(),
-														  .behind = BehindFullScreen(),
+														  .behind = OutOfSight(),
 														  .alert = !scene.provider->HasTabs(),
 														  .pointed = hover_.Meant() || heldOpen_,
 														  .pointing = pointing,
@@ -27251,13 +27265,13 @@ class IslandLoop {
 
 	// How big the pills are at rest, and whether they show at all. The sound is captured while a waveform does.
 	void SizeUp(Scene& scene) {
-		scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !BehindFullScreen() && (scene.Opened() || scene.newTrack));
+		scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !OutOfSight() && (scene.Opened() || scene.newTrack));
 		// An open island has nothing beside it. An alert doesn't open.
 		if (scene.beside && scene.provider->HasTabs() && ProviderFor(scene.beside->kind).place == Place::Beside &&
 			(scene.Opened() || g_store.view.clickExpanded)) {
 			scene.beside.reset();
 		}
-		scene.screen = ShowingFacts(*scene.provider, g_store.view.isFullscreen.load(), scene.pinned, scene.newTrack);
+		scene.screen = ShowingFacts(*scene.provider, scene.pinned, scene.newTrack);
 		scene.showing = DecideShowing(scene.screen);
 		if (scene.showing == Showing::Suppressed || placement_.Leaving()) {
 			scene.main.width = scene.main.height = 0.0f;
@@ -27313,7 +27327,7 @@ class IslandLoop {
 	void TakeInput(const Scene& scene) {
 		// Where the closed pill was may still count as on it (OpenedFrom), but a click there is for the app below.
 		SetClickThrough(hwnd_, !PtInRect(&pillRect_, cursor_) && GetCapture() != hwnd_);
-		RouteDashboardWheel(scene.hover && !heldOpen_ && !g_menu.Open() && !BehindFullScreen() && scene.provider->HasTabs() &&
+		RouteDashboardWheel(scene.hover && !heldOpen_ && !g_menu.Open() && !OutOfSight() && scene.provider->HasTabs() &&
 							(scene.Opened() || g_store.view.clickExpanded));
 	}
 

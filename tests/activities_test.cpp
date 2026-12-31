@@ -80,7 +80,7 @@ void FewShowInFullScreen() {
     Settings on = AllOn();
     on.usbAlerts = on.dndAlerts = on.airplaneAlerts = true;
     const auto first = [&](const Settings& settings) { return ChooseActivities(s, settings, kNow).front(); };
-    g_store.view.isFullscreen = true;
+    g_store.view.front = FrontFacts{.covers = true, .autoHide = true};
     s.alerts.Edit().status.active = false;
     s.alerts.Edit().batteryAlert = {.active = true, .expiresAt = kNow + 1.0};
     for (const Alerts::BatteryAlertKind kind : {Alerts::BatteryAlertKind::BatteryLow, Alerts::BatteryAlertKind::LowPower, Alerts::BatteryAlertKind::Charging, Alerts::BatteryAlertKind::Charged}) {
@@ -96,7 +96,7 @@ void FewShowInFullScreen() {
     g_store.view.fullscreenOverrideVisible = true;            // brought up with the shortcut, it shows them all
     CHECK(first(on) == IslandKind::LockKey);
     g_store.view.fullscreenOverrideVisible = false;
-    g_store.view.isFullscreen = false;
+    g_store.view.front = FrontFacts{};
     CHECK(first(on) == IslandKind::LockKey);
     for (const bool wanted : {true, false}) {
         on.alertsInFullscreen = wanted;

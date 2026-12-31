@@ -125,7 +125,7 @@ class IslandLoop {
 
 	// What rests behind a full-screen app starts again when that is over.
 	void NoteBehind() {
-		const bool behind = BehindFullScreen();
+		const bool behind = UpdatesCanWait();
 		if (std::exchange(behind_, behind) == behind) return;
 		NotifyInputThreadSettingChanged();
 		if (behind) return;
@@ -161,7 +161,7 @@ class IslandLoop {
 		// applies when the user is present.
 		const auto look = [this] {
 			const ActivityProvider& provider = ProviderFor(ChooseActivities(*state_, SettingsHere(), now_).front());
-			return ShowingFacts(provider, g_store.view.isFullscreen, g_store.view.pinnedExpanded);
+			return ShowingFacts(provider, g_store.view.pinnedExpanded);
 		};
 		ScreenFacts facts = look();
 		if (away_ == Away::Idle && !IdleKeepsAway(facts)) {
@@ -230,7 +230,7 @@ class IslandLoop {
 		if (PollTimers()) TriggerNudge(true);
 		NotePlacement(placement_.FollowMonitorWhileHidden());
 		LookForFullScreen();
-		const bool still = g_store.view.isFullscreen;
+		const bool still = g_store.view.MakesWay();
 		if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
 		return true;
 	}
@@ -249,17 +249,16 @@ class IslandLoop {
 		springs_.Bloom();   // from nothing, instead of jumping to its size
 	}
 
-	ScreenFacts ShowingFacts(const ActivityProvider& provider, bool fullscreen, bool pinned, bool newTrack = false) const {
+	ScreenFacts ShowingFacts(const ActivityProvider& provider, bool pinned, bool newTrack = false) const {
 		const IslandStore::View& view = g_store.view;
-		return {.fullscreen = fullscreen,
-				.appHidden = view.foregroundAppHidden,
-				.revealed = view.fullscreenOverrideVisible.load(),
-				.pinned = pinned,
-				.alert = provider.OverFullScreen(SettingsHere()),
-				.newTrack = newTrack,
-				.byHand = view.manuallyHidden,
-				.idle = HidesIdle(),
-				.covered = !provider.HasTabs()};
+		ScreenFacts facts = view.Facts();
+		facts.pinned = pinned;
+		facts.alert = provider.OverFullScreen(SettingsHere());
+		facts.newTrack = newTrack;
+		facts.byHand = view.manuallyHidden;
+		facts.idle = HidesIdle();
+		facts.covered = !provider.HasTabs();
+		return facts;
 	}
 	static constexpr double kBackSec = 0.1;   // how often it looks whether somebody is back
 	void EndInteraction() {
@@ -481,9 +480,9 @@ class IslandLoop {
 	// that is about to come up has a look first.
 	std::vector<IslandKind> Choose() {
 		std::vector<IslandKind> kinds = ChooseActivities(*state_, SettingsHere(), now_);
-		if (g_store.view.isFullscreen.load() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
+		if (g_store.view.MakesWay() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
 		LookForFullScreen();
-		return g_store.view.isFullscreen.load() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
+		return g_store.view.MakesWay() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
 	}
 
 	// Do Not Disturb is on, and its alert doesn't show: a full-screen app is in front, also with the island brought up
@@ -491,7 +490,7 @@ class IslandLoop {
 	void TellIfBlocked() const {
 		const bool snipping = ClipUi::ClipUiActiveCached();
 		const Alerts::StatusSnapshot& status = state_->alerts->status;
-		if ((!g_store.view.isFullscreen && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
+		if ((!g_store.view.MakesWay() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
 		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
 	}
 
@@ -549,7 +548,7 @@ class IslandLoop {
 	void StepOpen(Scene& scene, bool pointing) {
 		auto& view = g_store.view;
 		const IslandExpansion expanded = DecideExpansion({.hidden = Leaves(),
-														  .behind = BehindFullScreen(),
+														  .behind = OutOfSight(),
 														  .alert = !scene.provider->HasTabs(),
 														  .pointed = hover_.Meant() || heldOpen_,
 														  .pointing = pointing,
@@ -606,13 +605,13 @@ class IslandLoop {
 
 	// How big the pills are at rest, and whether they show at all. The sound is captured while a waveform does.
 	void SizeUp(Scene& scene) {
-		scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !BehindFullScreen() && (scene.Opened() || scene.newTrack));
+		scene.main = ActivityForKind(g_onIsland.kinds[0], Context(), false, !OutOfSight() && (scene.Opened() || scene.newTrack));
 		// An open island has nothing beside it. An alert doesn't open.
 		if (scene.beside && scene.provider->HasTabs() && ProviderFor(scene.beside->kind).place == Place::Beside &&
 			(scene.Opened() || g_store.view.clickExpanded)) {
 			scene.beside.reset();
 		}
-		scene.screen = ShowingFacts(*scene.provider, g_store.view.isFullscreen.load(), scene.pinned, scene.newTrack);
+		scene.screen = ShowingFacts(*scene.provider, scene.pinned, scene.newTrack);
 		scene.showing = DecideShowing(scene.screen);
 		if (scene.showing == Showing::Suppressed || placement_.Leaving()) {
 			scene.main.width = scene.main.height = 0.0f;
@@ -668,7 +667,7 @@ class IslandLoop {
 	void TakeInput(const Scene& scene) {
 		// Where the closed pill was may still count as on it (OpenedFrom), but a click there is for the app below.
 		SetClickThrough(hwnd_, !PtInRect(&pillRect_, cursor_) && GetCapture() != hwnd_);
-		RouteDashboardWheel(scene.hover && !heldOpen_ && !g_menu.Open() && !BehindFullScreen() && scene.provider->HasTabs() &&
+		RouteDashboardWheel(scene.hover && !heldOpen_ && !g_menu.Open() && !OutOfSight() && scene.provider->HasTabs() &&
 							(scene.Opened() || g_store.view.clickExpanded));
 	}
 

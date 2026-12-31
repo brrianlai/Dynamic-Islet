@@ -74,7 +74,7 @@ The [fixes plan](plans/fixes.md#found-while-planning-phase-2) has the cause, the
 [Architecture plan](plans/architecture.md) · [Current architecture](architecture.md)
 
 - [x] **Wake counter.** Count the loop's wakes in the test build, next to its frames, and record both before changing the loop.
-- [ ] **Full screen.** One flag stands for a full-screen app, a hidden app, and the auto-hide setting, and each place combines it with others in its own way. Keep these facts apart, and decide once whether the island may show.
+- [x] **Full screen.** One flag stands for a full-screen app, a hidden app, and the auto-hide setting, and each place combines it with others in its own way. Keep these facts apart, and decide once whether the island may show.
 - [ ] **Clicks.** Publish the click areas, the pills, and their place together, once the frame is on the screen. Use one rule for which tool is under the pointer.
 - [ ] **Ownership.** Let one object own the watched audio output, and build each menu from one copy of the settings.
 

@@ -120,16 +120,18 @@ struct IslandStore {
 		Drawn<double> openUntil{0.0};                    // in NowSeconds, or until the pointer comes to it
 		Drawn<bool> manuallyHidden{false};               // menu or hotkey
 		bool autoHiddenParked = false;                   // over a full-screen or hidden app
-		bool foregroundAppHidden = false;
-		HWND suppressionWindow = nullptr;               // the external window the reveal belongs to
+		HWND frontWindow = nullptr;                      // the one that `front` is about, and the reveal belongs to
 		bool open = false;                               // as of the loop's last pass
 		bool opening = false;                            // the pointer is on the closed island, which is about to open
 		double lastNudgeTime = 0.0;
-		// Other threads read these too: BehindFullScreen.
+		// Other threads read these too: OutOfSight.
 		Watched<bool> pinnedExpanded{false};
 		Watched<bool> fullscreenOverrideVisible{false};  // by the hotkey
-		Watched<bool> isFullscreen{false};
+		Watched<FrontFacts> front{FrontFacts{}};         // as last looked at (RefreshForegroundSuppression)
 		Watched<bool> screenOff{false};
+		bool MakesWay() const { return front.load().MakesWay(); }
+		// What any thread may ask for; the loop knows the rest.
+		ScreenFacts Facts() const { return {.front = front, .revealed = fullscreenOverrideVisible, .pinned = pinnedExpanded, .screenOff = screenOff}; }
 	} view;
 
 	struct Tabs {
@@ -190,8 +192,7 @@ POINT MenuPlace() {
 	return g_store.keys.menuAt.value_or(at);
 }
 
-// A full-screen app is in front and the island isn't shown over it, or the screen is off: updates can wait.
-bool BehindFullScreen() {
-	const IslandStore::View& view = g_store.view;
-	return view.screenOff || (view.isFullscreen && !view.fullscreenOverrideVisible && !view.pinnedExpanded);
-}
+// The island isn't shown over the app in front, or the screen is off.
+bool OutOfSight() { return OutOfSight(g_store.view.Facts()); }
+// The weather, the player, and what else only matters once it is seen.
+bool UpdatesCanWait() { return OutOfSight(); }

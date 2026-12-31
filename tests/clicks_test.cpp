@@ -112,6 +112,7 @@ void TheMenusAndTheWindow() {
     TheOpenShortcutFollowsKeyboardHandoff();
     WithoutTheKeyboardTheOpenShortcutEndsWithTheApp();
     TheOpenShortcutWorksOverAFullScreenApp();
+    OnlyOneThatCoveredTheScreenMayBeAPixelShorter();
     TheMousesBackButtonLeavesAPage();
     TheLightComesAndGoes(), TheLightGoesWithItsPage(), TabGoesThroughTheButtons();
     EnterOpensTheVolumeSlider();

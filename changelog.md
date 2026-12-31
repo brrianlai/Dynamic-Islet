@@ -86,6 +86,7 @@
 - The click tests are split by theme, and the loop tests run after the others
 - The loop tests also count how often the island's loop wakes
 - Monitor placement and visibility checks are separate from the main steps of the island loop
+- Full-screen apps, hidden apps, and the auto-hide setting are tracked separately, and one place decides whether the island shows
 - Tool forms, clicks, menus and shortcuts have their own files
 - Timer and reminder tests read the rolling text without accessing the page internals
 - Drawing helpers for click areas, rounded shapes, bitmaps and text measurements live beside what uses them

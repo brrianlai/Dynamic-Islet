@@ -20,13 +20,10 @@ The [bugs](fixes.md#found-while-planning-phase-2) come first. The steps below on
 
 ## 1. Full screen
 
-`isFullscreen` is true for an app that covers the screen while auto-hide is on, and for any app on the hidden list. Code that reads it can't tell which one it is.
+Done. `FrontFacts` and `DecideShowing` in `src/island/visibility.cpp` have the facts and the answer ([current design](../architecture.md#doing-nothing)). Two questions about how it should behave are still open:
 
-- Keep three facts: an app covers the screen, the app in front is on the hidden list, and auto-hide is on.
-- Decide once whether the island may show, from those facts, the reveal, the pin, the display, and hiding by hand. `DecideShowing` in `src/island/visibility.cpp` is the place to extend.
-- Move every other combination over to it: `BehindFullScreen`, `OpenOrCloseWithKeys`, `HideOrShow`, `TakeInput`, `TellIfBlocked`, and `WindowsOwn` in `src/alerts/module.cpp`. Some ask a different question, such as whether updates can wait. Give those a name of their own.
-- `IsWindowFullscreen` allows a pixel less for an app that was already full screen. It goes by `suppressionWindow`, which a hidden app sets too, so tie it to an app that really covered the screen.
-- **Check.** Each combination of the three facts, with the island revealed, pinned, and neither. Also a borderless app on the hidden list, a full-screen app with auto-hide off, and Do Not Disturb turned on by Windows.
+- With auto-hide off, Do Not Disturb that Windows turns on for a full-screen app is announced each time. The app covering the screen is known now, so it could stay quiet there as well.
+- Over a full-screen app, the hide/show shortcut does nothing that can be seen while the island is pinned.
 
 ## 2. Clicks and the frame on the screen
 

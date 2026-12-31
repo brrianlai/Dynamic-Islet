@@ -71,14 +71,31 @@ void AnAlertThatGoesLeavesItClosed() {
     CHECK(s.Step(true, false, true, false));      // for as long as the pointer means it, also if the pill is smaller by now
     CHECK(!s.Step(true, false, false, false));
 }
+constexpr FrontFacts kCovers{.covers = true, .autoHide = true}, kListed{.listed = true, .autoHide = true};
 void WhatShowsOverAFullScreenApp() {
     CHECK(DecideShowing({}) == Showing::Yes);
-    CHECK(DecideShowing({.fullscreen = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .alert = true}) == Showing::Yes);
-    CHECK(DecideShowing({.fullscreen = true, .newTrack = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .appHidden = true, .alert = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .appHidden = true, .revealed = true}) == Showing::Yes);
-    CHECK(DecideShowing({.fullscreen = true, .pinned = true}) == Showing::Yes);
+    CHECK(DecideShowing({.front = kCovers}) == Showing::Suppressed);
+    CHECK(DecideShowing({.front = kCovers, .alert = true}) == Showing::Yes);
+    CHECK(DecideShowing({.front = kCovers, .newTrack = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.front = kListed, .alert = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.front = kListed, .revealed = true}) == Showing::Yes);
+    CHECK(DecideShowing({.front = kCovers, .pinned = true}) == Showing::Yes);
+}
+// Each combination: hidden for the ones on the list at any size, and for those that cover the screen while the setting is on.
+void EachFactAboutTheAppInFrontCounts() {
+    for (int i = 0; i < 64; ++i) {
+        const auto bit = [i](int which) { return (i >> which & 1) != 0; };
+        const FrontFacts front{.covers = bit(0), .listed = bit(1), .autoHide = bit(2)};
+        const bool revealed = bit(3), pinned = bit(4), alert = bit(5);
+        const bool away = i % 8 != 0 && i % 8 != 1 && i % 8 != 4;   // nothing, only covering, or only the setting: it stays
+        const ScreenFacts facts{.front = front, .revealed = revealed, .pinned = pinned, .alert = alert};
+        CHECK(front.MakesWay() == away);
+        CHECK(OutOfSight(facts) == (away && !revealed && !pinned));
+        CHECK((DecideShowing(facts) == Showing::Yes) == (!away || revealed || pinned || (alert && !front.listed)));
+        ScreenFacts dark = facts;
+        dark.screenOff = true;
+        CHECK(OutOfSight(dark));
+    }
 }
 void ExpansionKeepsItsReasonsSeparate() {
     const IslandExpansion approaching = DecideExpansion({.pointing = true, .onHover = true});
@@ -109,13 +126,16 @@ void ExpansionKeepsItsReasonsSeparate() {
 void FullscreenRevealFollowsTheExternalWindow() {
     IslandStore::View view;
     const HWND game = reinterpret_cast<HWND>(1), other = reinterpret_cast<HWND>(2);
-    CHECK(UpdateForegroundSuppression(view, game, true));
+    CHECK(UpdateForegroundSuppression(view, game, kCovers));
     view.fullscreenOverrideVisible = true;
-    CHECK(!UpdateForegroundSuppression(view, game, true) && view.fullscreenOverrideVisible);
+    CHECK(!UpdateForegroundSuppression(view, game, kCovers) && view.fullscreenOverrideVisible);
     // Two full-screen windows are different suppression sessions, even though the boolean has not changed.
-    CHECK(!UpdateForegroundSuppression(view, other, true) && !view.fullscreenOverrideVisible);
+    CHECK(!UpdateForegroundSuppression(view, other, kCovers) && !view.fullscreenOverrideVisible);
     view.fullscreenOverrideVisible = true;
-    CHECK(UpdateForegroundSuppression(view, other, false) && !view.fullscreenOverrideVisible && !view.suppressionWindow);
+    CHECK(UpdateForegroundSuppression(view, other, {}) && !view.fullscreenOverrideVisible && view.frontWindow == other);
+    // The setting is turned off: the app still covers the screen, but the island no longer makes way.
+    UpdateForegroundSuppression(view, game, kCovers);
+    CHECK(UpdateForegroundSuppression(view, game, {.covers = true}) && !view.MakesWay() && view.front.load().covers);
     CHECK(DecideExpansion({.shortcut = true}).open);
     CHECK(DecideExpansionShortcut(false, true, false, false) == ExpansionShortcut::Close);
     CHECK(!DecideExpansion({.pointed = true, .onHover = true, .holdClosed = true}).open);
@@ -123,19 +143,19 @@ void FullscreenRevealFollowsTheExternalWindow() {
 
 void AHiddenIslandWakesForWhatCanShow() {
     CHECK(AwayAfterWake(Away::FullScreen, {.byHand = true}) == Away::ByHand);
-    CHECK(AwayAfterWake(Away::ByHand, {.fullscreen = true}) == Away::No);   // manual reveal brings the window back first
+    CHECK(AwayAfterWake(Away::ByHand, {.front = kCovers}) == Away::No);   // manual reveal brings the window back first
     CHECK(AwayAfterWake(Away::FullScreen, {.idle = true}) == Away::Idle);
-    CHECK(AwayAfterWake(Away::Idle, {.fullscreen = true, .idle = true, .covered = true}) == Away::FullScreen);
-    CHECK(AwayAfterWake(Away::Idle, {.fullscreen = true, .pinned = true, .idle = true}) == Away::Idle);
-    CHECK(AwayAfterWake(Away::Idle, {.fullscreen = true, .pinned = true, .idle = true, .covered = true}) == Away::No);
-    CHECK(AwayAfterWake(Away::FullScreen, {.fullscreen = true, .appHidden = true, .alert = true}) == Away::FullScreen);
-    CHECK(AwayAfterWake(Away::FullScreen, {.fullscreen = true, .alert = true}) == Away::No);
-    CHECK(AwayAfterWake(Away::FullScreen, {.fullscreen = true, .revealed = true}) == Away::No);
+    CHECK(AwayAfterWake(Away::Idle, {.front = kCovers, .idle = true, .covered = true}) == Away::FullScreen);
+    CHECK(AwayAfterWake(Away::Idle, {.front = kCovers, .pinned = true, .idle = true}) == Away::Idle);
+    CHECK(AwayAfterWake(Away::Idle, {.front = kCovers, .pinned = true, .idle = true, .covered = true}) == Away::No);
+    CHECK(AwayAfterWake(Away::FullScreen, {.front = kListed, .alert = true}) == Away::FullScreen);
+    CHECK(AwayAfterWake(Away::FullScreen, {.front = kCovers, .alert = true}) == Away::No);
+    CHECK(AwayAfterWake(Away::FullScreen, {.front = kCovers, .revealed = true}) == Away::No);
 
     CHECK(AwayAfterShrink({.byHand = true}, false, false, false) == Away::No);
     CHECK(AwayAfterShrink({.byHand = true}, false, true, true) == Away::ByHand);
-    CHECK(AwayAfterShrink({.fullscreen = true}, true, true, false) == Away::No);
-    CHECK(AwayAfterShrink({.fullscreen = true}, false, true, false) == Away::FullScreen);
+    CHECK(AwayAfterShrink({.front = kCovers}, true, true, false) == Away::No);
+    CHECK(AwayAfterShrink({.front = kCovers}, false, true, false) == Away::FullScreen);
     CHECK(AwayAfterShrink({.idle = true}, false, true, true) == Away::No);
     CHECK(AwayAfterShrink({.idle = true}, false, true, false) == Away::Idle);
 }
@@ -151,9 +171,9 @@ void ItDimsAndHidesWhenNobodyIsThere() {
     CHECK(DecideShowing({.pinned = true, .alert = true, .byHand = true, .covered = true}) == Showing::Suppressed);
     CHECK(DecideShowing({.idle = true}) == Showing::Suppressed && DecideShowing({.idle = true, .covered = true}) == Showing::Yes);
     CHECK(DecideShowing({.pinned = true, .newTrack = true, .idle = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .revealed = true, .idle = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .idle = true, .covered = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .alert = true, .idle = true, .covered = true}) == Showing::Yes);
+    CHECK(DecideShowing({.front = kCovers, .revealed = true, .idle = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.front = kCovers, .idle = true, .covered = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.front = kCovers, .alert = true, .idle = true, .covered = true}) == Showing::Yes);
 }
 // What the test menu begins: the mouse still moves from the click, and only what comes later counts.
 void PretendingToBeAwayEndsWithTheNextInput() {
@@ -552,6 +572,7 @@ int main() {
     ExpansionKeepsItsReasonsSeparate();
     ShortcutFocusLossEndsOnlyItsOpeningReason();
     WhatShowsOverAFullScreenApp();
+    EachFactAboutTheAppInFrontCounts();
     AHiddenIslandWakesForWhatCanShow();
     FullscreenRevealFollowsTheExternalWindow();
     ItDimsAndHidesWhenNobodyIsThere();

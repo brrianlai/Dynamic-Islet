@@ -159,7 +159,7 @@ void OpenOrCloseWithKeys() {
 	IslandStore::View& view = g_store.view;
 	if (!g_hwnd) return;
 	RefreshForegroundSuppression(g_hwnd);
-	const bool blocked = view.manuallyHidden || BehindFullScreen() || g_onIsland.Covered();
+	const bool blocked = view.manuallyHidden || OutOfSight() || g_onIsland.Covered();
 	switch (DecideExpansionShortcut(g_menu.Open(), view.shortcutExpanded, IslandKeys::active, blocked)) {
 		case ExpansionShortcut::Ignore: return;
 		case ExpansionShortcut::Close:

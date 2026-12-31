@@ -27,7 +27,7 @@ Task<> Follow() {
 			soon = soon && !ok;
 		}
 		if (co_await wake.Wait(wait)) failures = 0;
-		while (BehindFullScreen() && !Tasks::Stopping()) co_await inSight.Wait();   // new weather can wait until it is seen
+		while (UpdatesCanWait() && !Tasks::Stopping()) co_await inSight.Wait();   // new weather can wait until it is seen
 	}
 }
 

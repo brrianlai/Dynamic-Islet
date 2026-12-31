@@ -320,20 +320,20 @@ void WithTheScreenOffItSleeps() {
     OnWindow([] { g_pretendInput = 1; });
     TurnScreen(0);
     Sleep(100);
-    CHECK(Frames(1.0) == 0 && BehindFullScreen());
+    CHECK(Frames(1.0) == 0 && OutOfSight());
     OnWindow([] { Tools::StartTimer(Tools::ToolMs(500), L""); });
     Sleep(900);
     static bool s_rang;
     OnWindow([] { s_rang = !ToolsNow().alerts.empty(); });
     CHECK(s_rang && Frames(0.5) == 0);
     TurnScreen(1);
-    CHECK(Frames(0.5) > 10 && !BehindFullScreen());
+    CHECK(Frames(0.5) > 10 && !OutOfSight());
     // Windows never says that it is back on, but a key was pressed.
     TurnScreen(0);
     Sleep(100);
     CHECK(Frames(0.5) == 0);
     OnWindow([] { g_pretendInput = 2; });   // the message wakes it, or else it looks within ten seconds
-    CHECK(Within(1.0, [] { return !BehindFullScreen(); }) && Frames(0.5) > 10);
+    CHECK(Within(1.0, [] { return !OutOfSight(); }) && Frames(0.5) > 10);
     OnWindow([] { g_pretendInput.reset(), ToolsNow().alerts.clear(); });
     Pin(false);
 }
@@ -343,9 +343,9 @@ void CapsLockStaysOutOfGames() {
     static bool s_wanted, s_inGame;
     OnWindow([] {   // in one go: the loop looks for full-screen apps itself
         s_wanted = LockKeysWanted();
-        g_store.view.isFullscreen = true;
+        g_store.view.front = FrontFacts{.covers = true, .autoHide = true};
         s_inGame = LockKeysWanted();
-        g_store.view.isFullscreen = false;
+        g_store.view.front = FrontFacts{};
     });
     CHECK(s_wanted && !s_inGame && LockKeysWanted());
 }
@@ -768,7 +768,7 @@ void PinnedOverAFullScreenAppItTakesTheWheel() {
     g_pretendFront = game.window;
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
-    CHECK(Within(3.0, [] { return g_store.view.isFullscreen.load(); }) && Settles());
+    CHECK(Within(3.0, [] { return g_store.view.MakesWay(); }) && Settles());
     const auto takesIt = [] { return g_store.tabs.routeWheel.load(); };
     OnWindow([] {
         POINT middle{static_cast<LONG>((g_pillClientRect.left + g_pillClientRect.right) / 2), static_cast<LONG>((g_pillClientRect.top + g_pillClientRect.bottom) / 2)};
@@ -814,7 +814,7 @@ void ClosingWithTheShortcutStaysOverAFullScreenApp() {
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
     CHECK(Within(2.0, tall));
-    CHECK(g_store.view.isFullscreen.load() && g_store.view.fullscreenOverrideVisible.load());
+    CHECK(g_store.view.MakesWay() && g_store.view.fullscreenOverrideVisible.load());
     press(ID_OPEN_HOTKEY);
     g_pretendFront = game.window;
     LookAgain(kFrontWindow);
@@ -829,7 +829,7 @@ void ClosingWithTheShortcutStaysOverAFullScreenApp() {
     g_pretendFront = ordinary.window;
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
-    CHECK(Within(2.0, [] { return !g_store.view.isFullscreen.load(); }));
+    CHECK(Within(2.0, [] { return !g_store.view.MakesWay(); }));
     press(ID_OPEN_HOTKEY);
     CHECK(Within(2.0, tall));
     OnWindow([] { IslandKeys::Lost(); });   // an external window takes keyboard focus
@@ -858,7 +858,7 @@ void DoNotDisturbLeavesTheHidingAlone() {
         g_pretendFront = game.window;
         if (noticed) {
             LookAgain(kFrontWindow);
-            CHECK(Within(3.0, [] { return g_store.view.isFullscreen.load(); }) && IsWindowVisible(g_hwnd));
+            CHECK(Within(3.0, [] { return g_store.view.MakesWay(); }) && IsWindowVisible(g_hwnd));
         }
         PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = true});
         if (!noticed) LookAgain(kFrontWindow);
@@ -876,7 +876,7 @@ void DoNotDisturbLeavesTheHidingAlone() {
         // Nor is it news once the app is gone, also when that is soon. As it was never told, it isn't told that it is off again either.
         Sleep(200);   // the island has heard of it by now
         end();
-        if (noticed) CHECK(Within(3.0, [] { return !g_store.view.isFullscreen.load(); }));
+        if (noticed) CHECK(Within(3.0, [] { return !g_store.view.MakesWay(); }));
         PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
         s_pushed = 0.0f, s_alert = false;
         for (const double until = NowSeconds() + 1.0; NowSeconds() < until; Sleep(4)) {
@@ -958,7 +958,7 @@ void DoNotDisturbIsNoNewsOnARevealedIsland() {
     g_pretendFront = ordinary.window;
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
-    CHECK(Within(3.0, [] { return !g_store.view.isFullscreen.load(); }));
+    CHECK(Within(3.0, [] { return !g_store.view.MakesWay(); }));
     turn(false);
     CHECK(!Within(0.5, shows));
     // Turned on by hand without such an app, it is told of as always.
@@ -1601,7 +1601,7 @@ const Quiet kQuiet[] = {
     {"Behind a full-screen app", [] {
         g_game.emplace(RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
         InFront(g_game->window);
-    }, [] { return !Shows() && BehindFullScreen(); }, [] { InFront(nullptr), g_game.reset(); }, 0, 0, 1},
+    }, [] { return !Shows() && OutOfSight(); }, [] { InFront(nullptr), g_game.reset(); }, 0, 0, 1},
 };
 void StaysQuiet(int which, bool says = false) {
     const Quiet& quiet = kQuiet[which];

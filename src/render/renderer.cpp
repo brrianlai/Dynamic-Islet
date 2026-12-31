@@ -143,7 +143,7 @@ class Renderer : public RenderCore {
 		const bool forced = g_repaintAll.exchange(false);
 		islandResizing_ = moving || hoverSpring_.velocity != 0.0f || sideSpring_.velocity != 0.0f;
 		// Over a full-screen app, Windows takes the picture another way. It resizes only for a moment.
-		const bool overFullScreen = moving && g_store.view.isFullscreen.load(std::memory_order_relaxed);
+		const bool overFullScreen = moving && g_store.view.front.load().covers;
 		return !stageValid_ || at.resized || at.moved || now - lastFullPaint_ > 1.0 || forced || changed || settled || overFullScreen;
 	}
 

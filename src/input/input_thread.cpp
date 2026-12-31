@@ -29,7 +29,7 @@ void LookOnceLockSettles() { g_lockSettleAt = GetTickCount64() + 30; }
 // Not during a game: those have their own uses for these keys.
 bool LockKeysWanted() {
 	const auto settings = CurrentSettings();
-	return (settings->capsLock || settings->numLock) && !BehindFullScreen();
+	return (settings->capsLock || settings->numLock) && !OutOfSight();
 }
 
 // Caps Lock and Num Lock, and Previous and Next so the new song slides the right way. They come through Raw Input, not a hook: it

@@ -7,27 +7,39 @@ UserIdle IdleAfter(double seconds, int dimSec, int hideSec) {
 	return dimSec > 0 && seconds >= dimSec ? UserIdle::Dimmed : UserIdle::No;
 }
 
-// Whether the island shows: over a full-screen app or a hidden one, and while nobody is there.
+// The app in front, and whether the island makes way for it.
+struct FrontFacts {
+	bool covers = false;     // it covers the whole screen that the island is on
+	bool listed = false;     // it is one of the apps to hide for, whatever its size: alerts stay away as well
+	bool autoHide = false;   // the setting for those that cover the screen
+	bool MakesWay() const { return listed || (covers && autoHide); }
+	bool operator==(const FrontFacts&) const = default;
+};
+// Whether the island shows: over the app in front, and while nobody is there.
 struct ScreenFacts {
-	bool fullscreen = false;   // one is in front
-	bool appHidden = false;    // on the list, so alerts stay away as well
+	FrontFacts front;
 	bool revealed = false;     // brought up with the hotkey
 	bool pinned = false;
+	bool screenOff = false;    // the loop sleeps then, whatever else is true
 	bool alert = false;
 	bool newTrack = false;     // only a song that changed: not worth interrupting for
 	bool byHand = false;       // with the shortcut or the menu: alerts wait as well
 	bool idle = false;         // nobody has been there for so long that it hides
-	bool covered = false;      // any alert is up, also one that doesn't show over a full-screen app
+	bool covered = false;      // any alert is up, also one that doesn't show over the app in front
 };
 enum class Showing { Yes, Suppressed };
 enum class Away { No, ByHand, FullScreen, Idle };
 
+// It isn't over the app in front, though an alert may still come up there.
+bool BehindFront(const ScreenFacts& f) { return f.front.MakesWay() && !f.revealed && !f.pinned; }
+// Nor with the screen off.
+bool OutOfSight(const ScreenFacts& f) { return f.screenOff || BehindFront(f); }
 bool IdleKeepsAway(const ScreenFacts& facts) { return facts.idle && !facts.covered; }
 
 Showing DecideShowing(const ScreenFacts& f) {
 	if (f.byHand || IdleKeepsAway(f)) return Showing::Suppressed;
-	if (!f.fullscreen || f.revealed || f.pinned) return Showing::Yes;
-	return f.alert && !f.appHidden && !f.newTrack ? Showing::Yes : Showing::Suppressed;
+	if (!BehindFront(f)) return Showing::Yes;
+	return f.alert && !f.front.listed && !f.newTrack ? Showing::Yes : Showing::Suppressed;
 }
 
 // While parked, check whether an alert or the user's return can bring the window back.

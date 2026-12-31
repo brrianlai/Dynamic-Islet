@@ -37,7 +37,7 @@ bool IsWindowFullscreen(HWND front, HWND island) {
 	const RECT& screen = info.rcMonitor;
 	// Chromium's browsers and apps make their full-screen window a pixel shorter while another window has the keyboard,
 	// such as the island. One with a title bar has left full screen.
-	const bool wasFullscreen = front == g_store.view.suppressionWindow && (GetWindowLongPtrW(front, GWL_STYLE) & WS_CAPTION) != WS_CAPTION;
+	const bool wasFullscreen = front == g_store.view.frontWindow && g_store.view.front.load().covers && (GetWindowLongPtrW(front, GWL_STYLE) & WS_CAPTION) != WS_CAPTION;
 	const LONG bottom = screen.bottom - (wasFullscreen ? 1 : 0);
 	if (area.left > screen.left || area.top > screen.top || area.right < screen.right || area.bottom < bottom) return false;
 
@@ -87,13 +87,13 @@ bool IsAppHidden(HWND front, HWND island, const Settings& settings) {
 	return HidesFor(settings.hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
 }
 
-// A reveal lasts for the same suppressed window. The island borrowing the keyboard does not end it.
-bool UpdateForegroundSuppression(IslandStore::View& view, HWND front, bool suppressed) {
-	const bool changed = view.isFullscreen.load() != suppressed;
-	if (!suppressed || view.suppressionWindow != front) view.fullscreenOverrideVisible = false;
-	view.suppressionWindow = suppressed ? front : nullptr;
-	view.isFullscreen = suppressed;
-	return changed;
+// A reveal lasts for as long as the island makes way for the same window. The island borrowing the keyboard does not end it.
+bool UpdateForegroundSuppression(IslandStore::View& view, HWND front, const FrontFacts& facts) {
+	const bool before = view.MakesWay(), now = facts.MakesWay();
+	if (!before || !now || view.frontWindow != front) view.fullscreenOverrideVisible = false;
+	view.frontWindow = front;
+	view.front = facts;
+	return before != now;
 }
 
 bool RefreshForegroundSuppression(HWND island) {
@@ -101,8 +101,9 @@ bool RefreshForegroundSuppression(HWND island) {
 	IslandKeys::SeeInFront(front);
 	auto& view = g_store.view;
 	const auto settings = CurrentSettings();
-	view.foregroundAppHidden = IsAppHidden(front, island, *settings);
-	const bool changed = UpdateForegroundSuppression(view, front, view.foregroundAppHidden || (settings->autoHideFullscreen && IsWindowFullscreen(front, island)));
+	const bool changed = UpdateForegroundSuppression(view, front, {.covers = IsWindowFullscreen(front, island),
+																   .listed = IsAppHidden(front, island, *settings),
+																   .autoHide = settings->autoHideFullscreen});
 	if (changed) RequestFullRepaint();   // DWM re-plans the surface as full-screen suppression changes
 	return changed;
 }

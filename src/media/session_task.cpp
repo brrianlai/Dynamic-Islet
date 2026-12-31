@@ -114,7 +114,7 @@ class PlayerWatch {
 		poll.userSwitch = g_mediaSourceChoice.SwitchedRecently(now);
 		PostEvent(std::move(poll));
 		co_return MediaWaitMs({.reachable = manager_ != nullptr, .awaitingCover = cover_.Awaited(last_, now),
-							   .titleFromWindow = titleFromWindow_, .coverCheckSec = cover_.NextLook(last_, now), .behind = BehindFullScreen()});
+							   .titleFromWindow = titleFromWindow_, .coverCheckSec = cover_.NextLook(last_, now), .behind = UpdatesCanWait()});
 	}
 
    private:

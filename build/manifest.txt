@@ -20,6 +20,7 @@ src/ui/text_field.cpp
 src/core/layout_constants.cpp
 src/core/tasks.cpp
 src/ui/layout.cpp
+src/island/visibility.cpp
 src/core/store.cpp
 generated/setting_values.cpp
 src/core/part.cpp
@@ -57,7 +58,6 @@ src/media/source_choice.cpp
 src/core/providers.cpp
 src/core/activities.cpp
 src/island/hover.cpp
-src/island/visibility.cpp
 src/island/springs.cpp
 src/island/frame_clock.cpp
 src/core/tabs.cpp

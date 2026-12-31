@@ -22,16 +22,16 @@ void PlayersSayWhenSomethingChanges() {
     CHECK(Media::MediaWaitMs({.reachable = true, .awaitingCover = true, .behind = true}) == 150);
 }
 void BehindMeansNobodySeesIt() {
-    CHECK(!BehindFullScreen());
-    g_store.view.isFullscreen = true;
-    CHECK(BehindFullScreen());
+    CHECK(!OutOfSight());
+    g_store.view.front = FrontFacts{.covers = true, .autoHide = true};
+    CHECK(OutOfSight());
     g_store.view.fullscreenOverrideVisible = true;   // brought up with the hotkey
-    CHECK(!BehindFullScreen());
+    CHECK(!OutOfSight());
     g_store.view.fullscreenOverrideVisible = false;
     g_store.view.pinnedExpanded = true;
-    CHECK(!BehindFullScreen());
+    CHECK(!OutOfSight());
     g_store.view.pinnedExpanded = false;
-    g_store.view.isFullscreen = false;
+    g_store.view.front = FrontFacts{};
 }
 void NotificationsAreReadWhenOneArrives() {
     CHECK(Alerts::NotificationsWaitMs(false, true) == 30000);

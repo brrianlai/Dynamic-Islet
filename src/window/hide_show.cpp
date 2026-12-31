@@ -24,15 +24,16 @@ void ApplyShortcuts() {
 	}
 }
 
-// Over a full-screen app, it brings the island in front, or lets it go again.
+// Over an app the island makes way for, it brings the island in front, or lets it go again.
 void HideOrShow() {
 	IslandStore::View& view = g_store.view;
 	RefreshForegroundSuppression(g_hwnd);
-	const bool hidden = view.isFullscreen ? !view.fullscreenOverrideVisible :
+	const bool over = view.MakesWay();
+	const bool hidden = over ? !view.fullscreenOverrideVisible :
 						view.manuallyHidden || view.autoHiddenParked || !IsWindowVisible(g_hwnd);
-	view.fullscreenOverrideVisible = view.isFullscreen && hidden;
-	view.manuallyHidden = !view.isFullscreen && !hidden;
-	if (hidden || view.isFullscreen) view.autoHiddenParked = false;
+	view.fullscreenOverrideVisible = over && hidden;
+	view.manuallyHidden = !over && !hidden;
+	if (hidden || over) view.autoHiddenParked = false;
 	if (!hidden) {
 		IslandKeys::Release();
 		view.clickExpanded = false;

@@ -8,7 +8,7 @@ class PassingAlert : public ActivityProvider {
    public:
 	using ActivityProvider::ActivityProvider;
 	bool Active(const AppState& state, const Settings& settings, double now) const final {
-		return !IslandKeys::active && (Pressing(state) || !BehindFullScreen()) && Showing(state, settings, now);
+		return !IslandKeys::active && (Pressing(state) || !OutOfSight()) && Showing(state, settings, now);
 	}
 	bool OverFullScreen(const Settings& settings) const override { return settings.alertsInFullscreen; }
 	// Worth coming up for over a full-screen app. The others don't even replace one that is.
@@ -56,7 +56,7 @@ const struct StatusActivity : PassingAlert {
 	}
 	// Windows turns Do Not Disturb on for a full-screen app, which is no news on an island brought up over it either.
 	static bool WindowsOwn(const StatusSnapshot& status) {
-		return status.kind == StatusKind::DoNotDisturb && status.on && g_store.view.isFullscreen;
+		return status.kind == StatusKind::DoNotDisturb && status.on && g_store.view.MakesWay();
 	}
 	static bool Wanted(StatusKind kind, const Settings& settings) {
 		switch (kind) {
