@@ -317,6 +317,33 @@ void ALowBatteryWaitsForAnOpenIsland() {
     Send(app, BatteryAlertRaised{BatteryAlertKind::Charging, L"Charging", L"50%", 50}, 9);
     CHECK(app.alerts->batteryAlert.active);
 }
+// The same goes for one that is up, or covered by another alert.
+void ALowBatteryWarningGoesOnceItIsOver() {
+    using namespace Alerts;
+    for (const bool covered : {false, true}) {
+        for (const bool plugged : {false, true}) {
+            AppState app;
+            Send(app, BatteryRead{{50, false, true}}, 0);
+            Send(app, NotificationsArrived{{Toast(L"Mail", L"Hello")}}, 0);
+            Send(app, BatteryAlertRaised{BatteryAlertKind::LowPower, BatteryTitle(50), L"On", 50}, 1);
+            if (covered) Send(app, StatusRaised{StatusKind::Bluetooth, L"Connected", L"Headphones"}, 2);
+            const double status = app.alerts->status.expiresAt;
+            Send(app, BatteryRead{{49, false, true}}, 2.5);
+            CHECK(app.alerts->batteryAlert.active);   // still true
+            Send(app, BatteryRead{{49, plugged, plugged}}, 3);
+            CHECK(!app.alerts->batteryAlert.active && app.alerts->notification.active);
+            CHECK(app.alerts->status.active == covered && app.alerts->status.expiresAt == status);
+            Send(app, AlertsHeld{true}, 3.1);
+            CHECK(!app.alerts->lowBattery);
+            Send(app, AlertsHeld{false}, 20);
+            CHECK(!app.alerts->batteryAlert.active && app.alerts->notification.active);
+        }
+    }
+    AppState app;   // what only confirms something isn't a warning
+    Send(app, BatteryAlertRaised{BatteryAlertKind::Charging, L"Charging", L"50%", 50}, 1);
+    Send(app, BatteryRead{{50, true, false}}, 2);
+    CHECK(app.alerts->batteryAlert.active);
+}
 // A music player tells Windows of every song. The island shows the song already.
 void ThePlayersOwnNotificationsAreLeftOut() {
     AppState app;
@@ -860,6 +887,7 @@ void WhatWasUnderAFlickedAlertGetsItsTime() {
 
 int main() {
     WhatWasUnderAFlickedAlertGetsItsTime();
+    ALowBatteryWarningGoesOnceItIsOver();
     TheNextToEndIsKnown();
     ALowBatteryBeatsAndThenRests();
     AnIdenticalPollChangesNothing();

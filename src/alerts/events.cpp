@@ -381,14 +381,24 @@ Outcome Apply(AppState& app, Alerts::AlertTimesSet&& e, double) {
 	return {};
 }
 
-Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double) {
+Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double now) {
 	if (app.alerts->battery == e.battery) return {};
 	Alerts::State& alerts = app.alerts.Edit();
 	const Alerts::Battery before = std::exchange(alerts.battery, e.battery);
-	// What waits is told as it is by then, or not at all: plugged in, or with the energy saver off again.
+	// A warning, shown or waiting, says how things are now. It goes once plugged in, or with the energy saver off again.
+	const auto over = [&](const Alerts::BatteryAlertSnapshot& low) {
+		return (e.battery.plugged && !before.plugged) || (low.kind == Alerts::BatteryAlertKind::LowPower && !e.battery.saver);
+	};
+	const auto update = [&](Alerts::BatteryAlertSnapshot& low) {
+		if (low.percent >= 0 && e.battery.percent >= 0) low.percent = e.battery.percent, low.title = Alerts::BatteryTitle(e.battery.percent);
+	};
 	if (auto& low = alerts.lowBattery) {
-		if ((e.battery.plugged && !before.plugged) || (low->kind == Alerts::BatteryAlertKind::LowPower && !e.battery.saver)) low.reset();
-		else if (low->percent >= 0 && e.battery.percent >= 0) low->percent = e.battery.percent, low->title = Alerts::BatteryTitle(e.battery.percent);
+		if (over(*low)) low.reset();
+		else update(*low);
+	}
+	if (Alerts::BatteryAlertSnapshot& up = alerts.batteryAlert; up.active && Alerts::IsLow(up.kind)) {
+		if (over(up)) PutAway(alerts, Alerts::AlertKind::Battery, now);
+		else update(up);
 	}
 	return {.changed = true};
 }
