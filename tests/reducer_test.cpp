@@ -10,6 +10,12 @@ Alerts::AlertDismissed ShownNotification(const AppState& app) {
     return {Alerts::AlertKind::Notification, app.alerts->notification.revision};
 }
 
+std::vector<uint32_t> Numbers(const std::vector<Alerts::WindowsId>& ids) {
+    std::vector<uint32_t> numbers;
+    for (const Alerts::WindowsId& id : ids) numbers.push_back(id.number);
+    return numbers;
+}
+
 template <typename T>
 const T* Asked(const Outcome& out) {
     for (const Effect& e : out.effects) if (const T* found = std::get_if<T>(&e)) return found;
@@ -339,10 +345,10 @@ void OnlyOneAppFoldsIntoABanner() {
     const auto from = [](const wchar_t* aumid, uint32_t id) {
         NotificationSnapshot n = Toast(L"Mail", L"Hello");
         n.aumid = aumid;
-        n.windowsIds = {id};
+        n.windowsIds = {{id}};
         return NotificationsArrived{{n}};
     };
-    const auto ids = [](const NotificationSnapshot& n) { return n.windowsIds; };
+    const auto ids = [](const NotificationSnapshot& n) { return Numbers(n.windowsIds); };
     for (const wchar_t* other : {L"Other.Mail", L""}) {
         const wchar_t* first = *other ? L"Mail.App" : L"";
         // Up
@@ -351,7 +357,7 @@ void OnlyOneAppFoldsIntoABanner() {
         Send(app, from(other, 2), 1);
         CHECK(app.alerts->notification.count == 1 && app.alerts->toasts.size() == 1);
         const Outcome out = Send(app, ShownNotification(app), 2);
-        CHECK(Asked<RemoveFromWindows>(out) && Asked<RemoveFromWindows>(out)->ids == std::vector<uint32_t>{1});
+        CHECK(Asked<RemoveFromWindows>(out) && Numbers(Asked<RemoveFromWindows>(out)->ids) == std::vector<uint32_t>{1});
         CHECK(ids(app.alerts->notification) == std::vector<uint32_t>{2});
         // Last in line
         app = {};
@@ -518,6 +524,50 @@ void ACoveredWarningWaitsAgain() {
     Send(app, AlertsHeld{false}, 10);
     CHECK(app.alerts->batteryAlert.active);
 }
+// An app can replace a notification and keep its number.
+void AReplacementTakesThePlaceOfTheOldOne() {
+    using namespace Alerts;
+    const auto from = [](const wchar_t* app, const wchar_t* body, WindowsId id) {
+        NotificationSnapshot n = Toast(app, body);
+        n.windowsIds = {id};
+        return NotificationsArrived{{n}};
+    };
+    AppState app;
+    Send(app, from(L"Mail", L"Up", {1, 10}), 0);
+    Send(app, from(L"Chat", L"Old", {2, 20}), 0);
+    Send(app, from(L"News", L"Behind", {3, 30}), 0);
+    Send(app, from(L"Chat", L"New", {2, 40}), 1);
+    const auto& toasts = app.alerts->toasts;
+    CHECK(toasts.size() == 2 && toasts[0].body == L"New" && toasts[0].count == 1 && (toasts[0].windowsIds == std::vector<WindowsId>{{2, 40}}));
+    Send(app, from(L"Mail", L"Again", {1, 50}), 1);   // also the one that is up
+    CHECK(app.alerts->notification.body == L"Again" && app.alerts->notification.count == 1);
+    const Outcome out = Send(app, ShownNotification(app), 2);
+    CHECK((Asked<RemoveFromWindows>(out)->ids == std::vector<WindowsId>{{1, 50}}));
+}
+// The banner goes at once. Whether it leaves Windows too is up to the app: see OpenNotification.
+void AClickOpensTheSender() {
+    using namespace Alerts;
+    AppState app;
+    NotificationSnapshot mail = Toast(L"Mail", L"Hello");
+    mail.windowsIds = {{1, 10}};
+    Send(app, NotificationsArrived{{mail}}, 0);
+    const NotificationSnapshot shown = app.alerts->notification;
+    const Outcome out = Send(app, NotificationOpened{shown}, 1);
+    CHECK(out.changed && !app.alerts->notification.active && !Asked<RemoveFromWindows>(out));
+    CHECK(Asked<OpenSender>(out) && Asked<OpenSender>(out)->app == L"Mail" && Asked<OpenSender>(out)->ids == shown.windowsIds);
+    // One that has just made way for the next still opens, and leaves that one up.
+    Send(app, NotificationsArrived{{mail}}, 2);
+    const Outcome late = Send(app, NotificationOpened{shown}, 3);
+    CHECK(!late.changed && Asked<OpenSender>(late) && app.alerts->notification.active);
+}
+void AnExcludedAppNoLongerWaits() {
+    using namespace Alerts;
+    AppState app;
+    for (const wchar_t* name : {L"Mail", L"Chat", L"News"}) Send(app, NotificationsArrived{{Toast(name, L"Hello")}}, 0);
+    CHECK(app.alerts->toasts.size() == 2);
+    CHECK(!Send(app, AppsChosen{}, 1).changed);
+    CHECK(Send(app, AppsChosen{{L"news"}}, 1).changed && app.alerts->toasts.size() == 1 && app.alerts->toasts[0].app == L"News");
+}
 
 // Blocked by a full-screen app, "On" is dropped, and so is the "Off" that follows. After that, it is as always.
 void BlockedDoNotDisturbIsNeverTold() {
@@ -619,11 +669,11 @@ void DismissedNotificationsLeaveWindows() {
     AppState app;
     const auto mail = [](uint32_t id) {
         NotificationSnapshot n = Toast(L"Mail", L"Hello");
-        n.windowsIds = {id};
+        n.windowsIds = {{id}};
         return NotificationsArrived{{n}};
     };
     const auto removed = [](const Outcome& out) {
-        return out.effects.empty() ? std::vector<uint32_t>{} : std::get<RemoveFromWindows>(out.effects.front()).ids;
+        return out.effects.empty() ? std::vector<uint32_t>{} : Numbers(std::get<RemoveFromWindows>(out.effects.front()).ids);
     };
     Send(app, mail(1), 0);
     const AlertDismissed beforeFold = ShownNotification(app);
@@ -640,7 +690,7 @@ void DismissedNotificationsLeaveWindows() {
         Send(app, BatteryAlertRaised{.kind = kind, .percent = 10}, 5);
         const Outcome warning = Send(app, AlertDismissed{AlertKind::Battery, app.alerts->batteryAlert.revision}, 5.5);
         CHECK(warning.changed && warning.effects.empty() && !app.alerts->batteryAlert.active);
-        CHECK(app.alerts->notification.active && (app.alerts->notification.windowsIds == std::vector<uint32_t>{4}));
+        CHECK(app.alerts->notification.active && (Numbers(app.alerts->notification.windowsIds) == std::vector<uint32_t>{4}));
     }
     Send(app, LockKeyPressed{true}, 6);   // covers it
     CHECK(Send(app, AlertsDismissed{}, 7).effects.empty());
@@ -660,7 +710,7 @@ void ALongBurstKeepsOnlyTheNewestWindowsIds() {
     AppState published;
     for (uint32_t id = 1; id <= burst; ++id) {
         NotificationSnapshot n = Toast(L"Mail", L"Hello");
-        n.windowsIds = {id};
+        n.windowsIds = {{id}};
         Send(app, NotificationsArrived{{std::move(n)}}, id);
         CHECK(app.alerts->toasts.size() == 1 && app.alerts->toasts.front().windowsIds.size() <= kMaxToastIds);
         if (id == 10) published = app;
@@ -670,7 +720,7 @@ void ALongBurstKeepsOnlyTheNewestWindowsIds() {
     CHECK(app.alerts->notification.count == burst);
     const Outcome outcome = Send(app, ShownNotification(app), burst + 2);
     const auto* removal = Asked<RemoveFromWindows>(outcome);
-    CHECK(removal && std::ranges::equal(removal->ids, std::views::iota(burst - static_cast<uint32_t>(kMaxToastIds) + 1, burst + 1)));
+    CHECK(removal && std::ranges::equal(Numbers(removal->ids), std::views::iota(burst - static_cast<uint32_t>(kMaxToastIds) + 1, burst + 1)));
 }
 void TheSameOutputIsAnnouncedOnce() {
     AppState app;
@@ -833,6 +883,9 @@ int main() {
     TheLatestBatteryOrStatusAlertTakesThePill();
     ABlockedAlertTakesNothingWithIt();
     ACoveredWarningWaitsAgain();
+    AReplacementTakesThePlaceOfTheOldOne();
+    AClickOpensTheSender();
+    AnExcludedAppNoLongerWaits();
     BlockedDoNotDisturbIsNeverTold();
     LyricsForAnotherSongAreDropped();
     PausedAlertsStayAway();

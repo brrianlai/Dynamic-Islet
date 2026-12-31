@@ -3978,12 +3978,19 @@ Ui g_ui;
 // What passes over the island for a few seconds.
 namespace Alerts {
 
+// Its place in Windows' notification center. An app can replace one and keep its number, so the time counts as well.
+struct WindowsId {
+	uint32_t number = 0;
+	int64_t cameAt = 0;   // in Windows' ticks
+	bool operator==(const WindowsId&) const = default;
+};
+
 struct NotificationSnapshot {
 	bool active = false;
 	std::wstring app;
 	std::wstring aumid;       // the sender's app id, to open it on click
 	int count = 1;            // notifications from this app folded into this banner
-	std::vector<uint32_t> windowsIds;   // theirs in Windows. None for a made-up one
+	std::vector<WindowsId> windowsIds;   // theirs in Windows. None for a made-up one
 	std::wstring title;
 	std::wstring body;
 	PixelsRef icon;
@@ -3996,6 +4003,13 @@ struct NotificationSnapshot {
 inline std::wstring NotificationAge(double seconds) {
 	const int minutes = static_cast<int>(seconds / 60.0);
 	return minutes < 1 ? L"now" : minutes < 60 ? std::format(L"{}m", minutes) : std::format(L"{}h", minutes / 60);
+}
+
+// With a list of apps, only theirs show. A part of the name or of the app's id is enough.
+bool FromAChosenApp(const std::vector<std::wstring>& chosen, const std::wstring& app, const std::wstring& id) {
+	if (chosen.empty()) return true;
+	const std::wstring all = ToLowerCopy(app + L"\n" + id);
+	return std::ranges::any_of(chosen, [&](const std::wstring& name) { return all.contains(name); });
 }
 
 struct OutputSnapshot {
@@ -4100,6 +4114,8 @@ struct AlertDismissed {
 struct QuickPassed {};              // the island is open: what only confirms something isn't shown any more
 struct AlertsHeld { bool held = false; };   // the island has opened, or closed again
 struct AlertPointed { bool on = false, yields = false; };     // the pointer has come onto the alert, or left it
+struct NotificationOpened { NotificationSnapshot what; };   // it was clicked
+struct AppsChosen { std::vector<std::wstring> apps; };      // whose notifications show: see FromAChosenApp
 struct NotificationsCleared {};     // with all that wait
 struct AlertsDismissed {};          // the one that is up, and the notifications that wait
 
@@ -4114,8 +4130,10 @@ struct AlertTimesSet { Times times; };
 struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
-struct RemoveFromWindows { std::vector<uint32_t> ids; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, BatteryAlertRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+struct RemoveFromWindows { std::vector<WindowsId> ids; };
+// Effect: opens the app one came from. Only once that has worked does it leave Windows as well.
+struct OpenSender { std::wstring aumid, app; std::vector<WindowsId> ids; };
+using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, NotificationOpened, AppsChosen, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, BatteryAlertRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }
 // @source src/system/state.cpp
@@ -5367,7 +5385,7 @@ using StateEvent = Join<AudioEvent, Alerts::Event, Devices::Event, Lyrics::Event
 
 // What has to happen outside the state. RunEffect() (effects.cpp) does it.
 using Effect = std::variant<SetVolume, SetMute, SetMicMute, Devices::SetRadio, Devices::SetBrightness, Devices::SetSoundDevice, Media::Transport, Media::SetShuffle,
-							Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders, Alerts::RemoveFromWindows>;
+							Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders, Alerts::RemoveFromWindows, Alerts::OpenSender>;
 
 enum class Wake : uint8_t { None, Quiet, Pop };   // bring the island up, without or with the pop
 struct Outcome {
@@ -5633,8 +5651,11 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 	next.revision = ++alerts.lastRevision;
 	if (next.windowsIds.size() > kMaxToastIds) next.windowsIds.erase(next.windowsIds.begin(), next.windowsIds.end() - kMaxToastIds);
 	// Several from one app fold into one banner: the newest message shows, with a count badge.
-	auto fold = [&next](Alerts::NotificationSnapshot& into) {
-		next.count = into.count + 1;
+	// One that replaces an earlier one takes its place, and counts no more than that did.
+	const auto known = [&next](const Alerts::WindowsId& id) { return std::ranges::contains(next.windowsIds, id.number, &Alerts::WindowsId::number); };
+	const auto replaced = [&](const Alerts::NotificationSnapshot& old) { return old.aumid == next.aumid && std::ranges::any_of(old.windowsIds, known); };
+	auto fold = [&](Alerts::NotificationSnapshot& into) {
+		next.count = into.count + (std::erase_if(into.windowsIds, known) ? 0 : 1);
 		const size_t total = into.windowsIds.size() + next.windowsIds.size();
 		if (total > kMaxToastIds) into.windowsIds.erase(into.windowsIds.begin(), into.windowsIds.begin() + (total - kMaxToastIds));
 		into.windowsIds.insert(into.windowsIds.end(), next.windowsIds.begin(), next.windowsIds.end());
@@ -5644,6 +5665,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		next.expiresAt = into.expiresAt;
 		into = std::move(next);
 	};
+	if (const auto old = std::ranges::find_if(alerts.toasts, replaced); old != alerts.toasts.end()) return fold(*old);
 	if (alerts.held) {   // many can come meanwhile: only the latest of each app is kept
 		const auto same = std::ranges::find_if(alerts.toasts, [&](const auto& waiting) { return SameSender(waiting, next); });
 		if (same != alerts.toasts.end()) {
@@ -5654,7 +5676,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		PushToast(alerts.toasts, std::move(next));
 		return;
 	}
-	if (current.active && current.expiresAt > now && SameSender(current, next)) {
+	if (current.active && current.expiresAt > now && (SameSender(current, next) || replaced(current))) {
 		fold(current);
 		current.expiresAt = now + NotificationTime(alerts);
 		return;
@@ -5764,12 +5786,31 @@ Outcome Apply(AppState& app, Alerts::NotificationIconFound&& e, double) {
 	return {.changed = true};
 }
 
-Outcome DismissNotification(Alerts::State& alerts, double now) {
-	Outcome out{.changed = true};
-	if (!alerts.notification.windowsIds.empty()) out.effects.push_back(Alerts::RemoveFromWindows{std::move(alerts.notification.windowsIds)});
+Outcome TakeNotificationDown(Alerts::State& alerts, double now) {
 	AdvanceToast(alerts, now);
-	if (alerts.notification.active) out.wake = Wake::Pop;
+	return {.changed = true, .wake = alerts.notification.active ? Wake::Pop : Wake::None};
+}
+Outcome DismissNotification(Alerts::State& alerts, double now) {
+	std::vector<Alerts::WindowsId> ids = std::move(alerts.notification.windowsIds);
+	Outcome out = TakeNotificationDown(alerts, now);
+	if (!ids.empty()) out.effects.push_back(Alerts::RemoveFromWindows{std::move(ids)});
 	return out;
+}
+
+Outcome Apply(AppState& app, Alerts::NotificationOpened&& e, double now) {
+	const Alerts::NotificationSnapshot& up = app.alerts->notification;
+	const bool still = up.active && now < up.expiresAt && up.revision == e.what.revision;
+	Outcome out = still ? TakeNotificationDown(app.alerts.Edit(), now) : Outcome{};
+	out.effects.push_back(Alerts::OpenSender{std::move(e.what.aumid), std::move(e.what.app), std::move(e.what.windowsIds)});
+	return out;
+}
+
+// One that waits may be from an app that no longer shows.
+Outcome Apply(AppState& app, Alerts::AppsChosen&& e, double) {
+	const auto left = [&](const Alerts::NotificationSnapshot& toast) { return !Alerts::FromAChosenApp(e.apps, toast.app, toast.aumid); };
+	if (std::ranges::none_of(app.alerts->toasts, left)) return {};
+	std::erase_if(app.alerts.Edit().toasts, left);
+	return {.changed = true};
 }
 
 Outcome DismissQuick(Alerts::State& alerts, Alerts::AlertKind kind, double now) {
@@ -8876,6 +8917,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
 	RequestFrame();
 	PostEvent(Alerts::AlertTimesSet{{now.quickAlertSec, now.readingAlertSec}});
 	if (!now.notificationBanners) PostEvent(Alerts::NotificationsCleared{});
+	if (changed(&Settings::notificationApps)) PostEvent(Alerts::AppsChosen{now.notificationApps});
 	// Turned off, the last reading stays, to fade out with.
 	if (now.weather && changed(&Settings::weather, &Settings::weatherCity)) Weather::SettingsChanged();
 	if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();
@@ -10150,11 +10192,16 @@ class NotificationSubscriptions {
 	Wnf::Subscription notificationCenter_;
 };
 
-void RemoveNotifications(std::vector<uint32_t> ids) {
+int64_t CameAt(const winrt::Windows::UI::Notifications::UserNotification& notification) { return notification.CreationTime().time_since_epoch().count(); }
+
+// One that was replaced meanwhile stays: nobody has dismissed the new one.
+void RemoveNotifications(std::vector<WindowsId> ids) {
 	g_slowWork.Post([ids = std::move(ids)] {
-		for (const uint32_t id : ids) {
+		for (const WindowsId& id : ids) {
 			try {
-				NotificationListener::Current().RemoveNotification(id);
+				const NotificationListener listener = NotificationListener::Current();
+				const auto there = listener.GetNotification(id.number);
+				if (there && CameAt(there) == id.cameAt) listener.RemoveNotification(id.number);
 			} catch (const winrt::hresult_error& e) {
 				Wh_Log(L"Couldn't remove a notification (0x%08X).", static_cast<uint32_t>(e.code()));
 			}
@@ -10179,12 +10226,6 @@ enum class Toast {
 bool FromAConsole(const std::wstring& app) {
 	const std::wstring name = ToLowerCopy(app);
 	return std::ranges::any_of(std::array{L"powershell", L"pwsh", L"cmd.exe"}, [&](const wchar_t* console) { return name.contains(console); });
-}
-// With a list of apps, only theirs show. A part of the name or of the app's id is enough.
-bool FromAChosenApp(const std::vector<std::wstring>& chosen, const std::wstring& app, const std::wstring& id) {
-	if (chosen.empty()) return true;
-	const std::wstring all = ToLowerCopy(app + L"\n" + id);
-	return std::ranges::any_of(chosen, [&](const std::wstring& name) { return all.contains(name); });
 }
 constexpr const wchar_t* kNoName = L"Notification";   // stands in for an app that doesn't say who it is
 
@@ -10274,7 +10315,7 @@ class NotificationWatch {
 				const UserNotification notification = all.GetAt(i);
 				if (!notification) continue;   // dismissed meanwhile
 				const auto created = notification.CreationTime();
-				key = {notification.Id(), created.time_since_epoch().count()};
+				key = {notification.Id(), CameAt(notification)};
 				if (created < baseline_ || !now.insert(key).second || seen_.contains(key)) continue;
 				const auto age = winrt::clock::now() - created;
 				missed |= CameUnannounced(woken, wordless_.contains(key), age);
@@ -10309,7 +10350,7 @@ class NotificationWatch {
 
 	Toast Read(const UserNotification& from, NotificationSnapshot& toast, AppDisplayInfo& app) const {
 		toast.active = true;
-		toast.windowsIds = {from.Id()};
+		toast.windowsIds = {{from.Id(), CameAt(from)}};
 		toast.app = kNoName;
 		try {
 			if (const auto info = from.AppInfo()) {
@@ -10410,23 +10451,31 @@ HWND FindNotificationApp(const std::wstring& aumid, const std::wstring& appName)
 	return found ? found : named;
 }
 
-// In the background: it looks at every window, and starting an app can take a while.
-void OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
+// In the background: it looks at every window, and starting an app can take a while. False when there is none to open.
+bool OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
 	if (const HWND target = FindNotificationApp(aumid, appName)) {
 		BringToFront(target);
-		return;
+		return true;
 	}
-	if (aumid.empty()) return;
+	if (aumid.empty()) return false;
 	// Not running: Store apps (and others with a registered app id) start by id.
 	static const CLSID kClsidActivationManager = {0x45BA127D, 0x10A8, 0x46EA, {0x8A, 0xB7, 0x56, 0xEA, 0x90, 0x78, 0x94, 0x3C}};
 	static const IID kIidActivationManager = {0x2e941141, 0x7f97, 0x4756, {0xba, 0x1d, 0x9d, 0xec, 0xde, 0x89, 0x4a, 0x3d}};
 	ComPtr<IApplicationActivationManager> activation;
-	if (SUCCEEDED(CoCreateInstance(kClsidActivationManager, nullptr, CLSCTX_LOCAL_SERVER, kIidActivationManager,
-								   reinterpret_cast<void**>(activation.GetAddressOf()))) && activation) {
-		DWORD pid = 0;
-		const HRESULT hr = activation->ActivateApplication(aumid.c_str(), nullptr, AO_NONE, &pid);
-		if (FAILED(hr)) Wh_Log(L"Couldn't open %s from its notification: 0x%08X", aumid.c_str(), static_cast<unsigned>(hr));
-	}
+	HRESULT hr = CoCreateInstance(kClsidActivationManager, nullptr, CLSCTX_LOCAL_SERVER, kIidActivationManager,
+								  reinterpret_cast<void**>(activation.GetAddressOf()));
+	DWORD pid = 0;
+	if (SUCCEEDED(hr)) hr = activation->ActivateApplication(aumid.c_str(), nullptr, AO_NONE, &pid);
+	if (FAILED(hr)) Wh_Log(L"Couldn't open %s from its notification: 0x%08X", aumid.c_str(), static_cast<unsigned>(hr));
+	return SUCCEEDED(hr);
+}
+
+// Not on g_slowWork: another program that doesn't answer would hold it up.
+void OpenNotification(OpenSender from) {
+	Tasks::Run([](OpenSender from) -> Task<> {
+		if (OpenNotificationApp(from.aumid, from.app)) RemoveNotifications(std::move(from.ids));
+		co_return;
+	}(std::move(from)));
 }
 
 }
@@ -20126,6 +20175,7 @@ void RunEffect(const Effect& effect) {
 		}
 		void operator()(const Tools::Hush&) const { Tools::g_soundWork.Post(Tools::StopToolSound); }
 		void operator()(const Alerts::RemoveFromWindows& e) const { Alerts::RemoveNotifications(e.ids); }
+		void operator()(const Alerts::OpenSender& e) const { Alerts::OpenNotification(e); }
 		void operator()(const Tools::SaveReminders& e) const { Wh_SetStringValue(L"Reminders", Tools::TextOf(e.list).c_str()); }
 	} run;
 	std::visit(run, effect);
@@ -24642,13 +24692,7 @@ const struct NotificationActivity : PassingAlert {
 	// A click opens the sender.
 	bool OnClick(const AppState& state, const Settings&, bool beside) const override {
 		if (beside) return false;
-		const NotificationSnapshot& from = state.alerts->notification;
-		// Not on g_slowWork: another program that doesn't answer would hold it up.
-		Tasks::Run([](std::wstring id, std::wstring app) -> Task<> {
-			OpenNotificationApp(id, app);
-			co_return;
-		}(from.aumid, from.app));
-		Send(AlertDismissed{AlertKind::Notification, from.revision});
+		Send(NotificationOpened{state.alerts->notification});
 		g_store.view.clickExpanded = false;
 		return true;
 	}

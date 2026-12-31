@@ -25,11 +25,16 @@ class NotificationSubscriptions {
 	Wnf::Subscription notificationCenter_;
 };
 
-void RemoveNotifications(std::vector<uint32_t> ids) {
+int64_t CameAt(const winrt::Windows::UI::Notifications::UserNotification& notification) { return notification.CreationTime().time_since_epoch().count(); }
+
+// One that was replaced meanwhile stays: nobody has dismissed the new one.
+void RemoveNotifications(std::vector<WindowsId> ids) {
 	g_slowWork.Post([ids = std::move(ids)] {
-		for (const uint32_t id : ids) {
+		for (const WindowsId& id : ids) {
 			try {
-				NotificationListener::Current().RemoveNotification(id);
+				const NotificationListener listener = NotificationListener::Current();
+				const auto there = listener.GetNotification(id.number);
+				if (there && CameAt(there) == id.cameAt) listener.RemoveNotification(id.number);
 			} catch (const winrt::hresult_error& e) {
 				Wh_Log(L"Couldn't remove a notification (0x%08X).", static_cast<uint32_t>(e.code()));
 			}
@@ -54,12 +59,6 @@ enum class Toast {
 bool FromAConsole(const std::wstring& app) {
 	const std::wstring name = ToLowerCopy(app);
 	return std::ranges::any_of(std::array{L"powershell", L"pwsh", L"cmd.exe"}, [&](const wchar_t* console) { return name.contains(console); });
-}
-// With a list of apps, only theirs show. A part of the name or of the app's id is enough.
-bool FromAChosenApp(const std::vector<std::wstring>& chosen, const std::wstring& app, const std::wstring& id) {
-	if (chosen.empty()) return true;
-	const std::wstring all = ToLowerCopy(app + L"\n" + id);
-	return std::ranges::any_of(chosen, [&](const std::wstring& name) { return all.contains(name); });
 }
 constexpr const wchar_t* kNoName = L"Notification";   // stands in for an app that doesn't say who it is
 
@@ -149,7 +148,7 @@ class NotificationWatch {
 				const UserNotification notification = all.GetAt(i);
 				if (!notification) continue;   // dismissed meanwhile
 				const auto created = notification.CreationTime();
-				key = {notification.Id(), created.time_since_epoch().count()};
+				key = {notification.Id(), CameAt(notification)};
 				if (created < baseline_ || !now.insert(key).second || seen_.contains(key)) continue;
 				const auto age = winrt::clock::now() - created;
 				missed |= CameUnannounced(woken, wordless_.contains(key), age);
@@ -184,7 +183,7 @@ class NotificationWatch {
 
 	Toast Read(const UserNotification& from, NotificationSnapshot& toast, AppDisplayInfo& app) const {
 		toast.active = true;
-		toast.windowsIds = {from.Id()};
+		toast.windowsIds = {{from.Id(), CameAt(from)}};
 		toast.app = kNoName;
 		try {
 			if (const auto info = from.AppInfo()) {

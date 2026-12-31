@@ -115,13 +115,7 @@ const struct NotificationActivity : PassingAlert {
 	// A click opens the sender.
 	bool OnClick(const AppState& state, const Settings&, bool beside) const override {
 		if (beside) return false;
-		const NotificationSnapshot& from = state.alerts->notification;
-		// Not on g_slowWork: another program that doesn't answer would hold it up.
-		Tasks::Run([](std::wstring id, std::wstring app) -> Task<> {
-			OpenNotificationApp(id, app);
-			co_return;
-		}(from.aumid, from.app));
-		Send(AlertDismissed{AlertKind::Notification, from.revision});
+		Send(NotificationOpened{state.alerts->notification});
 		g_store.view.clickExpanded = false;
 		return true;
 	}

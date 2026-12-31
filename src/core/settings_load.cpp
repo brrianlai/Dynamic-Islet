@@ -202,6 +202,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
 	RequestFrame();
 	PostEvent(Alerts::AlertTimesSet{{now.quickAlertSec, now.readingAlertSec}});
 	if (!now.notificationBanners) PostEvent(Alerts::NotificationsCleared{});
+	if (changed(&Settings::notificationApps)) PostEvent(Alerts::AppsChosen{now.notificationApps});
 	// Turned off, the last reading stays, to fade out with.
 	if (now.weather && changed(&Settings::weather, &Settings::weatherCity)) Weather::SettingsChanged();
 	if (changed(&Settings::mediaExpandBlocklist)) Media::g_mediaWake.Set();

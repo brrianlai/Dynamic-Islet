@@ -47,8 +47,11 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 	next.revision = ++alerts.lastRevision;
 	if (next.windowsIds.size() > kMaxToastIds) next.windowsIds.erase(next.windowsIds.begin(), next.windowsIds.end() - kMaxToastIds);
 	// Several from one app fold into one banner: the newest message shows, with a count badge.
-	auto fold = [&next](Alerts::NotificationSnapshot& into) {
-		next.count = into.count + 1;
+	// One that replaces an earlier one takes its place, and counts no more than that did.
+	const auto known = [&next](const Alerts::WindowsId& id) { return std::ranges::contains(next.windowsIds, id.number, &Alerts::WindowsId::number); };
+	const auto replaced = [&](const Alerts::NotificationSnapshot& old) { return old.aumid == next.aumid && std::ranges::any_of(old.windowsIds, known); };
+	auto fold = [&](Alerts::NotificationSnapshot& into) {
+		next.count = into.count + (std::erase_if(into.windowsIds, known) ? 0 : 1);
 		const size_t total = into.windowsIds.size() + next.windowsIds.size();
 		if (total > kMaxToastIds) into.windowsIds.erase(into.windowsIds.begin(), into.windowsIds.begin() + (total - kMaxToastIds));
 		into.windowsIds.insert(into.windowsIds.end(), next.windowsIds.begin(), next.windowsIds.end());
@@ -58,6 +61,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		next.expiresAt = into.expiresAt;
 		into = std::move(next);
 	};
+	if (const auto old = std::ranges::find_if(alerts.toasts, replaced); old != alerts.toasts.end()) return fold(*old);
 	if (alerts.held) {   // many can come meanwhile: only the latest of each app is kept
 		const auto same = std::ranges::find_if(alerts.toasts, [&](const auto& waiting) { return SameSender(waiting, next); });
 		if (same != alerts.toasts.end()) {
@@ -68,7 +72,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		PushToast(alerts.toasts, std::move(next));
 		return;
 	}
-	if (current.active && current.expiresAt > now && SameSender(current, next)) {
+	if (current.active && current.expiresAt > now && (SameSender(current, next) || replaced(current))) {
 		fold(current);
 		current.expiresAt = now + NotificationTime(alerts);
 		return;
@@ -178,12 +182,31 @@ Outcome Apply(AppState& app, Alerts::NotificationIconFound&& e, double) {
 	return {.changed = true};
 }
 
-Outcome DismissNotification(Alerts::State& alerts, double now) {
-	Outcome out{.changed = true};
-	if (!alerts.notification.windowsIds.empty()) out.effects.push_back(Alerts::RemoveFromWindows{std::move(alerts.notification.windowsIds)});
+Outcome TakeNotificationDown(Alerts::State& alerts, double now) {
 	AdvanceToast(alerts, now);
-	if (alerts.notification.active) out.wake = Wake::Pop;
+	return {.changed = true, .wake = alerts.notification.active ? Wake::Pop : Wake::None};
+}
+Outcome DismissNotification(Alerts::State& alerts, double now) {
+	std::vector<Alerts::WindowsId> ids = std::move(alerts.notification.windowsIds);
+	Outcome out = TakeNotificationDown(alerts, now);
+	if (!ids.empty()) out.effects.push_back(Alerts::RemoveFromWindows{std::move(ids)});
 	return out;
+}
+
+Outcome Apply(AppState& app, Alerts::NotificationOpened&& e, double now) {
+	const Alerts::NotificationSnapshot& up = app.alerts->notification;
+	const bool still = up.active && now < up.expiresAt && up.revision == e.what.revision;
+	Outcome out = still ? TakeNotificationDown(app.alerts.Edit(), now) : Outcome{};
+	out.effects.push_back(Alerts::OpenSender{std::move(e.what.aumid), std::move(e.what.app), std::move(e.what.windowsIds)});
+	return out;
+}
+
+// One that waits may be from an app that no longer shows.
+Outcome Apply(AppState& app, Alerts::AppsChosen&& e, double) {
+	const auto left = [&](const Alerts::NotificationSnapshot& toast) { return !Alerts::FromAChosenApp(e.apps, toast.app, toast.aumid); };
+	if (std::ranges::none_of(app.alerts->toasts, left)) return {};
+	std::erase_if(app.alerts.Edit().toasts, left);
+	return {.changed = true};
 }
 
 Outcome DismissQuick(Alerts::State& alerts, Alerts::AlertKind kind, double now) {

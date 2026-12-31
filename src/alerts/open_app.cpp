@@ -23,23 +23,31 @@ HWND FindNotificationApp(const std::wstring& aumid, const std::wstring& appName)
 	return found ? found : named;
 }
 
-// In the background: it looks at every window, and starting an app can take a while.
-void OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
+// In the background: it looks at every window, and starting an app can take a while. False when there is none to open.
+bool OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
 	if (const HWND target = FindNotificationApp(aumid, appName)) {
 		BringToFront(target);
-		return;
+		return true;
 	}
-	if (aumid.empty()) return;
+	if (aumid.empty()) return false;
 	// Not running: Store apps (and others with a registered app id) start by id.
 	static const CLSID kClsidActivationManager = {0x45BA127D, 0x10A8, 0x46EA, {0x8A, 0xB7, 0x56, 0xEA, 0x90, 0x78, 0x94, 0x3C}};
 	static const IID kIidActivationManager = {0x2e941141, 0x7f97, 0x4756, {0xba, 0x1d, 0x9d, 0xec, 0xde, 0x89, 0x4a, 0x3d}};
 	ComPtr<IApplicationActivationManager> activation;
-	if (SUCCEEDED(CoCreateInstance(kClsidActivationManager, nullptr, CLSCTX_LOCAL_SERVER, kIidActivationManager,
-								   reinterpret_cast<void**>(activation.GetAddressOf()))) && activation) {
-		DWORD pid = 0;
-		const HRESULT hr = activation->ActivateApplication(aumid.c_str(), nullptr, AO_NONE, &pid);
-		if (FAILED(hr)) Wh_Log(L"Couldn't open %s from its notification: 0x%08X", aumid.c_str(), static_cast<unsigned>(hr));
-	}
+	HRESULT hr = CoCreateInstance(kClsidActivationManager, nullptr, CLSCTX_LOCAL_SERVER, kIidActivationManager,
+								  reinterpret_cast<void**>(activation.GetAddressOf()));
+	DWORD pid = 0;
+	if (SUCCEEDED(hr)) hr = activation->ActivateApplication(aumid.c_str(), nullptr, AO_NONE, &pid);
+	if (FAILED(hr)) Wh_Log(L"Couldn't open %s from its notification: 0x%08X", aumid.c_str(), static_cast<unsigned>(hr));
+	return SUCCEEDED(hr);
+}
+
+// Not on g_slowWork: another program that doesn't answer would hold it up.
+void OpenNotification(OpenSender from) {
+	Tasks::Run([](OpenSender from) -> Task<> {
+		if (OpenNotificationApp(from.aumid, from.app)) RemoveNotifications(std::move(from.ids));
+		co_return;
+	}(std::move(from)));
 }
 
 }

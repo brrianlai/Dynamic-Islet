@@ -1,12 +1,19 @@
 // What passes over the island for a few seconds.
 namespace Alerts {
 
+// Its place in Windows' notification center. An app can replace one and keep its number, so the time counts as well.
+struct WindowsId {
+	uint32_t number = 0;
+	int64_t cameAt = 0;   // in Windows' ticks
+	bool operator==(const WindowsId&) const = default;
+};
+
 struct NotificationSnapshot {
 	bool active = false;
 	std::wstring app;
 	std::wstring aumid;       // the sender's app id, to open it on click
 	int count = 1;            // notifications from this app folded into this banner
-	std::vector<uint32_t> windowsIds;   // theirs in Windows. None for a made-up one
+	std::vector<WindowsId> windowsIds;   // theirs in Windows. None for a made-up one
 	std::wstring title;
 	std::wstring body;
 	PixelsRef icon;
@@ -19,6 +26,13 @@ struct NotificationSnapshot {
 inline std::wstring NotificationAge(double seconds) {
 	const int minutes = static_cast<int>(seconds / 60.0);
 	return minutes < 1 ? L"now" : minutes < 60 ? std::format(L"{}m", minutes) : std::format(L"{}h", minutes / 60);
+}
+
+// With a list of apps, only theirs show. A part of the name or of the app's id is enough.
+bool FromAChosenApp(const std::vector<std::wstring>& chosen, const std::wstring& app, const std::wstring& id) {
+	if (chosen.empty()) return true;
+	const std::wstring all = ToLowerCopy(app + L"\n" + id);
+	return std::ranges::any_of(chosen, [&](const std::wstring& name) { return all.contains(name); });
 }
 
 struct OutputSnapshot {
@@ -123,6 +137,8 @@ struct AlertDismissed {
 struct QuickPassed {};              // the island is open: what only confirms something isn't shown any more
 struct AlertsHeld { bool held = false; };   // the island has opened, or closed again
 struct AlertPointed { bool on = false, yields = false; };     // the pointer has come onto the alert, or left it
+struct NotificationOpened { NotificationSnapshot what; };   // it was clicked
+struct AppsChosen { std::vector<std::wstring> apps; };      // whose notifications show: see FromAChosenApp
 struct NotificationsCleared {};     // with all that wait
 struct AlertsDismissed {};          // the one that is up, and the notifications that wait
 
@@ -137,7 +153,9 @@ struct AlertTimesSet { Times times; };
 struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
-struct RemoveFromWindows { std::vector<uint32_t> ids; };
-using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, BatteryAlertRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
+struct RemoveFromWindows { std::vector<WindowsId> ids; };
+// Effect: opens the app one came from. Only once that has worked does it leave Windows as well.
+struct OpenSender { std::wstring aumid, app; std::vector<WindowsId> ids; };
+using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, NotificationOpened, AppsChosen, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, BatteryAlertRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
 }

@@ -539,7 +539,7 @@ void DismissAlertComesWithAnAlert() {
     Send(Alerts::AlertsDismissed{});
     ShowNow(g_testSettings);
     CHECK(!action());
-    Send(Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .windowsIds = {17}}}});
+    Send(Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .windowsIds = {{17}}}}});
     if (oldMenu) oldMenu();
     ApplyEvents();
     CHECK(CurrentState()->alerts->notification.active);
@@ -550,7 +550,7 @@ void DismissAlertComesWithAnAlert() {
         if (const auto dismiss = action()) dismiss();
         ApplyEvents();
         CHECK(!CurrentState()->alerts->batteryAlert.active);
-        CHECK((CurrentState()->alerts->notification.windowsIds == std::vector<uint32_t>{17}));
+        CHECK((CurrentState()->alerts->notification.windowsIds == std::vector<Alerts::WindowsId>{{17}}));
     }
     Send(Alerts::AlertsDismissed{});
     ShowNow(g_testSettings);
