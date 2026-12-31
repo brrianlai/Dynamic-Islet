@@ -45,4 +45,4 @@ Sizes are worked out when a menu or submenu opens, not in every frame, but the s
 - **Lap history.** Each frame copies and goes through all laps, but 1,000 laps are about 8 KB. Look again if a long list ever stutters.
 - **Reminder rows.** There are never more than 50.
 - **Small lists**, such as `ChooseActivities` and `PagesShown`. They have fewer than 10 entries.
-- **Settings.** Reading them is a short lock and doesn't copy them. Using one copy per menu is in the [architecture plan](architecture.md#4-ownership), so that a menu can't mix two versions.
+- **Settings.** Reading them is a short lock and doesn't copy them. Each menu is built from one copy, so it can't mix two versions.

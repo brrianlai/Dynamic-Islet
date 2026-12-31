@@ -1,5 +1,5 @@
 // Tests for what the render loop decides: hover, hiding, sizes and when to draw (see build/build.py --test).
-void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // the window it opens isn't in this test
+void OpenMenu(POINT, const Settings&, MenuBuild, std::function<void()>) {}   // the window it opens isn't in this test
 
 bool Near(double a, double b, double by = 1e-6) { return std::fabs(a - b) < by; }
 

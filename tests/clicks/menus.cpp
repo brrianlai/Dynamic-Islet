@@ -32,7 +32,7 @@ void RemindersClearFromTheirMenu() {
     const auto on = [&](int id) {   // the menu of what is there
         const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
         for (int i = 0; i < 12; ++i) Draw(state, open, std::nullopt);
-        for (const HitRegion& r : g_store.hits.regions) if (r.kind == HitKind::Tool && r.index == id) return ContextMenuItems(MenuUnder(r, 10, settings));
+        for (const HitRegion& r : g_store.hits.regions) if (r.kind == HitKind::Tool && r.index == id) return ContextMenuItems(*CurrentSettings(), MenuUnder(r, 10, settings));
         CHECK(!"there");
         return MenuItems{};
     };
@@ -92,7 +92,7 @@ void RemindersClearFromTheirMenu() {
 void TheScreensAreInTheMenu() {
     const std::shared_ptr<const Settings> before = g_publishedSettings;
     const auto ticked = [](const std::vector<NamedScreen>& screens) {
-        const MenuItems items = ContextMenuItems({}, {}, screens);
+        const MenuItems items = ContextMenuItems(*CurrentSettings(), {}, {}, screens);
         const auto on = std::ranges::find(items, L"Show on", &MenuItem::label);
         if (on == items.end()) return std::wstring(L"none");
         CHECK(std::ranges::count_if(on->sub, &MenuItem::checked) == 1);
@@ -114,9 +114,9 @@ void TheScreensAreInTheMenu() {
     set(2, L"primary"); CHECK(ticked(two) == L"Primary monitor");
     set(2, L"unplugged"); CHECK(ticked(two) == L"Primary monitor");
     set(0, L"");
-    ShowOnItem(two).sub[3].run();
-    CHECK(CurrentSettings()->showOn == L"a" && ticked(two) == L"DELL U2720Q" && ShowOnItem(two).sub[3].detail == L"Display 1");
-    ShowOnItem(two).sub[1].run();
+    ShowOnItem(*CurrentSettings(), two).sub[3].run();
+    CHECK(CurrentSettings()->showOn == L"a" && ticked(two) == L"DELL U2720Q" && ShowOnItem(*CurrentSettings(), two).sub[3].detail == L"Display 1");
+    ShowOnItem(*CurrentSettings(), two).sub[1].run();
     CHECK(ShowOn::FollowsPointer(*CurrentSettings()));
     g_publishedSettings = before;
     // Kept until the setting it was picked over is another one.
@@ -144,7 +144,7 @@ void IdleCardsStartFromTheirMenu() {
     ShowPage(settings);
     Tools::ResetTimer();
     Tools::ClearStopwatch();
-    const auto first = [&](int id) { return ContextMenuItems(MenuUnder({.kind = HitKind::Tool, .index = id}, 10, settings)).front(); };
+    const auto first = [&](int id) { return ContextMenuItems(*CurrentSettings(), MenuUnder({.kind = HitKind::Tool, .index = id}, 10, settings)).front(); };
     const MenuItem timer = first(Tools::ToolHit::kTimer);
     CHECK(timer.label == L"Start timer" && timer.sub.size() == 4);
     if (timer.sub.size() == 4) timer.sub[1].run();
@@ -170,7 +170,7 @@ void AToolAlertHasItsOwnMenu() {
             StateStore::app.tools.Edit() = {};
             Tools::Do(Tools::AlertTried{timer});
             g_onIsland.item = ToolsNow().alertShownAt;
-            const MenuItems items = MenuUnder({}, 10, settings)();
+            const MenuItems items = MenuUnder({}, 10, settings)(settings);
             CHECK(items.size() == 2 && items[0].label == (timer ? L"+5 min" : L"Snooze") && items[1].label == (timer ? L"Stop" : L"Done"));
             items[answer].run();
             CHECK(ToolsNow().alerts.empty());
@@ -193,7 +193,7 @@ void EachPageHasItsOwnMenu() {
     // The items of the page itself; the general ones are checked on the way.
     auto page = [&](const HitRegion& hit = {}) {
         if (g_store.hits.page) ShowPage(settings);
-        const MenuItems items = ContextMenuItems(MenuUnder(hit, 10, settings));
+        const MenuItems items = ContextMenuItems(*CurrentSettings(), MenuUnder(hit, 10, settings));
         Names names;
         for (const MenuItem& item : items) names.push_back(item.label);
         for (const wchar_t* always : {L"Keep expanded", L"Windhawk settings"})
@@ -225,11 +225,11 @@ void EachPageHasItsOwnMenu() {
     const std::wstring kFirst = L"Lyrics on collapsed island";   // always there
     song({});
     CHECK((page() == Names{L"Show lyrics", L"Lyrics on collapsed island", L"", L"Output", L"Media source", L"Lyrics", L"Sleep timer"}));
-    ContextMenuItems(MenuUnder({}, 10, settings))[0].run();
+    ContextMenuItems(*CurrentSettings(), MenuUnder({}, 10, settings))[0].run();
     CHECK(Media::g_ui.lyricsOpen && CurrentTab(settings) == Tab::Media && g_store.view.openUntil > NowSeconds() + 1.0);
     song({.matchedTitle = L"Song", .matchedArtist = L"Someone"});
     CHECK(page().front() == L"Hide lyrics");
-    ContextMenuItems(MenuUnder({}, 10, settings))[0].run();
+    ContextMenuItems(*CurrentSettings(), MenuUnder({}, 10, settings))[0].run();
     CHECK(!Media::g_ui.lyricsOpen && page().front() == kFirst);   // none for this song
     song({.fetching = true, .matchedTitle = L"Song", .matchedArtist = L"Someone"});
     CHECK(page().front() == L"Show lyrics");
@@ -237,14 +237,14 @@ void EachPageHasItsOwnMenu() {
     CHECK(page().front() == L"Show lyrics");
     // On the closed pill, they are out of sight, also when they are what it opens on.
     Media::g_ui.lyricsOpen = true;
-    CHECK(Media::MediaMenuItems(false).front().label == L"Show lyrics" && Media::MediaMenuItems(true).front().label == L"Hide lyrics");
+    CHECK(Media::MediaMenuItems(*CurrentSettings(), false).front().label == L"Show lyrics" && Media::MediaMenuItems(*CurrentSettings(), true).front().label == L"Hide lyrics");
     Media::g_ui.lyricsOpen = false;
     settings.lyricsButton = false;
     g_publishedSettings = std::make_shared<Settings>(settings);
     CHECK(page().front() == L"Lyrics on collapsed island");   // it isn't about the button
     // Ticked while they are on, and a click turns them round, also from the closed pill.
     const auto onPill = [] {
-        const MenuItems items = Media::MediaMenuItems(false);
+        const MenuItems items = Media::MediaMenuItems(*CurrentSettings(), false);
         return *std::ranges::find(items, L"Lyrics on collapsed island", &MenuItem::label);
     };
     for (const bool shown : {true, false}) {
@@ -278,7 +278,7 @@ void EachPageHasItsOwnMenu() {
     Media::g_ui.idle = false;
     settings.blockNetwork = true;   // then there are none to show
     g_publishedSettings = std::make_shared<Settings>(settings);
-    CHECK(!Media::CollapsedLyricsItem().enabled);
+    CHECK(!Media::CollapsedLyricsItem(*CurrentSettings()).enabled);
     settings.blockNetwork = false;
     settings.lyricsButton = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
@@ -322,7 +322,7 @@ void EachPageHasItsOwnMenu() {
     // They open the island on their pages, and it waits for the pointer.
     for (const auto& [at, toolPage] : {std::pair{0, Tools::ToolPage::kTimer}, {1, Tools::ToolPage::kStopwatch}}) {
         GoToTab(Tab::Clock);
-        ContextMenuItems(MenuUnder({}, 10, settings))[static_cast<size_t>(at)].run();
+        ContextMenuItems(*CurrentSettings(), MenuUnder({}, 10, settings))[static_cast<size_t>(at)].run();
         CHECK(CurrentTab(settings) == Tab::Control && Tools::g_ui.page == toolPage);
         CHECK(g_store.view.clickExpanded && g_store.view.openUntil > NowSeconds() + 1.0);
     }
@@ -338,9 +338,9 @@ void EachPageHasItsOwnMenu() {
     publish(true);
     GoToTab(Tab::Toggles);
     ShowPage(settings);
-    const std::function<MenuItems()> opened = MenuUnder({}, 10, settings);
+    const MenuBuild opened = MenuUnder({}, 10, settings);
     g_store.hits.page.reset();
-    CHECK(opened().size() == 2 && opened()[0].label == L"Output");
+    CHECK(opened(settings).size() == 2 && opened(settings)[0].label == L"Output");
     g_store.hits.page = was;
     g_publishedSettings = before;
 }
@@ -352,7 +352,7 @@ void AlertsArePausedFromTheMenu() {
     settings.clockFollowSystem = false, settings.use24HourClock = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
     const auto pick = [](const wchar_t* label) {
-        const MenuItems items = Alerts::PauseItem().sub;
+        const MenuItems items = Alerts::PauseItem(*CurrentSettings()).sub;
         const auto it = std::ranges::find(items, label, &MenuItem::label);
         CHECK(it != items.end());
         if (it != items.end()) it->run();
@@ -360,15 +360,15 @@ void AlertsArePausedFromTheMenu() {
         PublishState();
     };
     const auto left = [] { return StateStore::app.alerts->pausedUntil - NowSeconds(); };
-    CHECK(Alerts::PauseItem().detail.empty() && Alerts::PauseItem().sub.front().label == L"For 30 minutes");
+    CHECK(Alerts::PauseItem(*CurrentSettings()).detail.empty() && Alerts::PauseItem(*CurrentSettings()).sub.front().label == L"For 30 minutes");
     pick(L"For 30 minutes");
-    CHECK(std::fabs(left() - 1800.0) < 5.0 && Alerts::PauseItem().detail.starts_with(L"until ") && Alerts::PauseItem().sub.front().label == L"Resume alerts");
+    CHECK(std::fabs(left() - 1800.0) < 5.0 && Alerts::PauseItem(*CurrentSettings()).detail.starts_with(L"until ") && Alerts::PauseItem(*CurrentSettings()).sub.front().label == L"Resume alerts");
     pick(L"For 1 hour");   // counted from now, not on top
     CHECK(std::fabs(left() - 3600.0) < 5.0);
     pick(L"Until tomorrow");
-    CHECK(left() > 0.0 && left() <= 25.0 * 3600.0 + 1.0 && Alerts::PauseItem().detail == L"until tomorrow");
+    CHECK(left() > 0.0 && left() <= 25.0 * 3600.0 + 1.0 && Alerts::PauseItem(*CurrentSettings()).detail == L"until tomorrow");
     pick(L"Resume alerts");
-    CHECK(left() <= 0.0 && Alerts::PauseItem().detail.empty());
+    CHECK(left() <= 0.0 && Alerts::PauseItem(*CurrentSettings()).detail.empty());
     CHECK(Alerts::PausedNote(UnixFromLocal({.wYear = 2026, .wMonth = 6, .wDay = 3, .wHour = 15, .wMinute = 30}), settings) == L"until 15:30");
     g_publishedSettings = before;
 }
@@ -383,11 +383,11 @@ void SettingsCanBePicked() {
         return all;
     };
     for (const auto item : {SizeItem, PositionItem, TimeFormatItem, ShowSecondsItem, UnitsItem}) {
-        for (size_t i = 0; i < item().sub.size(); ++i) {
-            const MenuItem choice = item().sub[i];
+        for (size_t i = 0; i < item(*CurrentSettings()).sub.size(); ++i) {
+            const MenuItem choice = item(*CurrentSettings()).sub[i];
             CHECK(choice.stays && choice.enabled);
             choice.run();
-            CHECK(item().detail == choice.label && ticked(item()) == choice.label);
+            CHECK(item(*CurrentSettings()).detail == choice.label && ticked(item(*CurrentSettings())) == choice.label);
         }
     }
     CHECK(CurrentSettings()->baseSizeScale == 2.0f && CurrentSettings()->position == Position::BottomRight && CurrentSettings()->use24HourClock);
@@ -424,14 +424,14 @@ void ClickMenu(MenuWindow& menu, int level, int row) {
 void TheMenuShowsWhatWasPicked() {
     static int s_picked;
     s_picked = 0;
-    const auto build = [] {
+    const auto build = [](const Settings&) {
         MenuItem item{.label = L"Size", .detail = s_picked ? L"200%" : L"100%"};
         for (int i = 0; i < 2; ++i) item.sub.push_back(MenuChoice(i ? L"200%" : L"100%", s_picked == i, [i] { s_picked = i; }));
         item.sub[0].enabled = s_picked == 0;
         return MenuItems{item};
     };
     MenuWindow menu;
-    if (!menu.Prepare(*g_testRenderer, {200, 200}, build, {})) {
+    if (!menu.Prepare(*g_testRenderer, {200, 200}, g_testSettings, build, {})) {
         std::printf("menu test skipped: no compositor\n");
         ++g_failures;
         return;
@@ -447,6 +447,40 @@ void TheMenuShowsWhatWasPicked() {
     menu.CloseNow();
 }
 
+// The settings change while a menu is made, and again while a submenu is open. All of its rows are from one copy, and a pick brings the newest.
+void AMenuIsFromOneCopyOfTheSettings() {
+    const std::shared_ptr<const Settings> before = g_publishedSettings;
+    const auto publish = [](float size, bool fahrenheit) {
+        Settings settings = g_testSettings;
+        settings.baseSizeScale = size, settings.weatherFahrenheit = fahrenheit;
+        g_publishedSettings = std::make_shared<Settings>(settings);
+    };
+    publish(1.0f, false);
+    static bool s_reload;
+    s_reload = true;
+    const auto page = [publish](const Settings& settings) {
+        MenuItems items{SizeItem(settings)};
+        if (std::exchange(s_reload, false)) publish(2.0f, true);
+        items.push_back(UnitsItem(settings));
+        return items;
+    };
+    MenuWindow menu;
+    const auto opened = CurrentSettings();
+    if (!menu.Prepare(*g_testRenderer, {200, 200}, *opened, page, {})) {
+        std::printf("menu test skipped: no compositor\n");
+        ++g_failures;
+        return;
+    }
+    const auto details = [&] { return menu.views_[0].rows[0].detail.text + L" " + menu.views_[0].rows[1].detail.text; };
+    CHECK(details() == L"100% Metric");
+    ClickMenu(menu, 0, 0);
+    publish(1.5f, true);
+    ClickMenu(menu, 1, 2);   // 125%
+    CHECK(menu.Open() && menu.views_.size() == 2 && details() == L"125% Imperial");
+    menu.CloseNow();
+    g_publishedSettings = before;
+}
+
 // Windhawk's thread reads the settings again while a Show pages submenu is open, and a page is picked in between. The menu
 // keeps its rows, and the pick stays.
 void APickDuringAReloadStays() {
@@ -458,7 +492,7 @@ void APickDuringAReloadStays() {
         s_list = list;
         g_publishedSettings = std::make_shared<Settings>(g_testSettings);
         MenuWindow menu;
-        if (!menu.Prepare(*g_testRenderer, {200, 200}, [] { return MenuItems{ShowPagesItem(*s_list, *CurrentSettings(), {0, 1, 2})}; }, {})) {
+        if (!menu.Prepare(*g_testRenderer, {200, 200}, *CurrentSettings(), [](const Settings& settings) { return MenuItems{ShowPagesItem(*s_list, settings, {0, 1, 2})}; }, {})) {
             std::printf("menu test skipped: no compositor\n");
             ++g_failures;
             return;
@@ -489,11 +523,11 @@ void APickDuringAReloadStays() {
 // The graphics can be made anew between two openings. What draws the ticks and arrows must not be from before.
 void AMenuDrawsWithNewGraphics() {
     MenuWindow menu;
-    const auto build = [] { return MenuItems{MenuChoice(L"Ticked", true, [] {})}; };
+    const auto build = [](const Settings&) { return MenuItems{MenuChoice(L"Ticked", true, [] {})}; };
     Renderer another;
     CHECK(another.Initialize(g_testWindow));
     for (Renderer* with : {g_testRenderer, &another}) {
-        CHECK(menu.Prepare(*with, {200, 200}, build, {}));
+        CHECK(menu.Prepare(*with, {200, 200}, g_testSettings, build, {}));
         ComPtr<ID2D1Factory> from;
         if (auto* round = menu.ui_.Round()) round->GetFactory(&from);
         CHECK(from.Get() == static_cast<ID2D1Factory*>(with->d2dFactory_.Get()));
@@ -505,7 +539,7 @@ void AMenuDrawsWithNewGraphics() {
 void TheMenuStaysInFrontOfTheIsland() {
     const HWND before = g_hwnd.exchange(g_testWindow);
     MenuWindow menu;
-    if (menu.Prepare(*g_testRenderer, {200, 200}, [] { return ContextMenuItems({}); }, {})) {
+    if (menu.Prepare(*g_testRenderer, {200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }, {})) {
         const HWND window = FindWindowW(L"DynamicIslet.Menu", nullptr);
         ShowWindow(window, SW_SHOWNA);
         auto inFront = [&] {
@@ -614,7 +648,7 @@ void AToolIsTheOneOnTheScreen() {
     Draw(state, closed, ActivityForKind(IslandKind::ToolLive, context, true));
     CHECK(at(beside) == What::None);
     // So does the page, when another page or tab was picked since.
-    const auto first = [] { return MenuUnder({}, static_cast<int>(g_pillClientRect.left) + 20, g_testSettings)().front().label; };
+    const auto first = [] { return MenuUnder({}, static_cast<int>(g_pillClientRect.left) + 20, g_testSettings)(g_testSettings).front().label; };
     Draw(state, open, std::nullopt);
     CHECK(first() == L"Start timer");
     Tools::g_ui.page = Tools::ToolPage::kReminders;

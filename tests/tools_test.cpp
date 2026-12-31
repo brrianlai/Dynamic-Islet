@@ -1,5 +1,5 @@
 // Tests for the timer and reminder forms, the tab memory, the pill pair and the sound volume (see build/build.py --test).
-void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // the window it opens isn't in this test
+void OpenMenu(POINT, const Settings&, MenuBuild, std::function<void()>) {}   // the window it opens isn't in this test
 // The timer, stopwatch and reminders are in the state the clicks change.
 Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
 

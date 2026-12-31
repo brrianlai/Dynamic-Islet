@@ -1,8 +1,8 @@
 void ShowAudioOutputPopup(POINT at, std::function<void()> closed) {
-	OpenMenu(at, [] { return Devices::DeviceItems(false); }, std::move(closed));
+	OpenMenu(at, *CurrentSettings(), [](const Settings&) { return Devices::DeviceItems(false); }, std::move(closed));
 }
 
-void ShowMediaSourcePopup(POINT at) { OpenMenu(at, Media::MediaSourceItems); }
+void ShowMediaSourcePopup(POINT at) { OpenMenu(at, *CurrentSettings(), [](const Settings&) { return Media::MediaSourceItems(); }); }
 
 // Looks in the module's folder, and then in each one above it. Empty if it isn't there.
 std::wstring WindhawkAbove(HMODULE module) {
@@ -45,12 +45,11 @@ std::vector<NamedScreen> NamedScreens() {
 	}
 	return named;
 }
-MenuItem ShowOnItem(const std::vector<NamedScreen>& screens) {
-	const auto settings = CurrentSettings();
-	const bool follows = ShowOn::FollowsPointer(*settings);
+MenuItem ShowOnItem(const Settings& settings, const std::vector<NamedScreen>& screens) {
+	const bool follows = ShowOn::FollowsPointer(settings);
 	int place = -1;   // of the chosen one. An unplugged one has none: the island is on the primary one then
 	for (int i = 0; i < static_cast<int>(screens.size()); ++i) {
-		if (settings->showOn.empty() ? settings->targetMonitor == i + 1 : EqualsNoCase(settings->showOn, screens[static_cast<size_t>(i)].id)) place = i;
+		if (settings.showOn.empty() ? settings.targetMonitor == i + 1 : EqualsNoCase(settings.showOn, screens[static_cast<size_t>(i)].id)) place = i;
 	}
 	const auto pick = [](const std::wstring& what) { return [what] { PickShowOn(what); }; };
 	MenuItems items = {MenuChoice(L"Primary monitor", !follows && place < 0, pick(ShowOn::kPrimary)),
@@ -68,16 +67,16 @@ MenuItem ShowOnItem(const std::vector<NamedScreen>& screens) {
 }
 
 // @testing
-MenuItems TestAlertItems();   // in test_menu.cpp
+MenuItems TestAlertItems(const Settings& settings);   // in test_menu.cpp
 MenuItems PretendBatteryItems();
 MenuItems AnimationSpeedItems();
-MenuItem EnterIdleItem();
+MenuItem EnterIdleItem(const Settings& settings);
 // @end testing
 
 // What `page` has, then what is there everywhere. `alert` is the one that was shown when the menu opened.
-MenuItems ContextMenuItems(const std::function<MenuItems()>& page, std::optional<Alerts::AlertDismissed> alert = {}, const std::vector<NamedScreen>& screens = {}) {
+MenuItems ContextMenuItems(const Settings& settings, const MenuBuild& page, std::optional<Alerts::AlertDismissed> alert = {}, const std::vector<NamedScreen>& screens = {}) {
 	MenuItems items;
-	if (page) items = page();
+	if (page) items = page(settings);
 	if (!items.empty()) items.push_back(MenuLine());
 	items.push_back(MenuChoice(L"Keep expanded", g_store.view.pinnedExpanded.load(), [] {
 		const bool pinned = !g_store.view.pinnedExpanded.load();
@@ -89,8 +88,8 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, std::optional
 			if (g_hotkeyRegistered) g_store.view.manuallyHidden = !g_store.view.manuallyHidden;
 		}});
 	}
-	items.push_back(Alerts::PauseItem());
-	if (screens.size() > 1) items.push_back(ShowOnItem(screens));
+	items.push_back(Alerts::PauseItem(settings));
+	if (screens.size() > 1) items.push_back(ShowOnItem(settings, screens));
 	if (alert) {
 		items.push_back({.label = L"Dismiss alert", .run = [target = *alert] {
 			PostEvent(target);
@@ -99,17 +98,17 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, std::optional
 	}
 	items.push_back(MenuLine());
 	// @testing
-	items.push_back({.label = L"Test alerts", .sub = TestAlertItems()});
+	items.push_back({.label = L"Test alerts", .sub = TestAlertItems(settings)});
 	items.push_back({.label = L"Pretend battery", .sub = PretendBatteryItems()});
 	items.push_back({.label = L"Animation speed", .sub = AnimationSpeedItems()});
-	items.push_back(EnterIdleItem());
+	items.push_back(EnterIdleItem(settings));
 	// @end testing
-	items.push_back({.label = L"Appearance", .sub = {SizeItem(), PositionItem(), BorderItem()}});
+	items.push_back({.label = L"Appearance", .sub = {SizeItem(settings), PositionItem(settings), BorderItem(settings)}});
 	items.push_back({.label = L"Windhawk settings", .run = OpenWindhawk});
 	return items;
 }
-void ShowContextMenu(POINT at, std::function<MenuItems()> page) {
+void ShowContextMenu(POINT at, const Settings& settings, MenuBuild page) {
 	// Settled when the menu opens: an alert that ends meanwhile must not change its rows.
 	const auto alert = g_onIsland.alert;
-	OpenMenu(at, [page = std::move(page), alert, screens = NamedScreens()] { return ContextMenuItems(page, alert, screens); });
+	OpenMenu(at, settings, [page = std::move(page), alert, screens = NamedScreens()](const Settings& now) { return ContextMenuItems(now, page, alert, screens); });
 }

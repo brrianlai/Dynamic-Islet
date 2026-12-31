@@ -111,7 +111,7 @@ The island's size stays with the window thread. Its contents are laid out anew f
 
 ### Menus
 
-`src/menus/menu.cpp` is the menu without any window: the items, where the panels go, the hover delays, and the keys. `menu_window.cpp` shows it. `OpenMenu(at, build)` opens one; `build` returns the items, and is asked again after an item marked `stays`, such as everything with a tick (`MenuChoice`). No rows come or go while a menu is open. The words, the value, and the tick of a row are pictures of their own, so what changes can fade or roll by itself. The right-click menu has the open page's own items first, then the ones that are always there (`popups_and_context_menu.cpp`). Only a page's own actions have icons; lists of choices and submenus have none.
+`src/menus/menu.cpp` is the menu without any window: the items, where the panels go, the hover delays, and the keys. `menu_window.cpp` shows it. `OpenMenu(at, settings, build)` opens one; `build` returns the items, and is asked again after an item marked `stays`, such as everything with a tick (`MenuChoice`). It gets one copy of the settings each time and passes it along, so a menu never mixes two. What an item does reads the newest ones when it runs. No rows come or go while a menu is open. The words, the value, and the tick of a row are pictures of their own, so what changes can fade or roll by itself. The right-click menu has the open page's own items first, then the ones that are always there (`popups_and_context_menu.cpp`). Only a page's own actions have icons; lists of choices and submenus have none.
 
 ## Threads
 

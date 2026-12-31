@@ -221,11 +221,11 @@ void PlayTheMadeUpSong(int64_t from = 42000, int64_t perLine = 6000, size_t most
     g_store.tabs.mediaViewActive = true;
 }
 // Only the test build has these in its menu, and what opens a menu comes after what is built here.
-MenuItems TestAlertItems() { return {}; }
+MenuItems TestAlertItems(const Settings&) { return {}; }
 MenuItems PretendBatteryItems() { return {}; }
 MenuItems AnimationSpeedItems() { return {}; }
 MenuItem EnterIdleItem() { return {}; }
-void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // nor is there a window for one
+void OpenMenu(POINT, const Settings&, MenuBuild, std::function<void()>) {}   // nor is there a window for one
 // A renderer on a desktop of its own, with something to show. False if this PC can't draw, which it says.
 bool SetTheScene(Renderer& renderer) {
     HDESK desk = CreateDesktopW(L"IslandScene", nullptr, nullptr, 0, GENERIC_ALL, nullptr);

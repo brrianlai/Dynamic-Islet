@@ -32,9 +32,9 @@ Done. `ToolAt` in `src/tools/tool_at.cpp` answers for clicks, hovering, and the 
 
 ## 4. Ownership
 
-- **Audio.** `src/audio/output_device.cpp` keeps the interface and its callback in separate globals, and doesn't look at whether registering worked. Let one object own the interface, the callback, and the registration, and try again if registering fails.
-- **Menus.** Building a menu reads the settings many times. Read them once per build and pass them along, so a menu can't mix two versions. Actions still read the newest settings when they run.
-- **Check.** Switch outputs, and disable and enable one. Reload the settings while a submenu is open.
+Done. `WatchedOutput` in `src/audio/output_device.cpp` owns the output that is followed ([current design](../architecture.md#threads)), and each menu is built from one copy of the settings ([current design](../architecture.md#menus)).
+
+Still to try in Windows: switch outputs, and disable and enable one.
 
 ## Left out
 

@@ -23,7 +23,7 @@ std::wstring PausedNote(int64_t until, const Settings& settings) {
 	if (until >= Midnight(LocalTimeNow()) && LocalFromUnix(until).wHour == 0 && LocalFromUnix(until).wMinute == 0) return L"until tomorrow";
 	return L"until " + FormatIslandTime(LocalFromUnix(until), settings.clockFollowSystem, settings.use24HourClock, false);
 }
-MenuItem PauseItem() {
+MenuItem PauseItem(const Settings& settings) {
 	const double left = CurrentState()->alerts->pausedUntil - NowSeconds();
 	const auto during = [](int seconds) { return [seconds] { PauseUntil(UnixNowSeconds() + seconds); }; };
 	MenuItems items;
@@ -32,7 +32,7 @@ MenuItem PauseItem() {
 	items.push_back({.label = L"For 1 hour", .run = during(kHourSec)});
 	items.push_back({.label = L"Until tomorrow", .run = [] { PauseUntil(Midnight(LocalTimeNow())); }});
 	// Both clocks were read in whole seconds: rounded up, or midnight shows as the minute before.
-	std::wstring note = left > 0.0 ? PausedNote(UnixNowSeconds() + std::llround(left) + 1, *CurrentSettings()) : L"";
+	std::wstring note = left > 0.0 ? PausedNote(UnixNowSeconds() + std::llround(left) + 1, settings) : L"";
 	return {.label = L"Pause alerts", .detail = std::move(note), .sub = std::move(items)};
 }
 

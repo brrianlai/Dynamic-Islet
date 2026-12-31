@@ -15,7 +15,7 @@ const struct IdleActivity : ActivityProvider {
 		MenuItems items = ClockMenuItems(settings);
 		if (settings.weather && settings.weatherInPill) {
 			items.insert(items.begin(), {.label = L"Refresh weather", .run = Weather::Refresh});
-			items.push_back(UnitsItem());
+			items.push_back(UnitsItem(settings));
 		}
 		return items;
 	}

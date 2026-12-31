@@ -5017,6 +5017,8 @@ struct MenuItem {
 	bool Usable() const { return enabled && !line; }
 };
 using MenuItems = std::vector<MenuItem>;
+// Makes a menu's items, all from the same copy of the settings. What an item does reads the newest ones when it runs.
+using MenuBuild = std::function<MenuItems(const Settings&)>;
 MenuItem MenuLine() { return {.line = true}; }
 // Something to turn on and off, or one of several to choose from. The menu stays open, to show the tick.
 MenuItem MenuChoice(std::wstring label, bool checked, std::function<void()> run) {
@@ -5360,7 +5362,7 @@ class Menu {
 
 // Shows a menu at a point on the screen (menu_window.cpp). `build` is called again after an item that stays, so the
 // labels keep up; `closed` once the menu begins to close.
-void OpenMenu(POINT at, std::function<MenuItems()> build, std::function<void()> closed = {});
+void OpenMenu(POINT at, const Settings& settings, MenuBuild build, std::function<void()> closed = {});
 // @source src/core/globals.cpp
 // The settings in force. A published copy is never changed: LoadSettings() (Windhawk's settings thread) and the
 // monitor's DPI check publish a new one. The lock only covers the pointer.
@@ -10609,7 +10611,7 @@ std::wstring PausedNote(int64_t until, const Settings& settings) {
 	if (until >= Midnight(LocalTimeNow()) && LocalFromUnix(until).wHour == 0 && LocalFromUnix(until).wMinute == 0) return L"until tomorrow";
 	return L"until " + FormatIslandTime(LocalFromUnix(until), settings.clockFollowSystem, settings.use24HourClock, false);
 }
-MenuItem PauseItem() {
+MenuItem PauseItem(const Settings& settings) {
 	const double left = CurrentState()->alerts->pausedUntil - NowSeconds();
 	const auto during = [](int seconds) { return [seconds] { PauseUntil(UnixNowSeconds() + seconds); }; };
 	MenuItems items;
@@ -10618,7 +10620,7 @@ MenuItem PauseItem() {
 	items.push_back({.label = L"For 1 hour", .run = during(kHourSec)});
 	items.push_back({.label = L"Until tomorrow", .run = [] { PauseUntil(Midnight(LocalTimeNow())); }});
 	// Both clocks were read in whole seconds: rounded up, or midnight shows as the minute before.
-	std::wstring note = left > 0.0 ? PausedNote(UnixNowSeconds() + std::llround(left) + 1, *CurrentSettings()) : L"";
+	std::wstring note = left > 0.0 ? PausedNote(UnixNowSeconds() + std::llround(left) + 1, settings) : L"";
 	return {.label = L"Pause alerts", .detail = std::move(note), .sub = std::move(items)};
 }
 
@@ -12635,7 +12637,7 @@ MenuItem SoundItem(bool input) {
 void RunToggleHit(int id) {
 	using namespace ToggleHit;
 	if (id == kMic || id == kSound) {
-		OpenMenu(MenuPlace(), [input = id == kMic] { return SoundItems(input); });
+		OpenMenu(MenuPlace(), *CurrentSettings(), [input = id == kMic](const Settings&) { return SoundItems(input); });
 	}
 	else if (id == kMute) Send(MuteToggled{CurrentState()->audio->levelOf});
 	else if (id == kMicMute) Send(ToggleClicked{Toggle::Microphone});
@@ -12795,7 +12797,7 @@ bool NoLyricsFor(const AppState& state) { return LookedUp(state) && state.lyrics
 // No lyrics with times, which is all the collapsed pill shows.
 bool NoSyncedLyricsFor(const AppState& state) { return NoLyricsFor(state) || (LookedUp(state) && !state.lyrics->synced); }
 
-MenuItems LyricsMenuItems() {
+MenuItems LyricsMenuItems(const Settings& settings) {
 	const int offset = g_lyricsOffsetMs.load(std::memory_order_relaxed);
 	auto nudge = [](const wchar_t* label, int ms) {
 		return MenuItem{.label = label, .run = [ms] { AdjustLyricsOffset(ms); }, .stays = true};
@@ -12818,7 +12820,7 @@ MenuItems LyricsMenuItems() {
 	return {{.label = L"Sync", .sub = std::move(sync)},
 			// Only sets a flag: the lyrics task does the deletion. Lyrics on screen stay.
 			{.label = L"Clear cache", .detail = std::move(cache), .run = [] { g_cacheStatus.clear = true; g_lyricsWake.Set(); },
-			 .enabled = CurrentSettings()->lyricsCacheMaxMB > 0}};
+			 .enabled = settings.lyricsCacheMaxMB > 0}};
 }
 
 }
@@ -12859,31 +12861,30 @@ void ShowLyrics() {
 }
 
 // Always on the player's page. MenuUnder says when it is on the others.
-MenuItem CollapsedLyricsItem() {
-	const auto settings = CurrentSettings();
-	MenuItem item = MenuChoice(L"Lyrics on collapsed island", settings->collapsedLyrics, [] { PickSetting(Picks::kCollapsedLyrics, !CurrentSettings()->collapsedLyrics); });
+MenuItem CollapsedLyricsItem(const Settings& settings) {
+	MenuItem item = MenuChoice(L"Lyrics on collapsed island", settings.collapsedLyrics, [] { PickSetting(Picks::kCollapsedLyrics, !CurrentSettings()->collapsedLyrics); });
 	item.icon = FluentGlyphs::kLyricsPill;
-	item.enabled = !settings->blockNetwork;
+	item.enabled = !settings.blockNetwork;
 	return item;
 }
 
 // `open`: the player is there to see, not just the pill.
-MenuItems MediaMenuItems(bool open) {
+MenuItems MediaMenuItems(const Settings& settings, bool open) {
 	const auto state = CurrentState();
 	CheckSleepTimer(*state->media, NowSeconds());   // it may be over by now
 	MenuItems items;
-	if (CurrentSettings()->lyricsButton && state->media->FromMusicPlayer()) {   // as for the button in the player
+	if (settings.lyricsButton && state->media->FromMusicPlayer()) {   // as for the button in the player
 		if (open && g_ui.lyricsOpen) items = {{.label = L"Hide lyrics", .icon = FluentGlyphs::kLyrics, .run = [] { g_ui.lyricsOpen = false; }}};
 		else if (!Lyrics::NoLyricsFor(*state)) items = {{.label = L"Show lyrics", .icon = FluentGlyphs::kLyrics, .run = ShowLyrics}};
 	}
-	items.push_back(CollapsedLyricsItem());
+	items.push_back(CollapsedLyricsItem(settings));
 	items.push_back(MenuLine());
 	std::wstring left;
 	if (g_sleepAt > 0.0) left = std::format(L"{} min", std::max(1, static_cast<int>(std::ceil((g_sleepAt - NowSeconds()) / 60.0))));
 	else if (g_songEnd.On()) left = L"End of song";
 	items.push_back(OutputItem());
 	items.push_back({.label = L"Media source", .icon = FluentGlyphs::kSource, .sub = MediaSourceItems()});
-	items.push_back({.label = L"Lyrics", .icon = FluentGlyphs::kLyricsSettings, .sub = Lyrics::LyricsMenuItems()});
+	items.push_back({.label = L"Lyrics", .icon = FluentGlyphs::kLyricsSettings, .sub = Lyrics::LyricsMenuItems(settings)});
 	items.push_back({.label = L"Sleep timer", .detail = std::move(left), .icon = FluentGlyphs::kDoNotDisturb, .sub = SleepMenuItems()});
 	return items;
 }
@@ -12891,8 +12892,8 @@ MenuItems MediaMenuItems(bool open) {
 }
 // @source src/menus/pick_items.cpp
 // Settings that can be picked in the right-click menu too, each with what is picked at its right.
-MenuItem PickItem(std::wstring label, const Pickable& what, std::initializer_list<std::pair<const wchar_t*, int>> choices) {
-	const int now = what.get(*CurrentSettings());
+MenuItem PickItem(const Settings& settings, std::wstring label, const Pickable& what, std::initializer_list<std::pair<const wchar_t*, int>> choices) {
+	const int now = what.get(settings);
 	MenuItem item{.label = std::move(label)};
 	for (const auto& [name, value] : choices) {
 		item.sub.push_back(MenuChoice(name, value == now, [&what, value] { PickSetting(what, value); }));
@@ -12900,22 +12901,22 @@ MenuItem PickItem(std::wstring label, const Pickable& what, std::initializer_lis
 	}
 	return item;
 }
-MenuItem SizeItem() {
-	return PickItem(L"Size", Picks::kSize, {{L"75%", 75}, {L"100%", 100}, {L"125%", 125}, {L"150%", 150}, {L"175%", 175}, {L"200%", 200}});
+MenuItem SizeItem(const Settings& settings) {
+	return PickItem(settings, L"Size", Picks::kSize, {{L"75%", 75}, {L"100%", 100}, {L"125%", 125}, {L"150%", 150}, {L"175%", 175}, {L"200%", 200}});
 }
-MenuItem BorderItem() { return PickItem(L"Border", Picks::kBorder, {{L"Off", 0}, {L"1 px", 1}, {L"2 px", 2}}); }
-MenuItem PositionItem() {
+MenuItem BorderItem(const Settings& settings) { return PickItem(settings, L"Border", Picks::kBorder, {{L"Off", 0}, {L"1 px", 1}, {L"2 px", 2}}); }
+MenuItem PositionItem(const Settings& settings) {
 	const auto at = [](Position p) { return static_cast<int>(p); };
-	return PickItem(L"Position", Picks::kPosition, {{L"Top center", at(Position::TopCenter)}, {L"Top left", at(Position::TopLeft)}, {L"Top right", at(Position::TopRight)},
+	return PickItem(settings, L"Position", Picks::kPosition, {{L"Top center", at(Position::TopCenter)}, {L"Top left", at(Position::TopLeft)}, {L"Top right", at(Position::TopRight)},
 												   {L"Bottom center", at(Position::BottomCenter)}, {L"Bottom left", at(Position::BottomLeft)}, {L"Bottom right", at(Position::BottomRight)}});
 }
-MenuItem TimeFormatItem() {
-	return PickItem(L"Time format", Picks::kTimeFormat, {{L"Follow Windows", Picks::kFollowWindows}, {L"12-hour", Picks::k12Hour}, {L"24-hour", Picks::k24Hour}});
+MenuItem TimeFormatItem(const Settings& settings) {
+	return PickItem(settings, L"Time format", Picks::kTimeFormat, {{L"Follow Windows", Picks::kFollowWindows}, {L"12-hour", Picks::k12Hour}, {L"24-hour", Picks::k24Hour}});
 }
-MenuItem ShowSecondsItem() {
-	return PickItem(L"Show seconds", Picks::kSeconds, {{L"Off", Picks::kNowhere}, {L"Collapsed island", Picks::kCollapsed}, {L"Clock tab", Picks::kClockTab}, {L"Both", Picks::kBoth}});
+MenuItem ShowSecondsItem(const Settings& settings) {
+	return PickItem(settings, L"Show seconds", Picks::kSeconds, {{L"Off", Picks::kNowhere}, {L"Collapsed island", Picks::kCollapsed}, {L"Clock tab", Picks::kClockTab}, {L"Both", Picks::kBoth}});
 }
-MenuItem UnitsItem() { return PickItem(L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
+MenuItem UnitsItem(const Settings& settings) { return PickItem(settings, L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
 
 // The last visible page cannot be hidden.
 MenuItem ShowPagesItem(const PageList& list, const Settings& settings, std::vector<int> availablePages) {
@@ -12938,10 +12939,10 @@ MenuItem ShowPagesItem(const PageList& list, const Settings& settings, std::vect
 }
 // @source src/menus/popups_and_context_menu.cpp
 void ShowAudioOutputPopup(POINT at, std::function<void()> closed) {
-	OpenMenu(at, [] { return Devices::DeviceItems(false); }, std::move(closed));
+	OpenMenu(at, *CurrentSettings(), [](const Settings&) { return Devices::DeviceItems(false); }, std::move(closed));
 }
 
-void ShowMediaSourcePopup(POINT at) { OpenMenu(at, Media::MediaSourceItems); }
+void ShowMediaSourcePopup(POINT at) { OpenMenu(at, *CurrentSettings(), [](const Settings&) { return Media::MediaSourceItems(); }); }
 
 // Looks in the module's folder, and then in each one above it. Empty if it isn't there.
 std::wstring WindhawkAbove(HMODULE module) {
@@ -12984,12 +12985,11 @@ std::vector<NamedScreen> NamedScreens() {
 	}
 	return named;
 }
-MenuItem ShowOnItem(const std::vector<NamedScreen>& screens) {
-	const auto settings = CurrentSettings();
-	const bool follows = ShowOn::FollowsPointer(*settings);
+MenuItem ShowOnItem(const Settings& settings, const std::vector<NamedScreen>& screens) {
+	const bool follows = ShowOn::FollowsPointer(settings);
 	int place = -1;   // of the chosen one. An unplugged one has none: the island is on the primary one then
 	for (int i = 0; i < static_cast<int>(screens.size()); ++i) {
-		if (settings->showOn.empty() ? settings->targetMonitor == i + 1 : EqualsNoCase(settings->showOn, screens[static_cast<size_t>(i)].id)) place = i;
+		if (settings.showOn.empty() ? settings.targetMonitor == i + 1 : EqualsNoCase(settings.showOn, screens[static_cast<size_t>(i)].id)) place = i;
 	}
 	const auto pick = [](const std::wstring& what) { return [what] { PickShowOn(what); }; };
 	MenuItems items = {MenuChoice(L"Primary monitor", !follows && place < 0, pick(ShowOn::kPrimary)),
@@ -13008,9 +13008,9 @@ MenuItem ShowOnItem(const std::vector<NamedScreen>& screens) {
 
 
 // What `page` has, then what is there everywhere. `alert` is the one that was shown when the menu opened.
-MenuItems ContextMenuItems(const std::function<MenuItems()>& page, std::optional<Alerts::AlertDismissed> alert = {}, const std::vector<NamedScreen>& screens = {}) {
+MenuItems ContextMenuItems(const Settings& settings, const MenuBuild& page, std::optional<Alerts::AlertDismissed> alert = {}, const std::vector<NamedScreen>& screens = {}) {
 	MenuItems items;
-	if (page) items = page();
+	if (page) items = page(settings);
 	if (!items.empty()) items.push_back(MenuLine());
 	items.push_back(MenuChoice(L"Keep expanded", g_store.view.pinnedExpanded.load(), [] {
 		const bool pinned = !g_store.view.pinnedExpanded.load();
@@ -13022,8 +13022,8 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, std::optional
 			if (g_hotkeyRegistered) g_store.view.manuallyHidden = !g_store.view.manuallyHidden;
 		}});
 	}
-	items.push_back(Alerts::PauseItem());
-	if (screens.size() > 1) items.push_back(ShowOnItem(screens));
+	items.push_back(Alerts::PauseItem(settings));
+	if (screens.size() > 1) items.push_back(ShowOnItem(settings, screens));
 	if (alert) {
 		items.push_back({.label = L"Dismiss alert", .run = [target = *alert] {
 			PostEvent(target);
@@ -13031,14 +13031,14 @@ MenuItems ContextMenuItems(const std::function<MenuItems()>& page, std::optional
 		}});
 	}
 	items.push_back(MenuLine());
-	items.push_back({.label = L"Appearance", .sub = {SizeItem(), PositionItem(), BorderItem()}});
+	items.push_back({.label = L"Appearance", .sub = {SizeItem(settings), PositionItem(settings), BorderItem(settings)}});
 	items.push_back({.label = L"Windhawk settings", .run = OpenWindhawk});
 	return items;
 }
-void ShowContextMenu(POINT at, std::function<MenuItems()> page) {
+void ShowContextMenu(POINT at, const Settings& settings, MenuBuild page) {
 	// Settled when the menu opens: an alert that ends meanwhile must not change its rows.
 	const auto alert = g_onIsland.alert;
-	OpenMenu(at, [page = std::move(page), alert, screens = NamedScreens()] { return ContextMenuItems(page, alert, screens); });
+	OpenMenu(at, settings, [page = std::move(page), alert, screens = NamedScreens()](const Settings& now) { return ContextMenuItems(now, page, alert, screens); });
 }
 // @source src/media/pill.cpp
 namespace Media {
@@ -21555,8 +21555,8 @@ MenuItems ClockMenuItems(const Settings& settings) {
 	// With no player to right-click, this is the way back from a chosen source that isn't there.
 	if (!Media::GetPreferredMediaSource().empty() || !CurrentState()->mediaSources->empty()) items.push_back({.label = L"Media source", .icon = FluentGlyphs::kSource, .sub = Media::MediaSourceItems()});
 	if (!items.empty()) items.push_back(MenuLine());
-	items.push_back(TimeFormatItem());
-	items.push_back(ShowSecondsItem());
+	items.push_back(TimeFormatItem(settings));
+	items.push_back(ShowSecondsItem(settings));
 	return items;
 }
 // @source src/devices/view.cpp
@@ -24771,7 +24771,7 @@ const struct IdleActivity : ActivityProvider {
 		MenuItems items = ClockMenuItems(settings);
 		if (settings.weather && settings.weatherInPill) {
 			items.insert(items.begin(), {.label = L"Refresh weather", .run = Weather::Refresh});
-			items.push_back(UnitsItem());
+			items.push_back(UnitsItem(settings));
 		}
 		return items;
 	}
@@ -24968,7 +24968,7 @@ const struct MediaActivity : ActivityProvider {
 		if (beside) OpenRelevantApp();
 		return beside;   // the main pill has buttons
 	}
-	MenuItems Menu(const Settings&) const override { return MediaMenuItems(false); }
+	MenuItems Menu(const Settings& settings) const override { return MediaMenuItems(settings, false); }
 } g_mediaActivity;
 
 const struct MediaTab : TabProvider {
@@ -24977,7 +24977,7 @@ const struct MediaTab : TabProvider {
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		if (c.player) c.renderer.media_.DrawPlayerCard(c.state, rect, c.settings, c.now, *c.player);
 	}
-	MenuItems Menu(const Settings&) const override { return MediaMenuItems(true); }
+	MenuItems Menu(const Settings& settings) const override { return MediaMenuItems(settings, true); }
 } g_mediaTab;
 
 void Start() { Tasks::Run(MediaTask()); }
@@ -25127,7 +25127,7 @@ const struct WeatherTab : TabProvider {
 	bool Enabled(const Settings& settings) const override { return settings.weather; }
 	MenuItems Menu(const Settings& settings) const override {
 		static const std::vector<int> all = PagesIn(L"", kModeNames);
-		return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(), ShowPagesItem(kWeatherPages, settings, all)};
+		return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(settings), ShowPagesItem(kWeatherPages, settings, all)};
 	}
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		c.renderer.weather_.Draw(c.state, rect, c.settings, c.now, 1.0f);
@@ -25138,28 +25138,28 @@ const struct WeatherTab : TabProvider {
 // @source src/menus/page_menu.cpp
 // What a right click is about: the timer, stopwatch, or reminder under the pointer, the open page, or what the closed
 // pill shows. Settled when the menu opens, so it keeps its items if the island closes.
-std::function<MenuItems()> MenuUnder(const HitRegion& hit, int x, const Settings& settings) {
+MenuBuild MenuUnder(const HitRegion& hit, int x, const Settings& settings) {
 	// The player's menu always has its lyrics option. The others get it while there is media on the collapsed pill,
 	// unless the song is known to have no lyrics for it. Paused for long, the pill is the clock's.
 	const auto state = CurrentState();
 	const bool wanted = Media::HasPlayer(*state, settings) && !Media::g_ui.idle && !Lyrics::NoSyncedLyricsFor(*state);
-	const auto withLyrics = [wanted](std::function<MenuItems()> page) -> std::function<MenuItems()> {
+	const auto withLyrics = [wanted](MenuBuild page) -> MenuBuild {
 		if (!wanted) return page;
-		return [page = std::move(page)] {
-			MenuItems items = page();
+		return [page = std::move(page)](const Settings& settings) {
+			MenuItems items = page(settings);
 			if (!items.empty()) items.push_back(MenuLine());
-			items.push_back(Media::CollapsedLyricsItem());
+			items.push_back(Media::CollapsedLyricsItem(settings));
 			return items;
 		};
 	};
-	if (MenuItems items = Tools::ToolItems(Tools::ToolAt(hit, x), settings); !items.empty()) return withLyrics([items = std::move(items)] { return items; });
+	if (MenuItems items = Tools::ToolItems(Tools::ToolAt(hit, x), settings); !items.empty()) return withLyrics([items = std::move(items)](const Settings&) { return items; });
 	if (g_store.hits.page) {
 		const Tab tab = g_store.hits.page->tab;
-		const auto page = [open = ProviderFor(tab)] { return open->Menu(*CurrentSettings()); };
+		const auto page = [open = ProviderFor(tab)](const Settings& settings) { return open->Menu(settings); };
 		return tab == Tab::Media ? page : withLyrics(page);
 	}
 	const IslandKind kind = g_onIsland.kinds.front();
-	const auto pill = [shown = &ProviderFor(kind)] { return shown->Menu(*CurrentSettings()); };
+	const auto pill = [shown = &ProviderFor(kind)](const Settings& settings) { return shown->Menu(settings); };
 	return kind == IslandKind::Media ? pill : withLyrics(pill);
 }
 // @source src/input/input_thread.cpp
@@ -25355,9 +25355,9 @@ class MenuWindow {
 	bool Here() const { return hwnd_ != nullptr; }      // until it has gone
 	bool OwnsFocus(HWND window) const { return Open() && hwnd_ == window; }
 
-	void Show(Renderer& renderer, POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
+	void Show(Renderer& renderer, POINT at, const Settings& settings, MenuBuild build, std::function<void()> closed) {
 		CloseNow();
-		if (!Prepare(renderer, at, std::move(build), std::move(closed))) {
+		if (!Prepare(renderer, at, settings, std::move(build), std::move(closed))) {
 			CloseNow();
 			if (auto done = std::exchange(closed_, {})) done();   // whoever waits for it to close needn't
 			return;
@@ -25374,8 +25374,7 @@ class MenuWindow {
 	}
 
 	// Everything but showing it.
-	bool Prepare(Renderer& renderer, POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
-		const auto settings = CurrentSettings();
+	bool Prepare(Renderer& renderer, POINT at, const Settings& settings, MenuBuild build, std::function<void()> closed) {
 		HMONITOR monitor = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
 		MONITORINFO mi = {sizeof(mi)};
 		GetMonitorInfoW(monitor, &mi);
@@ -25384,12 +25383,12 @@ class MenuWindow {
 		closed_ = std::move(closed);
 		ui_.dw = renderer.dwriteFactory_.Get();
 		ui_.factory = renderer.d2dFactory_.Get();
-		ui_.family = settings->fontFamily;
+		ui_.family = settings.fontFamily;
 		ui_.scale = scale;
 		const float edge = 6.0f * scale;
 		const Box work = Box(static_cast<float>(mi.rcWork.left), static_cast<float>(mi.rcWork.top), static_cast<float>(mi.rcWork.right),
 							 static_cast<float>(mi.rcWork.bottom)).Inset(edge, edge);
-		menu_.Open(build_(), {static_cast<float>(at.x), static_cast<float>(at.y)}, work, scale,
+		menu_.Open(build_(settings), {static_cast<float>(at.x), static_cast<float>(at.y)}, work, scale,
 				   [this](const std::wstring& s) { return IslandUI::WidthOf(ui_, s, kText, DWRITE_FONT_WEIGHT_NORMAL); });
 		const Box reach = menu_.Reach().Inset(-kShadow * scale, -kShadow * scale);
 		origin_ = {static_cast<LONG>(std::floor(reach.left)), static_cast<LONG>(std::floor(reach.top))};
@@ -25543,7 +25542,7 @@ class MenuWindow {
 	}
 
 	void Refresh() {
-		menu_.Refresh(build_());
+		menu_.Refresh(build_(*CurrentSettings()));
 		try {
 			for (PanelView& view : views_) Update(view);
 		} catch (const winrt::hresult_error& e) {
@@ -25847,7 +25846,7 @@ class MenuWindow {
 	IslandUI::Ui ui_;
 
    private:
-	std::function<MenuItems()> build_;
+	MenuBuild build_;
 	std::function<void()> closed_;
 	HWND hwnd_ = nullptr;
 	HWND previous_ = nullptr;      // where the keyboard was
@@ -25866,8 +25865,8 @@ class MenuWindow {
 MenuWindow g_menu;
 Renderer* g_menuRenderer = nullptr;   // the current one; the window thread keeps this up to date
 
-void OpenMenu(POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
-	if (g_menuRenderer) g_menu.Show(*g_menuRenderer, at, std::move(build), std::move(closed));
+void OpenMenu(POINT at, const Settings& settings, MenuBuild build, std::function<void()> closed) {
+	if (g_menuRenderer) g_menu.Show(*g_menuRenderer, at, settings, std::move(build), std::move(closed));
 	else if (closed) closed();
 }
 // @source src/window/hide_show.cpp
@@ -26216,7 +26215,7 @@ void OpenMenuAt(HWND hwnd, int x, int y, const Settings& settings) {
 		g_store.pointer.volumeHoldUntil = kForever;
 		ShowAudioOutputPopup(at, [] { g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec; });
 	} else {
-		ShowContextMenu(at, MenuUnder(hit, x, settings));
+		ShowContextMenu(at, settings, MenuUnder(hit, x, settings));
 	}
 }
 // @source src/input/wheel.cpp

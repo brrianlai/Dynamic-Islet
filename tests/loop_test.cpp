@@ -364,7 +364,7 @@ void ShowLyricsKeepsItOpenForAWhile(bool onHover) {
     PostEvent(std::move(poll));
     CHECK(Settles() && !open());
     Change([&](Settings& s) { s.expandOnHover = onHover; });
-    OnWindow([] { Media::MediaMenuItems(false).front().run(); });
+    OnWindow([] { Media::MediaMenuItems(*CurrentSettings(), false).front().run(); });
     Sleep(2500);
     CHECK(open());
     Sleep(4500);
@@ -1186,7 +1186,7 @@ void ItShrinksAwayToMoveToAnotherScreen() {
     CHECK(after.left - before.left > 300);
     // Picked in the menu, it goes the same way, and stays there whatever else is set.
     static size_t s_row;
-    const auto pick = [](size_t row) { s_row = row; OnWindow([] { ShowOnItem(NamedScreens()).sub[s_row].run(); }); };
+    const auto pick = [](size_t row) { s_row = row; OnWindow([] { ShowOnItem(*CurrentSettings(), NamedScreens()).sub[s_row].run(); }); };
     pick(3);
     CHECK(Within(3.0, [&] { return look().screen == 1; }) && Settles());
     pick(4);
@@ -1558,7 +1558,7 @@ void FollowingThePointerItGoesAlong() {
     const auto on = [] { OnWindow([] { s_on = g_islandOn == PretendScreen(1) ? 1 : g_islandOn == PretendScreen(2) ? 2 : 0; }); return s_on; };
     OnWindow([] { g_pretendScreens = TwoScreens(); });
     point(1);
-    OnWindow([] { ShowOnItem(NamedScreens()).sub[1].run(); });
+    OnWindow([] { ShowOnItem(*CurrentSettings(), NamedScreens()).sub[1].run(); });
     CHECK(Within(3.0, [&] { return on() == 1; }) && Settles());
     point(2);
     CHECK(Within(3.0, [&] { return on() == 2; }) && Settles());
@@ -1620,7 +1620,7 @@ void ATimerRingsWithoutTheGraphics() {
 // The look for a full-screen app waits until the menu has closed, and nothing else is due.
 void AnOpenMenuLetsTheLoopSleep(int hz) {
     OnWindow([hz] { g_pretendRefreshRate = hz, LookAgain(kMonitors); });
-    OnWindow([] { OpenMenu({200, 200}, [] { return ContextMenuItems({}); }); });
+    OnWindow([] { OpenMenu({200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }); });
     static bool s_open;
     Sleep(6000);
     OnWindow([] { s_open = g_menu.Open(); });
@@ -1690,7 +1690,7 @@ const Quiet kQuiet[] = {
      [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Media; }, [] { Pin(false), OnWindow([] { GoToTab(Tab::Clock); }), NoSong(); }, 0, 0.5, 40},
     {"Running timer", [] { OnWindow([] { Tools::StartTimer(Tools::ToolMs(600000), L""); }); },
      [] { return ToolsNow().timer.phase == Tools::TimerState::Phase::Running && g_onIsland.kinds == std::vector{IslandKind::Idle, IslandKind::ToolLive}; }, [] { OnWindow([] { Tools::ResetTimer(); }); }, 0.7, 2.5, 40},
-    {"Open menu", [] { OnWindow([] { OpenMenu({200, 200}, [] { return ContextMenuItems({}); }); }); }, [] { return g_menu.Open(); },
+    {"Open menu", [] { OnWindow([] { OpenMenu({200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }); }); }, [] { return g_menu.Open(); },
      [] { OnWindow([] { g_menu.CloseNow(MenuWindow::Keyboard::GiveBack); }); }, 0, 0.5, 40},
     {"Hidden by hand", [] { OnWindow([] { g_store.view.manuallyHidden = true; }); }, [] { return !Shows() && g_store.view.manuallyHidden; }, [] { OnWindow([] { g_store.view.manuallyHidden = false; }); }, 0, 0, 1},
     {"Behind a full-screen app", [] {
@@ -1940,7 +1940,7 @@ void KeptOpenItHidesAndComesBackOpen() {
     Pin(false);
     CHECK(Within(3.0, [] { return !IsOpen(); }) && Settles());
     // A menu that was left open goes along.
-    OnWindow([] { OpenMenu({200, 200}, [] { return ContextMenuItems({}); }); });
+    OnWindow([] { OpenMenu({200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }); });
     static bool s_menu;
     const auto menu = [] { OnWindow([] { s_menu = g_menu.Open(); }); return s_menu; };
     CHECK(Within(1.0, menu));
@@ -2026,7 +2026,7 @@ void IdleAndTheOtherWaysToHide() {
     CHECK(ComesUp() && Settles());
 
     static bool s_enabled;
-    const auto enter = [] { OnWindow([] { const MenuItem item = EnterIdleItem(); if ((s_enabled = item.enabled)) item.run(); }); return s_enabled; };
+    const auto enter = [] { OnWindow([] { const MenuItem item = EnterIdleItem(*CurrentSettings()); if ((s_enabled = item.enabled)) item.run(); }); return s_enabled; };
     IdleAt(15, 17);
     PointAway();
     CHECK(enter() && GoesDim() && Shows());
@@ -2082,7 +2082,7 @@ void HiddenByHandItShrinksAway() {
     // Kept open, with its menu up.
     Pin(true);
     CHECK(Within(3.0, IsOpen) && Settles());
-    OnWindow([] { OpenMenu({200, 200}, [] { return ContextMenuItems({}); }); });
+    OnWindow([] { OpenMenu({200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }); });
     static bool s_menu;
     CHECK(shrinks());
     OnWindow([] { s_menu = g_menu.Open(); });

@@ -30,7 +30,7 @@ void TheOpenShortcutFollowsKeyboardHandoff() {
     view.clickExpanded = false;
 
     shortcut();
-    g_menu.Show(*g_testRenderer, {200, 200}, [] { return ContextMenuItems({}); }, {});
+    g_menu.Show(*g_testRenderer, {200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }, {});
     const HWND menu = FindWindowW(L"DynamicIslet.Menu", nullptr);
     CHECK(g_menu.OwnsFocus(menu));
     lostTo(menu);
@@ -45,7 +45,7 @@ void TheOpenShortcutFollowsKeyboardHandoff() {
     CHECK(!view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
     shortcut();   // external focus loss closed it, so the next shortcut opens it again
     CHECK(view.shortcutExpanded && IslandKeys::active && g_store.keys.browsing);
-    g_menu.Show(*g_testRenderer, {200, 200}, [] { return ContextMenuItems({}); }, {});
+    g_menu.Show(*g_testRenderer, {200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }, {});
     const HWND anotherMenu = FindWindowW(L"DynamicIslet.Menu", nullptr);
     CHECK(g_menu.OwnsFocus(anotherMenu));
     lostTo(anotherMenu);
@@ -95,7 +95,7 @@ void WithoutTheKeyboardTheOpenShortcutEndsWithTheApp() {
 
     // The island's own menu is no other app. What comes to the front afterward is.
     open();
-    g_menu.Show(*g_testRenderer, {200, 200}, [] { return ContextMenuItems({}); }, {});
+    g_menu.Show(*g_testRenderer, {200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }, {});
     look(FindWindowW(L"DynamicIslet.Menu", nullptr));
     CHECK(view.shortcutExpanded);
     g_menu.CloseNow();

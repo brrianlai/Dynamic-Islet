@@ -285,6 +285,6 @@ void OpenMenuAt(HWND hwnd, int x, int y, const Settings& settings) {
 		g_store.pointer.volumeHoldUntil = kForever;
 		ShowAudioOutputPopup(at, [] { g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec; });
 	} else {
-		ShowContextMenu(at, MenuUnder(hit, x, settings));
+		ShowContextMenu(at, settings, MenuUnder(hit, x, settings));
 	}
 }

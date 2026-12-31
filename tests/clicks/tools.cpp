@@ -91,7 +91,7 @@ void ARowIsTheReminderItShowed() {
             show(tab);
             const HitRegion on = region(id);
             firstGoes();
-            const MenuItems items = ContextMenuItems(MenuUnder(on, 10, settings));
+            const MenuItems items = ContextMenuItems(*CurrentSettings(), MenuUnder(on, 10, settings));
             const auto clear = std::ranges::find(items, L"Clear reminder", &MenuItem::label);
             CHECK(clear != items.end());
             if (clear != items.end()) clear->run();

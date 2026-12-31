@@ -52,7 +52,7 @@ const struct WeatherTab : TabProvider {
 	bool Enabled(const Settings& settings) const override { return settings.weather; }
 	MenuItems Menu(const Settings& settings) const override {
 		static const std::vector<int> all = PagesIn(L"", kModeNames);
-		return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(), ShowPagesItem(kWeatherPages, settings, all)};
+		return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(settings), ShowPagesItem(kWeatherPages, settings, all)};
 	}
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		c.renderer.weather_.Draw(c.state, rect, c.settings, c.now, 1.0f);

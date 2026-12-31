@@ -1,6 +1,6 @@
 // Settings that can be picked in the right-click menu too, each with what is picked at its right.
-MenuItem PickItem(std::wstring label, const Pickable& what, std::initializer_list<std::pair<const wchar_t*, int>> choices) {
-	const int now = what.get(*CurrentSettings());
+MenuItem PickItem(const Settings& settings, std::wstring label, const Pickable& what, std::initializer_list<std::pair<const wchar_t*, int>> choices) {
+	const int now = what.get(settings);
 	MenuItem item{.label = std::move(label)};
 	for (const auto& [name, value] : choices) {
 		item.sub.push_back(MenuChoice(name, value == now, [&what, value] { PickSetting(what, value); }));
@@ -8,22 +8,22 @@ MenuItem PickItem(std::wstring label, const Pickable& what, std::initializer_lis
 	}
 	return item;
 }
-MenuItem SizeItem() {
-	return PickItem(L"Size", Picks::kSize, {{L"75%", 75}, {L"100%", 100}, {L"125%", 125}, {L"150%", 150}, {L"175%", 175}, {L"200%", 200}});
+MenuItem SizeItem(const Settings& settings) {
+	return PickItem(settings, L"Size", Picks::kSize, {{L"75%", 75}, {L"100%", 100}, {L"125%", 125}, {L"150%", 150}, {L"175%", 175}, {L"200%", 200}});
 }
-MenuItem BorderItem() { return PickItem(L"Border", Picks::kBorder, {{L"Off", 0}, {L"1 px", 1}, {L"2 px", 2}}); }
-MenuItem PositionItem() {
+MenuItem BorderItem(const Settings& settings) { return PickItem(settings, L"Border", Picks::kBorder, {{L"Off", 0}, {L"1 px", 1}, {L"2 px", 2}}); }
+MenuItem PositionItem(const Settings& settings) {
 	const auto at = [](Position p) { return static_cast<int>(p); };
-	return PickItem(L"Position", Picks::kPosition, {{L"Top center", at(Position::TopCenter)}, {L"Top left", at(Position::TopLeft)}, {L"Top right", at(Position::TopRight)},
+	return PickItem(settings, L"Position", Picks::kPosition, {{L"Top center", at(Position::TopCenter)}, {L"Top left", at(Position::TopLeft)}, {L"Top right", at(Position::TopRight)},
 												   {L"Bottom center", at(Position::BottomCenter)}, {L"Bottom left", at(Position::BottomLeft)}, {L"Bottom right", at(Position::BottomRight)}});
 }
-MenuItem TimeFormatItem() {
-	return PickItem(L"Time format", Picks::kTimeFormat, {{L"Follow Windows", Picks::kFollowWindows}, {L"12-hour", Picks::k12Hour}, {L"24-hour", Picks::k24Hour}});
+MenuItem TimeFormatItem(const Settings& settings) {
+	return PickItem(settings, L"Time format", Picks::kTimeFormat, {{L"Follow Windows", Picks::kFollowWindows}, {L"12-hour", Picks::k12Hour}, {L"24-hour", Picks::k24Hour}});
 }
-MenuItem ShowSecondsItem() {
-	return PickItem(L"Show seconds", Picks::kSeconds, {{L"Off", Picks::kNowhere}, {L"Collapsed island", Picks::kCollapsed}, {L"Clock tab", Picks::kClockTab}, {L"Both", Picks::kBoth}});
+MenuItem ShowSecondsItem(const Settings& settings) {
+	return PickItem(settings, L"Show seconds", Picks::kSeconds, {{L"Off", Picks::kNowhere}, {L"Collapsed island", Picks::kCollapsed}, {L"Clock tab", Picks::kClockTab}, {L"Both", Picks::kBoth}});
 }
-MenuItem UnitsItem() { return PickItem(L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
+MenuItem UnitsItem(const Settings& settings) { return PickItem(settings, L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
 
 // The last visible page cannot be hidden.
 MenuItem ShowPagesItem(const PageList& list, const Settings& settings, std::vector<int> availablePages) {

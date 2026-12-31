@@ -28,7 +28,7 @@ const struct MediaActivity : ActivityProvider {
 		if (beside) OpenRelevantApp();
 		return beside;   // the main pill has buttons
 	}
-	MenuItems Menu(const Settings&) const override { return MediaMenuItems(false); }
+	MenuItems Menu(const Settings& settings) const override { return MediaMenuItems(settings, false); }
 } g_mediaActivity;
 
 const struct MediaTab : TabProvider {
@@ -37,7 +37,7 @@ const struct MediaTab : TabProvider {
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
 		if (c.player) c.renderer.media_.DrawPlayerCard(c.state, rect, c.settings, c.now, *c.player);
 	}
-	MenuItems Menu(const Settings&) const override { return MediaMenuItems(true); }
+	MenuItems Menu(const Settings& settings) const override { return MediaMenuItems(settings, true); }
 } g_mediaTab;
 
 void Start() { Tasks::Run(MediaTask()); }

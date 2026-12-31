@@ -184,7 +184,7 @@ MenuItem SoundItem(bool input) {
 void RunToggleHit(int id) {
 	using namespace ToggleHit;
 	if (id == kMic || id == kSound) {
-		OpenMenu(MenuPlace(), [input = id == kMic] { return SoundItems(input); });
+		OpenMenu(MenuPlace(), *CurrentSettings(), [input = id == kMic](const Settings&) { return SoundItems(input); });
 	}
 	else if (id == kMute) Send(MuteToggled{CurrentState()->audio->levelOf});
 	else if (id == kMicMute) Send(ToggleClicked{Toggle::Microphone});

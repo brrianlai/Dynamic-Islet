@@ -109,6 +109,7 @@ void TheMenusAndTheWindow() {
     TheMenuStaysInFrontOfTheIsland();
     AMenuDrawsWithNewGraphics();
     TheMenuShowsWhatWasPicked();
+    AMenuIsFromOneCopyOfTheSettings();
     APickDuringAReloadStays();
     TheSizeChangesAsAWhole();
     TypingGoesOnUnderAnAlert();

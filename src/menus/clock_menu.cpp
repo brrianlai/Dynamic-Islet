@@ -4,7 +4,7 @@ MenuItems ClockMenuItems(const Settings& settings) {
 	// With no player to right-click, this is the way back from a chosen source that isn't there.
 	if (!Media::GetPreferredMediaSource().empty() || !CurrentState()->mediaSources->empty()) items.push_back({.label = L"Media source", .icon = FluentGlyphs::kSource, .sub = Media::MediaSourceItems()});
 	if (!items.empty()) items.push_back(MenuLine());
-	items.push_back(TimeFormatItem());
-	items.push_back(ShowSecondsItem());
+	items.push_back(TimeFormatItem(settings));
+	items.push_back(ShowSecondsItem(settings));
 	return items;
 }

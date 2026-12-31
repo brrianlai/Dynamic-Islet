@@ -26,6 +26,8 @@ struct MenuItem {
 	bool Usable() const { return enabled && !line; }
 };
 using MenuItems = std::vector<MenuItem>;
+// Makes a menu's items, all from the same copy of the settings. What an item does reads the newest ones when it runs.
+using MenuBuild = std::function<MenuItems(const Settings&)>;
 MenuItem MenuLine() { return {.line = true}; }
 // Something to turn on and off, or one of several to choose from. The menu stays open, to show the tick.
 MenuItem MenuChoice(std::wstring label, bool checked, std::function<void()> run) {
@@ -369,4 +371,4 @@ class Menu {
 
 // Shows a menu at a point on the screen (menu_window.cpp). `build` is called again after an item that stays, so the
 // labels keep up; `closed` once the menu begins to close.
-void OpenMenu(POINT at, std::function<MenuItems()> build, std::function<void()> closed = {});
+void OpenMenu(POINT at, const Settings& settings, MenuBuild build, std::function<void()> closed = {});

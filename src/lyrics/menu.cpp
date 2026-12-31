@@ -9,7 +9,7 @@ bool NoLyricsFor(const AppState& state) { return LookedUp(state) && state.lyrics
 // No lyrics with times, which is all the collapsed pill shows.
 bool NoSyncedLyricsFor(const AppState& state) { return NoLyricsFor(state) || (LookedUp(state) && !state.lyrics->synced); }
 
-MenuItems LyricsMenuItems() {
+MenuItems LyricsMenuItems(const Settings& settings) {
 	const int offset = g_lyricsOffsetMs.load(std::memory_order_relaxed);
 	auto nudge = [](const wchar_t* label, int ms) {
 		return MenuItem{.label = label, .run = [ms] { AdjustLyricsOffset(ms); }, .stays = true};
@@ -32,7 +32,7 @@ MenuItems LyricsMenuItems() {
 	return {{.label = L"Sync", .sub = std::move(sync)},
 			// Only sets a flag: the lyrics task does the deletion. Lyrics on screen stay.
 			{.label = L"Clear cache", .detail = std::move(cache), .run = [] { g_cacheStatus.clear = true; g_lyricsWake.Set(); },
-			 .enabled = CurrentSettings()->lyricsCacheMaxMB > 0}};
+			 .enabled = settings.lyricsCacheMaxMB > 0}};
 }
 
 }

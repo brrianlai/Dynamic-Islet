@@ -437,7 +437,7 @@ void TestAlertsShowUp() {
     settings.capsLock = settings.batteryAlerts = settings.bluetoothAlerts = settings.outputPill = settings.notificationBanners = settings.controlCenter = true;
     settings.toolSound = false;
     g_publishedSettings = std::make_shared<Settings>(settings);
-    const MenuItems menu = ContextMenuItems({});
+    const MenuItems menu = ContextMenuItems(*CurrentSettings(), {});
     const MenuItem* tests = labeled(menu, L"Test alerts");
     CHECK(tests && !tests->sub.empty());
     for (const MenuItem& item : tests ? tests->sub : MenuItems{}) {
@@ -477,7 +477,7 @@ void TestAlertsShowUp() {
     CHECK(!PillTakesClicks(20, settings));
     settings.batteryAlerts = false;
     g_publishedSettings = std::make_shared<Settings>(settings);
-    CHECK(!labeled(TestAlertItems(), L"Low battery")->enabled);
+    CHECK(!labeled(TestAlertItems(*CurrentSettings()), L"Low battery")->enabled);
     Tools::g_ui.holdClosed = false;
     g_publishedSettings = before;
 }
@@ -566,7 +566,7 @@ void AClickAfterItsAlertIsGoneDoesNothing() {
 // There is only something to dismiss while an alert is up, whichever kind it is.
 void DismissAlertComesWithAnAlert() {
     const auto action = [] {
-        const MenuItems items = ContextMenuItems({}, g_onIsland.alert);
+        const MenuItems items = ContextMenuItems(*CurrentSettings(), {}, g_onIsland.alert);
         const auto row = std::ranges::find(items, L"Dismiss alert", &MenuItem::label);
         return row == items.end() ? std::function<void()>{} : row->run;
     };

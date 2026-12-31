@@ -12,9 +12,9 @@ class MenuWindow {
 	bool Here() const { return hwnd_ != nullptr; }      // until it has gone
 	bool OwnsFocus(HWND window) const { return Open() && hwnd_ == window; }
 
-	void Show(Renderer& renderer, POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
+	void Show(Renderer& renderer, POINT at, const Settings& settings, MenuBuild build, std::function<void()> closed) {
 		CloseNow();
-		if (!Prepare(renderer, at, std::move(build), std::move(closed))) {
+		if (!Prepare(renderer, at, settings, std::move(build), std::move(closed))) {
 			CloseNow();
 			if (auto done = std::exchange(closed_, {})) done();   // whoever waits for it to close needn't
 			return;
@@ -31,8 +31,7 @@ class MenuWindow {
 	}
 
 	// Everything but showing it.
-	bool Prepare(Renderer& renderer, POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
-		const auto settings = CurrentSettings();
+	bool Prepare(Renderer& renderer, POINT at, const Settings& settings, MenuBuild build, std::function<void()> closed) {
 		HMONITOR monitor = MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST);
 		MONITORINFO mi = {sizeof(mi)};
 		GetMonitorInfoW(monitor, &mi);
@@ -41,12 +40,12 @@ class MenuWindow {
 		closed_ = std::move(closed);
 		ui_.dw = renderer.dwriteFactory_.Get();
 		ui_.factory = renderer.d2dFactory_.Get();
-		ui_.family = settings->fontFamily;
+		ui_.family = settings.fontFamily;
 		ui_.scale = scale;
 		const float edge = 6.0f * scale;
 		const Box work = Box(static_cast<float>(mi.rcWork.left), static_cast<float>(mi.rcWork.top), static_cast<float>(mi.rcWork.right),
 							 static_cast<float>(mi.rcWork.bottom)).Inset(edge, edge);
-		menu_.Open(build_(), {static_cast<float>(at.x), static_cast<float>(at.y)}, work, scale,
+		menu_.Open(build_(settings), {static_cast<float>(at.x), static_cast<float>(at.y)}, work, scale,
 				   [this](const std::wstring& s) { return IslandUI::WidthOf(ui_, s, kText, DWRITE_FONT_WEIGHT_NORMAL); });
 		const Box reach = menu_.Reach().Inset(-kShadow * scale, -kShadow * scale);
 		origin_ = {static_cast<LONG>(std::floor(reach.left)), static_cast<LONG>(std::floor(reach.top))};
@@ -200,7 +199,7 @@ class MenuWindow {
 	}
 
 	void Refresh() {
-		menu_.Refresh(build_());
+		menu_.Refresh(build_(*CurrentSettings()));
 		try {
 			for (PanelView& view : views_) Update(view);
 		} catch (const winrt::hresult_error& e) {
@@ -504,7 +503,7 @@ class MenuWindow {
 	IslandUI::Ui ui_;
 
    private:
-	std::function<MenuItems()> build_;
+	MenuBuild build_;
 	std::function<void()> closed_;
 	HWND hwnd_ = nullptr;
 	HWND previous_ = nullptr;      // where the keyboard was
@@ -523,7 +522,7 @@ class MenuWindow {
 MenuWindow g_menu;
 Renderer* g_menuRenderer = nullptr;   // the current one; the window thread keeps this up to date
 
-void OpenMenu(POINT at, std::function<MenuItems()> build, std::function<void()> closed) {
-	if (g_menuRenderer) g_menu.Show(*g_menuRenderer, at, std::move(build), std::move(closed));
+void OpenMenu(POINT at, const Settings& settings, MenuBuild build, std::function<void()> closed) {
+	if (g_menuRenderer) g_menu.Show(*g_menuRenderer, at, settings, std::move(build), std::move(closed));
 	else if (closed) closed();
 }
