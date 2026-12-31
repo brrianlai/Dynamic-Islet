@@ -8091,9 +8091,10 @@ std::wstring ProgramPath(HWND hwnd) { return ProgramPath(ProcessOf(hwnd)); }
 // "spotify" of "C:\...\Spotify.exe".
 std::wstring ProgramName(const std::wstring& path) { return ToLowerCopy(StripExtension(BaseNameFromPath(path))); }
 
-void BringToFront(HWND hwnd) {
+// False when Windows doesn't let it.
+bool BringToFront(HWND hwnd) {
 	if (IsIconic(hwnd)) ShowWindowAsync(hwnd, SW_RESTORE);
-	SetForegroundWindow(hwnd);
+	return SetForegroundWindow(hwnd) != FALSE;
 }
 
 std::wstring WindowTitle(HWND hwnd) {
@@ -10500,12 +10501,10 @@ HWND FindNotificationApp(const std::wstring& aumid, const std::wstring& appName)
 	return found ? found : named;
 }
 
-// In the background: it looks at every window, and starting an app can take a while. False when there is none to open.
+// In the background: it looks at every window, and starting an app can take a while. False when there is none to open, or
+// when it stays behind the others.
 bool OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
-	if (const HWND target = FindNotificationApp(aumid, appName)) {
-		BringToFront(target);
-		return true;
-	}
+	if (const HWND target = FindNotificationApp(aumid, appName)) return BringToFront(target);
 	if (aumid.empty()) return false;
 	// Not running: Store apps (and others with a registered app id) start by id.
 	static const CLSID kClsidActivationManager = {0x45BA127D, 0x10A8, 0x46EA, {0x8A, 0xB7, 0x56, 0xEA, 0x90, 0x78, 0x94, 0x3C}};

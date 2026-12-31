@@ -458,6 +458,7 @@ void OpeningAnAppIsLeftToTheBackground() {
     for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE);) DispatchMessageW(&m);
     CHECK(!StateStore::app.alerts->notification.active && IsIconic(app));
     DestroyWindow(app);
+    CHECK(!BringToFront(app));   // so its notification would stay in Windows
 }
 
 // Two notifications, one after the other. What is pressed is what the click is for: if that has gone by the time the button

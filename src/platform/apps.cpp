@@ -16,9 +16,10 @@ std::wstring ProgramPath(HWND hwnd) { return ProgramPath(ProcessOf(hwnd)); }
 // "spotify" of "C:\...\Spotify.exe".
 std::wstring ProgramName(const std::wstring& path) { return ToLowerCopy(StripExtension(BaseNameFromPath(path))); }
 
-void BringToFront(HWND hwnd) {
+// False when Windows doesn't let it.
+bool BringToFront(HWND hwnd) {
 	if (IsIconic(hwnd)) ShowWindowAsync(hwnd, SW_RESTORE);
-	SetForegroundWindow(hwnd);
+	return SetForegroundWindow(hwnd) != FALSE;
 }
 
 std::wstring WindowTitle(HWND hwnd) {
