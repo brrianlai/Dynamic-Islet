@@ -431,6 +431,14 @@ void ThePretendBatteryRaisesTheRealAlerts() {
     PretendTo({.on = true, .saver = true}, 500.0 + 2 * PretendBattery::kEach);
     look(500.0 + 2 * PretendBattery::kEach);
     CHECK(alerts().batteryAlert.kind == BatteryAlertKind::LowPower && alerts().battery.saver && alerts().battery.percent == 20);
+    // The test menu's own low power alert stays through the next readings, also with a pretend battery that had it off.
+    PretendTo({.on = true, .percent = 64}, 520.0);
+    look(520.0);
+    Send(Alerts::AlertsDismissed{});
+    TryLowPower(520.0);
+    look(520.0);
+    look(520.0 + PretendBattery::kEach);
+    CHECK(alerts().batteryAlert.active && alerts().batteryAlert.kind == BatteryAlertKind::LowPower && alerts().battery.percent == 63);
     PretendTo({}, 600.0);
     CHECK(!g_pretendBattery.Read(s, 600.0));
     Send(Alerts::AlertsDismissed{});

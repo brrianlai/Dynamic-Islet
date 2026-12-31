@@ -1736,6 +1736,7 @@ void StaysQuiet(int which, bool says = false) {
     CHECK(Settles() && there(ShowsTheClock));   // nothing is left of the one before
     quiet.begin();
     Sleep(5000);   // the page dots go
+    CHECK(Settles());   // and whatever else still moved
     CHECK(there(quiet.there));
     constexpr double kSeconds = 4.0;
     const uint64_t before = g_wakes;
@@ -2189,6 +2190,7 @@ int main() {
     Devices::g_toggles.refreshing = true;   // not this PC's radios
     Tools::ShortcutKeys::pretend = true;
     Change([](Settings& s) { s.toolSound = s.batteryAlerts = s.outputPill = s.weather = false; s.position = Position::BottomLeft; });   // away from the pointer
+    Change([](Settings& s) { s.clockFollowSystem = false, s.use24HourClock = true; });   // as wide at 13:00 as at 12:59, which many of them measure
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
     const bool wakes = wcsstr(GetCommandLineW(), L"--wakes") != nullptr;
     if (!wakes && (!part || _wtoi(part + 7) == 0)) ItWaitsForTheGraphics();

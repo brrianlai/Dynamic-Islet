@@ -9,6 +9,17 @@ void CloseIsland() {
 	g_store.view.clickExpanded = false;
 	Tools::g_ui.holdClosed = true;
 }
+// A pretend battery goes into it too, or its next reading would take the alert down again.
+void TryLowPower(double now) {
+	PretendBattery::Wish wish = g_pretendBattery.Now(now);
+	const int percent = wish.on ? wish.percent : 20;
+	if (wish.on) {
+		wish.saver = true;
+		g_pretendBattery.Set(wish, now);
+		Alerts::BatteryWatch::known.saver = 1;   // told of here
+	}
+	Alerts::ShowLowPower(percent);
+}
 MenuItems TestAlertItems(const Settings& settings) {
 	using Alerts::BatteryAlertKind;
 	using Alerts::StatusKind;
@@ -30,7 +41,7 @@ MenuItems TestAlertItems(const Settings& settings) {
 	items.push_back(MenuLine());
 	add(L"Low battery", settings.batteryAlerts, [] { Alerts::ShowLowBattery(20); });
 	add(L"Very low battery", settings.batteryAlerts, [] { Alerts::ShowLowBattery(10); });
-	add(L"Low power mode on", settings.batteryAlerts, [] { Alerts::ShowLowPower(20); });
+	add(L"Low power mode on", settings.batteryAlerts, [] { TryLowPower(NowSeconds()); });
 	add(L"Charging", settings.batteryAlerts, [] { Alerts::ShowBatteryAlert(BatteryAlertKind::Charging, L"Charging", L"64%", 64); });
 	add(L"Charged", settings.batteryAlerts, [] { Alerts::ShowBatteryAlert(BatteryAlertKind::Charged, L"Charged", L"100%", 100); });
 	items.push_back(MenuLine());
