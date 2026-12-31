@@ -303,7 +303,7 @@ STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.c
 # Those that look at what is drawn, which has the time on it: tests/fixed_clock.cpp stops the clock under the sources.
 FIXED_CLOCK = {"tests/shots_test.cpp", "tests/motion_test.cpp", "tests/clicks_test.cpp"}
 # Those that pick from the menu and read it back: tests/fake_storage.cpp keeps it, where Windhawk would.
-STORAGE = {"tests/clicks_test.cpp"}
+STORAGE = {"tests/clicks_test.cpp", "tests/settings_test.cpp"}
 # What goes in front of the tests that draw the same made-up things.
 SCENE = {"tests/shots_test.cpp", "tests/motion_test.cpp"}
 # Tests in several files, which are compiled as one with the file they are listed under, in front of it.

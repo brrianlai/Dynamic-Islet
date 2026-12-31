@@ -78,7 +78,6 @@
 - Ignore malformed settings and invalid saved menu choices
 - Tie Bluetooth and USB subscriptions to their tasks and release worker handles after shutdown
 - Check the source manifest, state access and reducer boundaries during builds and tests
-- Remove the unused migration from the old weather pages setting
 - The weather and system tabs share one counting large number
 - The click tests are split by theme, and the loop tests run after the others
 - Monitor placement and visibility checks are separate from the main steps of the island loop

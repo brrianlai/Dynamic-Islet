@@ -108,6 +108,16 @@ void SeveralZonesAreAList() {
     CHECK(cities(L"Atlantis, , Paris") == L"Paris|" && cities(L"Tokyo, osaka") == L"Tokyo|");   // the same time again
     CHECK(cities(L"Tokyo, London, New York, Sydney") == L"Tokyo|London|New York|");               // there is no room for more
 }
+// They were a setting in 0.9.0, and Windhawk keeps its value. It counts until some are picked from the menu.
+void PagesFromTheOldSettingStay() {
+    CHECK(ReadSettings().weatherPages.size() == std::size(Weather::kModeNames));
+    g_typed[L"Weather.Tabs"] = L"conditions, wind";
+    CHECK((ReadSettings().weatherPages == std::vector<int>{0, 2}));
+    CHECK(ReadSettings().systemPages.size() == std::size(System::kStatNames));
+    g_stored[L"WeatherPages"] = L"wind, uv";
+    CHECK((ReadSettings().weatherPages == std::vector<int>{2, 3}));
+    g_typed.clear(), g_stored.clear();
+}
 void TheShortcutsKey() {
     CHECK(HotkeyKey(L"d", 'X') == 'D' && HotkeyKey(L" 7 ", 'X') == '7' && HotkeyKey(L"Space", 'X') == VK_SPACE);
     CHECK(HotkeyKey(L"f1", 'X') == VK_F1 && HotkeyKey(L"F12", 'X') == VK_F12);
@@ -121,6 +131,7 @@ int main() {
     BlockingTheNetworkTurnsOffWhatNeedsIt();
     PlacesHaveTheirZone();
     SeveralZonesAreAList();
+    PagesFromTheOldSettingStay();
     TheShortcutsKey();
     std::printf(g_failures ? "%d check(s) failed\n" : "all settings tests passed\n", g_failures);
     return g_failures ? 1 : 0;
