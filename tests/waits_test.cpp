@@ -142,6 +142,9 @@ void LyricsAreLookedUpWhenTheyShow() {
     CHECK(Rings(Lyrics::g_lyricsWake) && Lyrics::LyricsShowing(102.0) && !Lyrics::LyricsShowing(104.0));
     for (int i = 1; i < 5; ++i) Lyrics::LyricsOnScreen(song, 100.0 + i * 0.1);
     CHECK(!Rings(Lyrics::g_lyricsWake));
+    song.media.Edit().endTicks = 100;   // another version of it
+    Lyrics::LyricsOnScreen(song, 100.5);
+    CHECK(Rings(Lyrics::g_lyricsWake));
     song.media.Edit().title = L"Another";
     Lyrics::LyricsOnScreen(song, 100.6);
     CHECK(Rings(Lyrics::g_lyricsWake));
@@ -200,6 +203,36 @@ void OldWordsStayUntilThereAreBetterOnes() {
     RemoveDirectoryW(path.c_str());
     RemoveDirectoryW(path.substr(0, path.find_last_of(L'\\')).c_str());
 }
+// Another version of a song can have its title and artist. Its album and length say so, but those can also just come late.
+void AnotherVersionIsLookedUp() {
+    using namespace Lyrics;
+    static std::atomic<int> s_asked;
+    static std::atomic<bool> s_done;
+    s_asked = 0, s_done = false;
+    const auto play = [](const wchar_t* album, int seconds) {
+        Media::State& song = StateStore::app.media.Edit();
+        song.available = true, song.title = L"Night Bus", song.artist = L"The Band", song.albumTitle = album, song.endTicks = seconds * kTicksPerSecond;
+        PublishState();
+    };
+    Tasks::Run([](auto play) -> Task<> {
+        LyricsWatch watch(L"", [](Wanted) -> Task<Answer> { ++s_asked; co_return Answer{Found{.score = 1, .synced = true, .lines = {{.timeMs = 1000, .text = L"words"}}}}; });
+        const auto askedAfter = [&](const wchar_t* album, int seconds) -> Task<int> {
+            play(album, seconds);
+            for (int wait = 1; wait == 1;) g_lyricsShownAt = NowSeconds(), wait = co_await watch.Look();
+            co_return s_asked.load();
+        };
+        CHECK(co_await askedAfter(L"", 200) == 1);
+        CHECK(co_await askedAfter(L"Songs", 202) == 1 && co_await askedAfter(L"", 0) == 1);   // late, or gone for a moment
+        CHECK(co_await askedAfter(L"Songs", 206) == 1);    // as a live stream does. Looked at again later
+        CHECK(co_await askedAfter(L"Songs", 260) == 2);
+        CHECK(co_await askedAfter(L"Songs", 150) == 3);
+        CHECK(co_await askedAfter(L"Live", 150) == 3);     // kept: it is as long
+        s_done = true;
+    }(play));
+    for (int i = 0; i < 15000 && !s_done; ++i) Sleep(1);
+    CHECK(s_done);
+    TakePosted();
+}
 // The next song waits for this, so it stops when nobody wants to know any more.
 void ASkippedSongIsNotAskedFor() {
     using namespace Lyrics;
@@ -241,6 +274,7 @@ void WeatherComesBackSoonAfterSleep() {
 int main() {
     Tasks::Start();
     OldWordsStayUntilThereAreBetterOnes();
+    AnotherVersionIsLookedUp();
     ASkippedSongIsNotAskedFor();
     WeatherComesBackSoonAfterSleep();
     PlayersSayWhenSomethingChanges();

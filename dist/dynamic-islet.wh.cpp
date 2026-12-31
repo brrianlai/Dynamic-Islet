@@ -11787,10 +11787,11 @@ std::atomic<double> g_lyricsShownAt{0.0};
 bool LyricsShowing(double now) { return now - g_lyricsShownAt.load(std::memory_order_relaxed) < 3.0; }
 // Window thread, whenever they are drawn. Wakes the lyrics task when they come up, and for another song.
 void LyricsOnScreen(const AppState& state, double now) {
-	static std::wstring title, artist;
+	static std::wstring title, artist, album;
+	static int64_t end = 0;
 	const auto& media = *state.media;
-	const bool another = media.title != title || media.artist != artist;
-	if (another) title = media.title, artist = media.artist;
+	const bool another = media.title != title || media.artist != artist || media.albumTitle != album || media.endTicks != end;
+	if (another) title = media.title, artist = media.artist, album = media.albumTitle, end = media.endTicks;
 	if (now - g_lyricsShownAt.exchange(now, std::memory_order_relaxed) > 1.0 || another) g_lyricsWake.Set();
 }
 
@@ -11824,15 +11825,16 @@ class LyricsWatch {
 	Task<int> Follow() {
 		std::optional<Wanted> song = Playing();
 		if (!song) {
-			if (!title_.empty()) PostEvent(LyricsCleared{});
-			title_.clear();
-			artist_.clear();
+			if (!last_.title.empty()) PostEvent(LyricsCleared{});
+			last_ = {};
 			failures_ = 0;
 			retryAt_ = 0.0;
 			old_ = false;
 			co_return Signal::kForGood;
 		}
-		const bool again = song->title == title_ && song->artist == artist_;
+		const Compared with = Compare(*song);
+		if (with == Compared::Unclear) co_return kStreamMs;
+		const bool again = with == Compared::Same;
 		if (again) {
 			if (retryAt_ <= 0.0) co_return Signal::kForGood;
 			if (const double left = retryAt_ - NowSeconds(); left > 0.0) co_return static_cast<int>(left * 1000.0) + 1;
@@ -11849,11 +11851,26 @@ class LyricsWatch {
 		co_return kAtOnce;
 	}
 
+	// The song now against the one that was looked up last. Another version of it can have the same title and artist, so
+	// the album and the length count as well. Those can come late, and are then only noted.
+	enum class Compared { Same, Another, Unclear };
+	static constexpr int kStreamMs = 15000;
+	Compared Compare(const Wanted& song) {
+		if (song.title != last_.title || song.artist != last_.artist) return Compared::Another;
+		if (last_.album.empty()) last_.album = song.album;
+		if (last_.seconds <= 0) last_.seconds = song.seconds, lastAt_ = NowSeconds();
+		if (!song.album.empty() && KeyPart(song.album) != KeyPart(last_.album)) return Compared::Another;
+		if (KeyOf(song).SecondsFrom(KeyOf(last_))) return Compared::Same;
+		// A live stream gets longer as it plays. What is another version after all is found out a little later.
+		return GrowsAsItPlays(song.seconds - last_.seconds, NowSeconds() - lastAt_) ? Compared::Unclear : Compared::Another;
+	}
+	static bool GrowsAsItPlays(int by, double after) { return by > 0 && std::fabs(by - after) <= 10.0; }
+
 	static SongKey KeyOf(const Wanted& song) { return SongKey::Of(song.title, song.artist, song.album, song.seconds); }
 	void Handled(const Wanted& song) {
 		retryAt_ = 0.0;
-		title_ = song.title;
-		artist_ = song.artist;
+		last_ = song;
+		lastAt_ = NowSeconds();
 	}
 
 	bool Kept(const Wanted& song) {
@@ -11890,8 +11907,7 @@ class LyricsWatch {
 		Wh_Log(L"Lyrics: requesting (attempt %d).", failures_ + 1);
 		Answer answer = co_await ask_(std::move(song));
 		if (answer.over && !answer.lyrics.synced) {   // should it come back, it is asked for from the start
-			title_.clear();
-			artist_.clear();
+			last_ = {};
 			co_return;
 		}
 		if (answer.lyrics) {
@@ -11917,7 +11933,8 @@ class LyricsWatch {
 
 	Cache cache_;
 	Ask ask_;
-	std::wstring title_, artist_;   // the song that was looked up last
+	Wanted last_;                   // the song that was looked up last
+	double lastAt_ = 0.0;           // when it had that length
 	double retryAt_ = 0.0;          // 0: no need to
 	int failures_ = 0;
 	bool old_ = false;              // its kept lyrics are shown, and asked for again
