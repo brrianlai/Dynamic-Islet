@@ -66,6 +66,7 @@ class LiveView : ToolPart {
 		const auto put = [&](const std::wstring& tail, float cut, float cutW, float alpha, float tailAlpha) {
 			if (std::max(alpha, tailAlpha) <= 0.01f) return;
 			core_.target_->SetTransform(D2D1::Matrix3x2F::Scale(w / cutW, px / cut) * D2D1::Matrix3x2F::Translation(x, y) * old);
+			const TextCache::Zoomed words(px / (cut * scale), TextCache::Zoomed::Words::kGrow);
 			kit_.Label(ui, text, cut, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, -40.0f, 1000.0f, 40.0f), SystemColor::A(color, alpha),
 					   DWRITE_TEXT_ALIGNMENT_LEADING, tabular);
 			kit_.Raised(ui, tail, cut, cutW, 0.0f, SystemColor::A(color, tailAlpha));

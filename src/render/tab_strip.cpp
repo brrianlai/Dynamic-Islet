@@ -121,13 +121,13 @@ class TabStrip {
 		const float gone = SmoothStep01(std::fabs(away));
 		const float alpha = std::pow(1.0f - gone, 1.4f);   // a little fainter halfway, so two texts never mix
 		if (alpha <= 0.004f) return;
-		// Full size a little before it stops, so its letters take their last height while they still move (TextCache::CleanScale).
-		const float scale = 1.0f - (ReduceMotion() ? 0.0f : 0.035f) * std::max(0.0f, (gone - 0.02f) / 0.98f);
+		const float scale = 1.0f - (ReduceMotion() ? 0.0f : 0.035f) * gone;
 		const D2D1_POINT_2F center = {(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f};
 		const float down = away * Shift(34.0f);
 		const float middle = canvas_.ToClient(center.x, center.y).y, moved = canvas_.ToClient(center.x, center.y + down).y;
 		const TextCache::Ahead rest({middle - moved / scale, 1.0f / scale}, true);
 		const Transformed placed(canvas_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale, center) * D2D1::Matrix3x2F::Translation(0.0f, down));
+		const TextCache::Zoomed words(scale, TextCache::Zoomed::Words::kKeep);
 		const Canvas::OnPage page(canvas_, static_cast<int>(tab), alpha);
 		const bool fades = alpha < 0.995f && tabLayer_;
 		if (fades) {

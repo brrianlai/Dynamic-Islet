@@ -140,6 +140,7 @@ class View {
 		const D2D1_COLOR_F ink = SystemColor::A(text.ink, alpha);
 		const float width = IslandUI::LineWidth(layout), zoom = px / text.px;
 		const Transformed zoomed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, at));
+		const TextCache::Zoomed words(zoom, TextCache::Zoomed::Words::kGrow);
 		if (width > text.room) {
 			const float middle = at.y - IslandUI::BaselineFromMiddle(ui, text.px, text.weight);
 			return IslandUI::Text(ui, text.text, text.px, text.weight, Around({at.x, middle}, 0.5f * text.room, text.px), ink);

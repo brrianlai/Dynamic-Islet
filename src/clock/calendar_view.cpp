@@ -51,11 +51,13 @@ class CalendarView {
 		firstDaySetting_ = settings.firstDayOfWeek;
 		day_ = today;
 	}
+	static constexpr float kSmallDay = 0.45f;   // with reminders under it
 	void DrawDay(IslandUI::Ui& ui, const Box& row, int day, float room) {
 		IslandUI::Text(ui, weekday_, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, row, SystemColor::kRed);
-		const float top = row.top + 12.0f + (row.H() - 16.0f) * 0.5f, size = 1.0f - 0.55f * room;
+		const float top = row.top + 12.0f + (row.H() - 16.0f) * 0.5f, size = std::lerp(1.0f, kSmallDay, room);
 		// Scaled about the figure's own top left corner, just under the weekday.
 		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(size, size, {row.left, top + 32.0f}) * D2D1::Matrix3x2F::Translation(0.0f, -19.0f * room));
+		const TextCache::Zoomed words(TextCache::FromNearest(size, 1.0f, kSmallDay), TextCache::Zoomed::Words::kGrow);
 		IslandUI::Text(ui, std::to_wstring(day), 80, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{row.left - 3.0f, top + 2.0f, row.right, top + 108.0f}, IslandUI::White(1.0f));
 	}
 	// The weekdays' letters, from Sunday = 0, and the days by their number. A column that changes ends fades there.

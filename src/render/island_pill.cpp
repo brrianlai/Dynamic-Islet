@@ -142,9 +142,8 @@ void Renderer::DrawFading(const PillContext& context, const AppState& from, Isla
 						  float alpha, float zoom, bool held) {
 	ID2D1Layer* layer = AcquireLayer();
 	if (alpha <= 0.01f && !layer) return;
-	const auto previous = std::exchange(resting_.alerts.swap, TextCache::AlertText::Swap{PillSwap::IsAlert(kind) ? zoom : 1.0f, content.Center().x});
-	const auto restore = wil::scope_exit([&] { resting_.alerts.swap = previous; });
 	const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Center()));
+	const TextCache::Zoomed words(zoom, TextCache::Zoomed::Words::kKeep);
 	const float outer = alpha_;
 	if (layer) {
 		alpha_ *= alpha;

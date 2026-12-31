@@ -406,6 +406,7 @@ class CardPainter {
 		const float y = rowTop_ + S(at.wordY), room = (column.right - column.left) * 0.5f + S(4), px = at.wordPx;
 		const float cut = std::fabs(px - kSmallWord) < 0.03f ? kSmallWord : kWord, zoom = cut == kSmallWord ? 1.0f : px / kWord;
 		const Transformed zoomed(ui_.rt, D2D1::Matrix3x2F::Scale(zoom, zoom, {column.middle, y}));
+		const TextCache::Zoomed words(zoom == 1.0f ? 1.0f : TextCache::FromNearest(zoom, kSmallWord / kWord, 1.0f), TextCache::Zoomed::Words::kGrow);
 		Text(ui_, text, cut, kBold, D2D1::RectF(column.middle - room / zoom, y - S(9), column.middle + room / zoom, y + S(9)), White(alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
 	}
 

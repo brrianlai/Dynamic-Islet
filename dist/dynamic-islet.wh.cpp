@@ -1569,54 +1569,10 @@ struct LineId {
 	auto operator<=>(const LineId&) const = default;
 };
 
-class AlertText {
-   public:
-	// Rasterize at the unzoomed em size. DirectWrite otherwise changes the hinted
-	// glyphs as the spring crosses a pixel boundary, even with NO_SNAP.
-	struct Swap { float zoom = 1.0f, centerX = 0.0f; } swap;
-	void BeginFrame() { used_ = 0; }
-	bool DrawZoomed(ID2D1RenderTarget* rt, const D2D1_MATRIX_3X2_F& m, D2D1_POINT_2F at, float baseline,
-					IDWriteTextLayout* layout, ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options) {
-		if (swap.zoom == 1.0f || swap.zoom <= 0 || m._11 != m._22 || !(options & D2D1_DRAW_TEXT_OPTIONS_CLIP)) return false;
-		const float scale = CleanScale(m._22 / swap.zoom);
-		const float w = std::ceil(layout->GetMaxWidth() * scale) + 4;
-		const float h = std::ceil(layout->GetMaxHeight() * scale) + 4;
-		if (w > rt->GetMaximumBitmapSize() || h > rt->GetMaximumBitmapSize()) return false;
-
-		// One surface per draw until EndDraw consumes the frame. Reuse them across frames.
-		if (used_ == surfaces_.size()) surfaces_.emplace_back();
-		auto& surface = surfaces_[used_++];
-		if (!surface || surface->GetSize().width < w || surface->GetSize().height < h) {
-			surface.Reset();
-			if (FAILED(rt->CreateCompatibleRenderTarget(D2D1::SizeF(w, h), &surface))) return false;
-		}
-		const float x = at.x * m._11 + m._31, y = (at.y + baseline) * m._22 + m._32;
-		// Preserve the final subpixel phase horizontally. Only the bitmap moves with the zoom.
-		const float restX = x + (at.x - swap.centerX) * (scale - m._11);
-		const float left = 2 + (restX - std::floor(restX)), base = 2 + std::ceil(baseline * scale);
-		surface->BeginDraw();
-		surface->Clear(D2D1::ColorF(0, 0.0f));
-		surface->SetTransform(D2D1::Matrix3x2F(scale, 0, 0, scale, left - at.x * scale, base - (at.y + baseline) * scale));
-		surface->DrawTextLayout(at, layout, brush, options);
-		Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
-		if (FAILED(surface->EndDraw()) || FAILED(surface->GetBitmap(&bitmap))) return false;
-		const float dx = x - left * swap.zoom, dy = y - base * swap.zoom;
-		rt->SetTransform(D2D1::Matrix3x2F::Identity());
-		rt->DrawBitmap(bitmap.Get(), D2D1::RectF(dx, dy, dx + w * swap.zoom, dy + h * swap.zoom),
-					   1.0f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1::RectF(0, 0, w, h));
-		return true;
-	}
-
-   private:
-	std::vector<Microsoft::WRL::ComPtr<ID2D1BitmapRenderTarget>> surfaces_;
-	size_t used_ = 0;
-};
-
 class Resting {
    public:
 	void BeginFrame(float dt) {
 		++frame_;
-		alerts.BeginFrame();
 		dt_ = dt;
 		settling_ = false;
 		moved_ = std::exchange(moves_, false);
@@ -1659,7 +1615,9 @@ class Resting {
 		float by = 0.0f, scale = 1.0f;
 		float operator()(float y) const { return y * scale + by; }
 	} way;
-	AlertText alerts;
+	// How much what is being drawn is scaled: `around` the words, which keep their own size, and the `words` themselves.
+	struct Zoom { float around = 1.0f, words = 1.0f; } zoom;
+	Microsoft::WRL::ComPtr<IDWriteRenderingParams> outlines;   // for words that change size
 	bool Settling() const { return settling_; }   // the next frame looks different
 
    private:
@@ -1700,6 +1658,37 @@ class Ahead {
 	Resting::Way was_;
 };
 
+// While one of these is alive, what is drawn is scaled by that much. Letters are fitted to whole pixels anew at every
+// size, so they wobble if they are just scaled along. kKeep: words only move, at their own size, for a small zoom.
+// kGrow: they do change size, on their way to or from the one they have at 1.
+class Zoomed {
+   public:
+	enum class Words { kKeep, kGrow };
+	Zoomed(float scale, Words words) : was_(g_resting ? g_resting->zoom : Resting::Zoom{}) {
+		if (g_resting) (words == Words::kKeep ? g_resting->zoom.around : g_resting->zoom.words) *= scale;
+	}
+	~Zoomed() {
+		if (g_resting) g_resting->zoom = was_;
+	}
+	Zoomed(const Zoomed&) = delete;
+
+   private:
+	Resting::Zoom was_;
+};
+
+// For kGrow, with words that rest at two scales: how large they are compared with the nearer one.
+inline float FromNearest(float scale, float one, float other) { return scale / (std::fabs(scale - one) < std::fabs(scale - other) ? one : other); }
+
+// Letters filled along their outlines, which aren't fitted to pixels. They are lighter and softer than the usual ones.
+inline Microsoft::WRL::ComPtr<IDWriteRenderingParams> Outlines(IDWriteFactory* dw) {
+	Microsoft::WRL::ComPtr<IDWriteRenderingParams> usual, outlines;
+	if (SUCCEEDED(dw->CreateRenderingParams(&usual))) {
+		dw->CreateCustomRenderingParams(usual->GetGamma(), usual->GetEnhancedContrast(), usual->GetClearTypeLevel(), usual->GetPixelGeometry(),
+										DWRITE_RENDERING_MODE_OUTLINE, &outlines);
+	}
+	return outlines;
+}
+
 // From the top of the layout.
 inline float BaselineOf(IDWriteTextLayout* layout) {
 	std::array<DWRITE_LINE_METRICS, 24> lines;
@@ -1707,6 +1696,101 @@ inline float BaselineOf(IDWriteTextLayout* layout) {
 	DWRITE_TEXT_METRICS m{};
 	return SUCCEEDED(layout->GetLineMetrics(lines.data(), UINT32(lines.size()), &count)) && count && SUCCEEDED(layout->GetMetrics(&m)) ? m.top + lines[0].baseline : 0.0f;
 }
+// Draws the letters of a layout as they are, but as far apart as if they were `wide` times as wide. Really stretching
+// them would also change the height they are fitted to.
+struct SpacedLetters : winrt::implements<SpacedLetters, IDWriteTextRenderer, IDWritePixelSnapping> {
+	SpacedLetters(ID2D1RenderTarget* rt, ID2D1Brush* brush, float wide) : rt_(rt), brush_(brush), wide_(wide) {}
+	HRESULT STDMETHODCALLTYPE DrawGlyphRun(void*, FLOAT x, FLOAT y, DWRITE_MEASURING_MODE mode, const DWRITE_GLYPH_RUN* run, const DWRITE_GLYPH_RUN_DESCRIPTION*, IUnknown*) noexcept override {
+		std::vector<float> advances(run->glyphAdvances, run->glyphAdvances + run->glyphCount);
+		for (float& advance : advances) advance *= wide_;
+		DWRITE_GLYPH_RUN spaced = *run;
+		spaced.glyphAdvances = advances.data();
+		rt_->DrawGlyphRun({x * wide_, y}, &spaced, brush_, mode);
+		return S_OK;
+	}
+	// The dots after words that were cut off.
+	HRESULT STDMETHODCALLTYPE DrawInlineObject(void* context, FLOAT x, FLOAT y, IDWriteInlineObject* object, BOOL sideways, BOOL rtl, IUnknown* effect) noexcept override {
+		return object->Draw(context, this, x, y, sideways, rtl, effect);
+	}
+	HRESULT STDMETHODCALLTYPE DrawUnderline(void*, FLOAT, FLOAT, const DWRITE_UNDERLINE*, IUnknown*) noexcept override { return S_OK; }
+	HRESULT STDMETHODCALLTYPE DrawStrikethrough(void*, FLOAT, FLOAT, const DWRITE_STRIKETHROUGH*, IUnknown*) noexcept override { return S_OK; }
+	HRESULT STDMETHODCALLTYPE IsPixelSnappingDisabled(void*, BOOL* disabled) noexcept override { return *disabled = TRUE, S_OK; }
+	HRESULT STDMETHODCALLTYPE GetCurrentTransform(void*, DWRITE_MATRIX* m) noexcept override { return rt_->GetTransform(reinterpret_cast<D2D1_MATRIX_3X2_F*>(m)), S_OK; }
+	HRESULT STDMETHODCALLTYPE GetPixelsPerDip(void*, FLOAT* pixels) noexcept override { return *pixels = 1.0f, S_OK; }
+
+   private:
+	ID2D1RenderTarget* rt_;
+	ID2D1Brush* brush_;
+	float wide_;
+};
+
+// Words on their way from one size to another: outlines, and the usual letters again just before they get there. Those
+// are fitted only once, for the scale they rest at, and only move closer together or further apart.
+inline void DrawGrowing(ID2D1RenderTarget* rt, D2D1_POINT_2F at, float baseline, IDWriteTextLayout* layout, ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options,
+						float scale, float rest) {
+	constexpr float kUsual = 0.010f, kOutlines = 0.032f;   // how far from their size they are all one or the other
+	D2D1_MATRIX_3X2_F moving, resting;
+	rt->GetTransform(&moving);
+	const float wide = moving._11 / rest, most = std::max(std::fabs(1.0f - scale), std::fabs(1.0f - wide));   // two cuts drawn to one width are also stretched
+	const float off = std::clamp((most - kUsual) / (kOutlines - kUsual), 0.0f, 1.0f), outlined = off * off * (3.0f - 2.0f * off);
+	const auto back = wil::scope_exit([&] { rt->SetTransform(moving); });
+	resting = moving;
+	resting._11 = resting._22 = rest;
+	resting._32 += (at.y + baseline) * (moving._22 - rest);
+	const auto usual = [&] {
+		rt->SetTransform(resting);
+		layout->Draw(nullptr, winrt::make_self<SpacedLetters>(rt, brush, wide).get(), at.x, at.y);
+	};
+	Microsoft::WRL::ComPtr<ID2D1DeviceContext> on;
+	if (outlined <= 0.0f || FAILED(rt->QueryInterface(IID_PPV_ARGS(&on)))) return usual();
+
+	DWRITE_TEXT_METRICS size{};
+	layout->GetMetrics(&size);
+	const float left = at.x + size.left, top = at.y + size.top, spare = size.height;
+	const D2D1_RECT_F bounds = D2D1::RectF(left - spare, top - spare, left + size.widthIncludingTrailingWhitespace + spare, top + size.height + spare);
+	const auto layer = [&](float alpha) {
+		rt->SetTransform(moving);
+		on->PushLayer(D2D1::LayerParameters1(bounds, nullptr, D2D1_ANTIALIAS_MODE_ALIASED, D2D1::IdentityMatrix(), alpha), nullptr);
+	};
+	const auto outlines = [&] {
+		Microsoft::WRL::ComPtr<IDWriteRenderingParams> before;
+		rt->GetTextRenderingParams(&before);
+		rt->SetTextRenderingParams(g_resting->outlines.Get());
+		rt->SetTransform(moving);
+		rt->DrawTextLayout(at, layout, brush, options);
+		rt->SetTextRenderingParams(before.Get());
+	};
+	// Direct2D makes outlines bolder in a solid color than in a see-through one, so text would change at the end of a
+	// fade. The color is always solid here, and the fade is the layer's.
+	// Words that are cut off have a brush that fades out instead, and are never solid at their end.
+	Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> solid;
+	brush->QueryInterface(IID_PPV_ARGS(&solid));
+	const D2D1_COLOR_F color = solid ? solid->GetColor() : D2D1_COLOR_F{0.0f, 0.0f, 0.0f, 1.0f};
+	if (solid) solid->SetColor({color.r, color.g, color.b, 1.0f});
+	const auto restore = wil::scope_exit([&] {
+		if (solid) solid->SetColor(color);
+	});
+	const bool both = outlined < 1.0f, fades = both || color.a < 1.0f;
+	if (fades) layer(color.a);
+	if (both) {
+		// Added up, or what is behind would show through halfway.
+		const auto share = [&](float alpha, const auto& draw) {
+			on->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
+			layer(alpha);
+			on->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+			draw();
+			on->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_ADD);
+			on->PopLayer();
+			on->SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+		};
+		share(outlined, outlines);
+		share(1.0f - outlined, usual);
+	} else {
+		outlines();
+	}
+	if (fades) on->PopLayer();
+}
+
 inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayout* layout, ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE,
 					   LineId line = {}) {
 	if (!layout || !brush) return;
@@ -1714,14 +1798,23 @@ inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayou
 	rt->GetTransform(&m);
 	if (g_resting && m._12 == 0.0f && m._21 == 0.0f && m._22 > 0.0f) {
 		const D2D1_MATRIX_3X2_F was = m;
-		m._11 = CleanScale(m._11), m._22 = CleanScale(m._22);
-		m._31 += at.x * (was._11 - m._11), m._32 += at.y * (was._22 - m._22);   // it begins at the same spot
-		rt->SetTransform(m);
 		const auto back = wil::scope_exit([&] { rt->SetTransform(was); });
-		const float baseline = BaselineOf(layout), y = (at.y + baseline) * m._22 + m._32, aside = g_resting->Aside(line, g_resting->way(y));
+		const float baseline = BaselineOf(layout);
+		const auto [around, words] = g_resting->zoom;
+		if (around != 1.0f) {   // at their own size about their middle, which moves along
+			DWRITE_TEXT_METRICS size{};
+			layout->GetMetrics(&size);
+			m._11 /= around, m._22 /= around;
+			m._31 += (at.x + size.left + size.width * 0.5f) * (was._11 - m._11), m._32 += (at.y + baseline) * (was._22 - m._22);
+		}
+		const D2D1_MATRIX_3X2_F exact = m;
+		m._11 = CleanScale(m._11), m._22 = CleanScale(m._22);
+		m._31 += at.x * (exact._11 - m._11), m._32 += at.y * (exact._22 - m._22);   // it begins at the same spot
+		rt->SetTransform(m);
+		const float y = (at.y + baseline) * m._22 + m._32, aside = g_resting->Aside(line, g_resting->way(y));
 		at.y += aside / m._22;
-		if (g_resting->alerts.DrawZoomed(rt, was, at, baseline, layout, brush, options)) return;
 		if (std::fabs(y + aside - std::round(y + aside)) > 0.002f) options = options | D2D1_DRAW_TEXT_OPTIONS_NO_SNAP;
+		if (words != 1.0f) return DrawGrowing(rt, at, baseline, layout, brush, options, words, CleanScale(exact._22 / words));
 		return rt->DrawTextLayout(at, layout, brush, options);
 	}
 	rt->DrawTextLayout(at, layout, brush, options);
@@ -15700,11 +15793,13 @@ class CalendarView {
 		firstDaySetting_ = settings.firstDayOfWeek;
 		day_ = today;
 	}
+	static constexpr float kSmallDay = 0.45f;   // with reminders under it
 	void DrawDay(IslandUI::Ui& ui, const Box& row, int day, float room) {
 		IslandUI::Text(ui, weekday_, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, row, SystemColor::kRed);
-		const float top = row.top + 12.0f + (row.H() - 16.0f) * 0.5f, size = 1.0f - 0.55f * room;
+		const float top = row.top + 12.0f + (row.H() - 16.0f) * 0.5f, size = std::lerp(1.0f, kSmallDay, room);
 		// Scaled about the figure's own top left corner, just under the weekday.
 		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(size, size, {row.left, top + 32.0f}) * D2D1::Matrix3x2F::Translation(0.0f, -19.0f * room));
+		const TextCache::Zoomed words(TextCache::FromNearest(size, 1.0f, kSmallDay), TextCache::Zoomed::Words::kGrow);
 		IslandUI::Text(ui, std::to_wstring(day), 80, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{row.left - 3.0f, top + 2.0f, row.right, top + 108.0f}, IslandUI::White(1.0f));
 	}
 	// The weekdays' letters, from Sunday = 0, and the days by their number. A column that changes ends fades there.
@@ -16155,6 +16250,7 @@ class CardPainter {
 		const float y = rowTop_ + S(at.wordY), room = (column.right - column.left) * 0.5f + S(4), px = at.wordPx;
 		const float cut = std::fabs(px - kSmallWord) < 0.03f ? kSmallWord : kWord, zoom = cut == kSmallWord ? 1.0f : px / kWord;
 		const Transformed zoomed(ui_.rt, D2D1::Matrix3x2F::Scale(zoom, zoom, {column.middle, y}));
+		const TextCache::Zoomed words(zoom == 1.0f ? 1.0f : TextCache::FromNearest(zoom, kSmallWord / kWord, 1.0f), TextCache::Zoomed::Words::kGrow);
 		Text(ui_, text, cut, kBold, D2D1::RectF(column.middle - room / zoom, y - S(9), column.middle + room / zoom, y + S(9)), White(alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
 	}
 
@@ -16676,6 +16772,7 @@ class View {
 		const D2D1_COLOR_F ink = SystemColor::A(text.ink, alpha);
 		const float width = IslandUI::LineWidth(layout), zoom = px / text.px;
 		const Transformed zoomed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, at));
+		const TextCache::Zoomed words(zoom, TextCache::Zoomed::Words::kGrow);
 		if (width > text.room) {
 			const float middle = at.y - IslandUI::BaselineFromMiddle(ui, text.px, text.weight);
 			return IslandUI::Text(ui, text.text, text.px, text.weight, Around({at.x, middle}, 0.5f * text.room, text.px), ink);
@@ -18467,10 +18564,12 @@ class BatteryView {
 		}
 
 		// The charge grows as a picture, or its figures would twitch.
-		const float zoom = come.from ? come.At(kPillTextPx / kText, 1.0f) : 1.0f;
+		constexpr float kClosed = kPillTextPx / kText;
+		const float zoom = come.from ? come.At(kClosed, 1.0f) : 1.0f;
 		const float lift = come.from ? (1.0f - part) * IslandUI::FiguresBelowMiddle(ui, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD) : 0.0f;   // as on the closed island
 		{
 			const Transformed zoomed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, {text, middle.y}));
+			const TextCache::Zoomed words(TextCache::FromNearest(zoom, kClosed, 1.0f), TextCache::Zoomed::Words::kGrow);
 			IslandUI::Text(ui, s.detail, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({text, middle.y - lift}, width * 0.5f + 4.0f, 10.0f),
 						   SystemColor::A(come.from ? IslandUI::Mix(IslandUI::White(Ink::kPill), SystemColor::kGreen, part) : SystemColor::kGreen, seen),
 						   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
@@ -19315,6 +19414,7 @@ class View {
 	template <class Draw>
 	void At(D2D1_POINT_2F spot, float scale, const Draw& draw) {
 		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
+		const TextCache::Zoomed words(scale, TextCache::Zoomed::Words::kGrow);
 		draw();
 	}
 
@@ -19355,6 +19455,7 @@ class View {
 			const auto cut = [&](float size, float own, float most, float strength) {
 				if (strength <= 0.003f) return;
 				const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(width / own, px / size) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
+				const TextCache::Zoomed words(px / size, TextCache::Zoomed::Words::kGrow);
 				IslandUI::Text(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, -10.0f, most, 10.0f),
 							   SystemColor::A(IslandUI::Mix(of.color, IslandUI::White(1.0f), SmoothStep01(o.grown)), alpha * strength * o.seen));
 			};
@@ -19442,6 +19543,7 @@ class View {
 		const float goes = o.still ? 0.0f : same ? 1.0f - turned : 1.0f - SmoothStep01(o.grown / 0.3f);
 		if (goes > 0.003f && !of.aside.empty()) {
 			const Transformed there(core_.target_.Get(), placed(light, small.px));
+			const TextCache::Zoomed words(px / small.px, TextCache::Zoomed::Words::kGrow);
 			const float y = -IslandUI::BaselineFromMiddle(ui, small.px, DWRITE_FONT_WEIGHT_NORMAL);
 			IslandUI::Text(ui, of.aside, small.px, DWRITE_FONT_WEIGHT_NORMAL, Box{-std::max(small.room, light + 1.0f), y - 8.0f, 0.0f, y + 8.0f},
 						   SystemColor::A(SystemColor::kSecondaryLabel, alpha * goes), DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
@@ -19449,6 +19551,7 @@ class View {
 		alpha *= comes;
 		if (alpha <= 0.003f) return;
 		const Transformed here(core_.target_.Get(), placed(bold, kPx));
+		const TextCache::Zoomed words(px / kPx, TextCache::Zoomed::Words::kGrow);
 		const float y = -IslandUI::BaselineFromMiddle(ui, kPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
 		const float room = std::lerp(same ? bold + 1.0f : small.room * kPx / px, kRight - kLeft - unitEnd - 10.0f, o.grown);
 		const Box line{-room, y - 9.0f, 0.0f, y + 9.0f};
@@ -21910,6 +22013,7 @@ class LiveView : ToolPart {
 		const auto put = [&](const std::wstring& tail, float cut, float cutW, float alpha, float tailAlpha) {
 			if (std::max(alpha, tailAlpha) <= 0.01f) return;
 			core_.target_->SetTransform(D2D1::Matrix3x2F::Scale(w / cutW, px / cut) * D2D1::Matrix3x2F::Translation(x, y) * old);
+			const TextCache::Zoomed words(px / (cut * scale), TextCache::Zoomed::Words::kGrow);
 			kit_.Label(ui, text, cut, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, -40.0f, 1000.0f, 40.0f), SystemColor::A(color, alpha),
 					   DWRITE_TEXT_ALIGNMENT_LEADING, tabular);
 			kit_.Raised(ui, tail, cut, cutW, 0.0f, SystemColor::A(color, tailAlpha));
@@ -23214,13 +23318,13 @@ class TabStrip {
 		const float gone = SmoothStep01(std::fabs(away));
 		const float alpha = std::pow(1.0f - gone, 1.4f);   // a little fainter halfway, so two texts never mix
 		if (alpha <= 0.004f) return;
-		// Full size a little before it stops, so its letters take their last height while they still move (TextCache::CleanScale).
-		const float scale = 1.0f - (ReduceMotion() ? 0.0f : 0.035f) * std::max(0.0f, (gone - 0.02f) / 0.98f);
+		const float scale = 1.0f - (ReduceMotion() ? 0.0f : 0.035f) * gone;
 		const D2D1_POINT_2F center = {(rect.left + rect.right) * 0.5f, (rect.top + rect.bottom) * 0.5f};
 		const float down = away * Shift(34.0f);
 		const float middle = canvas_.ToClient(center.x, center.y).y, moved = canvas_.ToClient(center.x, center.y + down).y;
 		const TextCache::Ahead rest({middle - moved / scale, 1.0f / scale}, true);
 		const Transformed placed(canvas_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale, center) * D2D1::Matrix3x2F::Translation(0.0f, down));
+		const TextCache::Zoomed words(scale, TextCache::Zoomed::Words::kKeep);
 		const Canvas::OnPage page(canvas_, static_cast<int>(tab), alpha);
 		const bool fades = alpha < 0.995f && tabLayer_;
 		if (fades) {
@@ -23527,6 +23631,7 @@ class Renderer : public RenderCore {
 		if (FAILED(hr)) {
 			return false;
 		}
+		resting_.outlines = TextCache::Outlines(dwriteFactory_.Get());
 
 		if (!CreateGpuDevice()) {
 			return false;
@@ -24059,9 +24164,8 @@ void Renderer::DrawFading(const PillContext& context, const AppState& from, Isla
 						  float alpha, float zoom, bool held) {
 	ID2D1Layer* layer = AcquireLayer();
 	if (alpha <= 0.01f && !layer) return;
-	const auto previous = std::exchange(resting_.alerts.swap, TextCache::AlertText::Swap{PillSwap::IsAlert(kind) ? zoom : 1.0f, content.Center().x});
-	const auto restore = wil::scope_exit([&] { resting_.alerts.swap = previous; });
 	const Transformed zoomed(target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, content.Center()));
+	const TextCache::Zoomed words(zoom, TextCache::Zoomed::Words::kKeep);
 	const float outer = alpha_;
 	if (layer) {
 		alpha_ *= alpha;

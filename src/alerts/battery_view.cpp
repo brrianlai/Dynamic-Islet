@@ -53,10 +53,12 @@ class BatteryView {
 		}
 
 		// The charge grows as a picture, or its figures would twitch.
-		const float zoom = come.from ? come.At(kPillTextPx / kText, 1.0f) : 1.0f;
+		constexpr float kClosed = kPillTextPx / kText;
+		const float zoom = come.from ? come.At(kClosed, 1.0f) : 1.0f;
 		const float lift = come.from ? (1.0f - part) * IslandUI::FiguresBelowMiddle(ui, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD) : 0.0f;   // as on the closed island
 		{
 			const Transformed zoomed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(zoom, zoom, {text, middle.y}));
+			const TextCache::Zoomed words(TextCache::FromNearest(zoom, kClosed, 1.0f), TextCache::Zoomed::Words::kGrow);
 			IslandUI::Text(ui, s.detail, kText, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({text, middle.y - lift}, width * 0.5f + 4.0f, 10.0f),
 						   SystemColor::A(come.from ? IslandUI::Mix(IslandUI::White(Ink::kPill), SystemColor::kGreen, part) : SystemColor::kGreen, seen),
 						   DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);

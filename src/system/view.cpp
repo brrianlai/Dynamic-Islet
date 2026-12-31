@@ -420,6 +420,7 @@ class View {
 	template <class Draw>
 	void At(D2D1_POINT_2F spot, float scale, const Draw& draw) {
 		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
+		const TextCache::Zoomed words(scale, TextCache::Zoomed::Words::kGrow);
 		draw();
 	}
 
@@ -460,6 +461,7 @@ class View {
 			const auto cut = [&](float size, float own, float most, float strength) {
 				if (strength <= 0.003f) return;
 				const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(width / own, px / size) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
+				const TextCache::Zoomed words(px / size, TextCache::Zoomed::Words::kGrow);
 				IslandUI::Text(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, -10.0f, most, 10.0f),
 							   SystemColor::A(IslandUI::Mix(of.color, IslandUI::White(1.0f), SmoothStep01(o.grown)), alpha * strength * o.seen));
 			};
@@ -547,6 +549,7 @@ class View {
 		const float goes = o.still ? 0.0f : same ? 1.0f - turned : 1.0f - SmoothStep01(o.grown / 0.3f);
 		if (goes > 0.003f && !of.aside.empty()) {
 			const Transformed there(core_.target_.Get(), placed(light, small.px));
+			const TextCache::Zoomed words(px / small.px, TextCache::Zoomed::Words::kGrow);
 			const float y = -IslandUI::BaselineFromMiddle(ui, small.px, DWRITE_FONT_WEIGHT_NORMAL);
 			IslandUI::Text(ui, of.aside, small.px, DWRITE_FONT_WEIGHT_NORMAL, Box{-std::max(small.room, light + 1.0f), y - 8.0f, 0.0f, y + 8.0f},
 						   SystemColor::A(SystemColor::kSecondaryLabel, alpha * goes), DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
@@ -554,6 +557,7 @@ class View {
 		alpha *= comes;
 		if (alpha <= 0.003f) return;
 		const Transformed here(core_.target_.Get(), placed(bold, kPx));
+		const TextCache::Zoomed words(px / kPx, TextCache::Zoomed::Words::kGrow);
 		const float y = -IslandUI::BaselineFromMiddle(ui, kPx, DWRITE_FONT_WEIGHT_SEMI_BOLD);
 		const float room = std::lerp(same ? bold + 1.0f : small.room * kPx / px, kRight - kLeft - unitEnd - 10.0f, o.grown);
 		const Box line{-room, y - 9.0f, 0.0f, y + 9.0f};

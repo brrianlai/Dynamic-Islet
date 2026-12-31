@@ -89,6 +89,7 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 - `src/ui/layout.cpp` has `Box`, which strips can be cut from, and `Columns`, `Rows`, and `Cell`. The tabs lay themselves out on a card of 380 by 184, which `CardSpace` stretches over the island.
 - `Animated` (`src/core/motion.cpp`) is a value that glides to where it is told. A view keeps its own as members and says where each should be. One that was off screen jumps into place.
 - A button draws itself and adds its click area from the same box, so the two can't drift apart.
+- `TextCache` (`src/ui/text_cache.cpp`) draws the island's text, and puts it on whole pixels once it rests. Windows fits letters to pixels anew at every size, so whatever scales text says how with `Zoomed`: words keep their size in a small zoom, as in alerts and turning tabs, and are outlines on their way to another size, as on the system pages. At every size they rest at, they are the usual letters.
 - `GlidingTexts` (`src/ui/gliding_texts.cpp`) moves the words of a page that a setting rearranges, as on the clock and the calendar. A view says where each belongs, and whether a setting has changed.
 - `RollingText` (`src/ui/rolling_text.cpp`) rolls a time over when a setting writes it in another way, such as 3 PM and 15:00. Any other change, such as the next minute, is there at once. For a status label, it can roll on every text change.
 - `LargeNumber` (`src/ui/figures.cpp`) is the large number on the weather and system pages: it counts to the next one, and moves its decimals and unit.

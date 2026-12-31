@@ -31,6 +31,7 @@ class Renderer : public RenderCore {
 		if (FAILED(hr)) {
 			return false;
 		}
+		resting_.outlines = TextCache::Outlines(dwriteFactory_.Get());
 
 		if (!CreateGpuDevice()) {
 			return false;
