@@ -480,17 +480,17 @@ class IslandLoop {
 	// that is about to come up has a look first.
 	std::vector<IslandKind> Choose() {
 		std::vector<IslandKind> kinds = ChooseActivities(*state_, SettingsHere(), now_);
-		if (g_store.view.MakesWay() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
+		if (g_store.view.front.load().HushesDoNotDisturb() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
 		LookForFullScreen();
-		return g_store.view.MakesWay() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
+		return g_store.view.front.load().HushesDoNotDisturb() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
 	}
 
-	// Do Not Disturb is on, and its alert doesn't show: a full-screen app is in front, also with the island brought up
-	// over it, or it would be lost behind the Snipping Tool's overlay.
+	// Do Not Disturb is on, and its alert doesn't show: a full-screen app is in front, also with the island over
+	// it, or it would be lost behind the Snipping Tool's overlay.
 	void TellIfBlocked() const {
 		const bool snipping = ClipUi::ClipUiActiveCached();
 		const Alerts::StatusSnapshot& status = state_->alerts->status;
-		if ((!g_store.view.MakesWay() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
+		if ((!g_store.view.front.load().HushesDoNotDisturb() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
 		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
 	}
 

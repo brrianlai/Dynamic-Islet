@@ -20,10 +20,7 @@ The [bugs](fixes.md#found-while-planning-phase-2) come first. The steps below on
 
 ## 1. Full screen
 
-Done. `FrontFacts` and `DecideShowing` in `src/island/visibility.cpp` have the facts and the answer ([current design](../architecture.md#doing-nothing)). Two questions about how it should behave are still open:
-
-- With auto-hide off, Do Not Disturb that Windows turns on for a full-screen app is announced each time. The app covering the screen is known now, so it could stay quiet there as well.
-- Over a full-screen app, the hide/show shortcut does nothing that can be seen while the island is pinned.
+Done. `FrontFacts` and `DecideShowing` in `src/island/visibility.cpp` have the facts and the answer ([current design](../architecture.md#doing-nothing)). Still to fix: over a full-screen app, the hide/show shortcut does nothing that can be seen while the island is pinned.
 
 ## 2. Clicks and the frame on the screen
 

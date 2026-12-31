@@ -971,6 +971,46 @@ void DoNotDisturbIsNoNewsOnARevealedIsland() {
     LookAgain(kFrontWindow);
 }
 
+// Nor with auto-hide off, where the island stays over the app: Windows turned it on all the same.
+void DoNotDisturbIsNoNewsWithAutoHideOff() {
+    Change([](Settings& s) { s.dndAlerts = true, s.autoHideFullscreen = false; });
+    const auto shows = [] {
+        static bool s_shows;
+        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
+        return s_shows;
+    };
+    const auto turn = [](bool on) { PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = on}); };
+    const auto inFront = [](HWND app) {
+        g_pretendFront = app;
+        LookAgain(kFrontWindow);
+        PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    };
+    for (const bool noticed : {false, true}) {   // the app, before Windows tells of it
+        const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+        if (noticed) {
+            inFront(game.window);
+            CHECK(Within(3.0, [] { return g_store.view.front.load().covers; }));
+        } else {
+            g_pretendFront = game.window;
+        }
+        turn(true);
+        CHECK(!Within(0.7, shows) && IsWindowVisible(g_hwnd));
+        // Any other alert still shows there.
+        PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::Usb, .title = L"USB", .detail = L"Drive"});
+        CHECK(Within(1.0, shows));
+        PostEvent(Alerts::QuickPassed{});
+        CHECK(Within(1.0, [&] { return !shows(); }));
+        inFront(nullptr);
+        CHECK(Within(3.0, [] { return !g_store.view.front.load().covers; }));
+        turn(false);
+        CHECK(!Within(0.7, shows));
+    }
+    // Turned on by hand without such an app, it is told of as always.
+    turn(true);
+    CHECK(Within(1.0, shows));
+    PostEvent(Alerts::QuickPassed{});
+}
+
 // Windows turns Do Not Disturb on and off again around a screenshot: neither is news.
 void ASnipIsNoNewsOfDoNotDisturb() {
     Change([](Settings& s) { s.dndAlerts = true; });
@@ -2089,7 +2129,7 @@ int main() {
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
                                     [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel,
-                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }};
+                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff};
     static_assert(std::size(kQuiet) == 8);   // all of them are above
     for (int i = 0; wakes && i < static_cast<int>(std::size(kQuiet)); ++i) StaysQuiet(i, true);
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {

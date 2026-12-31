@@ -54,9 +54,9 @@ const struct StatusActivity : PassingAlert {
 		const StatusSnapshot& status = state.alerts->status;
 		return Wanted(status.kind, settings) && !WindowsOwn(status) && !InTheWay() && Up(status, now);
 	}
-	// Windows turns Do Not Disturb on for a full-screen app, which is no news on an island brought up over it either.
+	// Windows turns Do Not Disturb on for a full-screen app, which is no news on an island that shows over it either.
 	static bool WindowsOwn(const StatusSnapshot& status) {
-		return status.kind == StatusKind::DoNotDisturb && status.on && g_store.view.MakesWay();
+		return status.kind == StatusKind::DoNotDisturb && status.on && g_store.view.front.load().HushesDoNotDisturb();
 	}
 	static bool Wanted(StatusKind kind, const Settings& settings) {
 		switch (kind) {

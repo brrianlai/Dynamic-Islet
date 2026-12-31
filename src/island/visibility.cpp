@@ -13,6 +13,8 @@ struct FrontFacts {
 	bool listed = false;     // it is one of the apps to hide for, whatever its size: alerts stay away as well
 	bool autoHide = false;   // the setting for those that cover the screen
 	bool MakesWay() const { return listed || (covers && autoHide); }
+	// Do Not Disturb that comes on now is no news: Windows turns it on for an app that covers the screen.
+	bool HushesDoNotDisturb() const { return covers || listed; }
 	bool operator==(const FrontFacts&) const = default;
 };
 // Whether the island shows: over the app in front, and while nobody is there.

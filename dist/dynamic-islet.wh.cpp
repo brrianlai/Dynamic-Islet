@@ -3344,6 +3344,8 @@ struct FrontFacts {
 	bool listed = false;     // it is one of the apps to hide for, whatever its size: alerts stay away as well
 	bool autoHide = false;   // the setting for those that cover the screen
 	bool MakesWay() const { return listed || (covers && autoHide); }
+	// Do Not Disturb that comes on now is no news: Windows turns it on for an app that covers the screen.
+	bool HushesDoNotDisturb() const { return covers || listed; }
 	bool operator==(const FrontFacts&) const = default;
 };
 // Whether the island shows: over the app in front, and while nobody is there.
@@ -24729,9 +24731,9 @@ const struct StatusActivity : PassingAlert {
 		const StatusSnapshot& status = state.alerts->status;
 		return Wanted(status.kind, settings) && !WindowsOwn(status) && !InTheWay() && Up(status, now);
 	}
-	// Windows turns Do Not Disturb on for a full-screen app, which is no news on an island brought up over it either.
+	// Windows turns Do Not Disturb on for a full-screen app, which is no news on an island that shows over it either.
 	static bool WindowsOwn(const StatusSnapshot& status) {
-		return status.kind == StatusKind::DoNotDisturb && status.on && g_store.view.MakesWay();
+		return status.kind == StatusKind::DoNotDisturb && status.on && g_store.view.front.load().HushesDoNotDisturb();
 	}
 	static bool Wanted(StatusKind kind, const Settings& settings) {
 		switch (kind) {
@@ -27140,17 +27142,17 @@ class IslandLoop {
 	// that is about to come up has a look first.
 	std::vector<IslandKind> Choose() {
 		std::vector<IslandKind> kinds = ChooseActivities(*state_, SettingsHere(), now_);
-		if (g_store.view.MakesWay() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
+		if (g_store.view.front.load().HushesDoNotDisturb() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
 		LookForFullScreen();
-		return g_store.view.MakesWay() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
+		return g_store.view.front.load().HushesDoNotDisturb() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
 	}
 
-	// Do Not Disturb is on, and its alert doesn't show: a full-screen app is in front, also with the island brought up
-	// over it, or it would be lost behind the Snipping Tool's overlay.
+	// Do Not Disturb is on, and its alert doesn't show: a full-screen app is in front, also with the island over
+	// it, or it would be lost behind the Snipping Tool's overlay.
 	void TellIfBlocked() const {
 		const bool snipping = ClipUi::ClipUiActiveCached();
 		const Alerts::StatusSnapshot& status = state_->alerts->status;
-		if ((!g_store.view.MakesWay() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
+		if ((!g_store.view.front.load().HushesDoNotDisturb() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
 		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownKind_ == IslandKind::Status && g_onIsland.item == status.changedAt});
 	}
 
