@@ -126,12 +126,14 @@ struct IslandStore {
 		double lastNudgeTime = 0.0;
 		// Other threads read these too: OutOfSight.
 		Watched<bool> pinnedExpanded{false};
+		Watched<bool> pinSetAside{false};                // by the hotkey, over the window in front
 		Watched<bool> fullscreenOverrideVisible{false};  // by the hotkey
 		Watched<FrontFacts> front{FrontFacts{}};         // as last looked at (RefreshForegroundSuppression)
 		Watched<bool> screenOff{false};
+		bool Pinned() const { return pinnedExpanded && !pinSetAside; }
 		bool MakesWay() const { return front.load().MakesWay(); }
 		// What any thread may ask for; the loop knows the rest.
-		ScreenFacts Facts() const { return {.front = front, .revealed = fullscreenOverrideVisible, .pinned = pinnedExpanded, .screenOff = screenOff}; }
+		ScreenFacts Facts() const { return {.front = front, .revealed = fullscreenOverrideVisible, .pinned = Pinned(), .screenOff = screenOff}; }
 	} view;
 
 	struct Tabs {

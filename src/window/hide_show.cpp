@@ -24,14 +24,16 @@ void ApplyShortcuts() {
 	}
 }
 
-// Over an app the island makes way for, it brings the island in front, or lets it go again.
+// Over an app the island makes way for, it brings the island in front, or lets it go again. A pin is
+// set aside meanwhile: it counts again once another app is in front.
 void HideOrShow() {
 	IslandStore::View& view = g_store.view;
 	RefreshForegroundSuppression(g_hwnd);
 	const bool over = view.MakesWay();
-	const bool hidden = over ? !view.fullscreenOverrideVisible :
+	const bool hidden = over ? view.manuallyHidden || BehindFront(view.Facts()) :
 						view.manuallyHidden || view.autoHiddenParked || !IsWindowVisible(g_hwnd);
 	view.fullscreenOverrideVisible = over && hidden;
+	view.pinSetAside = over && !hidden;
 	view.manuallyHidden = !over && !hidden;
 	if (hidden || over) view.autoHiddenParked = false;
 	if (!hidden) {

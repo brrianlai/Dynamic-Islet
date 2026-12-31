@@ -783,6 +783,61 @@ void PinnedOverAFullScreenAppItTakesTheWheel() {
     LookAgain(kFrontWindow);
 }
 
+// Pinned over a full-screen app, the shortcut hides it there and brings it back. The pin is only set aside: it counts again
+// once another app is in front.
+void TheShortcutHidesAPinnedIslandOverAFullScreenApp() {
+    const auto inFront = [](HWND app) {
+        g_pretendFront = app;
+        LookAgain(kFrontWindow);
+        PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    };
+    const auto press = [] { SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_HIDE_SHOW_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr); };
+    const auto shows = [] { return IsWindowVisible(g_hwnd) != FALSE; };
+    const auto open = [] {
+        static bool s_open;
+        OnWindowQuietly([] { s_open = g_pillClientRect.bottom - g_pillClientRect.top > 150.0f; });
+        return s_open;
+    };
+    const RECT screen{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    const AnotherAppsWindow game(screen), other(screen), ordinary({40, 40, 480, 320});
+    Pin(true);
+    inFront(game.window);
+    CHECK(Within(3.0, [] { return g_store.view.MakesWay(); }) && Within(2.0, open) && shows());
+    for (int i = 0; i < 2; ++i) {
+        press();
+        CHECK(Within(3.0, [&] { return !shows(); }));
+        // The app is looked at again, as Windows has none in front for a moment: it stays away.
+        inFront(nullptr);
+        inFront(game.window);
+        CHECK(!Within(0.8, shows) && g_store.view.pinnedExpanded.load());
+        press();
+        CHECK(Within(3.0, shows) && Within(2.0, open));
+    }
+    // An alert still comes up while it is hidden, closed as over any such app.
+    press();
+    CHECK(Within(3.0, [&] { return !shows(); }));
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(200), L""); });
+    CHECK(Within(3.0, shows) && !Within(0.5, open));
+    OnWindow([] { ToolsNow().alerts.clear(), PublishState(); });
+    CHECK(Within(3.0, [&] { return !shows(); }));
+    // Another one that covers the screen, and then an ordinary app.
+    inFront(other.window);
+    CHECK(Within(3.0, shows) && Within(2.0, open));
+    press();
+    CHECK(Within(3.0, [&] { return !shows(); }));
+    inFront(ordinary.window);
+    CHECK(Within(3.0, shows) && Within(2.0, open));
+    // Hidden before the app came, the first press there brings it up.
+    press();
+    CHECK(Within(3.0, [&] { return !shows(); }));
+    inFront(game.window);
+    Sleep(300);
+    press();
+    CHECK(Within(3.0, shows) && Within(2.0, open));
+    Pin(false);
+    inFront(nullptr);
+}
+
 // Over a full-screen app, the keyboard going to the island and back leaves it as the hide/show shortcut left it.
 void ClosingWithTheShortcutStaysOverAFullScreenApp() {
     OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; });
@@ -2129,7 +2184,7 @@ int main() {
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
                                     [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel,
-                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff};
+                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp};
     static_assert(std::size(kQuiet) == 8);   // all of them are above
     for (int i = 0; wakes && i < static_cast<int>(std::size(kQuiet)); ++i) StaysQuiet(i, true);
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {

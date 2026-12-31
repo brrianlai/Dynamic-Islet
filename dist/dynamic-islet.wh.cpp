@@ -3512,12 +3512,14 @@ struct IslandStore {
 		double lastNudgeTime = 0.0;
 		// Other threads read these too: OutOfSight.
 		Watched<bool> pinnedExpanded{false};
+		Watched<bool> pinSetAside{false};                // by the hotkey, over the window in front
 		Watched<bool> fullscreenOverrideVisible{false};  // by the hotkey
 		Watched<FrontFacts> front{FrontFacts{}};         // as last looked at (RefreshForegroundSuppression)
 		Watched<bool> screenOff{false};
+		bool Pinned() const { return pinnedExpanded && !pinSetAside; }
 		bool MakesWay() const { return front.load().MakesWay(); }
 		// What any thread may ask for; the loop knows the rest.
-		ScreenFacts Facts() const { return {.front = front, .revealed = fullscreenOverrideVisible, .pinned = pinnedExpanded, .screenOff = screenOff}; }
+		ScreenFacts Facts() const { return {.front = front, .revealed = fullscreenOverrideVisible, .pinned = Pinned(), .screenOff = screenOff}; }
 	} view;
 
 	struct Tabs {
@@ -8347,7 +8349,7 @@ HWND AppInFront(HWND island) {
 	const HWND front = FrontWindow();
 	const auto usable = [](HWND window) { return window && IsWindow(window) && IsWindowVisible(window) && !IsIconic(window); };
 	if ((front && island && (front == island || GetWindow(front, GW_OWNER) == island)) ||
-		(!front && g_store.view.fullscreenOverrideVisible)) {
+		(!front && (g_store.view.fullscreenOverrideVisible || g_store.view.pinSetAside))) {
 		const HWND before = IslandKeys::previous;
 		if (before != island && usable(before)) return before;
 		return usable(lastExternal) ? lastExternal : nullptr;
@@ -8418,10 +8420,10 @@ bool IsAppHidden(HWND front, HWND island, const Settings& settings) {
 	return HidesFor(settings.hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
 }
 
-// A reveal lasts for as long as the island makes way for the same window. The island borrowing the keyboard does not end it.
+// What the hide/show shortcut did lasts for as long as the island makes way for the same window. The island borrowing the keyboard does not end it.
 bool UpdateForegroundSuppression(IslandStore::View& view, HWND front, const FrontFacts& facts) {
 	const bool before = view.MakesWay(), now = facts.MakesWay();
-	if (!before || !now || view.frontWindow != front) view.fullscreenOverrideVisible = false;
+	if (!before || !now || view.frontWindow != front) view.fullscreenOverrideVisible = view.pinSetAside = false;
 	view.frontWindow = front;
 	view.front = facts;
 	return before != now;
@@ -25798,14 +25800,16 @@ void ApplyShortcuts() {
 	}
 }
 
-// Over an app the island makes way for, it brings the island in front, or lets it go again.
+// Over an app the island makes way for, it brings the island in front, or lets it go again. A pin is
+// set aside meanwhile: it counts again once another app is in front.
 void HideOrShow() {
 	IslandStore::View& view = g_store.view;
 	RefreshForegroundSuppression(g_hwnd);
 	const bool over = view.MakesWay();
-	const bool hidden = over ? !view.fullscreenOverrideVisible :
+	const bool hidden = over ? view.manuallyHidden || BehindFront(view.Facts()) :
 						view.manuallyHidden || view.autoHiddenParked || !IsWindowVisible(g_hwnd);
 	view.fullscreenOverrideVisible = over && hidden;
+	view.pinSetAside = over && !hidden;
 	view.manuallyHidden = !over && !hidden;
 	if (hidden || over) view.autoHiddenParked = false;
 	if (!hidden) {
@@ -26059,7 +26063,7 @@ class PointerInput {
 		const float at = static_cast<float>(x);
 		const ActivityProvider& pill = g_onIsland.At(at);
 		if (pill.OnClick(*state, settings, g_onIsland.IsBeside(at))) return true;
-		if (settings.expandOnHover || view.pinnedExpanded || view.clickExpanded) return false;
+		if (settings.expandOnHover || view.Pinned() || view.clickExpanded) return false;
 		view.clickExpanded = true;
 		return true;
 	}
@@ -26829,7 +26833,7 @@ class IslandLoop {
 		// applies when the user is present.
 		const auto look = [this] {
 			const ActivityProvider& provider = ProviderFor(ChooseActivities(*state_, SettingsHere(), now_).front());
-			return ShowingFacts(provider, g_store.view.pinnedExpanded);
+			return ShowingFacts(provider, g_store.view.Pinned());
 		};
 		ScreenFacts facts = look();
 		if (away_ == Away::Idle && !IdleKeepsAway(facts)) {
@@ -26898,8 +26902,7 @@ class IslandLoop {
 		if (PollTimers()) TriggerNudge(true);
 		NotePlacement(placement_.FollowMonitorWhileHidden());
 		LookForFullScreen();
-		const bool still = g_store.view.MakesWay();
-		if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
+		if (!BehindFront(g_store.view.Facts())) g_store.view.autoHiddenParked = false;
 		return true;
 	}
 
@@ -27130,7 +27133,7 @@ class IslandLoop {
 		const bool idle = idleMusic_.Step(media.available, media.playing.reported, media.pausedSince, minutes, now_);
 		checks_.At(kIdleMusic, idle ? kForever : idleMusic_.DueAt(minutes));
 		Media::g_ui.idle = idle;
-		Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.pinnedExpanded, springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,
+		Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.Pinned(), springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,
 													 Media::g_ui.idleCollapsed, g_onIsland.Covered());
 	}
 
@@ -27218,7 +27221,7 @@ class IslandLoop {
 														  .clicked = view.clickExpanded,
 														  .shortcut = view.shortcutExpanded,
 														  .keyboard = IslandKeys::active,
-														  .pinned = view.pinnedExpanded,
+														  .pinned = view.Pinned(),
 														  .holdClosed = Tools::g_ui.holdClosed});
 		scene.hover = expanded.hover;
 		scene.open = expanded.open;

@@ -133,6 +133,12 @@ void FullscreenRevealFollowsTheExternalWindow() {
     CHECK(!UpdateForegroundSuppression(view, other, kCovers) && !view.fullscreenOverrideVisible);
     view.fullscreenOverrideVisible = true;
     CHECK(UpdateForegroundSuppression(view, other, {}) && !view.fullscreenOverrideVisible && view.frontWindow == other);
+    // The same for a pin that was set aside.
+    UpdateForegroundSuppression(view, game, kCovers);
+    view.pinnedExpanded = view.pinSetAside = true;
+    CHECK(!UpdateForegroundSuppression(view, game, kCovers) && !view.Pinned() && OutOfSight(view.Facts()));
+    CHECK(!UpdateForegroundSuppression(view, other, kCovers) && view.Pinned() && !OutOfSight(view.Facts()));
+    view.pinnedExpanded = false;
     // The setting is turned off: the app still covers the screen, but the island no longer makes way.
     UpdateForegroundSuppression(view, game, kCovers);
     CHECK(UpdateForegroundSuppression(view, game, {.covers = true}) && !view.MakesWay() && view.front.load().covers);

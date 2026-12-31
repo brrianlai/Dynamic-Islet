@@ -16,7 +16,7 @@ HWND AppInFront(HWND island) {
 	const HWND front = FrontWindow();
 	const auto usable = [](HWND window) { return window && IsWindow(window) && IsWindowVisible(window) && !IsIconic(window); };
 	if ((front && island && (front == island || GetWindow(front, GW_OWNER) == island)) ||
-		(!front && g_store.view.fullscreenOverrideVisible)) {
+		(!front && (g_store.view.fullscreenOverrideVisible || g_store.view.pinSetAside))) {
 		const HWND before = IslandKeys::previous;
 		if (before != island && usable(before)) return before;
 		return usable(lastExternal) ? lastExternal : nullptr;
@@ -87,10 +87,10 @@ bool IsAppHidden(HWND front, HWND island, const Settings& settings) {
 	return HidesFor(settings.hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
 }
 
-// A reveal lasts for as long as the island makes way for the same window. The island borrowing the keyboard does not end it.
+// What the hide/show shortcut did lasts for as long as the island makes way for the same window. The island borrowing the keyboard does not end it.
 bool UpdateForegroundSuppression(IslandStore::View& view, HWND front, const FrontFacts& facts) {
 	const bool before = view.MakesWay(), now = facts.MakesWay();
-	if (!before || !now || view.frontWindow != front) view.fullscreenOverrideVisible = false;
+	if (!before || !now || view.frontWindow != front) view.fullscreenOverrideVisible = view.pinSetAside = false;
 	view.frontWindow = front;
 	view.front = facts;
 	return before != now;

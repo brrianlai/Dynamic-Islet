@@ -20,7 +20,7 @@ The [bugs](fixes.md#found-while-planning-phase-2) come first. The steps below on
 
 ## 1. Full screen
 
-Done. `FrontFacts` and `DecideShowing` in `src/island/visibility.cpp` have the facts and the answer ([current design](../architecture.md#doing-nothing)). Still to fix: over a full-screen app, the hide/show shortcut does nothing that can be seen while the island is pinned.
+Done. `FrontFacts` and `DecideShowing` in `src/island/visibility.cpp` have the facts and the answer ([current design](../architecture.md#doing-nothing)).
 
 ## 2. Clicks and the frame on the screen
 

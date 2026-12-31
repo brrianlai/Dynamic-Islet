@@ -161,7 +161,7 @@ class IslandLoop {
 		// applies when the user is present.
 		const auto look = [this] {
 			const ActivityProvider& provider = ProviderFor(ChooseActivities(*state_, SettingsHere(), now_).front());
-			return ShowingFacts(provider, g_store.view.pinnedExpanded);
+			return ShowingFacts(provider, g_store.view.Pinned());
 		};
 		ScreenFacts facts = look();
 		if (away_ == Away::Idle && !IdleKeepsAway(facts)) {
@@ -230,8 +230,7 @@ class IslandLoop {
 		if (PollTimers()) TriggerNudge(true);
 		NotePlacement(placement_.FollowMonitorWhileHidden());
 		LookForFullScreen();
-		const bool still = g_store.view.MakesWay();
-		if (!still || g_store.view.fullscreenOverrideVisible.load()) g_store.view.autoHiddenParked = false;
+		if (!BehindFront(g_store.view.Facts())) g_store.view.autoHiddenParked = false;
 		return true;
 	}
 
@@ -468,7 +467,7 @@ class IslandLoop {
 		const bool idle = idleMusic_.Step(media.available, media.playing.reported, media.pausedSince, minutes, now_);
 		checks_.At(kIdleMusic, idle ? kForever : idleMusic_.DueAt(minutes));
 		Media::g_ui.idle = idle;
-		Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.pinnedExpanded, springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,
+		Media::g_ui.idleCollapsed = ClockTakesOver(idle, wasOpen_ || g_store.view.Pinned(), springs_.Size().height / springs_.Scale().now, renderer_->idleMix_,
 													 Media::g_ui.idleCollapsed, g_onIsland.Covered());
 	}
 
@@ -556,7 +555,7 @@ class IslandLoop {
 														  .clicked = view.clickExpanded,
 														  .shortcut = view.shortcutExpanded,
 														  .keyboard = IslandKeys::active,
-														  .pinned = view.pinnedExpanded,
+														  .pinned = view.Pinned(),
 														  .holdClosed = Tools::g_ui.holdClosed});
 		scene.hover = expanded.hover;
 		scene.open = expanded.open;
