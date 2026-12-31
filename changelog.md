@@ -25,7 +25,7 @@
 
 - Connecting Bluetooth headphones is announced once
 - A page picked while the settings reload is kept
-- A reminder time typed without AM or PM takes whichever comes first
+- A reminder time typed or pasted without AM or PM keeps the half that was picked, or takes whichever comes first
 - Moving text stays sharp and no longer wobbles
 - Moving labels keep their alignment when their available width changes
 - The keyboard highlight stays with its button as the island closes

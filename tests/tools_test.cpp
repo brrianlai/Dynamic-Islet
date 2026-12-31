@@ -117,6 +117,44 @@ void ATypedTimeTakesTheSoonerHalf() {
         Tools::CloseForm();
     }
 }
+// The half that was picked, or that a saved reminder has, stays for whatever time comes next without one of its own.
+void APickedHalfStays() {
+    using namespace Tools;
+    Settings s;
+    s.clockFollowSystem = false;
+    s.use24HourClock = false;
+    const auto rested = [] { g_form.typedAt = -10.0, g_form.Settle(); return g_form.HourOfDay() * 100 + g_form.minutes.Value(); };
+    for (const bool afternoon : {false, true}) {
+        OpenReminderForm(0, s);
+        FocusField(ToolHit::kFieldHours);
+        Type(afternoon ? L"p" : L"a");
+        PasteTime(L"3:30");
+        CHECK(rested() == (afternoon ? 1530 : 330));
+        FocusField(ToolHit::kFieldHours);
+        Type(L"0445");
+        CHECK(rested() == (afternoon ? 1645 : 445));
+        PasteTime(afternoon ? L"3:30 am" : L"3:30 PM");   // what the text says goes first
+        CHECK(rested() == (afternoon ? 330 : 1530));
+        PasteTime(L"17:05");                              // and then a 24-hour time
+        CHECK(rested() == 1705);
+        PasteTime(L"12:00 am");
+        CHECK(rested() == 0);
+        PasteTime(L"12:00 pm");
+        CHECK(rested() == 1200);
+        CloseForm();
+    }
+    // Only its minutes are changed. The other half would come sooner.
+    const int64_t due = UnixNowSeconds() + 20 * 3600;
+    ToolsNow().reminders = {{.id = 78, .dueUnix = due}};
+    OpenReminderForm(78, s);
+    g_form.dayPicked = false;   // as for one that is due today
+    const int hour = g_form.HourOfDay();
+    FocusField(ToolHit::kFieldMinutes);
+    Type(L"17");
+    CHECK(rested() == hour * 100 + 17);
+    ToolsNow().reminders.clear();
+    CloseForm();
+}
 // 00 is midnight also on a 12-hour clock, pasted or typed, whatever time of day it is now.
 void MidnightIsNotNoon() {
     Settings s;
@@ -1183,6 +1221,7 @@ int main() {
     TheDialFollowsThePointer();
     TheTwelveHourClock();
     ATypedTimeTakesTheSoonerHalf();
+    APickedHalfStays();
     MidnightIsNotNoon();
     AReminderIsSavedChangedAndDeleted();
     AFullListTakesNoMore();

@@ -20495,8 +20495,8 @@ struct ToolForm {
 	int offered = -1;            // the time of day it came with, in minutes, or -1
 	bool dayPicked = false;      // by hand. Until then, it is the next one on which the time is still to come
 	bool use12 = false, pm = false;
-	bool halfChosen = false;   // AM or PM was picked, or follows from a 24-hour time
-	bool timeTyped = false;    // and if not, it is still to be found for what was typed
+	std::optional<bool> half;    // the half that was picked, loaded, or follows from a 24-hour time: true is PM
+	bool timeTyped = false;      // without one, it is still to be found for what was typed
 	double refusedAt = -10.0;    // Enter was pressed with nothing to start or save: the fields shake
 	SYSTEMTIME picking{};        // the day the date picker is on; its month is the one shown
 	bool pickingByKeys = false;  // the keys are on the days, so the light shows which one Enter picks
@@ -20535,12 +20535,22 @@ struct ToolForm {
 		SetDue((UnixNowSeconds() / 900 + 2) * 900);
 		offered = MinuteOfDay();
 	}
+	// A time that was typed or pasted. What it says itself goes first (`said`: AM or PM), then a 24-hour time, then `half`.
+	// With none of these, Settle finds the half that comes sooner.
+	void TakeTime(int hour, int minute, std::optional<bool> said = {}) {
+		if (said && hour <= 12) half = said;
+		else if (!use12 || hour == 0 || hour > 12) half = hour >= 12;
+		SetTimeOfDay(hour % 12 + (half.value_or(pm) ? 12 : 0), minute);
+		timeTyped = true;
+	}
 	int MinuteOfDay() const { return HourOfDay() * 60 + std::min(minutes.Value(), 59); }
 	bool AsOffered() const { return !dayPicked && MinuteOfDay() == offered; }
 	bool Begun() const { return !message.text.empty() || !AsOffered(); }
 	void SetDue(int64_t unix) {
 		day = LocalFromUnix(unix);
 		dayPicked = false;
+		half.reset();
+		timeTyped = false;
 		SetTimeOfDay(day.wHour, day.wMinute);
 	}
 	// The next day on which that time is still to come.
@@ -20554,7 +20564,7 @@ struct ToolForm {
 	// Until a day is picked by hand, it goes along with the time. Halfway through a number that isn't known yet.
 	void Settle() {
 		if (!ForReminder() || dayPicked || Waiting()) return;
-		if (std::exchange(timeTyped, false) && use12 && !halfChosen) pm = SoonerHalf();
+		if (std::exchange(timeTyped, false) && use12 && !half) pm = SoonerHalf();
 		day = DayFor(HourOfDay(), std::min(minutes.Value(), 59), UnixNowSeconds());
 	}
 	// Whether the typed time comes round first after noon.
@@ -20579,12 +20589,8 @@ struct ToolForm {
 
 	// After typing: 07 -> 7 (in a time of day 7 -> 07), and what was taken out is back.
 	void Tidy() {
-		// There is no 0 or 15 o'clock with AM and PM, so that says which half it is.
-		if (const int h = hours.Value(); ForReminder() && !hours.text.empty() && (h == 0 || h > 12)) {
-			halfChosen = true;
-			if (h == 0) pm = false;
-		}
-		if (ForReminder()) SetTimeOfDay(HourOfDay(), std::min(minutes.Value(), 59));
+		if (ForReminder() && timeTyped) TakeTime(std::min(hours.Value(), 23), std::min(minutes.Value(), 59));
+		else if (ForReminder()) SetTimeOfDay(HourOfDay(), std::min(minutes.Value(), 59));
 		else for (NumberField* f : {&hours, &minutes, &seconds}) f->Set(std::to_wstring(std::min(f->Value(), f->most)));
 		Settle();
 	}
@@ -20595,8 +20601,8 @@ struct ToolForm {
 		carried = false;
 		typedAt = NowSeconds();
 		if (f == &hours && ForReminder()) {
-			halfChosen = true;   // it goes round the whole day
 			SetTimeOfDay((HourOfDay() + by + 24) % 24, std::min(minutes.Value(), 59));
+			half = pm;   // it goes round the whole day
 		} else {
 			const int count = f->most + 1, to = (std::min(f->Value(), f->most) + by + count) % count;
 			f->Set(ForReminder() ? std::format(L"{:02}", to) : std::to_wstring(to));
@@ -20683,6 +20689,7 @@ void OpenReminderForm(int64_t id, const Settings& settings) {
 		g_form.reminderId = id;
 		g_form.message.Set(r.message);
 		g_form.SetDue(r.dueUnix);
+		g_form.half = g_form.pm;
 		g_form.dayPicked = !SameDay(g_form.day, Today());   // its day was picked, once
 	}
 	FocusField(ToolHit::kFieldMessage);
@@ -20851,8 +20858,7 @@ void WriteClipboardText(const std::wstring& text) {
 }
 
 void SwapHalf() {
-	g_form.pm = !g_form.pm;
-	g_form.halfChosen = true;
+	g_form.half = g_form.pm = !g_form.pm;
 	g_form.typedAt = NowSeconds();
 }
 
@@ -20881,12 +20887,10 @@ void PasteTime(const std::wstring& pasted) {
 			GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, own, word, ARRAYSIZE(word));
 			return text.contains(half) || (word[0] && text.contains(plain(word)));
 		};
-		int hour = numbers[0];
-		if (hour <= 12 && says(L"pm", LOCALE_S2359)) hour = hour % 12 + 12, g_form.halfChosen = true;
-		else if (hour <= 12 && says(L"am", LOCALE_S1159)) hour %= 12, g_form.halfChosen = true;
-		else if (hour == 0 || hour > 12) g_form.halfChosen = true;
-		g_form.timeTyped = true;
-		g_form.SetTimeOfDay(hour, numbers[1]);
+		std::optional<bool> said;
+		if (says(L"pm", LOCALE_S2359)) said = true;
+		else if (says(L"am", LOCALE_S1159)) said = false;
+		g_form.TakeTime(numbers[0], numbers[1], said);
 		g_form.Settle();
 	} else {
 		if (numbers.size() < 2 || numbers.size() > 3) return;
@@ -21034,8 +21038,7 @@ void FormChar(wchar_t c) {
 	if (number && number->Waiting() && wcschr(L":.,", c)) return NumberDone();
 	if (g_form.ForReminder() && g_form.use12 && c && wcschr(L"aApP", c)) {
 		FocusField(ToolHit::kAmPm);
-		g_form.pm = c == L'p' || c == L'P';
-		g_form.halfChosen = true;
+		g_form.half = g_form.pm = c == L'p' || c == L'P';
 		g_form.typedAt = NowSeconds();
 	}
 }
