@@ -75,6 +75,7 @@ void TheTogglesAnswerClicks() {
     std::vector<AudioOutput>& outputs = StateStore::app.audio.Edit().outputs.list;
     outputs = {{L"a", L"Speakers"}, {L"b", L"Headset"}, {L"c", L"Monitor"}, {L"d", L"TV"}, {L"e", L"Dock"}};
     StateStore::app.audio.Edit().outputs.inUse = {.reported = L"a"};
+    StateStore::app.audio.Edit().levelOf = L"a";
     state.audio = StateStore::app.audio;
     const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
     const auto find = [&](int id) {
@@ -117,6 +118,8 @@ void TheTogglesAnswerClicks() {
     CHECK(Devices::DeviceItems(false).size() == 5 && Devices::DeviceItems(false)[0].checked);   // the speaker button's
     menu[1].run();
     CHECK(audio().outputs.Name() == L"Headset" && items(false)[1].checked && !items(false)[0].checked);
+    StateStore::app.audio.Edit().outputs.inUse = {.reported = L"b"};
+    StateStore::app.audio.Edit().levelOf = L"b";
     StateStore::app.audio.Edit().inputs.list = {{L"m", L"Microphone (USB Audio Interface)"}, {L"n", L"Microphone (Webcam)"}};
     StateStore::app.audio.Edit().inputs.inUse = {.reported = L"m"};
     StateStore::app.audio.Edit().micMuted = {.reported = 0};

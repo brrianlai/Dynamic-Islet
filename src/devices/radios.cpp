@@ -169,7 +169,7 @@ MenuItems SoundItems(bool input) {
 	MenuItems items = DeviceItems(input);
 	items.push_back(MenuLine());
 	if (input) items.push_back({.label = audio->micMuted.Shown() > 0 ? L"Unmute" : L"Mute", .run = [] { Send(ToggleClicked{Toggle::Microphone}); }, .enabled = audio->micMuted.Shown() >= 0});
-	else items.push_back({.label = audio->muted.Shown() ? L"Unmute" : L"Mute", .run = [] { Send(MuteToggled{}); }});
+	else items.push_back({.label = audio->muted.Shown() ? L"Unmute" : L"Mute", .run = [output = audio->levelOf] { Send(MuteToggled{output}); }});
 	return items;
 }
 
@@ -186,7 +186,7 @@ void RunToggleHit(int id) {
 	if (id == kMic || id == kSound) {
 		OpenMenu(MenuPlace(), [input = id == kMic] { return SoundItems(input); });
 	}
-	else if (id == kMute) Send(MuteToggled{});
+	else if (id == kMute) Send(MuteToggled{CurrentState()->audio->levelOf});
 	else if (id == kMicMute) Send(ToggleClicked{Toggle::Microphone});
 	else if (id == kWifi) Send(ToggleClicked{Toggle::Wifi});
 	else if (id == kBluetooth) Send(ToggleClicked{Toggle::Bluetooth});

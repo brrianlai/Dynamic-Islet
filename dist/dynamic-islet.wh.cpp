@@ -3705,6 +3705,7 @@ struct AudioDevices {
 struct AudioState {
 	Pending<float> level{.reported = 1.0f};    // 0..1
 	Pending<bool> muted;
+	std::wstring levelOf;                      // the output that both are of, by its id: right after a switch, still the earlier one
 	Pending<int> micMuted{.reported = -1};     // -1: no microphone
 	AudioDevices outputs, inputs;
 	bool dragging = false;
@@ -3713,8 +3714,9 @@ struct AudioState {
 
 struct VolumeReported { std::wstring output; float level = 0.0f; bool muted = false; };   // `output`: its id
 struct OutputsListed { std::vector<AudioOutput> outputs; };
-struct VolumeDragged { float level = 0.0f; bool done = false; };
-struct MuteToggled {};
+// `output`: whose volume it was when it was asked for (AudioState::levelOf).
+struct VolumeDragged { float level = 0.0f; bool done = false; std::wstring output; };
+struct MuteToggled { std::wstring output; };
 using AudioEvent = std::variant<VolumeReported, OutputsListed, VolumeDragged, MuteToggled>;
 
 struct SetVolume { std::wstring output; float level = 0.0f; };
@@ -5463,33 +5465,48 @@ Outcome Apply(AppState& app, OutputsListed&& e, double now) {
 Outcome Apply(AppState& app, VolumeReported&& e, double now) {
 	if (e.output != app.audio->outputs.inUse.reported) return {};
 	AudioState& audio = app.audio.Edit();
+	if (audio.levelOf != e.output) {   // the first one after a switch: what is still asked for is the earlier output's
+		audio.levelOf = std::move(e.output);
+		audio.level = {.reported = e.level};
+		audio.muted = {.reported = e.muted};
+		return {.changed = true};
+	}
 	bool changed = audio.muted.Report(e.muted, now, kVolumePatience);
 	if (audio.dragging) audio.level.reported = e.level;
 	else changed |= audio.level.Report(e.level, now, kVolumePatience);
 	return {.changed = changed};
 }
 
-// Both go to the output that shows, also while Windows is still switching to it.
+// Another output may show by now, whose own volume isn't known until it is reported: a step from the earlier one's could
+// be far too loud there.
+bool StillFor(const AudioState& audio, const std::wstring& output) { return output == audio.levelOf && output == audio.outputs.inUse.Shown(); }
+
 // Raising the level also unmutes, as in Windows.
 Outcome Apply(AppState& app, VolumeDragged&& e, double now) {
+	if (!StillFor(*app.audio, e.output)) {
+		if (!e.done || !app.audio->dragging) return {};
+		app.audio.Edit().dragging = false;
+		return {.changed = true};
+	}
 	AudioState& audio = app.audio.Edit();
 	const float level = std::clamp(e.level, 0.0f, 1.0f);
 	Outcome out{.changed = true};
-	if (level != audio.level.Shown()) out.effects.push_back(SetVolume{audio.outputs.inUse.Shown(), level});
+	if (level != audio.level.Shown()) out.effects.push_back(SetVolume{e.output, level});
 	if (level > 0.0f && audio.muted.Shown()) {
 		audio.muted.Want(false, now);
-		out.effects.push_back(SetMute{audio.outputs.inUse.Shown(), false});
+		out.effects.push_back(SetMute{e.output, false});
 	}
 	audio.level.Want(level, now);
 	audio.dragging = !e.done;
 	return out;
 }
 
-Outcome Apply(AppState& app, MuteToggled&&, double now) {
+Outcome Apply(AppState& app, MuteToggled&& e, double now) {
+	if (!StillFor(*app.audio, e.output)) return {};
 	AudioState& audio = app.audio.Edit();
 	const bool want = !audio.muted.Shown();
 	audio.muted.Want(want, now);
-	return {.changed = true, .effects = {SetMute{audio.outputs.inUse.Shown(), want}}};
+	return {.changed = true, .effects = {SetMute{std::move(e.output), want}}};
 }
 
 // A held slider never gives up.
@@ -12491,7 +12508,7 @@ MenuItems SoundItems(bool input) {
 	MenuItems items = DeviceItems(input);
 	items.push_back(MenuLine());
 	if (input) items.push_back({.label = audio->micMuted.Shown() > 0 ? L"Unmute" : L"Mute", .run = [] { Send(ToggleClicked{Toggle::Microphone}); }, .enabled = audio->micMuted.Shown() >= 0});
-	else items.push_back({.label = audio->muted.Shown() ? L"Unmute" : L"Mute", .run = [] { Send(MuteToggled{}); }});
+	else items.push_back({.label = audio->muted.Shown() ? L"Unmute" : L"Mute", .run = [output = audio->levelOf] { Send(MuteToggled{output}); }});
 	return items;
 }
 
@@ -12508,7 +12525,7 @@ void RunToggleHit(int id) {
 	if (id == kMic || id == kSound) {
 		OpenMenu(MenuPlace(), [input = id == kMic] { return SoundItems(input); });
 	}
-	else if (id == kMute) Send(MuteToggled{});
+	else if (id == kMute) Send(MuteToggled{CurrentState()->audio->levelOf});
 	else if (id == kMicMute) Send(ToggleClicked{Toggle::Microphone});
 	else if (id == kWifi) Send(ToggleClicked{Toggle::Wifi});
 	else if (id == kBluetooth) Send(ToggleClicked{Toggle::Bluetooth});
@@ -25897,7 +25914,7 @@ class PointerInput {
 	}
 	void Follow(int x) const {
 		switch (press_->drag) {
-			case Drag::Volume: Send(VolumeDragged{Level(x)}); break;
+			case Drag::Volume: Send(VolumeDragged{.level = Level(x), .output = CurrentState()->audio->levelOf}); break;
 			case Drag::Brightness: Send(Devices::BrightnessDragged{static_cast<int>(std::lround(100.0f * Level(x)))}); break;
 			case Drag::Dial:
 				Tools::g_ui.dial.Move(static_cast<float>(x), NowSeconds());
@@ -25912,7 +25929,7 @@ class PointerInput {
 	}
 	static void EndSlider() {
 		const auto state = CurrentState();
-		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true});
+		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true, state->audio->levelOf});
 		if (state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown(), true});
 	}
 	static void LetGo(Drag drag) {
@@ -25997,7 +26014,7 @@ class PointerInput {
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
 			case HitKind::SourceSlot: PickSource(on.index, x, y); break;
 			case HitKind::Transport:
-				if (on.index == kSpeaker) Send(MuteToggled{});
+				if (on.index == kSpeaker) Send(MuteToggled{CurrentState()->audio->levelOf});
 				else Media::Press(static_cast<Media::Button>(on.index));
 				break;
 			case HitKind::MediaArt: Media::OpenRelevantApp(); break;
@@ -26107,7 +26124,7 @@ bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
 		if (by != 0 && !state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown() + by, true});
 	} else if (!state->audio->dragging) {
 		if (hit.kind == HitKind::Transport) g_store.pointer.volumeHoldUntil = NowSeconds() + 0.5;   // its slider comes at once
-		Send(VolumeDragged{state->audio->level.Shown() + 0.02f * static_cast<float>(delta) / WHEEL_DELTA, true});
+		Send(VolumeDragged{state->audio->level.Shown() + 0.02f * static_cast<float>(delta) / WHEEL_DELTA, true, state->audio->levelOf});
 	}
 	return true;
 }
@@ -26236,7 +26253,7 @@ bool NudgeWithKeys(const Spot& on, int by, bool upright) {
 	if (speaker) g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec;   // its slider shows meanwhile
 	const Slider slider = SliderOf(on.kind, on.index);
 	if (speaker || slider == Slider::Volume) {
-		Send(VolumeDragged{std::clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true});
+		Send(VolumeDragged{std::clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true, state->audio->levelOf});
 	} else if (slider == Slider::Brightness) {
 		Send(Devices::BrightnessDragged{std::clamp(state->devices->brightness.Shown() + 5 * by, 0, 100), true});
 	} else if (on.kind == HitKind::Scrubber && state->media->CanSeek()) {

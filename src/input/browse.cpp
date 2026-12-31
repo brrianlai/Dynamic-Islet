@@ -81,7 +81,7 @@ bool NudgeWithKeys(const Spot& on, int by, bool upright) {
 	if (speaker) g_store.pointer.volumeHoldUntil = NowSeconds() + kVolumeStaysSec;   // its slider shows meanwhile
 	const Slider slider = SliderOf(on.kind, on.index);
 	if (speaker || slider == Slider::Volume) {
-		Send(VolumeDragged{std::clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true});
+		Send(VolumeDragged{std::clamp(state->audio->level.Shown() + 0.05f * static_cast<float>(by), 0.0f, 1.0f), true, state->audio->levelOf});
 	} else if (slider == Slider::Brightness) {
 		Send(Devices::BrightnessDragged{std::clamp(state->devices->brightness.Shown() + 5 * by, 0, 100), true});
 	} else if (on.kind == HitKind::Scrubber && state->media->CanSeek()) {

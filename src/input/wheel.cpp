@@ -66,7 +66,7 @@ bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
 		if (by != 0 && !state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown() + by, true});
 	} else if (!state->audio->dragging) {
 		if (hit.kind == HitKind::Transport) g_store.pointer.volumeHoldUntil = NowSeconds() + 0.5;   // its slider comes at once
-		Send(VolumeDragged{state->audio->level.Shown() + 0.02f * static_cast<float>(delta) / WHEEL_DELTA, true});
+		Send(VolumeDragged{state->audio->level.Shown() + 0.02f * static_cast<float>(delta) / WHEEL_DELTA, true, state->audio->levelOf});
 	}
 	return true;
 }

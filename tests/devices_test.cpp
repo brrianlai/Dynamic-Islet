@@ -134,37 +134,66 @@ void TheOutputsAreAlwaysKnown() {
     Send(app, OutputsListed{}, 9.0);                                 // the last one was unplugged
     CHECK(app.audio->outputs.list.empty() && app.audio->outputs.Name().empty());
 }
-// Switching from one output to the next with the slider held: each level is for the one that showed, and a late report
-// about an earlier one changes nothing.
+OutputsListed Outputs(const std::wstring& inUse) {
+    OutputsListed all;
+    for (const wchar_t* id : {L"a", L"b", L"c"}) all.outputs.push_back({id, id, inUse == id});
+    return all;
+}
+// Switching from one output to the next with the slider held: each level is for the one it was asked for, and a late
+// report about an earlier one changes nothing.
 void EachOutputKeepsItsVolume() {
     AppState app;
-    const auto listed = [](const std::wstring& inUse) {
-        OutputsListed all;
-        for (const wchar_t* id : {L"a", L"b", L"c"}) all.outputs.push_back({id, id, inUse == id});
-        return all;
+    // The output that is asked to change, or "" for none.
+    const auto drag = [&](float level, double now) {
+        const Outcome out = Send(app, VolumeDragged{level, false, app.audio->levelOf}, now);
+        return Asked<SetVolume>(out) ? Asked<SetVolume>(out)->output : L"";
     };
-    const auto drag = [&](float level, double now) { return Asked<SetVolume>(Send(app, VolumeDragged{level}, now))->output; };
-    Send(app, listed(L"a"), 1.0);
+    Send(app, Outputs(L"a"), 1.0);
+    CHECK(drag(0.3f, 1.0) == L"");                                   // nothing is known about it yet
     Send(app, VolumeReported{L"a", 0.2f, false}, 1.0);
     CHECK(drag(0.3f, 1.1) == L"a");
     Send(app, Devices::SoundDevicePicked{false, L"b"}, 1.2);
-    CHECK(drag(0.4f, 1.3) == L"b");                                  // Windows hasn't switched yet
-    Send(app, listed(L"b"), 1.4);
+    CHECK(drag(0.4f, 1.3) == L"");                                   // Windows hasn't switched yet
+    Send(app, Outputs(L"b"), 1.4);
     Send(app, VolumeReported{L"a", 0.9f, true}, 1.5);
     CHECK(app.audio->level.reported != 0.9f && !app.audio->muted.Shown());
-    Send(app, listed(L"c"), 1.6);                                    // by another program
-    CHECK(drag(0.5f, 1.7) == L"c");
-    Send(app, VolumeReported{L"c", 0.5f, false}, 1.8);
-    Send(app, VolumeDragged{0.5f, true}, 1.9);
+    Send(app, Outputs(L"c"), 1.6);                                   // by another program
+    CHECK(drag(0.5f, 1.7) == L"");
+    Send(app, VolumeReported{L"c", 0.6f, false}, 1.8);
+    CHECK(app.audio->level.Shown() == 0.6f && drag(0.5f, 1.8) == L"c");   // still held
+    Send(app, VolumeDragged{0.5f, true, L"c"}, 1.9);
     Send(app, VolumeReported{L"c", 0.5f, false}, 2.0);
     Send(app, VolumeReported{L"b", 0.4f, false}, 2.1);
     CHECK(app.audio->level.Shown() == 0.5f && !app.audio->level.wanted);
-    CHECK(Asked<SetMute>(Send(app, MuteToggled{}, 2.2))->output == L"c");
+    CHECK(Asked<SetMute>(Send(app, MuteToggled{L"c"}, 2.2))->output == L"c");
     // Refused: back to the one that was in use, whose reports still count.
     Send(app, Devices::SoundDevicePicked{false, L"a"}, 4.0);
     Send(app, VolumeReported{L"c", 0.7f, true}, 4.1);
     Send(app, Devices::ToggleRefused{Devices::Toggle::Output}, 4.2);
     CHECK(app.audio->level.Shown() == 0.7f && drag(0.8f, 4.3) == L"c");
+}
+// Loud speakers, and headphones that are turned down: what was asked of the one never reaches the other. The switch may
+// still be on its way when the wheel turns, or Windows may not have told the new output's volume yet.
+void ASwitchNeverPassesTheVolumeOn() {
+    for (const bool picked : {false, true}) {
+        for (const int ask : {0, 1, 2}) {                            // a step up, the end of a drag, and mute
+            for (const int told : {0, 1, 2}) {                       // that it shows, that it is in use, and how loud it is
+                AppState app;
+                Send(app, Outputs(L"a"), 1.0);
+                Send(app, VolumeReported{L"a", 0.8f, true}, 1.0);
+                if (ask == 1) Send(app, VolumeDragged{0.9f, false, L"a"}, 1.1);
+                if (picked) Send(app, Devices::SoundDevicePicked{false, L"b"}, 1.2);
+                if (told >= 1 || !picked) Send(app, Outputs(L"b"), 1.3);
+                if (told == 2) Send(app, VolumeReported{L"b", 0.2f, false}, 1.4);
+                const Outcome out = ask == 2 ? Send(app, MuteToggled{L"a"}, 1.5) : Send(app, VolumeDragged{ask ? 0.9f : 0.82f, true, L"a"}, 1.5);
+                CHECK(out.effects.empty() && !app.audio->dragging);
+                Send(app, Outputs(L"b"), 1.6);
+                Send(app, VolumeReported{L"b", 0.2f, false}, 1.7);
+                CHECK(app.audio->level.Shown() == 0.2f && !app.audio->muted.Shown());
+                CHECK(Asked<SetVolume>(Send(app, VolumeDragged{0.22f, true, L"b"}, 1.8))->output == L"b");
+            }
+        }
+    }
 }
 void TwoDevicesOfOneNameKeepTheirRole() {
     const auto names = AudioDeviceNames({{L"a", L"Speakers (Sound Card)"}, {L"b", L"Headphones (Sound Card)"}, {L"c", L"Headset (Wireless)"}});
@@ -200,6 +229,7 @@ int main() {
     APickedDeviceShowsAtOnce();
     TheOutputsAreAlwaysKnown();
     EachOutputKeepsItsVolume();
+    ASwitchNeverPassesTheVolumeOn();
     TwoDevicesOfOneNameKeepTheirRole();
     BrightnessFollowsTheDrag();
     std::printf(g_failures ? "%d check(s) failed\n" : "all device tests passed\n", g_failures);

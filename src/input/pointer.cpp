@@ -144,7 +144,7 @@ class PointerInput {
 	}
 	void Follow(int x) const {
 		switch (press_->drag) {
-			case Drag::Volume: Send(VolumeDragged{Level(x)}); break;
+			case Drag::Volume: Send(VolumeDragged{.level = Level(x), .output = CurrentState()->audio->levelOf}); break;
 			case Drag::Brightness: Send(Devices::BrightnessDragged{static_cast<int>(std::lround(100.0f * Level(x)))}); break;
 			case Drag::Dial:
 				Tools::g_ui.dial.Move(static_cast<float>(x), NowSeconds());
@@ -159,7 +159,7 @@ class PointerInput {
 	}
 	static void EndSlider() {
 		const auto state = CurrentState();
-		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true});
+		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true, state->audio->levelOf});
 		if (state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown(), true});
 	}
 	static void LetGo(Drag drag) {
@@ -244,7 +244,7 @@ class PointerInput {
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
 			case HitKind::SourceSlot: PickSource(on.index, x, y); break;
 			case HitKind::Transport:
-				if (on.index == kSpeaker) Send(MuteToggled{});
+				if (on.index == kSpeaker) Send(MuteToggled{CurrentState()->audio->levelOf});
 				else Media::Press(static_cast<Media::Button>(on.index));
 				break;
 			case HitKind::MediaArt: Media::OpenRelevantApp(); break;

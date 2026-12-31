@@ -146,7 +146,7 @@ void SomeDevices() {
     devices.bluetoothName = L"Noise Canceling Headphones";
     audio.outputs.list = {{L"a", L"Speakers"}, {L"b", L"Headphones (Wireless Headset)"}, {L"c", L"Monitor (Display Audio)"}, {L"d", L"Digital Output"}, {L"e", L"Living Room TV"}};
     audio.inputs.list = {{L"m", L"Microphone (USB Audio Interface)"}, {L"n", L"Microphone (Webcam)"}};
-    audio.outputs.inUse.reported = L"a", audio.inputs.inUse.reported = L"m", audio.level.reported = 0.4f, devices.brightness.reported = 62;
+    audio.outputs.inUse.reported = audio.levelOf = L"a", audio.inputs.inUse.reported = L"m", audio.level.reported = 0.4f, devices.brightness.reported = 62;
 }
 // A picture from the color at each point, whose x and y go from 0 to 1.
 PixelsRef Painted(D2D1_COLOR_F (*color)(float x, float y)) {

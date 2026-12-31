@@ -37,6 +37,7 @@ struct AudioDevices {
 struct AudioState {
 	Pending<float> level{.reported = 1.0f};    // 0..1
 	Pending<bool> muted;
+	std::wstring levelOf;                      // the output that both are of, by its id: right after a switch, still the earlier one
 	Pending<int> micMuted{.reported = -1};     // -1: no microphone
 	AudioDevices outputs, inputs;
 	bool dragging = false;
@@ -45,8 +46,9 @@ struct AudioState {
 
 struct VolumeReported { std::wstring output; float level = 0.0f; bool muted = false; };   // `output`: its id
 struct OutputsListed { std::vector<AudioOutput> outputs; };
-struct VolumeDragged { float level = 0.0f; bool done = false; };
-struct MuteToggled {};
+// `output`: whose volume it was when it was asked for (AudioState::levelOf).
+struct VolumeDragged { float level = 0.0f; bool done = false; std::wstring output; };
+struct MuteToggled { std::wstring output; };
 using AudioEvent = std::variant<VolumeReported, OutputsListed, VolumeDragged, MuteToggled>;
 
 struct SetVolume { std::wstring output; float level = 0.0f; };
