@@ -1738,8 +1738,11 @@ inline void DrawGrowing(ID2D1RenderTarget* rt, D2D1_POINT_2F at, float baseline,
 	resting._11 = resting._22 = rest;
 	resting._32 += (at.y + baseline) * (moving._22 - rest);
 	const auto usual = [&] {
+		const bool clips = (options & D2D1_DRAW_TEXT_OPTIONS_CLIP) != 0;   // DrawTextLayout does that itself
+		if (clips) rt->PushAxisAlignedClip(D2D1::RectF(at.x, at.y, at.x + layout->GetMaxWidth(), at.y + layout->GetMaxHeight()), rt->GetAntialiasMode());
 		rt->SetTransform(resting);
 		layout->Draw(nullptr, winrt::make_self<SpacedLetters>(rt, brush, wide).get(), at.x, at.y);
+		if (clips) rt->PopAxisAlignedClip();
 	};
 	Microsoft::WRL::ComPtr<ID2D1DeviceContext> on;
 	if (outlined <= 0.0f || FAILED(rt->QueryInterface(IID_PPV_ARGS(&on)))) return usual();
@@ -14997,6 +15000,7 @@ struct PageTurn {
 	};
 	Moving shown;
 	std::vector<Moving> leaving;
+	size_t under = 0;   // how many of those are drawn before `shown`. One that comes back keeps its place among them
 	double at = -10.0;
 	Presence seen;
 
@@ -15014,12 +15018,12 @@ struct PageTurn {
 		if (at < 0.0) return false;
 		KeepAnimating();
 		const float el = MotionSince(at, g_frame.now), gone = FadeOut(el, Fades::kOut);
-		for (Moving& one : leaving) {
-			one.alpha = one.from * gone;
-			DrawOne(core, one, draw, false);
-		}
+		for (Moving& one : leaving) one.alpha = one.from * gone;
 		shown.alpha = shown.from + (1.0f - shown.from) * FadeIn(el, Fades::kFollow);
-		DrawOne(core, shown, draw, true);
+		for (size_t i = 0; i <= leaving.size(); ++i) {
+			if (i == under) DrawOne(core, shown, draw, true);
+			if (i < leaving.size()) DrawOne(core, leaving[i], draw, false);
+		}
 		return true;
 	}
 
@@ -15027,6 +15031,7 @@ struct PageTurn {
 	void Settle(int page) {
 		shown = {.page = page, .from = 1.0f, .alpha = 1.0f};
 		leaving.clear();
+		under = 0;
 		at = -10.0;
 	}
 	void TurnTo(int page, const Place& old, const Place& next) {
@@ -15035,7 +15040,9 @@ struct PageTurn {
 		Moving left = std::exchange(shown, Moving{.page = page});
 		left.toX = sheet ? 0.0f : Shift(-18.0f * way);
 		left.toY = sheet && way < 0.0f ? Shift(34.0f) : 0.0f;
+		leaving.insert(leaving.begin() + static_cast<ptrdiff_t>(under), left);
 		const auto back = std::ranges::find(leaving, page, &Moving::page);
+		under = static_cast<size_t>(back - leaving.begin());   // a new one goes on top
 		if (back != leaving.end()) {
 			shown = *back;
 			shown.toX = shown.toY = 0.0f;
@@ -15044,7 +15051,6 @@ struct PageTurn {
 			shown.dx = sheet ? 0.0f : Shift(26.0f * way);
 			shown.dy = sheet && way > 0.0f ? Shift(34.0f) : 0.0f;
 		}
-		leaving.push_back(left);
 		shown.from = shown.alpha;
 		for (Moving& one : leaving) one.from = one.alpha;
 		at = g_frame.now;

@@ -188,11 +188,13 @@ void ATurnedPageGoesOnFromWhereItIs() {
             std::map<int, Seen> before;
             float jump = 0.0f, slide = 0.0f;
             bool turning = false;
+            std::vector<int> order;   // from the back to the front
             const auto frame = [&](int page) {
                 g_testNow += 1.0 / 60.0;
+                order.clear();
                 BeginFrame(g_testNow);
                 g_testRenderer->target_->BeginDraw();
-                turning = turn.Turning(*g_testRenderer, page, where, [](int, bool) {});
+                turning = turn.Turning(*g_testRenderer, page, where, [&](int drawn, bool) { order.push_back(drawn); });
                 g_testRenderer->target_->EndDraw();
                 std::map<int, Seen> now{{turn.shown.page, {turn.shown.alpha, turn.shown.dx, turn.shown.dy}}};
                 for (const auto& one : turn.leaving) now[one.page] = {one.alpha, one.dx, one.dy};
@@ -208,6 +210,9 @@ void ATurnedPageGoesOnFromWhereItIs() {
             CHECK(!turning);
             for (int i = 0; i < until; ++i) frame(first);
             CHECK(turning);
+            const std::vector<int> layers = order;
+            frame(second);
+            if (second == 0) CHECK(order == layers);   // turned back, neither page comes in front of the other
             for (int i = 0; i < 60; ++i) frame(second);
             CHECK(!turning && turn.shown.page == second && turn.shown.alpha == 1.0f && turn.shown.dx == 0.0f && turn.shown.dy == 0.0f);
             CHECK(jump < 0.35f && slide < 8.0f);

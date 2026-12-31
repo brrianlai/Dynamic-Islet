@@ -287,8 +287,11 @@ inline void DrawGrowing(ID2D1RenderTarget* rt, D2D1_POINT_2F at, float baseline,
 	resting._11 = resting._22 = rest;
 	resting._32 += (at.y + baseline) * (moving._22 - rest);
 	const auto usual = [&] {
+		const bool clips = (options & D2D1_DRAW_TEXT_OPTIONS_CLIP) != 0;   // DrawTextLayout does that itself
+		if (clips) rt->PushAxisAlignedClip(D2D1::RectF(at.x, at.y, at.x + layout->GetMaxWidth(), at.y + layout->GetMaxHeight()), rt->GetAntialiasMode());
 		rt->SetTransform(resting);
 		layout->Draw(nullptr, winrt::make_self<SpacedLetters>(rt, brush, wide).get(), at.x, at.y);
+		if (clips) rt->PopAxisAlignedClip();
 	};
 	Microsoft::WRL::ComPtr<ID2D1DeviceContext> on;
 	if (outlined <= 0.0f || FAILED(rt->QueryInterface(IID_PPV_ARGS(&on)))) return usual();

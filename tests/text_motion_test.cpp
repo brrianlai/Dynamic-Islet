@@ -106,6 +106,27 @@ bool AlertFrames(IDWriteFactory* dw) {
 		CHECK(inkOf(grown(0.9999f, scale, 1.0f, 0.9f)) < 0.95 * inkOf(grown(1.0f, scale, 1.0f)));
 		CHECK(std::abs(inkOf(grown(0.9999f, scale, 1.0f)) / inkOf(grown(1.0f, scale, 1.0f)) - 1) < 0.002);
 	}
+	// What doesn't fit is cut off on the way too: with the usual letters, with both, and with outlines.
+	for (const float words : {0.995f, 0.98f, 0.9f}) {
+		auto* narrow = TextCache::Get(dw, L"Disk", font.Get(), 12, 24);
+		if (!narrow) return false;
+		r.resting_.BeginFrame(1.0f / 60);
+		white->SetColor(IslandUI::White(1));
+		rt->BeginDraw();
+		rt->Clear(D2D1::ColorF(0, 0.0f));
+		rt->SetTransform(D2D1::Matrix3x2F::Scale(words, words) * D2D1::Matrix3x2F::Translation(20.0f, 40.0f));
+		{
+			const TextCache::Zoomed zoomed(words, TextCache::Zoomed::Words::kGrow);
+			TextCache::DrawLayout(rt, {0, -TextCache::BaselineOf(narrow)}, narrow, white.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+		}
+		rt->SetTransform(D2D1::Matrix3x2F::Identity());
+		D2D1_MAPPED_RECT map{};
+		if (FAILED(rt->EndDraw()) || FAILED(pixels->CopyFromBitmap(nullptr, target.Get(), nullptr)) || FAILED(pixels->Map(D2D1_MAP_OPTIONS_READ, &map))) return false;
+		int within = 0, outside = 0;
+		for (UINT y = 0; y < size.height; ++y) for (UINT x = 0; x < size.width; ++x) (x < 33 ? within : outside) += map.bits[y * map.pitch + x * 4 + 3];
+		pixels->Unmap();
+		CHECK(within > 0 && outside == 0);
+	}
 	constexpr const char* names[] = {"Caps Lock", "Num Lock", "USB", "Bluetooth"};
 	for (int label = 0; label < 4; ++label) {
 		state.alerts.Edit().lockKey.key = label == 0 ? Alerts::LockKey::Caps : Alerts::LockKey::Num;
