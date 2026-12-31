@@ -282,6 +282,7 @@ class IslandLoop {
 	// The graphics device can go (a driver update, a dock): then everything that draws is made again.
 	bool RendererWorks() {
 		if (!renderer_->NeedsRebuild()) return true;
+		if (PollTimers()) TriggerNudge(true);   // they ring without a picture too
 		// Not faster than this, if it keeps failing.
 		if (NowSeconds() - rebuiltAt_ < 0.25) {
 			WaitForSingleObject(g_stopEvent, 50);

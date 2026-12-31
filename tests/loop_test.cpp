@@ -1483,6 +1483,23 @@ void TheGraphicsCanBeMadeAgain() {
     Pin(false);
 }
 
+// They can stay away for a while. What is due rings all the same.
+void ATimerRingsWithoutTheGraphics() {
+    static winrt::Windows::UI::Composition::Compositor s_kept{nullptr};
+    OnWindow([] {
+        s_kept = std::exchange(Compose::compositor, nullptr);
+        g_menuRenderer->recreateTarget_ = true;
+        Tools::StartTimer(Tools::ToolMs(300), L"");
+    });
+    static bool s_rang, s_gone;
+    CHECK(Within(3.0, [] { OnWindow([] { s_rang = !ToolsNow().alerts.empty(), s_gone = g_menuRenderer->NeedsRebuild(); }); return s_rang; }) && s_gone);
+    OnWindow([] { Compose::compositor = std::exchange(s_kept, nullptr); });
+    CHECK(Within(5.0, [] { OnWindow([] { s_gone = g_menuRenderer->NeedsRebuild(); }); return !s_gone; }));
+    static IslandKind s_up;
+    CHECK(Within(3.0, [] { OnWindow([] { s_up = g_onIsland.kinds.front(); }); return s_up == IslandKind::ToolAlert; }));
+    OnWindow([] { ToolsNow().alerts.clear(), PublishState(); });
+    CHECK(Settles());
+}
 // The look for a full-screen app waits until the menu has closed, and nothing else is due.
 void AnOpenMenuLetsTheLoopSleep(int hz) {
     OnWindow([hz] { g_pretendRefreshRate = hz, LookAgain(kMonitors); });
@@ -1987,7 +2004,7 @@ int main() {
                                     AnOffsetGlides<Position::TopCenter>, AnOffsetGlides<Position::TopLeft>, AnOffsetGlides<Position::TopRight>, AnOffsetGlides<Position::BottomCenter>, AnOffsetGlides<Position::BottomLeft>, AnOffsetGlides<Position::BottomRight>,
                                     APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, ElsewhereItStaysBehindTheRecordingBar, PositionsChangeWhateverItShows,
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
-                                    [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain,
+                                    [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
                                     [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }};
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();
