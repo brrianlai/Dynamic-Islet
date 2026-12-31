@@ -99,7 +99,6 @@ struct State {
 	NotificationSnapshot notification;
 	LockKeySnapshot lockKey;
 	OutputSnapshot output;
-	// Battery and other statuses share one place. The latest one eligible to show takes it.
 	StatusSnapshot status;
 	BatteryAlertSnapshot batteryAlert;
 	std::deque<NotificationSnapshot> toasts;
@@ -133,7 +132,7 @@ struct LockKeyPressed { bool on = false; LockKey key = LockKey::Caps; };
 struct OutputChanged { std::wstring name; winrt::guid device{}; };
 struct StatusRaised { StatusKind kind = StatusKind::Bluetooth; std::wstring title, detail; bool on = false; winrt::guid device{}; };
 struct BatteryAlertRaised { BatteryAlertKind kind = BatteryAlertKind::Charging; std::wstring title, detail; int percent = 0; };
-struct DoNotDisturbBlocked { bool seen = false; };   // a full-screen app or the Snipping Tool is in front. `seen`: only since then
+struct DoNotDisturbBlocked { uint64_t revision = 0; bool seen = false; };   // its alert's. A full-screen app or the Snipping Tool is in front. `seen`: only since then
 struct AlertTimesSet { Times times; };
 struct BatteryRead { Battery battery; };
 

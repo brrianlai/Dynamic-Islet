@@ -78,7 +78,7 @@ const struct StatusActivity : PassingAlert {
 } g_statusActivity;
 
 const struct BatteryActivity : PassingAlert {
-	BatteryActivity() : PassingAlert(IslandKind::Battery, 50) {}
+	BatteryActivity() : PassingAlert(IslandKind::Battery, 45) {}
 	bool Pressing(const AppState&) const override { return true; }
 	bool Showing(const AppState& state, const Settings& settings, double now) const override {
 		const BatteryAlertSnapshot& battery = state.alerts->batteryAlert;

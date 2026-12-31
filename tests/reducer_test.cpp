@@ -478,9 +478,45 @@ void TheLatestBatteryOrStatusAlertTakesThePill() {
     CHECK(!Send(app, usb, 2).changed);
 
     Send(app, StatusRaised{StatusKind::Bluetooth, L"Connected", L"Headphones"}, 3);
-    CHECK(app.alerts->status.active && !app.alerts->batteryAlert.active);
-    CHECK(!Send(app, battery, 3).changed);
+    CHECK(app.alerts->status.active && app.alerts->batteryAlert.active);   // the warning waits under it, and comes back
+    CHECK(app.alerts->batteryAlert.expiresAt >= app.alerts->status.expiresAt + kReturnSeconds);
     CHECK(Reducer::NextExpiry(app) == 3 + app.alerts->times.quick);
+    Reducer::Expire(app, 3 + app.alerts->times.quick);
+    CHECK(!app.alerts->status.active && app.alerts->batteryAlert.active && Send(app, battery, 7).changed && !app.alerts->batteryAlert.active);
+
+    // One that only confirms something doesn't wait.
+    Send(app, BatteryAlertRaised{BatteryAlertKind::Charging, L"Charging", L"64%", 64}, 20);
+    Send(app, StatusRaised{StatusKind::Usb, L"Connected", L"Card Reader"}, 21);
+    CHECK(app.alerts->status.active && !app.alerts->batteryAlert.active);
+}
+// Windows turns Do Not Disturb on for a full-screen app. That is never told, and leaves the other alerts alone.
+void ABlockedAlertTakesNothingWithIt() {
+    using namespace Alerts;
+    AppState app;
+    const auto mode = [&](StatusKind kind, bool on, double at) { return Send(app, StatusRaised{.kind = kind, .title = L"Mode", .on = on}, at); };
+    Send(app, BatteryAlertRaised{BatteryAlertKind::BatteryLow, BatteryTitle(20), L"Click", 20}, 0);
+    mode(StatusKind::DoNotDisturb, true, 1);
+    Send(app, DoNotDisturbBlocked{app.alerts->status.revision}, 1);
+    CHECK(!app.alerts->status.active && app.alerts->batteryAlert.active);
+    CHECK(!mode(StatusKind::DoNotDisturb, false, 2).changed && app.alerts->batteryAlert.active);
+    // Airplane mode came on in between: the block is not about that.
+    mode(StatusKind::DoNotDisturb, true, 20);
+    const DoNotDisturbBlocked blocked{app.alerts->status.revision};
+    mode(StatusKind::Airplane, true, 20);
+    Send(app, DoNotDisturbBlocked(blocked), 20);
+    CHECK(app.alerts->status.active && app.alerts->status.kind == StatusKind::Airplane);
+    CHECK(!mode(StatusKind::DoNotDisturb, false, 21).changed && app.alerts->status.kind == StatusKind::Airplane);
+}
+// Pointing at an alert means the island is wanted back: once that has gone, what is under it waits again.
+void ACoveredWarningWaitsAgain() {
+    using namespace Alerts;
+    AppState app;
+    Send(app, BatteryAlertRaised{BatteryAlertKind::BatteryLow, BatteryTitle(20), L"Click", 20}, 0);
+    Send(app, StatusRaised{StatusKind::Usb, L"Connected", L"Card Reader"}, 1);
+    Send(app, AlertPointed{.on = true, .yields = true}, 1);
+    CHECK(Reducer::Expire(app, 1 + app.alerts->times.quick) && app.alerts->held && !app.alerts->batteryAlert.active && app.alerts->lowBattery);
+    Send(app, AlertsHeld{false}, 10);
+    CHECK(app.alerts->batteryAlert.active);
 }
 
 // Blocked by a full-screen app, "On" is dropped, and so is the "Off" that follows. After that, it is as always.
@@ -489,16 +525,17 @@ void BlockedDoNotDisturbIsNeverTold() {
     AppState app;
     const auto mode = [&](StatusKind kind, bool on, double at) { return Send(app, StatusRaised{.kind = kind, .title = L"Mode", .on = on}, at).wake; };
     const auto dnd = [&](bool on, double at) { return mode(StatusKind::DoNotDisturb, on, at); };
+    const auto blocked = [&](bool seen = false) { return DoNotDisturbBlocked{app.alerts->status.revision, seen}; };
     dnd(true, 0);
-    CHECK(Send(app, DoNotDisturbBlocked{}, 0).wake == Wake::None && !app.alerts->status.active);
+    CHECK(Send(app, blocked(), 0).wake == Wake::None && !app.alerts->status.active);
     CHECK(mode(StatusKind::Airplane, false, 5) == Wake::Quiet && app.alerts->status.active);   // another mode is told of
     CHECK(dnd(false, 20) == Wake::None && app.alerts->status.kind == StatusKind::Airplane);
     CHECK(dnd(true, 30) == Wake::Pop && dnd(false, 40) == Wake::Quiet && app.alerts->status.active);
     // On again before it was off: that one is seen, so its end is as well.
-    dnd(true, 50), Send(app, DoNotDisturbBlocked{}, 50);
+    dnd(true, 50), Send(app, blocked(), 50);
     CHECK(dnd(true, 60) == Wake::Pop && dnd(false, 70) == Wake::Quiet && app.alerts->status.active);
     // Seen before it was blocked.
-    dnd(true, 80), Send(app, DoNotDisturbBlocked{.seen = true}, 81);
+    dnd(true, 80), Send(app, blocked(true), 81);
     CHECK(!app.alerts->status.active && dnd(false, 90) == Wake::Quiet && app.alerts->status.active);
 }
 // Two settings say how long they stay: one for what is seen at a glance, one for what has to be read.
@@ -794,6 +831,8 @@ int main() {
     ModesTurnAroundInPlace();
     ModesReplaceEarlierQuickAlerts();
     TheLatestBatteryOrStatusAlertTakesThePill();
+    ABlockedAlertTakesNothingWithIt();
+    ACoveredWarningWaitsAgain();
     BlockedDoNotDisturbIsNeverTold();
     LyricsForAnotherSongAreDropped();
     PausedAlertsStayAway();

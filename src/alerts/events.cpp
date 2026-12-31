@@ -87,6 +87,16 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 	PushToast(alerts.toasts, std::move(next));
 }
 
+// What a new alert takes the place of. Whatever it leaves up waits underneath, such as a low battery warning.
+void TakePlace(Alerts::State& alerts, Alerts::AlertKind by) {
+	using enum Alerts::AlertKind;
+	const bool mode = by == Status && IsMode(alerts.status.kind);
+	if (by == Output || mode) alerts.lockKey.active = false;   // these only confirm what was just done: the latest wins
+	if (by == LockKey || mode) alerts.output.active = false;
+	if (by == Battery) alerts.status.active = false;
+	if (by == Status && !IsLow(alerts.batteryAlert.kind)) alerts.batteryAlert.active = false;
+}
+
 // One passing alert shows at a time, in this order (see ChooseActivities). The ones underneath wait.
 void LetCoveredWait(Alerts::State& alerts, double now) {
 	double until = 0.0;
@@ -116,15 +126,20 @@ Outcome Apply(AppState& app, Alerts::NotificationsArrived&& e, double now) {
 
 Outcome Apply(AppState& app, Alerts::BatteryAlertRaised&& e, double now);
 
+// The notification and a low battery warning, until the island has closed.
+void SetAside(Alerts::State& alerts, double now) {
+	if (alerts.notification.active) alerts.toasts.push_front(std::exchange(alerts.notification, {}));
+	if (alerts.batteryAlert.active && now < alerts.batteryAlert.expiresAt && IsLow(alerts.batteryAlert.kind)) {
+		alerts.lowBattery = std::exchange(alerts.batteryAlert, {});
+	}
+}
+
 Outcome Apply(AppState& app, Alerts::AlertsHeld&& e, double now) {
 	if (app.alerts->held == e.held) return {};
 	Alerts::State& alerts = app.alerts.Edit();
 	alerts.held = e.held;
 	if (e.held) {
-		if (alerts.notification.active) alerts.toasts.push_front(std::exchange(alerts.notification, {}));
-		if (alerts.batteryAlert.active && now < alerts.batteryAlert.expiresAt && IsLow(alerts.batteryAlert.kind)) {
-			alerts.lowBattery = std::exchange(alerts.batteryAlert, {});
-		}
+		SetAside(alerts, now);
 		return {.changed = true};
 	}
 	Outcome out{.changed = true};
@@ -251,7 +266,7 @@ Outcome Apply(AppState& app, Alerts::LockKeyPressed&& e, double now) {
 	lock.changedAt = now;
 	lock.expiresAt = now + alerts.times.quick;
 	lock.revision = ++alerts.lastRevision;
-	alerts.output.active = false;   // both only confirm what was just done: the latest wins
+	TakePlace(alerts, Alerts::AlertKind::LockKey);
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = up ? Wake::None : e.on ? Wake::Pop : Wake::Quiet};
 }
@@ -272,7 +287,7 @@ Outcome Apply(AppState& app, Alerts::OutputChanged&& e, double now) {
 		return {.changed = true};
 	}
 	output = {.active = true, .name = std::move(e.name), .device = e.device, .changedAt = now, .expiresAt = now + alerts.times.quick, .revision = ++alerts.lastRevision};
-	alerts.lockKey.active = false;
+	TakePlace(alerts, Alerts::AlertKind::Output);
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = Wake::Pop};
 }
@@ -294,11 +309,7 @@ Outcome Apply(AppState& app, Alerts::StatusRaised&& e, double now) {
 	// The output's alert came first: the connection takes its place, without another push.
 	const bool takesOver = alerts.output.active && now < alerts.output.expiresAt && IsConnectionOf(alerts.status, alerts.output.device);
 	if (takesOver) alerts.output.active = false;
-	alerts.batteryAlert.active = false;
-	if (IsMode(e.kind)) {
-		alerts.lockKey.active = false;
-		alerts.output.active = false;
-	}
+	TakePlace(alerts, Alerts::AlertKind::Status);
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = same || takesOver ? Wake::None : IsMode(e.kind) && !e.on ? Wake::Quiet : Wake::Pop};
 }
@@ -317,15 +328,18 @@ Outcome Apply(AppState& app, Alerts::BatteryAlertRaised&& e, double now) {
 	alerts.batteryAlert = {.active = true, .kind = e.kind, .title = std::move(e.title), .detail = std::move(e.detail),
 						   .percent = e.percent, .changedAt = same ? alerts.batteryAlert.changedAt : now,
 						   .expiresAt = now + (low ? alerts.times.toRead : alerts.times.quick), .revision = ++alerts.lastRevision};
-	alerts.status.active = false;
+	TakePlace(alerts, Alerts::AlertKind::Battery);
 	LetCoveredWait(alerts, now);
 	return {.changed = true, .wake = same ? Wake::None : Wake::Pop};
 }
 
 // Not shown late, once the app is gone.
 Outcome Apply(AppState& app, Alerts::DoNotDisturbBlocked&& e, double) {
+	const Alerts::StatusSnapshot& status = app.alerts->status;
+	const bool still = status.revision == e.revision;
+	if (!still && status.kind == Alerts::StatusKind::DoNotDisturb) return {};   // it changed again meanwhile
 	Alerts::State& alerts = app.alerts.Edit();
-	alerts.status.active = false;
+	if (still) alerts.status.active = false;
 	alerts.dndUntold = !e.seen;
 	return {.changed = true};
 }
@@ -355,8 +369,8 @@ bool ExpireAlerts(AppState& app, double now) {
 	Alerts::State& alerts = app.alerts.Edit();
 	if (alerts.yields && (over(alerts.notification) || over(alerts.status) || over(alerts.batteryAlert))) {
 		if (over(alerts.notification)) alerts.notification = {};
-		else if (alerts.notification.active) alerts.toasts.push_front(std::exchange(alerts.notification, {}));
-		alerts.held = !alerts.toasts.empty();
+		SetAside(alerts, now);
+		alerts.held = !alerts.toasts.empty() || alerts.lowBattery;
 		alerts.yields = false;
 	}
 	if (over(alerts.notification)) AdvanceToast(alerts, now);

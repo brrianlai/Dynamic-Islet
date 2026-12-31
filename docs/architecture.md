@@ -76,7 +76,7 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 ### Where to make changes
 
 - `src/tools/forms.cpp` holds the forms and date picker. In the same folder, `clicks.cpp` handles button actions, `menu.cpp` builds the menus and `shortcut_keys.cpp` manages keyboard shortcuts.
-- In `src/alerts`, `battery.cpp` follows power changes and `battery_view.cpp` draws battery warnings and charging alerts. Battery and status events have separate state and providers. They share a priority and only one can be active at a time. A low battery warning can wait while the island is open.
+- In `src/alerts`, `battery.cpp` follows power changes and `battery_view.cpp` draws battery warnings and charging alerts. Battery and status events have separate state and providers. `TakePlace` in `events.cpp` says which alert a new one replaces. A low battery warning is never replaced by the others: it waits under them, and while the island is open.
 - `NotificationSubscriptions` in `src/alerts/notifications.cpp` owns the three Windows subscriptions for the lifetime of the app. `wnf.cpp` releases each handle automatically. `do_not_disturb.cpp` reads the initial profile and watches for changes. The notification reader polls more often when neither the listener nor Windows reports arrivals reliably.
 - `src/core/time_zones.cpp` resolves zones and converts times. `src/ui/time_format.cpp` formats the dates and times that appear on the island.
 - `src/weather/sun.cpp` works out the sun's position and the time of day. `conditions.cpp` describes the weather.

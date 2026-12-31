@@ -52,6 +52,7 @@
 - Clicking the shortcut-opened island right after pointing at it no longer closes it
 - The battery page rolls its status when charging starts or stops
 - Do Not Disturb and airplane mode replace earlier lock-key and output alerts
+- A low battery warning waits under other alerts instead of being lost
 
 ### Performance
 
