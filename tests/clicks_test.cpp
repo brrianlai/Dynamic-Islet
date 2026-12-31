@@ -102,6 +102,7 @@ void TheMenusAndTheWindow() {
     AClickIsForTheAlertItWasPressedOn();
     AnAlertIsFlickedAway();
     TheMenuStaysInFrontOfTheIsland();
+    AMenuDrawsWithNewGraphics();
     TheMenuShowsWhatWasPicked();
     APickDuringAReloadStays();
     TheSizeChangesAsAWhole();

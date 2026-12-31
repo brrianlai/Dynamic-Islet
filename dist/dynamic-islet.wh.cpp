@@ -25202,6 +25202,7 @@ class MenuWindow {
 		surfaces_ = nullptr;
 		ui_.brush.Reset();
 		ui_.brushTarget = nullptr;
+		ui_.round.Reset();
 		ui_.rt = nullptr;
 		if (HWND window = std::exchange(hwnd_, nullptr)) DestroyWindow(window);
 		build_ = {};
@@ -25600,6 +25601,7 @@ class MenuWindow {
 	Menu menu_;
 	std::vector<PanelView> views_;
 	std::vector<Gone> gone_;
+	IslandUI::Ui ui_;
 
    private:
 	std::function<MenuItems()> build_;
@@ -25612,7 +25614,6 @@ class MenuWindow {
 	D2D1_POINT_2F lastPointer_ = {-1e6f, -1e6f};
 	bool closing_ = false, pressed_ = false, wasPressed_ = false, buttonsDown_ = false;
 	double goneAt_ = 0.0;          // closing: when it is out of sight
-	IslandUI::Ui ui_;
 	Compose::Window visuals_;
 	Compose::CompositionGraphicsDevice surfaces_{nullptr};
 	bool picked_ = false;          // something that leaves the menu open

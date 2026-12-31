@@ -480,6 +480,21 @@ void APickDuringAReloadStays() {
     g_screenScale = scale;
 }
 
+// The graphics can be made anew between two openings. What draws the ticks and arrows must not be from before.
+void AMenuDrawsWithNewGraphics() {
+    MenuWindow menu;
+    const auto build = [] { return MenuItems{MenuChoice(L"Ticked", true, [] {})}; };
+    Renderer another;
+    CHECK(another.Initialize(g_testWindow));
+    for (Renderer* with : {g_testRenderer, &another}) {
+        CHECK(menu.Prepare(*with, {200, 200}, build, {}));
+        ComPtr<ID2D1Factory> from;
+        if (auto* round = menu.ui_.Round()) round->GetFactory(&from);
+        CHECK(from.Get() == static_cast<ID2D1Factory*>(with->d2dFactory_.Get()));
+        menu.CloseNow();
+    }
+}
+
 // The island goes back on top when another app's window covers it, and its menu has to stay in front of it then.
 void TheMenuStaysInFrontOfTheIsland() {
     const HWND before = g_hwnd.exchange(g_testWindow);
