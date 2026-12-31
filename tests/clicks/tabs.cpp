@@ -177,6 +177,43 @@ void ATabComesAndGoesSmoothly() {
     CHECK(drawn == std::set<Tab>{Tab::Clock});
     g_testRenderer->target_->EndDraw();
 }
+// A page that is turned back halfway, or on to another one, goes on from where it is. Nothing jumps in place or in how
+// solid it is.
+void ATurnedPageGoesOnFromWhereItIs() {
+    const auto where = [](int page) { return PageTurn::Place{page == 0 ? 0 : 1, page == 2}; };   // 2 is a sheet
+    for (const auto& [first, second] : {std::pair{1, 0}, {2, 0}, {1, 2}}) {
+        for (const int until : {3, 8, 14, 25}) {
+            PageTurn turn;
+            struct Seen { float alpha, x, y; };
+            std::map<int, Seen> before;
+            float jump = 0.0f, slide = 0.0f;
+            bool turning = false;
+            const auto frame = [&](int page) {
+                g_testNow += 1.0 / 60.0;
+                BeginFrame(g_testNow);
+                g_testRenderer->target_->BeginDraw();
+                turning = turn.Turning(*g_testRenderer, page, where, [](int, bool) {});
+                g_testRenderer->target_->EndDraw();
+                std::map<int, Seen> now{{turn.shown.page, {turn.shown.alpha, turn.shown.dx, turn.shown.dy}}};
+                for (const auto& one : turn.leaving) now[one.page] = {one.alpha, one.dx, one.dy};
+                for (int i = 0; i < 3; ++i) {
+                    const bool was = before.contains(i), is = now.contains(i);
+                    if (was || is) jump = std::max(jump, std::fabs((is ? now[i].alpha : 0.0f) - (was ? before[i].alpha : 0.0f)));
+                    if (was && is) slide = std::max({slide, std::fabs(now[i].x - before[i].x), std::fabs(now[i].y - before[i].y)});
+                }
+                before = now;
+            };
+            for (int i = 0; i < 5; ++i) frame(0);
+            jump = 0.0f;
+            CHECK(!turning);
+            for (int i = 0; i < until; ++i) frame(first);
+            CHECK(turning);
+            for (int i = 0; i < 60; ++i) frame(second);
+            CHECK(!turning && turn.shown.page == second && turn.shown.alpha == 1.0f && turn.shown.dx == 0.0f && turn.shown.dy == 0.0f);
+            CHECK(jump < 0.35f && slide < 8.0f);
+        }
+    }
+}
 // Text that comes to rest never hops: where it is drawn moves with it, and ends on a whole pixel. Several lines on the same
 // spring, at places that are no whole pixels.
 void TextComesToRestWithoutAHop() {

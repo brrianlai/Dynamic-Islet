@@ -12,38 +12,81 @@ void DrawFaded(RenderCore& core, float alpha, float dx, Draw&& draw, float dy = 
 	draw();
 }
 
-// A sheet comes up from below and goes back down; the other pages slide across.
+// A sheet comes up from below and goes back down; the other pages slide across. Turned to another page halfway, each goes
+// on from where it is.
 struct PageTurn {
 	struct Place { int depth = 0; bool sheet = false; };   // how many steps in from the first page
-	int shown = 0, before = 0;
+	struct Moving {
+		int page = 0;
+		float from = 0.0f, alpha = 0.0f;   // how much of it there was when the turn began, and is now
+		SpringFloat dx, dy;
+		float toX = 0.0f, toY = 0.0f;
+	};
+	Moving shown;
+	std::vector<Moving> leaving;
 	double at = -10.0;
 	Presence seen;
 
-	// Draws both pages while one turns into the other. False when `page` has settled, which is left to the caller.
+	// Draws the pages while one turns into the other. False when `page` has settled, which is left to the caller.
 	template <typename Where, typename Draw>
 	bool Turning(RenderCore& core, int page, const Where& where, const Draw& draw) {
-		const bool here = seen.Here(0.0);
-		if (page != shown) {
-			before = std::exchange(shown, page);
-			at = here ? g_frame.now : -10.0;   // it opens on this page, with nothing to come from
+		if (!seen.Here(0.0)) Settle(page);   // it opens on this page, with nothing to come from
+		if (page != shown.page) {
+			TurnTo(page, where(shown.page), where(page));
+		} else if (at >= 0.0) {
+			bool moves = Step(shown);
+			for (Moving& one : leaving) moves |= Step(one);
+			if (!moves && MotionSince(at, g_frame.now) >= 0.55f) Settle(page);
 		}
-		const float el = MotionSince(at, g_frame.now);
-		if (el >= 0.55f) return false;
+		if (at < 0.0) return false;
 		KeepAnimating();
-		const float way = where(shown).depth >= where(before).depth ? 1.0f : -1.0f;
-		const float slide = SpringCurve(el, Springs::kSlide);
-		const bool sheet = where(way > 0.0f ? shown : before).sheet;
-		const float gone = Shift(sheet && way > 0.0f ? 0.0f : sheet ? 34.0f : -18.0f * way) * slide;
-		const float yet = (sheet && way < 0.0f ? 0.0f : sheet ? 34.0f : 26.0f * way) * (1.0f - slide);
-		const auto drawPage = [&](int number, float alpha, float away, bool live) {
-			DrawFaded(core, alpha, sheet ? 0.0f : away, [&] {
-				const RenderCore::OnPage on(core, number, alpha);
-				draw(number, live);
-			}, sheet ? away : 0.0f, true);
-		};
-		drawPage(before, FadeOut(el, Fades::kOut), gone, false);
-		drawPage(shown, FadeIn(el, Fades::kFollow), yet, true);
+		const float el = MotionSince(at, g_frame.now), gone = FadeOut(el, Fades::kOut);
+		for (Moving& one : leaving) {
+			one.alpha = one.from * gone;
+			DrawOne(core, one, draw, false);
+		}
+		shown.alpha = shown.from + (1.0f - shown.from) * FadeIn(el, Fades::kFollow);
+		DrawOne(core, shown, draw, true);
 		return true;
+	}
+
+   private:
+	void Settle(int page) {
+		shown = {.page = page, .from = 1.0f, .alpha = 1.0f};
+		leaving.clear();
+		at = -10.0;
+	}
+	void TurnTo(int page, const Place& old, const Place& next) {
+		const float way = next.depth >= old.depth ? 1.0f : -1.0f;
+		const bool sheet = (way > 0.0f ? next : old).sheet;
+		Moving left = std::exchange(shown, Moving{.page = page});
+		left.toX = sheet ? 0.0f : Shift(-18.0f * way);
+		left.toY = sheet && way < 0.0f ? Shift(34.0f) : 0.0f;
+		const auto back = std::ranges::find(leaving, page, &Moving::page);
+		if (back != leaving.end()) {
+			shown = *back;
+			shown.toX = shown.toY = 0.0f;
+			leaving.erase(back);
+		} else {
+			shown.dx = sheet ? 0.0f : Shift(26.0f * way);
+			shown.dy = sheet && way > 0.0f ? Shift(34.0f) : 0.0f;
+		}
+		leaving.push_back(left);
+		shown.from = shown.alpha;
+		for (Moving& one : leaving) one.from = one.alpha;
+		at = g_frame.now;
+	}
+	static bool Step(Moving& one) {
+		const auto step = [](SpringFloat& value, float to) { return value.Step(to, g_frame.dt, Springs::kSlide.response, Springs::kSlide.damping, 0.02f); };
+		const bool x = step(one.dx, one.toX), y = step(one.dy, one.toY);
+		return x || y;
+	}
+	template <typename Draw>
+	static void DrawOne(RenderCore& core, const Moving& one, const Draw& draw, bool live) {
+		DrawFaded(core, one.alpha, one.dx, [&] {
+			const RenderCore::OnPage on(core, one.page, one.alpha);
+			draw(one.page, live);
+		}, one.dy, true);
 	}
 };
 

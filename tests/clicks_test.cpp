@@ -43,6 +43,7 @@ void TheTabsAndControls() {
 }
 
 void TheRest() {
+    ATurnedPageGoesOnFromWhereItIs();
     LettersKeepTheirHeight();
     TheBatteryHasItsPlaceFromTheStart();
     TextComesToRestWithoutAHop();
