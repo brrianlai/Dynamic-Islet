@@ -13,28 +13,35 @@ struct Device {
 	bool connected = false;
 	winrt::guid container{};   // the same as its audio output's
 };
-std::unordered_map<std::wstring, Device> known;   // by id
-std::wstring lastName;
-double lastAt = -100.0;
+// One device can connect twice, as classic and LE, and both have its container id. One without counts on its own.
+struct Connections {
+	std::unordered_map<std::wstring, Device> known;   // by id
+
+	// What has changed about one. The device, if that was the first of its connections to come up.
+	std::optional<Device> Change(const std::wstring& id, std::optional<bool> connected, std::optional<winrt::guid> container) {
+		const auto it = known.find(id);
+		if (it == known.end()) return {};
+		Device& device = it->second;
+		if (container) device.container = *container;
+		if (!connected || std::exchange(device.connected, *connected) || !*connected || device.name.empty()) return {};
+		const bool another = device.container != winrt::guid{} && std::ranges::any_of(known, [&](const auto& other) {
+			return other.first != id && other.second.connected && other.second.container == device.container && !other.second.name.empty();
+		});
+		return another ? std::nullopt : std::optional(device);
+	}
+} connections;
 constexpr wchar_t kConnected[] = L"System.Devices.Aep.IsConnected";
 constexpr wchar_t kContainer[] = L"System.Devices.Aep.ContainerId";
 
 void Changed(const Enumeration::DeviceInformationUpdate& update) {
-	const auto value = update.Properties().TryLookup(kConnected);
-	if (!value) return;
-	const bool connected = winrt::unbox_value_or<bool>(value, false);
+	std::optional<bool> connected;
+	if (const auto value = update.Properties().TryLookup(kConnected)) connected = winrt::unbox_value_or<bool>(value, false);
+	std::optional<winrt::guid> container;
+	if (const auto value = update.Properties().TryLookup(kContainer)) container = winrt::unbox_value_or<winrt::guid>(value, {});
 	std::lock_guard lock(m);
-	const auto it = known.find(std::wstring(update.Id()));
-	if (Tasks::Stopping() || it == known.end()) return;
-	Device& device = it->second;
-	if (const auto container = update.Properties().TryLookup(kContainer)) device.container = winrt::unbox_value_or<winrt::guid>(container, {});
-	const std::wstring& name = device.name;
-	if (std::exchange(device.connected, connected) || !connected || name.empty() || !CurrentSettings()->bluetoothAlerts) return;
-	const double now = NowSeconds();
-	if (name == lastName && now - lastAt < 5.0) return;   // one device can show up as classic and LE
-	lastName = name;
-	lastAt = now;
-	ShowStatusPill(StatusKind::Bluetooth, L"Connected", name, device.container);
+	if (Tasks::Stopping()) return;
+	const auto device = connections.Change(std::wstring(update.Id()), connected, container);
+	if (device && CurrentSettings()->bluetoothAlerts) ShowStatusPill(StatusKind::Bluetooth, L"Connected", device->name, device->container);
 }
 enum class Transport { Classic, LowEnergy };
 
@@ -53,14 +60,14 @@ Task<> Follow(Transport transport) {
 			winrt::guid container{};
 			if (auto v = info.Properties().TryLookup(kContainer)) container = winrt::unbox_value_or<winrt::guid>(v, {});
 			std::lock_guard lock(m);
-			if (!Tasks::Stopping()) known[std::wstring(info.Id())] = {std::wstring(info.Name()), connected, container};
+			if (!Tasks::Stopping()) connections.known[std::wstring(info.Id())] = {std::wstring(info.Name()), connected, container};
 		});
 		watch.updated = watch.source.Updated(winrt::auto_revoke, [](const auto&, const Enumeration::DeviceInformationUpdate& update) {
 			Changed(update);
 		});
 		watch.removed = watch.source.Removed(winrt::auto_revoke, [](const auto&, const Enumeration::DeviceInformationUpdate& gone) {
 			std::lock_guard lock(m);
-			if (!Tasks::Stopping()) known.erase(std::wstring(gone.Id()));
+			if (!Tasks::Stopping()) connections.known.erase(std::wstring(gone.Id()));
 		});
 		watch.Start();
 		co_await winrt::resume_on_signal(Tasks::stopped.get());

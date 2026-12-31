@@ -23,7 +23,7 @@
 
 ### Fixed
 
-- Connecting Bluetooth headphones is announced once
+- Connecting Bluetooth headphones is announced once, also after a quick reconnect or with two devices of one name
 - A page picked while the settings reload is kept
 - A reminder time typed or pasted without AM or PM keeps the half that was picked, or takes whichever comes first
 - Moving text stays sharp and no longer wobbles

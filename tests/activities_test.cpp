@@ -248,7 +248,26 @@ void SmallNewsLeavesAnOpenIslandAlone() {
     g_store.view.open = false;
 }
 
+// Told once for each time a device connects, however many connections that is. The name says nothing about which it is.
+void ADeviceConnectsOnce() {
+    using namespace Alerts::BluetoothWatch;
+    const winrt::guid one{1, 0, 0, {}}, two{2, 0, 0, {}};
+    Connections all;
+    all.known = {{L"classic", {L"Buds", false, one}}, {L"le", {L"Buds", false, one}}, {L"other", {L"Buds", false, two}}, {L"plain", {L"Buds"}}, {L"plain2", {L"Buds"}}, {L"unnamed", {L"", false, two}}};
+    const auto told = [&](const wchar_t* id, bool on) { return all.Change(id, on, {}).has_value(); };
+    CHECK(told(L"classic", true) && !told(L"le", true) && !told(L"classic", true));
+    CHECK(told(L"other", true));                             // the same name
+    CHECK(!told(L"classic", false) && !told(L"classic", true));   // the other one was there all along
+    CHECK(!told(L"classic", false) && !told(L"le", false) && told(L"le", true));   // right after
+    CHECK(told(L"plain", true) && told(L"plain2", true));    // without a container, each counts
+    CHECK(!told(L"other", false) && !told(L"unnamed", true) && told(L"other", true));   // one without a name was never told of
+    // Which device it belongs to can come by itself.
+    CHECK(!all.Change(L"plain", {}, one) && !told(L"plain", false) && !told(L"plain", true));
+    CHECK(!told(L"unknown", true));
+}
+
 int main() {
+    ADeviceConnectsOnce();
     SmallNewsLeavesAnOpenIslandAlone();
     AClickIsForThePillItLandsOn();
     PagesCanBeHidden();
