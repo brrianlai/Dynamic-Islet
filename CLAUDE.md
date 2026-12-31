@@ -16,12 +16,13 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 
 ## Working on the code
 
-- Don't guess how something works now, what an API promises, or what the architecture intends: read the code or the docs. If it's still unclear and the answer would change the design, ask first.
+- Don't guess how something works now, what an API promises, or what the architecture intends; read the code or the docs. If it's still unclear and the answer would change the design, ask first.
 - Edit `src/` and `mod/`, never `dist/`. Run `python build/build.py` to rebuild it.
 - There are no headers: a new file goes in `build/manifest.txt`, after everything it uses.
 - Colors, sizes, and springs come from `src/ui/tokens.cpp` and `src/ui/island_ui.cpp`.
 - SVG icons will be provided as needed where possible. When drawing one from Windows' Fluent icons instead, say which icon it is and where it's used, so it can be swapped for a custom one.
 - Animations must respect `ReduceMotion()`, and the island must draw nothing at rest.
+- Use Sonnet subagents for implementation as needed.
 
 ## Saving context
 
@@ -59,7 +60,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - Give each fix or feature its own commit, with its tests, docs, and changelog line.
 - Bundle small changes, such as wording, labels, appearance, and changelog edits. Leave them uncommitted until there is enough to group, or I ask, or a push needs them.
 - Unpushed commits may be regrouped or amended to fold in a follow-up. Don't rewrite pushed commits.
-- Write the message as one or two short, plain lines that says what changes, starting with a verb and ending without a period, such as "Add num lock alert" or "Clear Windows notifications when they're dismissed from the island".
+- Write the message as one or two short, plain lines that says what changes. You can refer to previous commit messages for ideas.
 
 ## Readmes
 
