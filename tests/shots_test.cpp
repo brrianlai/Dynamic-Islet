@@ -169,7 +169,7 @@ void TheAlerts() {
     status("alert_usb", Alerts::StatusKind::Usb, L"Connected", L"Samsung T7");
     for (const auto& [name, kind, title] : {std::tuple{"alert_dnd", Alerts::StatusKind::DoNotDisturb, L"Do Not Disturb"}, {"alert_airplane", Alerts::StatusKind::Airplane, L"Airplane mode"}}) {
         for (const bool on : {true, false}) {
-            g_state.alerts.Edit().status = {true, kind, title, L"", ago + on, later, on};
+            g_state.alerts.Edit().status = {.active = true, .kind = kind, .title = title, .changedAt = ago + on, .expiresAt = later, .on = on};
             Shot(std::format("{}_{}", name, on ? "on" : "off").c_str(), IslandKind::Status);
         }
     }
