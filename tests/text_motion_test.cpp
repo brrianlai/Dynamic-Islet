@@ -103,13 +103,13 @@ int main() {
 	auto font = IslandUI::MakeFormat(dw.Get(), IslandUI::kTextFace, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD);
 	if (!font) return 1;
 	for (float dt : {1.0f / 60, 1.0f / 165}) {
-		// The same draw site and same words in multiple rows. Hiding the first,
+		// The same words in multiple rows. Hiding the first,
 		// reordering the others and inserting a new one must not transfer offsets.
 		TextCache::Resting rows;
 		const auto restore = wil::scope_exit([previous = std::exchange(TextCache::g_resting, &rows)] { TextCache::g_resting = previous; });
 		const auto drawRow = [&](int id, float y) {
 			const TextCache::Row row(&rows, id);
-			return y + rows.Aside(std::source_location::current(), y);
+			return y + rows.Aside({L"0:05", font.Get()}, y);
 		};
 		rows.BeginFrame(dt);
 		CHECK(drawRow(1, 10.48f) == 10);
@@ -131,7 +131,7 @@ int main() {
 			labels.pill = slot;
 			auto* layout = TextCache::Get(dw.Get(), L"Caps Lock", font.Get(), width, 24);
 			CHECK(layout && layout->GetMaxWidth() == width);
-			return y + labels.Aside(std::source_location::current(), y);
+			return y + labels.Aside({L"Caps Lock", font.Get()}, y);
 		};
 		labels.BeginFrame(dt);
 		CHECK(draw(2, 120, 20.48995f) == 20);

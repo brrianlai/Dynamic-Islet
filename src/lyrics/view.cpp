@@ -521,7 +521,7 @@ class View {
 				(1.0f - goes) * (1.0f - (1.0f - kSung) * light)};
 	}
 	void DrawPillText(const CollapsedLyricLine& line, float x, float y, float opacity) {
-		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kLabel, opacity))) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b);
+		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kLabel, opacity))) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, line.layout.Get());
 	}
 	void DrawPillLine(const CollapsedLyricLine& line, float x, float y, float px, float opacity) {
 		if (line.isNote) DrawNote({x + line.width * 0.5f, y + line.height * 0.5f}, px, opacity);
@@ -558,7 +558,7 @@ class View {
 		if (wipe >= 0.0f && wipe < line.width && state.media->playing.Shown()) KeepAnimatingGently();   // the light needs more frames than the waveform
 		if (wipe > 0.0f) {
 			constexpr float kEdge = 14.0f;
-			if (ID2D1Brush* b = WipeAt(x + EdgeAt(0.0f, line.width, wipe, kEdge), y, kEdge, opacity * SungSeen(sing))) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b);
+			if (ID2D1Brush* b = WipeAt(x + EdgeAt(0.0f, line.width, wipe, kEdge), y, kEdge, opacity * SungSeen(sing))) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, line.layout.Get());
 		}
 		if (cycle > 0.0f) DrawPillText(line, x + cycle, y, opacity);
 	}

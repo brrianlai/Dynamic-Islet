@@ -107,11 +107,11 @@ class ToolKit {
 	// One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centers the line with room for
 	// the tail of a g, so the words end up a little off.
 	void Label(IslandUI::Ui& ui, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
-			   DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false, TextCache::LineId line = std::source_location::current()) {
+			   DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false) {
 		const float shift = CapsOf(ui, px, weight).shift;
 		r.top += shift;
 		r.bottom += shift;
-		IslandUI::Text(ui, text, px, weight, r, color, align, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, tabular, line);
+		IslandUI::Text(ui, text, px, weight, r, color, align, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, tabular);
 	}
 	// Once the settings write its time in another way, only that rolls, and the words before it stay.
 	void RollLabel(IslandUI::Ui& ui, const RollingText& rolling, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, const Box& r, const D2D1_COLOR_F& color,

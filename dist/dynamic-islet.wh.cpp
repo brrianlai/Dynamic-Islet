@@ -722,7 +722,6 @@ Dynamic Islet is available under the [MIT license](https://github.com/brrianlai/
 #include <cstring>
 #include <memory>
 #include <span>
-#include <source_location>
 #include <tuple>
 #include <map>
 #include <mutex>
@@ -1559,13 +1558,14 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 // 18. That mustn't hang on the last digits of a scale, or they flip while something moves.
 inline float CleanScale(float scale) { return std::round(scale * 16384.0f) / 16384.0f; }
 
-// The mod is stitched into one translation unit. A draw site identifies the visual slot
-// even if its words, format or available space change. Lists supply a row key as well.
+// Which line of text it is, from one frame to the next. A label goes by its words and font, so it is still the same one
+// with more or less room, or drawn by another page. Others have an owner, or are the only one in their Row.
 struct LineId {
-	const void* owner;
-	uint_least32_t row = 0, column = 0;
-	LineId(const void* key) : owner(key) {}
-	LineId(std::source_location site) : owner(nullptr), row(site.line()), column(site.column()) {}
+	const void* owner = nullptr;
+	size_t words = 0;
+	LineId() = default;
+	LineId(const void* owner) : owner(owner) {}
+	LineId(std::wstring_view text, IDWriteTextFormat* font) : owner(font), words(std::hash<std::wstring_view>{}(text)) {}
 	auto operator<=>(const LineId&) const = default;
 };
 
@@ -1622,8 +1622,7 @@ class Resting {
 		moved_ = std::exchange(moves_, false);
 		if ((frame_ & 127) == 0) std::erase_if(lines_, [this](const auto& line) { return frame_ - line.second.frame > 2; });
 	}
-	// A visible row can outlive its layout and move past other rows. The ordinal
-	// below now distinguishes passes within that row only (e.g. a karaoke wipe).
+	// In a list that can show the same words twice: which row is being drawn.
 	struct RowKey {
 		const void* list = nullptr;
 		int64_t id = 0;
@@ -1672,7 +1671,7 @@ class Resting {
 	bool moves_ = false, moved_ = false, settling_ = false;   // moved_: something did in the frame before, so what is new may well be on its way too
 };
 inline Resting* g_resting = nullptr;   // of the picture that is being drawn, if it is one that moves
-// Apply the model identity to every label in the row, including helper draws.
+// While one of these is alive, what is drawn belongs to that row, wherever it moves.
 class Row {
    public:
 	Row(const void* list, int64_t id) : tracker_(g_resting) {
@@ -1708,9 +1707,8 @@ inline float BaselineOf(IDWriteTextLayout* layout) {
 	DWRITE_TEXT_METRICS m{};
 	return SUCCEEDED(layout->GetLineMetrics(lines.data(), UINT32(lines.size()), &count)) && count && SUCCEEDED(layout->GetMetrics(&m)) ? m.top + lines[0].baseline : 0.0f;
 }
-// Explicit owners distinguish slots drawn through a shared helper, such as the clock digits.
 inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayout* layout, ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE,
-					   LineId line = std::source_location::current()) {
+					   LineId line = {}) {
 	if (!layout || !brush) return;
 	D2D1_MATRIX_3X2_F m;
 	rt->GetTransform(&m);
@@ -1731,10 +1729,10 @@ inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayou
 
 // `layout`: what Get gave for them, if anything.
 inline void Draw(ID2D1RenderTarget* rt, IDWriteTextLayout* layout, std::wstring_view s, IDWriteTextFormat* f, D2D1_RECT_F r,
-				 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options, LineId line) {
+				 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options) {
 	if (!rt || s.empty() || !f || !brush) return;
 	if (layout) {
-		DrawLayout(rt, D2D1::Point2F(r.left, r.top), layout, brush, options, line);
+		DrawLayout(rt, D2D1::Point2F(r.left, r.top), layout, brush, options, LineId(s, f));
 	} else {
 		rt->DrawTextW(s.data(), UINT32(s.size()), f, r, brush, options);
 	}
@@ -2487,7 +2485,7 @@ inline float LineWidth(IDWriteTextLayout* layout) {
 inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
 				 DWRITE_TEXT_ALIGNMENT a = DWRITE_TEXT_ALIGNMENT_LEADING,
 				 DWRITE_PARAGRAPH_ALIGNMENT pa = DWRITE_PARAGRAPH_ALIGNMENT_CENTER, bool wrap = false,
-				 bool tabular = false, TextCache::LineId line = std::source_location::current()) {
+				 bool tabular = false) {
 	if (s.empty() || r.right <= r.left || r.bottom <= r.top) return;
 	IDWriteTextFormat* f = ui.Font(px, weight);
 	ID2D1SolidColorBrush* b = ui.Color(color);
@@ -2499,7 +2497,7 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
 	IDWriteTextLayout* layout = lookUp();
 	const float over = wrap ? 0.0f : LineWidth(layout) - (r.right - r.left);
 	if (over <= 0.5f) {
-		TextCache::Draw(ui.rt, layout, s, f, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, line);
+		TextCache::Draw(ui.rt, layout, s, f, r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 		return;
 	}
 	// Too long: it starts at the left, whatever its place, and fades out at the right edge. The fade grows with what is
@@ -2512,7 +2510,7 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
 		f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
 		layout = lookUp();
 	}
-	TextCache::Draw(ui.rt, layout, s, f, r, fade, D2D1_DRAW_TEXT_OPTIONS_CLIP, line);
+	TextCache::Draw(ui.rt, layout, s, f, r, fade, D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 
 // For measuring one line, from its top left.
@@ -17171,7 +17169,7 @@ class View {
 				(1.0f - goes) * (1.0f - (1.0f - kSung) * light)};
 	}
 	void DrawPillText(const CollapsedLyricLine& line, float x, float y, float opacity) {
-		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kLabel, opacity))) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b);
+		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kLabel, opacity))) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, line.layout.Get());
 	}
 	void DrawPillLine(const CollapsedLyricLine& line, float x, float y, float px, float opacity) {
 		if (line.isNote) DrawNote({x + line.width * 0.5f, y + line.height * 0.5f}, px, opacity);
@@ -17208,7 +17206,7 @@ class View {
 		if (wipe >= 0.0f && wipe < line.width && state.media->playing.Shown()) KeepAnimatingGently();   // the light needs more frames than the waveform
 		if (wipe > 0.0f) {
 			constexpr float kEdge = 14.0f;
-			if (ID2D1Brush* b = WipeAt(x + EdgeAt(0.0f, line.width, wipe, kEdge), y, kEdge, opacity * SungSeen(sing))) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b);
+			if (ID2D1Brush* b = WipeAt(x + EdgeAt(0.0f, line.width, wipe, kEdge), y, kEdge, opacity * SungSeen(sing))) TextCache::DrawLayout(core_.target_.Get(), {x, y}, line.layout.Get(), b, D2D1_DRAW_TEXT_OPTIONS_NONE, line.layout.Get());
 		}
 		if (cycle > 0.0f) DrawPillText(line, x + cycle, y, opacity);
 	}
@@ -19278,6 +19276,7 @@ class View {
 	}
 
 	void DrawOne(IslandUI::Ui& ui, const Readings& st, const std::array<Stat, kStats>& stats, float titleRoom, float open, float mix, double now) {
+		const TextCache::Row textRow(this, stat_ - 1);   // the same one as among the others
 		Opening o(open, mix, turn_, stats[static_cast<size_t>(stat_ - 1)], mix < 1.0f ? &stats[static_cast<size_t>(turn_.before - 1)] : nullptr);
 		o.cell = PlaceOf(stat_ - 1);
 		o.fill = fill_[stat_ - 1];
@@ -21599,11 +21598,11 @@ class ToolKit {
 	// One line of text whose capitals and digits sit in the middle of `r`. DirectWrite centers the line with room for
 	// the tail of a g, so the words end up a little off.
 	void Label(IslandUI::Ui& ui, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
-			   DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false, TextCache::LineId line = std::source_location::current()) {
+			   DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING, bool tabular = false) {
 		const float shift = CapsOf(ui, px, weight).shift;
 		r.top += shift;
 		r.bottom += shift;
-		IslandUI::Text(ui, text, px, weight, r, color, align, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, tabular, line);
+		IslandUI::Text(ui, text, px, weight, r, color, align, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, tabular);
 	}
 	// Once the settings write its time in another way, only that rolls, and the words before it stay.
 	void RollLabel(IslandUI::Ui& ui, const RollingText& rolling, const std::wstring& text, float px, DWRITE_FONT_WEIGHT weight, const Box& r, const D2D1_COLOR_F& color,
@@ -22150,7 +22149,6 @@ class TimerPage : ToolPart {
 				core_.FillRound(Box{x - 0.75f, ruler.bottom - (five ? 12.0f : 8.0f), x + 0.75f, ruler.bottom}, 0.0f,
 						 static_cast<float>(m) <= at + 0.01f ? SystemColor::A(SystemColor::kOrange, a) : IslandUI::White((five ? 0.45f : 0.22f) * (1.0f + 0.35f * over) * a));
 				if (five) {
-					const TextCache::Row textRow(this, m);
 					kit_.Label(ui, std::to_wstring(m), 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({x, ruler.top - 8.5f}, 14.0f, 7.0f),
 							   SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
 				}
@@ -22593,7 +22591,7 @@ class FormView : ToolPart {
 			ID2D1Brush* b = core_.AcquireBrush(ink);
 			if (before > 0.0f || after > 0.0f) b = core_.UseLinearGradient(fieldFade_, stops, 4, {from, 0.0f}, {to, 0.0f});
 			if (b) {
-				TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(left, textTop), layout, b);
+				TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(left, textTop), layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &field);
 			}
 		}
 		const float blink = static_cast<float>(std::fmod(std::max(0.0, now - g_form.caretAt), 1.06));

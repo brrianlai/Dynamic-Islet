@@ -47,7 +47,7 @@ The [architecture guide](../architecture.md) describes the implemented boundarie
 
 ### Moving text
 
-Use a stable model key for each repeated row, such as a reminder ID or a lyric index within its song. Preserve the draw site through shared label helpers. Layout addresses, text strings and visible positions can change independently of the row. Keep separate alignment histories for incoming and outgoing content.
+A label is recognized from one frame to the next by its words and font, so it stays the same one when its room changes or another page draws it. In a list that can show the same words twice, give each row a stable key, such as a reminder ID or a lyric index within its song, and use the same key wherever that row is drawn. Keep separate alignment histories for incoming and outgoing content.
 
 ### Build and state boundaries
 

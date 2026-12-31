@@ -84,7 +84,7 @@ class FormView : ToolPart {
 			ID2D1Brush* b = core_.AcquireBrush(ink);
 			if (before > 0.0f || after > 0.0f) b = core_.UseLinearGradient(fieldFade_, stops, 4, {from, 0.0f}, {to, 0.0f});
 			if (b) {
-				TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(left, textTop), layout, b);
+				TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(left, textTop), layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &field);
 			}
 		}
 		const float blink = static_cast<float>(std::fmod(std::max(0.0, now - g_form.caretAt), 1.06));

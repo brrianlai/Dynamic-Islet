@@ -424,6 +424,7 @@ class View {
 	}
 
 	void DrawOne(IslandUI::Ui& ui, const Readings& st, const std::array<Stat, kStats>& stats, float titleRoom, float open, float mix, double now) {
+		const TextCache::Row textRow(this, stat_ - 1);   // the same one as among the others
 		Opening o(open, mix, turn_, stats[static_cast<size_t>(stat_ - 1)], mix < 1.0f ? &stats[static_cast<size_t>(turn_.before - 1)] : nullptr);
 		o.cell = PlaceOf(stat_ - 1);
 		o.fill = fill_[stat_ - 1];

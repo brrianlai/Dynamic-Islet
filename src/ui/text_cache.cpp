@@ -107,13 +107,14 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 // 18. That mustn't hang on the last digits of a scale, or they flip while something moves.
 inline float CleanScale(float scale) { return std::round(scale * 16384.0f) / 16384.0f; }
 
-// The mod is stitched into one translation unit. A draw site identifies the visual slot
-// even if its words, format or available space change. Lists supply a row key as well.
+// Which line of text it is, from one frame to the next. A label goes by its words and font, so it is still the same one
+// with more or less room, or drawn by another page. Others have an owner, or are the only one in their Row.
 struct LineId {
-	const void* owner;
-	uint_least32_t row = 0, column = 0;
-	LineId(const void* key) : owner(key) {}
-	LineId(std::source_location site) : owner(nullptr), row(site.line()), column(site.column()) {}
+	const void* owner = nullptr;
+	size_t words = 0;
+	LineId() = default;
+	LineId(const void* owner) : owner(owner) {}
+	LineId(std::wstring_view text, IDWriteTextFormat* font) : owner(font), words(std::hash<std::wstring_view>{}(text)) {}
 	auto operator<=>(const LineId&) const = default;
 };
 
@@ -170,8 +171,7 @@ class Resting {
 		moved_ = std::exchange(moves_, false);
 		if ((frame_ & 127) == 0) std::erase_if(lines_, [this](const auto& line) { return frame_ - line.second.frame > 2; });
 	}
-	// A visible row can outlive its layout and move past other rows. The ordinal
-	// below now distinguishes passes within that row only (e.g. a karaoke wipe).
+	// In a list that can show the same words twice: which row is being drawn.
 	struct RowKey {
 		const void* list = nullptr;
 		int64_t id = 0;
@@ -220,7 +220,7 @@ class Resting {
 	bool moves_ = false, moved_ = false, settling_ = false;   // moved_: something did in the frame before, so what is new may well be on its way too
 };
 inline Resting* g_resting = nullptr;   // of the picture that is being drawn, if it is one that moves
-// Apply the model identity to every label in the row, including helper draws.
+// While one of these is alive, what is drawn belongs to that row, wherever it moves.
 class Row {
    public:
 	Row(const void* list, int64_t id) : tracker_(g_resting) {
@@ -256,9 +256,8 @@ inline float BaselineOf(IDWriteTextLayout* layout) {
 	DWRITE_TEXT_METRICS m{};
 	return SUCCEEDED(layout->GetLineMetrics(lines.data(), UINT32(lines.size()), &count)) && count && SUCCEEDED(layout->GetMetrics(&m)) ? m.top + lines[0].baseline : 0.0f;
 }
-// Explicit owners distinguish slots drawn through a shared helper, such as the clock digits.
 inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayout* layout, ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options = D2D1_DRAW_TEXT_OPTIONS_NONE,
-					   LineId line = std::source_location::current()) {
+					   LineId line = {}) {
 	if (!layout || !brush) return;
 	D2D1_MATRIX_3X2_F m;
 	rt->GetTransform(&m);
@@ -279,10 +278,10 @@ inline void DrawLayout(ID2D1RenderTarget* rt, D2D1_POINT_2F at, IDWriteTextLayou
 
 // `layout`: what Get gave for them, if anything.
 inline void Draw(ID2D1RenderTarget* rt, IDWriteTextLayout* layout, std::wstring_view s, IDWriteTextFormat* f, D2D1_RECT_F r,
-				 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options, LineId line) {
+				 ID2D1Brush* brush, D2D1_DRAW_TEXT_OPTIONS options) {
 	if (!rt || s.empty() || !f || !brush) return;
 	if (layout) {
-		DrawLayout(rt, D2D1::Point2F(r.left, r.top), layout, brush, options, line);
+		DrawLayout(rt, D2D1::Point2F(r.left, r.top), layout, brush, options, LineId(s, f));
 	} else {
 		rt->DrawTextW(s.data(), UINT32(s.size()), f, r, brush, options);
 	}
