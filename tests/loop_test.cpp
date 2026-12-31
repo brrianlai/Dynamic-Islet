@@ -1066,6 +1066,34 @@ void DoNotDisturbIsNoNewsWithAutoHideOff() {
     PostEvent(Alerts::QuickPassed{});
 }
 
+// Nor in the place of another such alert, before the app has been noticed: one of a USB drive, or its own that it was turned off.
+void DoNotDisturbIsNoNewsAfterAnotherAlert() {
+    Change([](Settings& s) { s.dndAlerts = s.usbAlerts = true, s.autoHideFullscreen = false; });
+    const auto shows = [] {
+        static bool s_shows;
+        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
+        return s_shows;
+    };
+    const auto turn = [](bool on) { PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = on}); };
+    for (const bool itsOwn : {false, true}) {
+        if (itsOwn) turn(true), turn(false);
+        else PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::Usb, .title = L"USB", .detail = L"Drive"});
+        CHECK(Within(1.0, shows));
+        Sleep(700);   // no look at the app in front is due any more
+        CHECK(shows());
+        const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+        g_pretendFront = game.window;
+        turn(true);
+        CHECK(Within(0.5, [&] { return !shows(); }));
+        turn(false);   // nobody was told that it was on
+        CHECK(!Within(0.5, shows));
+        g_pretendFront = nullptr;
+        LookAgain(kFrontWindow);
+        PostMessageW(g_hwnd, WM_NULL, 0, 0);
+        CHECK(Within(3.0, [] { return !g_store.view.front.load().covers; }));
+    }
+}
+
 // Windows turns Do Not Disturb on and off again around a screenshot: neither is news.
 void ASnipIsNoNewsOfDoNotDisturb() {
     Change([](Settings& s) { s.dndAlerts = true; });
@@ -2184,7 +2212,7 @@ int main() {
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
                                     [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel,
-                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp};
+                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp, DoNotDisturbIsNoNewsAfterAnotherAlert};
     static_assert(std::size(kQuiet) == 8);   // all of them are above
     for (int i = 0; wakes && i < static_cast<int>(std::size(kQuiet)); ++i) StaysQuiet(i, true);
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {

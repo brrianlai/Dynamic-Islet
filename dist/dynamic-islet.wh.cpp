@@ -27242,7 +27242,8 @@ class IslandLoop {
 	// that is about to come up has a look first.
 	std::vector<IslandKind> Choose() {
 		std::vector<IslandKind> kinds = ChooseActivities(*state_, SettingsHere(), now_);
-		if (g_store.view.front.load().HushesDoNotDisturb() || g_menu.Open() || kinds[0] == shownKind_ || ProviderFor(kinds[0]).HasTabs()) return kinds;
+		if (g_store.view.front.load().HushesDoNotDisturb() || g_menu.Open() || ProviderFor(kinds[0]).HasTabs()) return kinds;
+		if (kinds[0] == shownKind_ && AlertToDismiss(kinds[0], *state_) == shownAlert_) return kinds;
 		LookForFullScreen();
 		return g_store.view.front.load().HushesDoNotDisturb() ? ChooseActivities(*state_, SettingsHere(), now_) : kinds;
 	}
@@ -27253,7 +27254,7 @@ class IslandLoop {
 		const bool snipping = ClipUi::ClipUiActiveCached();
 		const Alerts::StatusSnapshot& status = state_->alerts->status;
 		if ((!g_store.view.front.load().HushesDoNotDisturb() && !snipping) || !status.active || status.kind != Alerts::StatusKind::DoNotDisturb || !status.on) return;
-		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownKind_ == IslandKind::Status && shownItem_ == status.changedAt});
+		Send(Alerts::DoNotDisturbBlocked{.revision = status.revision, .seen = !snipping && shownAlert_ == AlertToDismiss(IslandKind::Status, *state_)});
 	}
 
 	// Sets whether there is a Media tab.
@@ -27262,7 +27263,7 @@ class IslandLoop {
 		TellIfBlocked();
 		g_store.tabs.mediaViewActive = Media::HasPlayer(*state_, SettingsHere());
 		const ActivityProvider& shown = ProviderFor(kinds[0]);
-		shownItem_ = shown.Item(*state_);
+		shownAlert_ = AlertToDismiss(kinds[0], *state_);
 		Scene scene{.provider = &shown};
 		if (kinds.size() >= 2) scene.beside = ActivityForKind(kinds[1], Context(), true);
 		// A push, but only for something new, and not on an open island.
@@ -27505,7 +27506,7 @@ class IslandLoop {
 	bool frontMoving_ = false;
 	double steppedAt_ = NowSeconds(), nextFrame_ = 0.0, wheelAt_ = 0.0;
 	IslandKind shownKind_ = IslandKind::Idle, shownBefore_ = IslandKind::Idle;   // of the last pass
-	double shownItem_ = 0.0;   // which of its alerts that was
+	std::optional<Alerts::AlertDismissed> shownAlert_;   // which of its alerts that was
 	bool arrived_ = false;   // since the last pass
 	bool wasOpen_ = false, wasHover_ = false, wasPinned_ = false, behind_ = false, hasPlayer_ = false;
 	POINT cursor_ = {};

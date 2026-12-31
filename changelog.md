@@ -51,6 +51,7 @@
 - The hide/show shortcut hides a pinned island over a full-screen app
 - The revealed island stays visible when it collapses over a full-screen browser
 - Do Not Disturb alerts are skipped when Windows turns it on and off for a full-screen app, also with Hide in full screen off
+- Do Not Disturb alerts for a full-screen app are also skipped right after another alert
 - Clicking the shortcut-opened island right after pointing at it no longer closes it
 - The battery page rolls its status when charging starts or stops
 - Do Not Disturb and airplane mode replace earlier lock-key and output alerts
