@@ -275,6 +275,7 @@ class View {
 	static float Told(float known) { return SmoothStep01(known * 1.6f - 0.6f); }
 	// From the top of the cell.
 	static constexpr float kNameAt = 8.0f, kValueAt = 28.0f, kBarAt = 42.0f;
+	static constexpr float kValuePx = 20.0f;   // the figure as it is among the others
 
 	void Bar(const Box& bar, const D2D1_COLOR_F& color, float level, float alpha, float hover = 0.0f) {
 		core_.FillRound(bar, bar.H() * 0.5f, IslandUI::White((Fill::kButton + Fill::kHover * hover) * alpha));
@@ -289,12 +290,12 @@ class View {
 	// The line beside the value ends at the right of the cell. Its size, so that it fits, and its room.
 	struct AsideSize { float px, room; };
 	static AsideSize AsideOf(IslandUI::Ui& ui, const Stat& s, const Box& cell) {
-		const float room = cell.W() - IslandUI::WidthOf(ui, s.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) - 4.0f;
+		const float room = cell.W() - IslandUI::WidthOf(ui, s.value, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) - 4.0f;
 		return {IslandUI::WidthOf(ui, s.aside, 11, DWRITE_FONT_WEIGHT_NORMAL, true) > room ? 10.0f : 11.0f, room};
 	}
 	void DrawAside(IslandUI::Ui& ui, const Stat& s, const Box& cell, const AsideSize& size, float alpha) {
 		if (s.aside.empty() || alpha <= 0.003f) return;
-		const float y = cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD) -
+		const float y = cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) -
 						IslandUI::BaselineFromMiddle(ui, size.px, DWRITE_FONT_WEIGHT_NORMAL);
 		IslandUI::Text(ui, s.aside, size.px, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(cell.right - size.room, y - 8.0f, cell.right, y + 8.0f),
 					   SystemColor::A(SystemColor::kSecondaryLabel, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
@@ -307,7 +308,7 @@ class View {
 			if (seen > 0.003f) IslandUI::Text(ui, of.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
 		};
 		const auto value = [&](const Stat& of, float seen) {
-			if (seen > 0.003f) IslandUI::Text(ui, of.value, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
+			if (seen > 0.003f) IslandUI::Text(ui, of.value, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
 											  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 		};
 		const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * Told(known);
@@ -420,7 +421,7 @@ class View {
 	template <class Draw>
 	void At(D2D1_POINT_2F spot, float scale, const Draw& draw) {
 		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
-		const TextCache::Zoomed words(scale, TextCache::Zoomed::Words::kGrow);
+		const TextCache::Zoomed words(TextCache::FromNearest(scale, kValuePx / kFigurePx, 1.0f), TextCache::Zoomed::Words::kGrow);
 		draw();
 	}
 
@@ -510,7 +511,7 @@ class View {
 		const FigureUI::UnitPlace& place = number_.unit;
 		const float at = place.At(), comes = o.still ? o.arriving : place.Comes(), goes = o.still ? o.leaving : place.Goes();
 		float end = 0.0f;
-		At({std::lerp(o.cell.left, kLeft - 2.0f, o.grown), std::lerp(o.cell.top + kValueAt, 79.0f, o.grown)}, std::lerp(20.0f / kFigurePx, 1.0f, o.grown), [&] {
+		At({std::lerp(o.cell.left, kLeft - 2.0f, o.grown), std::lerp(o.cell.top + kValueAt, 79.0f, o.grown)}, std::lerp(kValuePx / kFigurePx, 1.0f, o.grown), [&] {
 			const bool swaps = o.old && counted.empty();
 			if (swaps) large(o.old->large, 0.0f, o.leaving);
 			large(digits, 0.0f, swaps ? o.arriving : 1.0f);
@@ -535,7 +536,7 @@ class View {
 		if (alpha <= 0.003f) return;
 		const AsideSize small = AsideOf(ui, of, o.cell);
 		const float px = std::lerp(small.px, kPx, o.grown), right = std::lerp(o.cell.right, kRight, o.grown);
-		const float base = std::lerp(o.cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD),
+		const float base = std::lerp(o.cell.top + kValueAt + IslandUI::BaselineFromMiddle(ui, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD),
 								   79.0f + IslandUI::BaselineFromMiddle(ui, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD), o.grown);
 		// The same words are drawn to one width, so that the light cut turns into the bold one in place.
 		const bool same = of.aside == of.note;

@@ -106,6 +106,32 @@ bool AlertFrames(IDWriteFactory* dw) {
 		CHECK(inkOf(grown(0.9999f, scale, 1.0f, 0.9f)) < 0.95 * inkOf(grown(1.0f, scale, 1.0f)));
 		CHECK(std::abs(inkOf(grown(0.9999f, scale, 1.0f)) / inkOf(grown(1.0f, scale, 1.0f)) - 1) < 0.002);
 	}
+	// A System figure shrinks to the size it has among the others. Just before it is there, it already looks the same.
+	for (const float scale : {1.0f, 1.25f, 1.5f}) {
+		const auto figure = [&](float px, float zoom) {
+			auto made = IslandUI::MakeFormat(dw, IslandUI::kDisplayFace, px, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+			auto* layout = TextCache::Get(dw, L"42", made.Get(), 200, 60, true);
+			std::vector<BYTE> out;
+			if (!layout) return out;
+			r.resting_.BeginFrame(1.0f / 60);
+			white->SetColor(IslandUI::White(1));
+			rt->BeginDraw();
+			rt->Clear(D2D1::ColorF(0, 0.0f));
+			rt->SetTransform(D2D1::Matrix3x2F::Scale(zoom * scale, zoom * scale) * D2D1::Matrix3x2F::Translation(20.0f, 50.0f));
+			{
+				const TextCache::Zoomed zoomed(TextCache::FromNearest(zoom, 20.0f / 48.0f, 1.0f), TextCache::Zoomed::Words::kGrow);
+				TextCache::DrawLayout(rt, {0, -TextCache::BaselineOf(layout)}, layout, white.Get());
+			}
+			rt->SetTransform(D2D1::Matrix3x2F::Identity());
+			D2D1_MAPPED_RECT map{};
+			if (FAILED(rt->EndDraw()) || FAILED(pixels->CopyFromBitmap(nullptr, target.Get(), nullptr)) || FAILED(pixels->Map(D2D1_MAP_OPTIONS_READ, &map))) return out;
+			for (UINT row = 0; row < size.height; ++row) out.insert(out.end(), map.bits + row * map.pitch, map.bits + row * map.pitch + size.width * 4);
+			pixels->Unmap();
+			return out;
+		};
+		const auto small = figure(20, 1.0f);
+		CHECK(inkOf(small) > 0 && figure(48, 20.0f / 48.0f * 1.0005f) == small);
+	}
 	// What doesn't fit is cut off on the way too: with the usual letters, with both, and with outlines.
 	for (const float words : {0.995f, 0.98f, 0.9f}) {
 		auto* narrow = TextCache::Get(dw, L"Disk", font.Get(), 12, 24);

@@ -56,6 +56,7 @@
 - Pause and resume in the right-click menu no longer restart a timer that has just ended
 - Ticks and arrows in menus are still there after the graphics driver restarts
 - A new lap moves into place also when going back right away
+- System figures no longer change weight as a page closes
 - A page that is turned back halfway no longer changes its brightness at once
 - A clicked notification stays in Windows if its app can't be opened
 - Dismissing a notification no longer removes a newer one that replaced it
