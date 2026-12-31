@@ -268,7 +268,7 @@ TESTS = {
     "tests/part_test.cpp": "src/core/part.cpp",
     "tests/readings_test.cpp": "src/platform/power.cpp",
     "tests/reducer_test.cpp": "src/weather/events.cpp",
-    "tests/devices_test.cpp": "src/weather/events.cpp",
+    "tests/devices_test.cpp": "src/audio/output_device.cpp",
     "tests/state_store_test.cpp": "src/core/state_store.cpp",
     "tests/source_picker_test.cpp": "src/media/source_picker.cpp",
     "tests/players_test.cpp": "src/media/session_task.cpp",

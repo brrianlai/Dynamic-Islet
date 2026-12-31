@@ -39,12 +39,60 @@ struct OutputVolumeCallback : winrt::implements<OutputVolumeCallback, IAudioEndp
 	const std::wstring output_;
 };
 
+// The output that is followed. It owns the interface and the callback for as long as the one is registered with the other.
+class WatchedOutput {
+   public:
+	WatchedOutput() = default;
+	WatchedOutput(const WatchedOutput&) = delete;
+	WatchedOutput& operator=(const WatchedOutput&) = delete;
+	~WatchedOutput() { Stop(); }
+
+	// Instead of the one before. False if Windows won't say when it changes: worth another try.
+	bool Follow(const std::wstring& output, ComPtr<IAudioEndpointVolume> volume) {
+		Stop();
+		if (!volume) return false;
+		auto callback = winrt::make_self<OutputVolumeCallback>(output);
+		const bool registered = SUCCEEDED(volume->RegisterControlChangeNotify(callback.get()));
+		if (registered) volume_ = volume, callback_ = std::move(callback);
+		BOOL muted = FALSE;
+		float level = 0.0f;
+		if (SUCCEEDED(volume->GetMute(&muted)) && SUCCEEDED(volume->GetMasterVolumeLevelScalar(&level))) {
+			PostEvent(VolumeReported{output, level, muted != FALSE});
+		}
+		return registered;
+	}
+	void Stop() {
+		if (volume_) volume_->UnregisterControlChangeNotify(callback_.get());
+		volume_.Reset();
+		callback_ = nullptr;
+	}
+
+   private:
+	ComPtr<IAudioEndpointVolume> volume_;
+	winrt::com_ptr<OutputVolumeCallback> callback_;
+};
+
+// The same for the news about all outputs, which stays registered once it is.
+class WatchedDevices {
+   public:
+	bool Follow(ComPtr<IMMDeviceEnumerator> devices) {
+		if (!devices) return false;
+		auto client = winrt::make_self<DeviceNotifyClient>();
+		if (FAILED(devices->RegisterEndpointNotificationCallback(client.get()))) return false;
+		devices_ = std::move(devices), client_ = std::move(client);
+		return true;
+	}
+	bool Following() const { return devices_ != nullptr; }
+
+   private:
+	ComPtr<IMMDeviceEnumerator> devices_;
+	winrt::com_ptr<DeviceNotifyClient> client_;
+};
+
 // On g_audioWork only, but for the last. They are never let go of: the process ends right after the last of the work.
-ComPtr<IMMDeviceEnumerator> g_deviceEnumerator;
-ComPtr<IAudioEndpointVolume> g_outputVolume;
-winrt::com_ptr<OutputVolumeCallback> g_outputVolumeCallback;
-winrt::com_ptr<DeviceNotifyClient> g_deviceNotifyClient;
-std::atomic<bool> g_outputFound{false};
+WatchedDevices g_watchedDevices;
+WatchedOutput g_watchedOutput;
+std::atomic<bool> g_outputFollowed{false};   // else the loop asks again now and then
 
 // Any output, whether in use or not: one just picked on the island may not be yet.
 ComPtr<IAudioEndpointVolume> VolumeOf(const std::wstring& output) {
@@ -52,29 +100,6 @@ ComPtr<IAudioEndpointVolume> VolumeOf(const std::wstring& output) {
 	ComPtr<IMMDevice> device;
 	if (!devices || output.empty() || FAILED(devices->GetDevice(output.c_str(), &device))) return nullptr;
 	return Activate<IAudioEndpointVolume>(device.Get(), __uuidof(IAudioEndpointVolume));
-}
-
-// Anew each time, also for the same output: it may have been disconnected meanwhile.
-void WatchOutputVolume(const std::wstring& output) {
-	if (g_outputVolume) g_outputVolume->UnregisterControlChangeNotify(g_outputVolumeCallback.get());
-	g_outputVolume = VolumeOf(output);
-	g_outputFound = g_outputVolume != nullptr;
-	if (!g_outputVolume) return;
-	g_outputVolumeCallback = winrt::make_self<OutputVolumeCallback>(output);
-	g_outputVolume->RegisterControlChangeNotify(g_outputVolumeCallback.get());
-	BOOL muted = FALSE;
-	float level = 0.0f;
-	if (SUCCEEDED(g_outputVolume->GetMute(&muted)) && SUCCEEDED(g_outputVolume->GetMasterVolumeLevelScalar(&level))) {
-		PostEvent(VolumeReported{output, level, muted != FALSE});
-	}
-}
-
-void WatchDevices() {
-	if (g_deviceEnumerator) return;
-	g_deviceEnumerator = DeviceEnumerator();
-	if (!g_deviceEnumerator) return;
-	g_deviceNotifyClient = winrt::make_self<DeviceNotifyClient>();
-	g_deviceEnumerator->RegisterEndpointNotificationCallback(g_deviceNotifyClient.get());
 }
 
 void SetOutputMute(const std::wstring& output, bool muted) {
@@ -108,13 +133,16 @@ void FollowOutput(bool announce) {
 	g_audioWork.Post([] {
 		posted = false;
 		const bool announced = news.exchange(false);
-		WatchDevices();
+		const bool devices = g_watchedDevices.Following() || g_watchedDevices.Follow(DeviceEnumerator());
 		AudioDevices outputs{.list = ListAudioDevices(eRender)};
 		winrt::guid container{};
 		for (const AudioOutput& output : outputs.list) if (output.isDefault) outputs.inUse.reported = output.id, container = output.container;
 		std::wstring name = announced && CurrentSettings()->outputPill ? outputs.Name() : std::wstring();
 		PostEvent(OutputsListed{std::move(outputs.list)});
-		WatchOutputVolume(outputs.inUse.reported);   // its volume counts only once it is known to be in use
+		// Its volume counts only once it is known to be in use. Anew each time, also for the same output: it may have been
+		// disconnected meanwhile.
+		const bool output = g_watchedOutput.Follow(outputs.inUse.reported, VolumeOf(outputs.inUse.reported));
+		g_outputFollowed = devices && output;
 		if (!name.empty()) PostEvent(Alerts::OutputChanged{std::move(name), container});
 	});
 }

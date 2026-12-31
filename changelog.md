@@ -99,3 +99,4 @@
 - Windows notification subscriptions start and stop together
 - The island tracks shortcut expansion separately from keyboard focus
 - Click areas and pills are published together, once their frame is on the screen
+- One object owns the watched audio output

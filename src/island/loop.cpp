@@ -424,7 +424,7 @@ class IslandLoop {
 		placement_.StepOffset();
 		if (checks_.Due(kOutput, now_)) {
 			checks_.At(kOutput, now_ + 30.0);
-			if (!g_outputFound) FollowOutput(false);   // no audio device yet, or it couldn't be asked
+			if (!g_outputFollowed) FollowOutput(false);   // no audio device yet, or it couldn't be followed
 		}
 	}
 	void RefreshSettings() {

@@ -215,6 +215,66 @@ void BrightnessFollowsTheDrag() {
     CHECK(app.devices->brightness.Shown() == 40);
 }
 
+// An output that Windows can refuse to report about.
+struct PretendOutput : winrt::implements<PretendOutput, IAudioEndpointVolume> {
+    bool refuses = false;
+    IAudioEndpointVolumeCallback* told = nullptr;   // who is registered
+    int wrong = 0;                                  // let go of one that wasn't
+    HRESULT STDMETHODCALLTYPE RegisterControlChangeNotify(IAudioEndpointVolumeCallback* callback) override {
+        if (refuses) return E_FAIL;
+        told = callback;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE UnregisterControlChangeNotify(IAudioEndpointVolumeCallback* callback) override {
+        wrong += !told || told != callback;
+        told = nullptr;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetMasterVolumeLevelScalar(float* level) override { return *level = 0.4f, S_OK; }
+    HRESULT STDMETHODCALLTYPE GetMute(BOOL* muted) override { return *muted = FALSE, S_OK; }
+    HRESULT STDMETHODCALLTYPE GetChannelCount(UINT*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE SetMasterVolumeLevel(float, LPCGUID) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE SetMasterVolumeLevelScalar(float, LPCGUID) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetMasterVolumeLevel(float*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE SetChannelVolumeLevel(UINT, float, LPCGUID) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE SetChannelVolumeLevelScalar(UINT, float, LPCGUID) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetChannelVolumeLevel(UINT, float*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetChannelVolumeLevelScalar(UINT, float*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE SetMute(BOOL, LPCGUID) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetVolumeStepInfo(UINT*, UINT*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE VolumeStepUp(LPCGUID) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE VolumeStepDown(LPCGUID) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE QueryHardwareSupport(DWORD*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE GetVolumeRange(float*, float*, float*) override { return E_NOTIMPL; }
+};
+// One output is followed at a time, and what was registered is let go of. If Windows refuses, its volume shows anyway, and another try can work.
+void OnlyTheOutputInUseIsFollowed() {
+    const auto first = winrt::make_self<PretendOutput>(), second = winrt::make_self<PretendOutput>();
+    const auto volume = [](const auto& output) { return ComPtr<IAudioEndpointVolume>(output.get()); };
+    const auto reported = [] {
+        std::wstring outputs;
+        for (const StateEvent& e : std::exchange(StateStore::events, {})) if (const auto* v = std::get_if<VolumeReported>(&e)) outputs += v->output;
+        return outputs;
+    };
+    {
+        WatchedOutput watched;
+        CHECK(!watched.Follow(L"none", nullptr) && reported().empty());
+        CHECK(watched.Follow(L"a", volume(first)) && first->told && reported() == L"a");
+        AUDIO_VOLUME_NOTIFICATION_DATA news{.fMasterVolume = 0.7f};
+        first->told->OnNotify(&news);
+        CHECK(reported() == L"a");
+        second->refuses = true;
+        CHECK(!watched.Follow(L"b", volume(second)) && !first->told && !second->told && reported() == L"b");
+        second->refuses = false;
+        CHECK(watched.Follow(L"b", volume(second)) && second->told && reported() == L"b");
+        CHECK(watched.Follow(L"b", volume(second)) && second->told);   // it was gone and is back
+        CHECK(!watched.Follow(L"none", nullptr) && !second->told);
+        CHECK(watched.Follow(L"a", volume(first)) && first->told);
+    }
+    CHECK(!first->told && first->wrong == 0 && second->wrong == 0);
+    StateStore::events.clear();
+}
+
 int main() {
     ADragLeads();
     TheKeyboardRightAfterADragStillCounts();
@@ -232,6 +292,7 @@ int main() {
     ASwitchNeverPassesTheVolumeOn();
     TwoDevicesOfOneNameKeepTheirRole();
     BrightnessFollowsTheDrag();
+    OnlyTheOutputInUseIsFollowed();
     std::printf(g_failures ? "%d check(s) failed\n" : "all device tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }
