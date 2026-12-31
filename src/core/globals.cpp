@@ -18,7 +18,7 @@ HANDLE g_stopEvent = nullptr;   // borrowed by the workers until the last thread
 std::atomic<bool> g_bannersEnabled{true};
 std::atomic<bool> g_respectDnd{true};
 std::atomic<bool> g_isDnDActive{false};
-std::atomic<unsigned> g_audioEndpointVersion{0};
+std::atomic<unsigned> g_audioEndpointVersion{0};   // goes up when another output is in use, for the waveform
 
 // Made anew each time: it belongs to the COM apartment that asked for it, and it is cheap.
 ComPtr<IMMDeviceEnumerator> DeviceEnumerator() {

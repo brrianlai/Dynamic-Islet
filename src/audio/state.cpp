@@ -43,12 +43,12 @@ struct AudioState {
 	bool operator==(const AudioState&) const = default;
 };
 
-struct VolumeReported { float level = 0.0f; bool muted = false; };
+struct VolumeReported { std::wstring output; float level = 0.0f; bool muted = false; };   // `output`: its id
 struct OutputsListed { std::vector<AudioOutput> outputs; };
 struct VolumeDragged { float level = 0.0f; bool done = false; };
 struct MuteToggled {};
 using AudioEvent = std::variant<VolumeReported, OutputsListed, VolumeDragged, MuteToggled>;
 
-struct SetVolume { float level = 0.0f; };
-struct SetMute { bool muted = false; };
+struct SetVolume { std::wstring output; float level = 0.0f; };
+struct SetMute { std::wstring output; bool muted = false; };
 struct SetMicMute { bool muted = false; };

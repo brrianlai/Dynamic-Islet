@@ -11,22 +11,22 @@ const T* Asked(const Outcome& out) {
 
 void ADragLeads() {
     AppState app;
-    Send(app, VolumeReported{0.20f, false}, 0.0);
+    Send(app, VolumeReported{{}, 0.20f, false}, 0.0);
     const Outcome out = Send(app, VolumeDragged{0.50f, false}, 1.0);
     CHECK(Asked<SetVolume>(out) && Asked<SetVolume>(out)->level == 0.50f && !Asked<SetMute>(out));
-    Send(app, VolumeReported{0.50f, false}, 1.05);
-    Send(app, VolumeReported{0.30f, false}, 1.1);          // Windows is still working through earlier steps
+    Send(app, VolumeReported{{}, 0.50f, false}, 1.05);
+    Send(app, VolumeReported{{}, 0.30f, false}, 1.1);          // Windows is still working through earlier steps
     CHECK(app.audio->level.Shown() == 0.50f && app.audio->dragging);
     Send(app, VolumeDragged{0.60f, true}, 1.2);
-    Send(app, VolumeReported{0.55f, false}, 1.25);
+    Send(app, VolumeReported{{}, 0.55f, false}, 1.25);
     CHECK(app.audio->level.Shown() == 0.60f && !app.audio->dragging);
-    Send(app, VolumeReported{0.60f, false}, 1.3);
+    Send(app, VolumeReported{{}, 0.60f, false}, 1.3);
     CHECK(!app.audio->level.wanted);
 }
 void TheKeyboardRightAfterADragStillCounts() {
     AppState app;
     Send(app, VolumeDragged{0.60f, true}, 1.0);
-    Send(app, VolumeReported{0.70f, false}, 1.5);
+    Send(app, VolumeReported{{}, 0.70f, false}, 1.5);
     CHECK(app.audio->level.Shown() == 0.60f);
     CHECK(!Reducer::Expire(app, 1.9));
     CHECK(Reducer::Expire(app, 2.1) && app.audio->level.Shown() == 0.70f);
@@ -39,7 +39,7 @@ void AHeldSliderNeverGivesUp() {
 }
 void RaisingTheLevelUnmutes() {
     AppState app;
-    Send(app, VolumeReported{0.2f, true}, 2.0);
+    Send(app, VolumeReported{{}, 0.2f, true}, 2.0);
     CHECK(!Asked<SetMute>(Send(app, VolumeDragged{0.0f, false}, 2.05)));
     const Outcome out = Send(app, VolumeDragged{0.4f, true}, 2.1);
     CHECK(Asked<SetMute>(out) && !Asked<SetMute>(out)->muted && !app.audio->muted.Shown());
@@ -48,7 +48,7 @@ void MuteAnswersAtOnce() {
     AppState app;
     const Outcome out = Send(app, MuteToggled{}, 1.0);
     CHECK(out.changed && Asked<SetMute>(out)->muted && app.audio->muted.Shown());
-    Send(app, VolumeReported{1.0f, true}, 1.1);
+    Send(app, VolumeReported{{}, 1.0f, true}, 1.1);
     CHECK(!app.audio->muted.wanted && app.audio->muted.Shown());
 }
 void ARefusedToggleGoesBack() {
@@ -134,6 +134,38 @@ void TheOutputsAreAlwaysKnown() {
     Send(app, OutputsListed{}, 9.0);                                 // the last one was unplugged
     CHECK(app.audio->outputs.list.empty() && app.audio->outputs.Name().empty());
 }
+// Switching from one output to the next with the slider held: each level is for the one that showed, and a late report
+// about an earlier one changes nothing.
+void EachOutputKeepsItsVolume() {
+    AppState app;
+    const auto listed = [](const std::wstring& inUse) {
+        OutputsListed all;
+        for (const wchar_t* id : {L"a", L"b", L"c"}) all.outputs.push_back({id, id, inUse == id});
+        return all;
+    };
+    const auto drag = [&](float level, double now) { return Asked<SetVolume>(Send(app, VolumeDragged{level}, now))->output; };
+    Send(app, listed(L"a"), 1.0);
+    Send(app, VolumeReported{L"a", 0.2f, false}, 1.0);
+    CHECK(drag(0.3f, 1.1) == L"a");
+    Send(app, Devices::SoundDevicePicked{false, L"b"}, 1.2);
+    CHECK(drag(0.4f, 1.3) == L"b");                                  // Windows hasn't switched yet
+    Send(app, listed(L"b"), 1.4);
+    Send(app, VolumeReported{L"a", 0.9f, true}, 1.5);
+    CHECK(app.audio->level.reported != 0.9f && !app.audio->muted.Shown());
+    Send(app, listed(L"c"), 1.6);                                    // by another program
+    CHECK(drag(0.5f, 1.7) == L"c");
+    Send(app, VolumeReported{L"c", 0.5f, false}, 1.8);
+    Send(app, VolumeDragged{0.5f, true}, 1.9);
+    Send(app, VolumeReported{L"c", 0.5f, false}, 2.0);
+    Send(app, VolumeReported{L"b", 0.4f, false}, 2.1);
+    CHECK(app.audio->level.Shown() == 0.5f && !app.audio->level.wanted);
+    CHECK(Asked<SetMute>(Send(app, MuteToggled{}, 2.2))->output == L"c");
+    // Refused: back to the one that was in use, whose reports still count.
+    Send(app, Devices::SoundDevicePicked{false, L"a"}, 4.0);
+    Send(app, VolumeReported{L"c", 0.7f, true}, 4.1);
+    Send(app, Devices::ToggleRefused{Devices::Toggle::Output}, 4.2);
+    CHECK(app.audio->level.Shown() == 0.7f && drag(0.8f, 4.3) == L"c");
+}
 void TwoDevicesOfOneNameKeepTheirRole() {
     const auto names = AudioDeviceNames({{L"a", L"Speakers (Sound Card)"}, {L"b", L"Headphones (Sound Card)"}, {L"c", L"Headset (Wireless)"}});
     CHECK((names == std::vector<std::wstring>{L"Speakers (Sound Card)", L"Headphones (Sound Card)", L"Wireless"}));
@@ -167,6 +199,7 @@ int main() {
     NamesFollowWhatIsConnected();
     APickedDeviceShowsAtOnce();
     TheOutputsAreAlwaysKnown();
+    EachOutputKeepsItsVolume();
     TwoDevicesOfOneNameKeepTheirRole();
     BrightnessFollowsTheDrag();
     std::printf(g_failures ? "%d check(s) failed\n" : "all device tests passed\n", g_failures);

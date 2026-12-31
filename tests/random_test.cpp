@@ -188,7 +188,7 @@ void TheComputer() {
     Devices::DevicesRead d{.wifi = Any(-1, 1), .bluetooth = Any(-1, 1), .micMuted = Any(-1, 1), .wifiSignal = OneOfThese({-1, 0, 100}), .wifiName = Words(), .bluetoothName = Words()};
     for (int i = Any(0, 5); i > 0; --i) d.outputs.push_back({std::format(L"out{}", i), Words(), i == 1}), d.inputs.push_back({std::format(L"in{}", i), Words(), i == 1});
     PostEvent(std::move(d));
-    PostEvent(VolumeReported{OneOfThese({0.0f, 0.5f, 1.0f}), Chance(30)});
+    PostEvent(VolumeReported{OneOfThese({L"out1", L"out2"}), OneOfThese({0.0f, 0.5f, 1.0f}), Chance(30)});
     PostEvent(Devices::BrightnessReported{OneOfThese({0, 50, 100})});
 }
 void ASetting() {

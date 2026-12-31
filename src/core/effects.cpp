@@ -1,8 +1,8 @@
 // What events ask for outside the state. Window thread; the slow ones go to a queue.
 void RunEffect(const Effect& effect) {
 	struct {
-		void operator()(const SetVolume& e) const { SetOutputVolume(e.level); }
-		void operator()(const SetMute& e) const { SetOutputMute(e.muted); }
+		void operator()(const SetVolume& e) const { SetOutputVolume(e.output, e.level); }
+		void operator()(const SetMute& e) const { SetOutputMute(e.output, e.muted); }
 		void operator()(const SetMicMute& e) const { Devices::SwitchMicMute(e.muted); }
 		void operator()(const Devices::SetRadio& e) const { Devices::SwitchRadio(e.bluetooth, e.on); }
 		void operator()(const Devices::SetSoundDevice& e) const { Devices::SwitchSoundDevice(e.input, e.id); }

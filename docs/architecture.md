@@ -122,7 +122,7 @@ Everything else is a coroutine on Windows' thread pool (`src/core/tasks.cpp`) an
 - `Task<T>` is a coroutine you `co_await`; `Tasks::Run` starts one that runs by itself.
 - `Pause(ms)` waits, and says whether the mod is being unloaded.
 - `Signal` wakes a waiting task: another song, another city, a new notification.
-- `WorkQueue` does things in order. `g_slowWork` has whatever asks Windows or another program for something, and `g_playerWork` what asks a player. `g_audioWork` has the sound output, so that a player which doesn't answer never holds up the volume. `Tools::g_soundWork` plays the timer's and reminders' sounds, so that nothing holds up an alarm.
+- `WorkQueue` does things in order. `g_slowWork` has whatever asks Windows or another program for something, and `g_playerWork` what asks a player. `g_audioWork` has the sound output, so that a player which doesn't answer never holds up the volume. Volume and mute requests, and Windows' reports about them, name their output by its ID. `Tools::g_soundWork` plays the timer's and reminders' sounds, so that nothing holds up an alarm.
 
 A task may continue on another thread after each `co_await`, so tasks keep nothing in thread-local storage and hold no lock across one. Unloading sets every signal, ends the web requests that are still out, and waits up to three seconds.
 

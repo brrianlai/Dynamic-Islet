@@ -19,8 +19,10 @@ Outcome Apply(AppState& app, OutputsListed&& e, double now) {
 	return {.changed = true};
 }
 
+// A report about an output that is no longer in use comes too late.
 // While the slider is held, echoes of its own earlier steps would pull it back.
 Outcome Apply(AppState& app, VolumeReported&& e, double now) {
+	if (e.output != app.audio->outputs.inUse.reported) return {};
 	AudioState& audio = app.audio.Edit();
 	bool changed = audio.muted.Report(e.muted, now, kVolumePatience);
 	if (audio.dragging) audio.level.reported = e.level;
@@ -28,15 +30,16 @@ Outcome Apply(AppState& app, VolumeReported&& e, double now) {
 	return {.changed = changed};
 }
 
+// Both go to the output that shows, also while Windows is still switching to it.
 // Raising the level also unmutes, as in Windows.
 Outcome Apply(AppState& app, VolumeDragged&& e, double now) {
 	AudioState& audio = app.audio.Edit();
 	const float level = std::clamp(e.level, 0.0f, 1.0f);
 	Outcome out{.changed = true};
-	if (level != audio.level.Shown()) out.effects.push_back(SetVolume{level});
+	if (level != audio.level.Shown()) out.effects.push_back(SetVolume{audio.outputs.inUse.Shown(), level});
 	if (level > 0.0f && audio.muted.Shown()) {
 		audio.muted.Want(false, now);
-		out.effects.push_back(SetMute{false});
+		out.effects.push_back(SetMute{audio.outputs.inUse.Shown(), false});
 	}
 	audio.level.Want(level, now);
 	audio.dragging = !e.done;
@@ -47,7 +50,7 @@ Outcome Apply(AppState& app, MuteToggled&&, double now) {
 	AudioState& audio = app.audio.Edit();
 	const bool want = !audio.muted.Shown();
 	audio.muted.Want(want, now);
-	return {.changed = true, .effects = {SetMute{want}}};
+	return {.changed = true, .effects = {SetMute{audio.outputs.inUse.Shown(), want}}};
 }
 
 // A held slider never gives up.
