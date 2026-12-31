@@ -1,46 +1,57 @@
 # Architecture plan
 
-[Roadmap](../roadmap.md#architecture) · [Current design](../architecture.md) · [Performance baselines](performance.md)
+[Roadmap](../roadmap.md#architecture) · [Current design](../architecture.md) · [Performance plan](performance.md)
 
-## Protect existing behaviour
+The [bugs](fixes.md#found-while-planning-phase-2) come first. The steps below only move and join code, so nothing should look or behave differently. Anything that should gets its own commit.
 
-Keep the single-file build, reducer and feature boundaries intact. Capture idle frame counts, representative pictures and input sequences before extraction. Use a fixed clock where possible. Keep behavioural fixes in separate commits. The [performance experiments](performance.md) remain on hold.
+## Before changing the loop
 
-Trace one pass through `src/island/loop.cpp`. Record which decisions see the original snapshot and which see changes made during the pass.
+The loop tests count frames, but not how often the loop wakes. `build/measure.py` shows thread switches, which is only close to that.
 
-1. `Run` drains messages, applies events, samples the change counter, settings, state and time, then checks hidden and resting paths. Trace early returns as well as active frames.
-2. `Pass` polls timers and the environment. `Decide` chooses activities, resolves hover, keyboard and expansion, then sizes the scene. Preserve the second activity selection when a fresh foreground check discovers a full-screen app.
-3. Trace spring updates, alert holds, input routing and drawing. Record changes arriving after the initial sample so the next pass still sees them.
-4. After drawing, trace the menu frame, parking decision, deadlines and wait. Include the render failure retry delay.
+- Add a wake counter to the loop between `// @testing` markers, and read it in `tests/loop_test.cpp` as `Frames` does.
+- Record frames and wakes with the clock at rest, a paused player, a running timer, an open menu, and the island hidden.
+- Compare both after each step, along with the pictures.
 
-## Keep input tied to the presented frame
+## 1. Full screen
 
-`ChooseScene` writes the activity kinds, item and dismissal target to `g_onIsland` before drawing. `EndPicture` publishes hits after `EndDraw`. Only a successful `Present` updates the split and pill rectangle. A skipped draw or failed presentation can therefore leave input using parts of different frames.
+`isFullscreen` is true for an app that covers the screen while auto-hide is on, and for any app on the hidden list. Code that reads it can't tell which one it is.
 
-- Classify readers by purpose. Use the candidate scene for same-pass layout and expansion. Route clicks, cursor, menu actions and dismissal through the last successfully presented activity and its matching hit regions, split and bounds.
-- Stage these values together and publish them on the window thread after successful presentation. If there is no valid visible frame, clear stale targets. Check window movement and target recreation before reusing old geometry.
-- Test A visible, B selected, then a skipped draw, failed `EndDraw` or failed `Present1`. Input must never activate B early. Verify the next successful frame switches every target together, including when the side pill appears or disappears. Keep any correction separate from loop extraction.
+- Keep three facts: an app covers the screen, the app in front is on the hidden list, and auto-hide is on.
+- Decide once whether the island may show, from those facts, the reveal, the pin, the display, and hiding by hand. `DecideShowing` in `src/island/visibility.cpp` is the place to extend.
+- Move every other combination over to it: `BehindFullScreen`, `OpenOrCloseWithKeys`, `HideOrShow`, `TakeInput`, `TellIfBlocked`, and `WindowsOwn` in `src/alerts/module.cpp`. Some ask a different question, such as whether updates can wait. Give those a name of their own.
+- `IsWindowFullscreen` allows a pixel less for an app that was already full screen. It goes by `suppressionWindow`, which a hidden app sets too, so tie it to an app that really covered the screen.
+- **Check.** Each combination of the three facts, with the island revealed, pinned, and neither. Also a borderless app on the hidden list, a full-screen app with auto-hide off, and Do Not Disturb turned on by Windows.
 
-## Extract one responsibility at a time
+## 2. Clicks and the frame on the screen
 
-| Order | Change | Regression cases |
-| --- | --- | --- |
-| 1. Visibility | Extend `DecideShowing`, `AwayAfterWake` and `AwayAfterShrink` in `src/island/visibility.cpp`. Keep display checks, window operations and transition effects in the loop. | Display off and on, idle and manual hide together, held alert during shrink, full-screen reveal then collapse, automatic Do Not Disturb. |
-| 2. Interaction | Write a precedence table for hover, click, shortcut, keyboard, pin, menu ownership, hold-closed and full-screen override. Track focus, expansion and visibility separately. | Transfer focus to an owned menu and then another app. Release one of two expansion reasons. Reveal, expand and collapse over a full-screen app without losing the reveal. |
-| 3. Scheduling | Keep both `DecidePace` evaluations. The first decides whether to draw. The second uses animation requests and deadlines updated by drawing and the menu. Keep Windows waits in the loop. | Idle clock, paused player, interrupted animation, newly scheduled tick, failed draw, shutdown while waiting. |
+`ChooseScene` writes what the pills are before drawing. `EndPicture` publishes the click areas before `Present`, which then publishes the split and the pill's place. When a draw or `Present` fails, these belong to different frames. That is rare, so this stays a small change.
 
-For each extraction, cover entry and exit in the decision table. Replace the old branch in the same commit. Compare pictures, input targets, frame counts and wake timing against the baseline before continuing.
+- Publish the click areas, pills, split, and place together, after `Present` succeeds. The loop keeps what it is about to draw in its own `Scene`.
+- Correct the comment in `src/render/canvas_hits.cpp`, which already says that this happens.
+- Clear them when the island's window is hidden.
+- **Check.** A failed `EndDraw` and a failed `Present` while the pill changes. A click still means what is on the screen, and the next good frame changes everything at once.
 
-## Clarify lifetime and thread ownership
+## 3. The tool under the pointer
 
-- **App data.** Keep state changes in reducers. Workers retain immutable snapshots from `CurrentState()`. A window-thread reference from `StateStore::OnWindowThread()` lasts only until the next event. Identify shared `Watched` fields separately from window-only interaction state.
-- **Audio.** Keep endpoint IDs tied to versions in `DefaultOutput`. Give each binding ownership of its interface, callback and registration. Reject late volume reports from a retired binding. Test A to B to C before B binds, delayed notifications, missing IDs, same-device retry and partial setup.
-- **Shutdown.** Preserve drain registration before accepting the first item. Cancel pending work and release captures outside queue locks before signalling idle. Verify reentrant destructors, late posts, restart, partial initialization and bounded shutdown. Join workers before closing borrowed handles.
-- **Menus.** Retain the original target while open. Take one settings snapshot per build or refresh so accepted changes can update check marks. Revalidate the target before dispatch. Reload settings while each Show pages submenu is open and check selection, closure and focus restoration.
-- **Rendering.** Keep GPU surfaces with their creating renderer. Document invalidation on scale, settings, layout and device changes. Keep row identity independent of layout addresses and visible order. Test row removal, insertion, reordering and interrupted pill swaps. Release outgoing data when its transition ends.
+Left clicks, hovering, and the right-click menu each work out the tool in their own way. The menu goes by the height of the pill to tell whether the island is open.
 
-## Completion
+- Write one function that says which tool or alert is at a point, from what was published in step 2. Use it for all three, and for the menu's idle tools.
+- **Check.** Right-click and click while the island opens, closes, and changes size, and on the small pill beside the music.
 
-- Run `python build/build.py --test island menu state_store tasks exit text_motion`. Check alert frames at 100%, 125% and 150% effective scale and compare resting pixels.
-- On a desktop run `python build/build.py --test loop clicks motion shots` against the baseline. Exercise motion on and off. Record skipped tests and any unexplained differences.
-- Update `build/manifest.txt` when files move and the [architecture guide](../architecture.md) when ownership changes. Add positive and negative cases for enforceable build rules. Run `python build/build.py --check` and `python build/build.py --verify`.
+## 4. Ownership
+
+- **Audio.** `src/audio/output_device.cpp` keeps the interface and its callback in separate globals, and doesn't look at whether registering worked. Let one object own the interface, the callback, and the registration, and try again if registering fails.
+- **Menus.** Building a menu reads the settings many times. Read them once per build and pass them along, so a menu can't mix two versions. Actions still read the newest settings when they run.
+- **Check.** Switch outputs, and disable and enable one. Reload the settings while a submenu is open.
+
+## Left out
+
+- **Hover, expansion, and pacing.** `DecideExpansion` and `DecidePace` are already separate and have no Windows calls. Look at the loop again after step 3, and only take more out if something is still hard to follow.
+- **Shutdown.** Queues already register before their first item, reject late work, and release what was canceled outside the lock, with tests.
+- **Text rows.** Labels are already recognized by their words and font, with row keys where words repeat.
+
+## When it is done
+
+- `python build/build.py --test` passes, and `--shots` lists no differences.
+- Frames and wakes are the same as before, or the difference is explained.
+- [Current design](../architecture.md) describes what changed.

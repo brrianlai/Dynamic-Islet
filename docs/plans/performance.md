@@ -2,45 +2,47 @@
 
 [Roadmap](../roadmap.md#performance) · [Architecture plan](architecture.md)
 
-**On hold.** The architecture work can still record before-and-after behaviour. Defer profiling experiments and optimization decisions until this work resumes.
+**On hold**, apart from the wake counter, which the [architecture plan](architecture.md#before-changing-the-loop) needs as well.
 
-## Establish the baseline
+## How to measure
 
-Measure before setting budgets or changing the loop. Record the revision, compiler and optimization level, machine, display refresh rate, DPI, power state, settings, animation mode and workload. Compare like builds on the same machine. Separate cold starts from warmed runs and repeat each scenario to estimate normal variation.
+- Use an optimized build. `--install` builds without optimization, so its numbers don't count.
+- Compare on the same PC with the same screen, refresh rate, scale, settings, and power state. Repeat each run a few times to see how much it varies by itself.
+- `python build/measure.py --seconds 20` shows processor time, thread switches, and memory of the running island. The loop tests count frames and wakes.
+- Keep counters and timers between `// @testing` markers.
+- Change one thing at a time. Keep a change only if it helps by more than the usual variation and makes nothing else worse.
 
-Use `python build/measure.py --seconds 20` for a first thread-cost sample. Pair it with frame and wake counters, allocation traces and a Windows GPU trace as appropriate. Keep instrumentation out of the production path. This plan contains no benchmark results.
+## 1. Idle
 
-| Scenario | Repeatable exercise | Record |
-| --- | --- | --- |
-| Idle | Leave the clock visible, then a paused player. Include a clock tick. | CPU time, wakes and frames between expected updates |
-| Playback | Replay the same local segment with and without lyrics. | CPU and GPU time, frame intervals and missed frames |
-| Alert swaps | Alternate lock keys and device alerts, interrupt a swap and let the island settle at 100%, 125% and 150% effective scale. | First allocation and warmed reuse of text surfaces, retained size, frame time and idle frames |
-| Scrolling lists | Scroll long lyrics and reminders, insert a lap and remove the first visible row. | Alignment records, layout churn and frame time as rows enter and leave |
-| System | Open overview and details, change readings, connect power, interrupt a transition. | Allocations per frame, description rebuilds, median and p95 frame time |
-| Menus | Open cold and warm, cross submenus rapidly, toggle check marks and use a long device list. | Input to first visible frame, graphics resource creation and reuse |
-| Long sessions | Cycle tabs and menus in identical batches, return to idle, then run a longer session. | Private bytes, handles, live cache entries and retained allocations after each batch |
+At rest, the loop still wakes at least 30 times a second to see where the pointer is, since a click-through window isn't told. With the pointer near, it is about 60. This goes on all day, so it matters more than the cost of a frame.
 
-Record sample counts and ranges. Investigate growth that continues after warm-up by tracing retained owners. A single peak cannot establish a leak. Compare repeated batches at the same scale and maximum label size. Separate the renderer’s reusable surface pool from resources that survive renderer destruction. Count completed, cancelled and still-queued work at shutdown.
+1. Record wakes and processor time with the clock at rest, a paused player, and the pointer away and on the pill.
+2. Try waiting longer while the pointer is far away or hasn't moved, and mouse input from Windows (raw input) instead of looking. Raw input also wakes the thread for every movement anywhere, so compare both while the mouse is in use.
+3. Hovering must feel the same. Compare the time from reaching the pill to the first frame.
 
-Keep measurement conditions separate. Use `text_motion` for visual correctness on WARP. Use the same hardware renderer, refresh rate and frame cap for both sides of a performance comparison. Record attempted draws, successful presents and wakeups separately.
+## 2. System descriptions
 
-## Experiment 1 - System descriptions
+`Describe` runs one to three times per frame while the System tab is drawn, and makes many strings each time. The readings only change once a second.
 
-1. Count `Describe` and layout calls in `src/system/view.cpp`. Separate stable formatting from per-frame interpolation, graph sampling and drawing.
-2. Reuse descriptions while their inputs match. Include readings, validity, layout, units, selected pages and battery availability. Invalidate target-dependent resources separately. Measure the cost of checking the key.
-3. Retain outgoing values through first readings, charging changes and battery removal. Release them when transitions finish. Exercise rapid reversals and motion off.
-4. Compare allocations and frame times against the same trace. Check labels, titles, graphs and hit targets.
+1. Measure frame time on the overview, on a page, and on the way between them.
+2. If it shows, keep the descriptions until the readings, the units, the layout, or the battery change.
+3. Check first readings, plugging in, a battery that goes away, and turning back halfway.
 
-## Experiment 2 - Small collections
+## 3. Text lookups
 
-Profile `ChooseActivities`, `PagesShown`, `StatsThere` and `ViewsOf` individually during animation. Count calls, allocations and maximum sizes. First eliminate proven duplicate work within the same inputs. Preserve any recomputation after state changes.
+`TextCache::Get` copies the text and the font's name into a key for every label in every frame, also when the layout is already there. Measure it along with System descriptions, since it is part of every number there. If it shows, look up without copying.
 
-For a measured hotspot with a guaranteed bound, try fixed storage plus a count. Document the bound and test empty, full, reordered and unavailable-page inputs. Preserve order, fallback selection and activity priority. Drop the change if copies, complexity or stack use outweigh the gain.
+## 4. Menus
 
-## Experiment 3 - Settings snapshots
+Sizes are worked out when a menu or submenu opens, not in every frame, but the same rows are measured several times. Measure the time to the first picture with a long device list. If it shows, measure each list once per build.
 
-Trace repeated settings reads per operation. Treat each menu rebuild as a fresh operation while retaining the original action target. Take one owning snapshot at the entry point and pass `const Settings&` through synchronous helpers. Capture ownership in deferred work. Test reload during menu interaction and between queued operations. Confirm the next operation sees new settings and old snapshots are released.
+## Small enough to just do
 
-## Decide what to retain
+`MediaExpandBlocked` joins the titles before it looks at whether the list of ignored apps is empty. Look at the list first, when that file is changed anyway.
 
-For each experiment, report baseline, candidate, variation, correctness checks and a keep or revert decision. Isolate one change per comparison. Keep improvements that exceed observed noise without a material regression in idle cost, latency, memory or visual behaviour. Set budgets only after collecting representative results.
+## Left out
+
+- **Lap history.** Each frame copies and goes through all laps, but 1,000 laps are about 8 KB. Look again if a long list ever stutters.
+- **Reminder rows.** There are never more than 50.
+- **Small lists**, such as `ChooseActivities` and `PagesShown`. They have fewer than 10 entries.
+- **Settings.** Reading them is a short lock and doesn't copy them. Using one copy per menu is in the [architecture plan](architecture.md#4-ownership), so that a menu can't mix two versions.

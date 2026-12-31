@@ -6,7 +6,9 @@ Apply these rules to touched code. Keep broad formatting changes separate from b
 
 ## Review the test suite
 
-1. Inventory the suites registered by `build/build.py` and the checks in `tests/build_test.py`. Record the behaviour, failure caught, fixture, execution environment and approximate runtime for each candidate. Distinguish quick tests, offscreen WARP rendering, desktop interaction, screenshot comparisons and architecture-specific builds. Record skipped suites separately from passes. The offscreen `text_motion` suite runs explicitly even where a private desktop is unavailable.
+Optional, and separate from the rest of phase 2.
+
+1. Inventory the suites registered by `build/build.py` and the checks in `tests/build_test.py`. Record the behaviour, failure caught, fixture, execution environment and approximate runtime for each candidate. Distinguish quick tests, offscreen WARP rendering, desktop interaction, screenshot comparisons and architecture-specific builds. Record skipped suites separately from passes. `--quick` leaves out `text_motion` with the other suites that draw.
 2. Start with overlapping shortcut, full-screen, notification and tool flows. Compare event order, initial state, assertions and layer. A reducer test can prove state transitions while a click test proves the command reaches the reducer.
 3. Classify candidates as keep, share setup, parameterize, merge or remove. Flag obsolete requirements, assertions that cannot fail and duplicate cases with identical inputs and observable outcomes. Document any unique coverage before proposing a change.
 4. For a proposed removal, name the surviving test and demonstrate it catches the original failure using a known failing revision or a temporary local change where feasible. Keep uncertain cases and record the missing evidence. Treat hardware and timing cases separately.
@@ -37,7 +39,7 @@ The [architecture guide](../architecture.md) describes the implemented boundarie
 
 ### Types and validation
 
-- Validate Windows input, settings and stored menu values before using them. Preserve numeric IDs and stored page names. Cover unknown values, missing pages and round trips.
+- Validate Windows input, settings and stored menu values before using them. Preserve numeric IDs and stored page names. Cover unknown values, missing pages and round trips. Don't check again for values that only the mod's own code makes.
 - Keep System pages separate from statistic indices. Use scoped shortcut IDs for dispatch and the existing expansion decision type for behaviour. Menu callbacks already express actions directly. Keep drawing indices simple.
 
 ### Resource ownership
