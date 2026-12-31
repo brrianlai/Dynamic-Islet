@@ -174,9 +174,9 @@ void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
 }
 
 Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
-	// What a menu opened on may have been moved back in line by now, or be gone.
-	const auto answered = e.alert ? std::ranges::find(s.alerts, e.alert, &ToolAlertItem::id) : s.alerts.begin();
-	if (answered == s.alerts.end() || (!e.alert && now.seconds < s.answerableAt)) return {};
+	// It may have been moved back in line by now, or be gone.
+	const auto answered = std::ranges::find(s.alerts, e.alert, &ToolAlertItem::id);
+	if (answered == s.alerts.end()) return {};
 	const bool front = answered == s.alerts.begin();
 	const ToolAlertItem a = std::move(*answered);
 	s.alerts.erase(answered);

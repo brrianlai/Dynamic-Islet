@@ -21,6 +21,46 @@ void AnAlertCanBeAnswered(bool music) {
         Tools::ResetTimer();
     }
 }
+// A button answers the alert it was pressed on. Another one can take its place while it is held, for however long, and
+// a double click isn't for the next one.
+void AnAlertsButtonAnswersThatAlert() {
+    AppState state;
+    const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
+    const auto draw = [&] {   // until it has faded in
+        state.tools = StateStore::app.tools;
+        for (int i = 0; i < 10; ++i) Draw(state, ActivityForKind(IslandKind::ToolAlert, c), std::nullopt);
+    };
+    const auto left = [] { return ToolsNow().alerts.size(); };
+    const Tools::State before = *StateStore::app.tools;
+    for (const int button : {Tools::ToolHit::kAlertSnooze, Tools::ToolHit::kAlertDismiss}) {
+        for (const double wait : {10.0, 0.0}) {   // let go of right after the other one came, and later
+            ToolsNow() = {};
+            ToolsNow().reminders = {{.id = 1, .dueUnix = UnixNowSeconds() - 1, .message = L"Call the bank"}};
+            CHECK(Tools::PollTools(g_testSettings));
+            draw();
+            const HitRegion* at = RegionOf(g_store.hits.regions, Spot{HitKind::Tool, button});
+            CHECK(at);
+            if (!at) continue;
+            const LPARAM where = MAKELPARAM(static_cast<int>((at->l + at->r) * 0.5f), static_cast<int>((at->t + at->b) * 0.5f));
+            OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, where);
+            Tools::StartTimer(Tools::ToolMs(0), L"");
+            CHECK(Tools::PollTools(g_testSettings) && ToolsNow().alerts.front().timer);
+            draw();
+            ToolsNow().answerableAt = NowSeconds() + wait;
+            OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, where);
+            CHECK(left() == 2);
+            ToolsNow().answerableAt = 0.0;
+            CHECK(Click(button) && left() == 1);
+            CHECK(ToolsNow().answerableAt > NowSeconds());
+            draw();
+            ToolsNow().answerableAt = NowSeconds() + 10.0;
+            CHECK(Click(button) && left() == 1);
+            ToolsNow().answerableAt = 0.0;
+            CHECK(Click(button) && left() == 0);
+        }
+    }
+    StateStore::app.tools.Edit() = before;
+}
 // An alert is flicked away toward the edge of the screen it is at. Whatever else is done with it that isn't a click on the
 // spot is no click, and turns no tab under it.
 void AnAlertIsFlickedAway() {

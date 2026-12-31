@@ -3344,6 +3344,7 @@ struct HitRegion {
 	float radius = 0.0f;
 	int page = 0;
 	float alpha = 1.0f;        // how much of it there is to see
+	int64_t item = 0;          // the ID of the alert it was drawn for: another one can take its place
 	int partOf = -1;           // the index of the one of its kind that it lies on: a reminder's circle. Tab goes there right after that
 	bool outOfSight = false;   // scrolled away in a list, or under the volume slider: only the keys reach it, and bring it back
 };
@@ -4265,7 +4266,7 @@ struct ToolAlertItem {
 	bool timer = false;
 	int64_t reminderId = 0;
 	std::wstring title, message;
-	uint64_t id = 0;   // a new one for each alert
+	int64_t id = 0;   // a new one for each alert
 };
 // What an alert's two buttons say, on it and in its menu.
 std::wstring AnswerLabel(bool timer, bool snooze, int snoozeMin) {
@@ -4296,8 +4297,8 @@ struct State {
 	StopwatchState stopwatch;
 	std::deque<ToolAlertItem> alerts;   // the first is on screen, the rest are queued
 	double alertShownAt = 0.0;
-	uint64_t lastAlert = 0;
-	double answerableAt = 0.0;          // until then, a click was meant for the one that was just there
+	int64_t lastAlert = 0;
+	double answerableAt = 0.0;          // until then, a click on its buttons was meant for the one that was just there
 	std::vector<Reminder> reminders;
 	int64_t nextId = 1;
 	int clearings = 0;                  // for undoing the last one
@@ -4331,7 +4332,7 @@ struct ReminderTicked { int64_t id = 0; };   // off, or back on
 struct AlertAnswered {
 	bool snooze = false;
 	int snoozeMin = 0;
-	uint64_t alert = 0;   // a menu says which one it opened on. 0: a button, which answers the one in front
+	int64_t alert = 0;
 };
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };
@@ -6419,9 +6420,9 @@ void QueueAlert(State& s, ToolAlertItem alert, const ToolTime& now) {
 }
 
 Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
-	// What a menu opened on may have been moved back in line by now, or be gone.
-	const auto answered = e.alert ? std::ranges::find(s.alerts, e.alert, &ToolAlertItem::id) : s.alerts.begin();
-	if (answered == s.alerts.end() || (!e.alert && now.seconds < s.answerableAt)) return {};
+	// It may have been moved back in line by now, or be gone.
+	const auto answered = std::ranges::find(s.alerts, e.alert, &ToolAlertItem::id);
+	if (answered == s.alerts.end()) return {};
 	const bool front = answered == s.alerts.begin();
 	const ToolAlertItem a = std::move(*answered);
 	s.alerts.erase(answered);
@@ -20016,9 +20017,9 @@ bool PollTools(const Settings& settings) {
 	return Latest().alerts.size() > waiting;
 }
 
-void AnswerToolAlert(bool snooze, const Settings& settings) {
-	if (Latest().alerts.empty()) return;
-	Do(AlertAnswered{snooze, settings.snoozeMin});
+// With an alert's own buttons.
+void AnswerToolAlert(int64_t alert, bool snooze, const Settings& settings) {
+	if (NowSeconds() >= Latest().answerableAt) Do(AlertAnswered{snooze, settings.snoozeMin, alert});
 }
 void StartTimer(ToolMs duration, std::wstring message) { Do(TimerStarted{duration, std::move(message)}); }
 void ToggleTimer() { Do(TimerToggled{}); }
@@ -21044,7 +21045,7 @@ void SwapHalf() {
 	g_form.typedAt = NowSeconds();
 }
 
-void RunToolHit(int id, const Settings& settings);
+void RunToolHit(int id, const Settings& settings, int64_t item = 0);
 
 // A whole time at once: "3:30 PM", "17:05". For the timer, "4:05" is minutes and seconds. Anything else changes nothing.
 void PasteTime(const std::wstring& pasted) {
@@ -21250,8 +21251,8 @@ void SettleClosedPage() {
 
 // Clicks
 //
-// A tap on a control center button or an alert's button. Window thread.
-void RunToolHit(int id, const Settings& settings) {
+// A tap on a control center button or an alert's button. `item`: as in HitRegion. Window thread.
+void RunToolHit(int id, const Settings& settings, int64_t item) {
 	using namespace ToolHit;
 	auto in = [id](int first, int count) { return id >= first && id < first + count; };
 	if (id == kScreenshot || id == kCalculator) LaunchToolApp(id);
@@ -21296,7 +21297,7 @@ void RunToolHit(int id, const Settings& settings) {
 	else if (id == kTimerReset) ResetTimer();
 	else if (id == kSwStart) ToggleStopwatch();
 	else if (id == kSwLap) LapOrResetStopwatch();
-	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(id == kAlertSnooze, settings);
+	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(item, id == kAlertSnooze, settings);
 }
 
 }
@@ -22195,7 +22196,7 @@ class LiveView : ToolPart {
 			const std::wstring word = AnswerLabel(a.timer, k == 0, CurrentSettings()->snoozeMin);
 			kit_.Label(ui, word, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, box,
 					   k == 1 ? IslandUI::Black(appear) : IslandUI::White(appear), DWRITE_TEXT_ALIGNMENT_CENTER);
-			core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box));
+			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box))) hit->item = a.id;
 		}
 	}
 	static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }
@@ -25938,7 +25939,7 @@ class PointerInput {
 		if (hit.kind == HitKind::Scrubber) return Drag::Scrubber;
 		return hit.kind == HitKind::Tool && hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
 	}
-	static bool Same(const HitRegion& a, const HitRegion& b) { return a.kind == b.kind && a.index == b.index; }
+	static bool Same(const HitRegion& a, const HitRegion& b) { return a.kind == b.kind && a.index == b.index && a.item == b.item; }
 
 	// What lights up under the pointer. A held control stays pressed only while the pointer is on it.
 	void Show(int x, int y) const {
@@ -26011,7 +26012,7 @@ class PointerInput {
 			Tools::g_form.clickFraction = (static_cast<float>(x) - hit.l) / std::max(1.0f, hit.r - hit.l);
 		}
 		Tools::g_form.pickingByKeys = false;
-		Tools::RunToolHit(hit.index, settings);
+		Tools::RunToolHit(hit.index, settings, hit.item);
 	}
 
 	// Whether the pill that was pressed is still there to be clicked. An alert can end while the button is down, and

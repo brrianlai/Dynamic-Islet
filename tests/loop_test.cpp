@@ -418,7 +418,7 @@ void PausedAlertsStayAway() {
     CHECK(s_nudged == 0.0);   // the island doesn't even stir
     OnWindow([] { Tools::StartTimer(Tools::ToolMs(200), L""); });
     CHECK(Within(2.0, [&] { return shows(IslandKind::ToolAlert); }));
-    OnWindow([] { Tools::Do(Tools::AlertAnswered{}); });
+    OnWindow([] { Tools::Do(Tools::AlertAnswered{.alert = ToolsNow().alerts.front().id}); });
     while (NowSeconds() < from + 5.2) Sleep(50);
     PostEvent(Alerts::LockKeyPressed{true});
     CHECK(Within(2.0, [&] { return shows(IslandKind::LockKey); }));
@@ -1010,7 +1010,7 @@ void WhatRangWithTheScreenOffShowsAfterward() {
     CHECK(s_rang && !IsWindowVisible(g_hwnd));
     TurnScreen(1);
     CHECK(Within(1.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
-    OnWindow([] { Tools::AnswerToolAlert(false, *CurrentSettings()); });
+    OnWindow([] { Tools::AnswerToolAlert(ToolsNow().alerts.front().id, false, *CurrentSettings()); });
     CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));   // answered, it makes way again
     // Hidden by hand, it stays hidden, and the alert waits.
     OnWindow([] { g_store.view.manuallyHidden = true; });

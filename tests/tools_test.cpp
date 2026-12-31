@@ -428,12 +428,12 @@ void SnoozingAndDismissing() {
     Tools::StartTimer(std::chrono::minutes(5), L"tea");
     ToolsNow().timer.endsAt = Tools::ToolClock::now();
     CHECK(Tools::PollTools(s) && ToolsNow().alerts.size() == 1);
-    Tools::AnswerToolAlert(true, s);
+    Tools::AnswerToolAlert(ToolsNow().alerts.front().id, true, s);
     CHECK(ToolsNow().alerts.empty() && ToolsNow().timer.phase == Tools::TimerState::Phase::Running);
     CHECK(ToolsNow().timer.duration == std::chrono::minutes(5));
     ToolsNow().timer.endsAt = Tools::ToolClock::now();
     CHECK(Tools::PollTools(s));
-    Tools::AnswerToolAlert(false, s);
+    Tools::AnswerToolAlert(ToolsNow().alerts.front().id, false, s);
     CHECK(ToolsNow().alerts.empty() && ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);
 }
 

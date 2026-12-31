@@ -140,9 +140,9 @@ bool PollTools(const Settings& settings) {
 	return Latest().alerts.size() > waiting;
 }
 
-void AnswerToolAlert(bool snooze, const Settings& settings) {
-	if (Latest().alerts.empty()) return;
-	Do(AlertAnswered{snooze, settings.snoozeMin});
+// With an alert's own buttons.
+void AnswerToolAlert(int64_t alert, bool snooze, const Settings& settings) {
+	if (NowSeconds() >= Latest().answerableAt) Do(AlertAnswered{snooze, settings.snoozeMin, alert});
 }
 void StartTimer(ToolMs duration, std::wstring message) { Do(TimerStarted{duration, std::move(message)}); }
 void ToggleTimer() { Do(TimerToggled{}); }

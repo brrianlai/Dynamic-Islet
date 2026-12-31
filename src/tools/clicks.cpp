@@ -21,8 +21,8 @@ void SettleClosedPage() {
 
 // Clicks
 //
-// A tap on a control center button or an alert's button. Window thread.
-void RunToolHit(int id, const Settings& settings) {
+// A tap on a control center button or an alert's button. `item`: as in HitRegion. Window thread.
+void RunToolHit(int id, const Settings& settings, int64_t item) {
 	using namespace ToolHit;
 	auto in = [id](int first, int count) { return id >= first && id < first + count; };
 	if (id == kScreenshot || id == kCalculator) LaunchToolApp(id);
@@ -67,7 +67,7 @@ void RunToolHit(int id, const Settings& settings) {
 	else if (id == kTimerReset) ResetTimer();
 	else if (id == kSwStart) ToggleStopwatch();
 	else if (id == kSwLap) LapOrResetStopwatch();
-	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(id == kAlertSnooze, settings);
+	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(item, id == kAlertSnooze, settings);
 }
 
 }

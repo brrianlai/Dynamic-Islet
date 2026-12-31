@@ -100,6 +100,7 @@ void TheMenusAndTheWindow() {
     OpeningAnAppIsLeftToTheBackground();
     AClickAfterItsAlertIsGoneDoesNothing();
     AClickIsForTheAlertItWasPressedOn();
+    AnAlertsButtonAnswersThatAlert();
     AnAlertIsFlickedAway();
     TheMenuStaysInFrontOfTheIsland();
     AMenuDrawsWithNewGraphics();

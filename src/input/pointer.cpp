@@ -126,7 +126,7 @@ class PointerInput {
 		if (hit.kind == HitKind::Scrubber) return Drag::Scrubber;
 		return hit.kind == HitKind::Tool && hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
 	}
-	static bool Same(const HitRegion& a, const HitRegion& b) { return a.kind == b.kind && a.index == b.index; }
+	static bool Same(const HitRegion& a, const HitRegion& b) { return a.kind == b.kind && a.index == b.index && a.item == b.item; }
 
 	// What lights up under the pointer. A held control stays pressed only while the pointer is on it.
 	void Show(int x, int y) const {
@@ -199,7 +199,7 @@ class PointerInput {
 			Tools::g_form.clickFraction = (static_cast<float>(x) - hit.l) / std::max(1.0f, hit.r - hit.l);
 		}
 		Tools::g_form.pickingByKeys = false;
-		Tools::RunToolHit(hit.index, settings);
+		Tools::RunToolHit(hit.index, settings, hit.item);
 	}
 
 	// Whether the pill that was pressed is still there to be clicked. An alert can end while the button is down, and

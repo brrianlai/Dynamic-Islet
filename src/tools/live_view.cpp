@@ -114,7 +114,7 @@ class LiveView : ToolPart {
 			const std::wstring word = AnswerLabel(a.timer, k == 0, CurrentSettings()->snoozeMin);
 			kit_.Label(ui, word, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, box,
 					   k == 1 ? IslandUI::Black(appear) : IslandUI::White(appear), DWRITE_TEXT_ALIGNMENT_CENTER);
-			core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box));
+			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box))) hit->item = a.id;
 		}
 	}
 	static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }

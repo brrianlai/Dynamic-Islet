@@ -449,7 +449,7 @@ void SwapHalf() {
 	g_form.typedAt = NowSeconds();
 }
 
-void RunToolHit(int id, const Settings& settings);
+void RunToolHit(int id, const Settings& settings, int64_t item = 0);
 
 // A whole time at once: "3:30 PM", "17:05". For the timer, "4:05" is minutes and seconds. Anything else changes nothing.
 void PasteTime(const std::wstring& pasted) {
