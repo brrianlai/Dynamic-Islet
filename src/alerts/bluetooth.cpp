@@ -1,7 +1,7 @@
 namespace Alerts {
 
 void ShowStatusPill(StatusKind kind, std::wstring title, std::wstring detail, winrt::guid device = {}) {
-    PostEvent(StatusRaised{.kind = kind, .title = std::move(title), .detail = std::move(detail), .device = device});
+	PostEvent(StatusRaised{.kind = kind, .title = std::move(title), .detail = std::move(detail), .device = device});
 }
 
 // Paired Bluetooth devices (classic and LE), watched for connecting. Windows calls back on threads of its own.
@@ -9,9 +9,9 @@ namespace BluetoothWatch {
 using namespace winrt::Windows::Devices;
 std::mutex m;
 struct Device {
-    std::wstring name;
-    bool connected = false;
-    winrt::guid container{};   // the same as its audio output's
+	std::wstring name;
+	bool connected = false;
+	winrt::guid container{};   // the same as its audio output's
 };
 std::unordered_map<std::wstring, Device> known;   // by id
 std::wstring lastName;
@@ -20,21 +20,21 @@ constexpr wchar_t kConnected[] = L"System.Devices.Aep.IsConnected";
 constexpr wchar_t kContainer[] = L"System.Devices.Aep.ContainerId";
 
 void Changed(const Enumeration::DeviceInformationUpdate& update) {
-    const auto value = update.Properties().TryLookup(kConnected);
-    if (!value) return;
-    const bool connected = winrt::unbox_value_or<bool>(value, false);
-    std::lock_guard lock(m);
-    const auto it = known.find(std::wstring(update.Id()));
+	const auto value = update.Properties().TryLookup(kConnected);
+	if (!value) return;
+	const bool connected = winrt::unbox_value_or<bool>(value, false);
+	std::lock_guard lock(m);
+	const auto it = known.find(std::wstring(update.Id()));
 	if (Tasks::Stopping() || it == known.end()) return;
-    Device& device = it->second;
-    if (const auto container = update.Properties().TryLookup(kContainer)) device.container = winrt::unbox_value_or<winrt::guid>(container, {});
-    const std::wstring& name = device.name;
-    if (std::exchange(device.connected, connected) || !connected || name.empty() || !CurrentSettings()->bluetoothAlerts) return;
-    const double now = NowSeconds();
-    if (name == lastName && now - lastAt < 5.0) return;   // one device can show up as classic and LE
-    lastName = name;
-    lastAt = now;
-    ShowStatusPill(StatusKind::Bluetooth, L"Connected", name, device.container);
+	Device& device = it->second;
+	if (const auto container = update.Properties().TryLookup(kContainer)) device.container = winrt::unbox_value_or<winrt::guid>(container, {});
+	const std::wstring& name = device.name;
+	if (std::exchange(device.connected, connected) || !connected || name.empty() || !CurrentSettings()->bluetoothAlerts) return;
+	const double now = NowSeconds();
+	if (name == lastName && now - lastAt < 5.0) return;   // one device can show up as classic and LE
+	lastName = name;
+	lastAt = now;
+	ShowStatusPill(StatusKind::Bluetooth, L"Connected", name, device.container);
 }
 enum class Transport { Classic, LowEnergy };
 

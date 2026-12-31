@@ -1,21 +1,21 @@
 namespace Devices {
 
 struct State {
-    bool read = false;                                              // until then, nothing below is known
-    Pending<int> wifi{.reported = -1}, bluetooth{.reported = -1};   // -1 no such radio, 0 off, 1 on
-    int wifiSignal = -1;                                            // 0..100, -1 not connected
-    std::wstring wifiName, bluetoothName;                           // what they are connected to, or empty
-    Pending<int> brightness{.reported = 50};                        // 0..100
-    bool brightnessRead = false;
-    bool brightnessDrag = false;
-    bool operator==(const State&) const = default;
+	bool read = false;                                              // until then, nothing below is known
+	Pending<int> wifi{.reported = -1}, bluetooth{.reported = -1};   // -1 no such radio, 0 off, 1 on
+	int wifiSignal = -1;                                            // 0..100, -1 not connected
+	std::wstring wifiName, bluetoothName;                           // what they are connected to, or empty
+	Pending<int> brightness{.reported = 50};                        // 0..100
+	bool brightnessRead = false;
+	bool brightnessDrag = false;
+	bool operator==(const State&) const = default;
 };
 
 struct DevicesRead {
-    int wifi = -1, bluetooth = -1, micMuted = -1, wifiSignal = -1;
-    std::wstring wifiName;
-    std::optional<std::wstring> bluetoothName;   // empty: not looked up this time
-    std::vector<AudioOutput> outputs, inputs;
+	int wifi = -1, bluetooth = -1, micMuted = -1, wifiSignal = -1;
+	std::wstring wifiName;
+	std::optional<std::wstring> bluetoothName;   // empty: not looked up this time
+	std::vector<AudioOutput> outputs, inputs;
 };
 enum class Toggle { Wifi, Bluetooth, Microphone, Output, Input };
 struct ToggleClicked { Toggle which{}; };        // one of the first three

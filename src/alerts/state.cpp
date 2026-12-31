@@ -2,71 +2,71 @@
 namespace Alerts {
 
 struct NotificationSnapshot {
-    bool active = false;
-    std::wstring app;
-    std::wstring aumid;       // the sender's app id, to open it on click
-    int count = 1;            // notifications from this app folded into this banner
-    std::vector<uint32_t> windowsIds;   // theirs in Windows. None for a made-up one
-    std::wstring title;
-    std::wstring body;
-    PixelsRef icon;
-    double arrivedAt = 0.0;
-    double shownAt = 0.0;
-    double expiresAt = 0.0;
-    uint64_t revision = 0;
+	bool active = false;
+	std::wstring app;
+	std::wstring aumid;       // the sender's app id, to open it on click
+	int count = 1;            // notifications from this app folded into this banner
+	std::vector<uint32_t> windowsIds;   // theirs in Windows. None for a made-up one
+	std::wstring title;
+	std::wstring body;
+	PixelsRef icon;
+	double arrivedAt = 0.0;
+	double shownAt = 0.0;
+	double expiresAt = 0.0;
+	uint64_t revision = 0;
 };
 // Counted from when it is shown. It may have waited for the island to close.
 inline std::wstring NotificationAge(double seconds) {
-    const int minutes = static_cast<int>(seconds / 60.0);
-    return minutes < 1 ? L"now" : minutes < 60 ? std::format(L"{}m", minutes) : std::format(L"{}h", minutes / 60);
+	const int minutes = static_cast<int>(seconds / 60.0);
+	return minutes < 1 ? L"now" : minutes < 60 ? std::format(L"{}m", minutes) : std::format(L"{}h", minutes / 60);
 }
 
 struct OutputSnapshot {
-    bool active = false;
-    std::wstring name;
-    winrt::guid device{};   // its container id
-    double changedAt = 0.0;
-    double expiresAt = 0.0;
-    uint64_t revision = 0;
+	bool active = false;
+	std::wstring name;
+	winrt::guid device{};   // its container id
+	double changedAt = 0.0;
+	double expiresAt = 0.0;
+	uint64_t revision = 0;
 };
 
 enum class StatusKind : uint8_t { Bluetooth, Usb, DoNotDisturb, Airplane };
 constexpr bool IsMode(StatusKind kind) { return kind == StatusKind::DoNotDisturb || kind == StatusKind::Airplane; }
 struct StatusSnapshot {
-    bool active = false;
-    StatusKind kind = StatusKind::Bluetooth;
-    std::wstring title, detail;   // "Connected" / "WH-1000XM5"
-    double changedAt = 0.0;
-    double expiresAt = 0.0;
-    bool on = false;              // for the modes
-    winrt::guid device{};         // for Bluetooth: its container id
-    uint64_t revision = 0;
+	bool active = false;
+	StatusKind kind = StatusKind::Bluetooth;
+	std::wstring title, detail;   // "Connected" / "WH-1000XM5"
+	double changedAt = 0.0;
+	double expiresAt = 0.0;
+	bool on = false;              // for the modes
+	winrt::guid device{};         // for Bluetooth: its container id
+	uint64_t revision = 0;
 };
 
 enum class BatteryAlertKind : uint8_t { BatteryLow, LowPower, Charging, Charged };
 // The warnings with the large layout.
 constexpr bool IsLow(BatteryAlertKind kind) { return kind == BatteryAlertKind::BatteryLow || kind == BatteryAlertKind::LowPower; }
 struct BatteryAlertSnapshot {
-    bool active = false;
-    BatteryAlertKind kind = BatteryAlertKind::Charging;
-    std::wstring title, detail;   // "Charging" / "64%"
-    int percent = 0;              // -1 without a battery
-    double changedAt = 0.0;
-    double expiresAt = 0.0;
-    uint64_t revision = 0;
+	bool active = false;
+	BatteryAlertKind kind = BatteryAlertKind::Charging;
+	std::wstring title, detail;   // "Charging" / "64%"
+	int percent = 0;              // -1 without a battery
+	double changedAt = 0.0;
+	double expiresAt = 0.0;
+	uint64_t revision = 0;
 };
 
 inline std::wstring BatteryTitle(int percent) { return std::format(L"{}% Battery", percent); }
 
 enum class LockKey : uint8_t { Caps, Num };
 struct LockKeySnapshot {
-    bool active = false;
-    bool on = false;
-    double shownAt = 0.0;     // drives the pop-in, once
-    double changedAt = 0.0;
-    double expiresAt = 0.0;
-    LockKey key = LockKey::Caps;
-    uint64_t revision = 0;
+	bool active = false;
+	bool on = false;
+	double shownAt = 0.0;     // drives the pop-in, once
+	double changedAt = 0.0;
+	double expiresAt = 0.0;
+	LockKey key = LockKey::Caps;
+	uint64_t revision = 0;
 };
 
 // The low battery alert's beat, `age` seconds after it came up. Only as many beats as fit before the alert goes.
@@ -74,52 +74,52 @@ struct Beat { float open = 0.0f, ring = 0.0f; };
 constexpr float kFirstBeat = 0.7f, kBeatEvery = 1.2f;
 inline float BeatsIn(double seconds) { return std::max(1.0f, std::floor((static_cast<float>(seconds) - kFirstBeat) / kBeatEvery)); }
 inline Beat LowBatteryBeat(float age, float beats) {
-    const float at = (age - kFirstBeat) / kBeatEvery;
-    if (at <= 0.0f || at >= beats) return {};
-    const float t = at - std::floor(at);
-    const auto ease = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
-    const float left = 1.0f - t;
-    return {1.0f - left * left * left, ease(t / 0.2f) * (1.0f - ease((t - 0.4f) / 0.6f))};
+	const float at = (age - kFirstBeat) / kBeatEvery;
+	if (at <= 0.0f || at >= beats) return {};
+	const float t = at - std::floor(at);
+	const auto ease = [](float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * (3.0f - 2.0f * x); };
+	const float left = 1.0f - t;
+	return {1.0f - left * left * left, ease(t / 0.2f) * (1.0f - ease((t - 0.4f) / 0.6f))};
 }
 
 struct Battery {
-    int percent = -1;   // -1: no battery
-    bool plugged = false, saver = false;
-    bool operator==(const Battery&) const = default;
+	int percent = -1;   // -1: no battery
+	bool plugged = false, saver = false;
+	bool operator==(const Battery&) const = default;
 };
 
 // In seconds: for an alert that is seen at a glance, and for one that has to be read.
 struct Times {
-    double quick = 3.5, toRead = 6.0;   // until the settings are read
-    bool operator==(const Times&) const = default;
+	double quick = 3.5, toRead = 6.0;   // until the settings are read
+	bool operator==(const Times&) const = default;
 };
 // Each kind has one place, and notifications can wait behind the one on screen.
 struct State {
-    Times times;
-    NotificationSnapshot notification;
-    LockKeySnapshot lockKey;
-    OutputSnapshot output;
-    // Battery and other statuses share one place. The latest one eligible to show takes it.
-    StatusSnapshot status;
-    BatteryAlertSnapshot batteryAlert;
-    std::deque<NotificationSnapshot> toasts;
-    // The island is open: notifications and a low battery wait until it has closed.
-    bool held = false;
-    std::optional<BatteryAlertSnapshot> lowBattery;   // waiting
-    bool dndUntold = false;   // Do Not Disturb came on without its alert being seen
-    double pausedUntil = 0.0;   // in NowSeconds. 0: not paused
-    bool yields = false;   // what waited is pointed at: the island is wanted back, so the rest waits again
-    Battery battery;
-    uint64_t lastRevision = 0;
+	Times times;
+	NotificationSnapshot notification;
+	LockKeySnapshot lockKey;
+	OutputSnapshot output;
+	// Battery and other statuses share one place. The latest one eligible to show takes it.
+	StatusSnapshot status;
+	BatteryAlertSnapshot batteryAlert;
+	std::deque<NotificationSnapshot> toasts;
+	// The island is open: notifications and a low battery wait until it has closed.
+	bool held = false;
+	std::optional<BatteryAlertSnapshot> lowBattery;   // waiting
+	bool dndUntold = false;   // Do Not Disturb came on without its alert being seen
+	double pausedUntil = 0.0;   // in NowSeconds. 0: not paused
+	bool yields = false;   // what waited is pointed at: the island is wanted back, so the rest waits again
+	Battery battery;
+	uint64_t lastRevision = 0;
 };
 
 struct NotificationsArrived { std::vector<NotificationSnapshot> items; };   // oldest first
 struct NotificationIconFound { std::wstring aumid; PixelsRef icon; };   // never for an empty id
 enum class AlertKind { Notification, LockKey, Output, Status, Battery };
 struct AlertDismissed {
-    AlertKind kind;
-    uint64_t revision;
-    bool operator==(const AlertDismissed&) const = default;
+	AlertKind kind;
+	uint64_t revision;
+	bool operator==(const AlertDismissed&) const = default;
 };
 struct QuickPassed {};              // the island is open: what only confirms something isn't shown any more
 struct AlertsHeld { bool held = false; };   // the island has opened, or closed again

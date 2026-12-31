@@ -3,7 +3,7 @@
 namespace Alerts::UsbWatch {
 using namespace winrt::Windows::Devices;
 constexpr wchar_t kUsbDevices[] = L"System.Devices.InterfaceClassGuid:=\"{A5DCBF10-6530-11D2-901F-00C04FB951ED}\""
-                                  L" AND System.Devices.InterfaceEnabled:=System.StructuredQueryType.Boolean#True";
+								  L" AND System.Devices.InterfaceEnabled:=System.StructuredQueryType.Boolean#True";
 constexpr wchar_t kContainer[] = L"System.Devices.ContainerId";   // the whole thing it is a part of
 constexpr winrt::guid kThisPc{0x00000000, 0x0000, 0x0000, {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}};
 constexpr int kSettleMs = 1200;
@@ -19,20 +19,20 @@ void Woke() { quietUntil = NowSeconds() + 10.0; }
 
 // Empty: nothing to say.
 std::wstring Say(const std::vector<std::wstring>& names) {
-    std::set<std::wstring> things(names.begin(), names.end());
-    things.erase(L"");
-    return things.empty() ? std::wstring() : things.size() == 1 ? *things.begin() : std::format(L"{} USB devices", things.size());
+	std::set<std::wstring> things(names.begin(), names.end());
+	things.erase(L"");
+	return things.empty() ? std::wstring() : things.size() == 1 ? *things.begin() : std::format(L"{} USB devices", things.size());
 }
 
 // Empty for a part of the PC itself, like the hub inside it.
 Task<std::wstring> NameOf(winrt::hstring id) {
-    try {
-        const auto device = co_await Answered(Enumeration::DeviceInformation::CreateFromIdAsync(id, {winrt::hstring(kContainer)}));
-        if (!device || winrt::unbox_value_or<winrt::guid>(device.Properties().TryLookup(kContainer), {}) == kThisPc) co_return std::wstring();
-        co_return std::wstring(device.Name());
-    } catch (...) {
-        co_return std::wstring();
-    }
+	try {
+		const auto device = co_await Answered(Enumeration::DeviceInformation::CreateFromIdAsync(id, {winrt::hstring(kContainer)}));
+		if (!device || winrt::unbox_value_or<winrt::guid>(device.Properties().TryLookup(kContainer), {}) == kThisPc) co_return std::wstring();
+		co_return std::wstring(device.Name());
+	} catch (...) {
+		co_return std::wstring();
+	}
 }
 
 Task<> Follow() {

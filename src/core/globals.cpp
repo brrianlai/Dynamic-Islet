@@ -4,8 +4,8 @@ std::mutex g_settingsMutex;   // leaf lock: never take another while holding it
 std::shared_ptr<const Settings> g_publishedSettings = std::make_shared<Settings>();
 
 std::shared_ptr<const Settings> CurrentSettings() {
-    std::lock_guard lock(g_settingsMutex);
-    return g_publishedSettings;
+	std::lock_guard lock(g_settingsMutex);
+	return g_publishedSettings;
 }
 
 // The spectrum changes with every audio packet, so it lives outside the published state and is read lock-free: 0..1 per
@@ -22,24 +22,24 @@ std::atomic<unsigned> g_audioEndpointVersion{0};
 
 // Made anew each time: it belongs to the COM apartment that asked for it, and it is cheap.
 ComPtr<IMMDeviceEnumerator> DeviceEnumerator() {
-    ComPtr<IMMDeviceEnumerator> enumerator;
-    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator)))) return nullptr;
-    return enumerator;
+	ComPtr<IMMDeviceEnumerator> enumerator;
+	if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&enumerator)))) return nullptr;
+	return enumerator;
 }
 
 // nullptr if there is none.
 template <class T>
 ComPtr<T> Activate(IMMDevice* device, const IID& id) {
-    ComPtr<T> made;
-    if (!device || FAILED(device->Activate(id, CLSCTX_ALL, nullptr, reinterpret_cast<void**>(made.GetAddressOf())))) return nullptr;
-    return made;
+	ComPtr<T> made;
+	if (!device || FAILED(device->Activate(id, CLSCTX_ALL, nullptr, reinterpret_cast<void**>(made.GetAddressOf())))) return nullptr;
+	return made;
 }
 // Of the one in use.
 ComPtr<IAudioEndpointVolume> MicrophoneVolume() {
-    const auto devices = DeviceEnumerator();
-    ComPtr<IMMDevice> device;
-    if (!devices || FAILED(devices->GetDefaultAudioEndpoint(eCapture, eConsole, &device))) return nullptr;
-    return Activate<IAudioEndpointVolume>(device.Get(), __uuidof(IAudioEndpointVolume));
+	const auto devices = DeviceEnumerator();
+	ComPtr<IMMDevice> device;
+	if (!devices || FAILED(devices->GetDefaultAudioEndpoint(eCapture, eConsole, &device))) return nullptr;
+	return Activate<IAudioEndpointVolume>(device.Get(), __uuidof(IAudioEndpointVolume));
 }
 
 // For whatever asks Windows or another program for something slow.
@@ -55,19 +55,19 @@ Signal g_notificationsWake;   // Windows has a new one, or the setting changed
 std::atomic<bool> g_audioCaptureNeeded = false;
 wil::unique_handle g_audioWake{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
 void NeedAudio(bool need) {
-    if (g_audioCaptureNeeded.exchange(need) != need && need) SetEvent(g_audioWake.get());
+	if (g_audioCaptureNeeded.exchange(need) != need && need) SetEvent(g_audioWake.get());
 }
 bool g_hotkeyRegistered = false;
 
 double NowSeconds() {
-    using clock = std::chrono::steady_clock;
-    static const auto start = clock::now();
-    return std::chrono::duration<double>(clock::now() - start).count();
+	using clock = std::chrono::steady_clock;
+	static const auto start = clock::now();
+	return std::chrono::duration<double>(clock::now() - start).count();
 }
 
 float SmoothStep01(float t) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
+	t = std::clamp(t, 0.0f, 1.0f);
+	return t * t * (3.0f - 2.0f * t);
 }
 // `since`: seconds since it began to come or go.
 float FadeIn(float since, FadeTime time) { return SmoothStep01((since - time.after) / time.sec); }
@@ -77,15 +77,15 @@ float FadeOut(float since, FadeTime time) { return 1.0f - FadeIn(since, time); }
 // leaves moves down or fades.
 // Large letters move no further than kMost.
 struct TextTurn {
-    static constexpr float kSec = 0.5f, kMost = 10.0f;   // kSec: how long all of it takes
-    float goneAlpha = 0.0f, goneDy = 0.0f, alpha = 1.0f, dy = 0.0f;
+	static constexpr float kSec = 0.5f, kMost = 10.0f;   // kSec: how long all of it takes
+	float goneAlpha = 0.0f, goneDy = 0.0f, alpha = 1.0f, dy = 0.0f;
 
-    // `since`: seconds, as from MotionSince.
-    static TextTurn At(float since, float px) {
-        if (since >= kSec) return {};
-        const float reach = Shift(std::min(0.5f * px, kMost)), slid = SpringCurve(since, Springs::kSlide);
-        return {FadeOut(since, Fades::kOut), reach * slid, FadeIn(since, Fades::kFollow), reach * (1.0f - slid)};
-    }
+	// `since`: seconds, as from MotionSince.
+	static TextTurn At(float since, float px) {
+		if (since >= kSec) return {};
+		const float reach = Shift(std::min(0.5f * px, kMost)), slid = SpringCurve(since, Springs::kSlide);
+		return {FadeOut(since, Fades::kOut), reach * slid, FadeIn(since, Fades::kFollow), reach * (1.0f - slid)};
+	}
 };
 
 // What may have changed: the loop looks at it again on its next turn. Any thread.

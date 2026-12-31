@@ -7,29 +7,29 @@ struct Past { double at = 0.0; std::array<float, kStats> level{}; float diskRate
 
 // One sample, and the ones before it.
 struct Readings {
-    bool valid = false;               // two samples taken, so the rates mean something
-    float cpu = 0, cpuGhz = 0, gpu = -1, mem = 0, disk = 0, net = 0;   // %; gpu -1 = none found
-    double memUsedGB = 0, memTotalGB = 0;
-    std::optional<float> gpuTempC;             // not every driver reports it
-    double vramUsedGB = -1, vramTotalGB = 0;
-    std::optional<int> diskTempC;              // the system drive's
-    double diskReadBps = 0, diskWriteBps = 0;  // bytes/s, all drives
-    double netDownBps = 0;                     // bytes/s on the busiest adapter
-    int battery = -1;                          // %, -1 = no battery (desktop)
-    bool plugged = false, charging = false, saver = false;   // plugged in, it need not be charging
-    int batterySecondsLeft = -1;
-    std::wstring cpuName, gpuName;            // "i5-13600K", "RTX 3060 Ti"
-    std::vector<Past> past;                    // the last minute, as long as the page was open; this one is the last
+	bool valid = false;               // two samples taken, so the rates mean something
+	float cpu = 0, cpuGhz = 0, gpu = -1, mem = 0, disk = 0, net = 0;   // %; gpu -1 = none found
+	double memUsedGB = 0, memTotalGB = 0;
+	std::optional<float> gpuTempC;             // not every driver reports it
+	double vramUsedGB = -1, vramTotalGB = 0;
+	std::optional<int> diskTempC;              // the system drive's
+	double diskReadBps = 0, diskWriteBps = 0;  // bytes/s, all drives
+	double netDownBps = 0;                     // bytes/s on the busiest adapter
+	int battery = -1;                          // %, -1 = no battery (desktop)
+	bool plugged = false, charging = false, saver = false;   // plugged in, it need not be charging
+	int batterySecondsLeft = -1;
+	std::wstring cpuName, gpuName;            // "i5-13600K", "RTX 3060 Ti"
+	std::vector<Past> past;                    // the last minute, as long as the page was open; this one is the last
 };
 // Without a battery, there is one less.
 constexpr int StatCount(const Readings& r) { return r.battery >= 0 ? kStats : kStats - 1; }
 
 constexpr PageName kStatNames[kStats] = {{L"processor", L"CPU"}, {L"graphics", L"GPU"}, {L"memory", L"Memory"},
-                                         {L"disk", L"Disk"}, {L"network", L"Network"}, {L"battery", L"Battery"}};
+										 {L"disk", L"Disk"}, {L"network", L"Network"}, {L"battery", L"Battery"}};
 std::vector<int> StatsThere(const Readings& r) {
-    std::vector<int> all(static_cast<size_t>(StatCount(r)));
-    std::ranges::generate(all, [i = 0]() mutable { return i++; });
-    return all;
+	std::vector<int> all(static_cast<size_t>(StatCount(r)));
+	std::ranges::generate(all, [i = 0]() mutable { return i++; });
+	return all;
 }
 
 // Hit indices also encode the overview cells and back arrow. Only page numbers reach the switch.

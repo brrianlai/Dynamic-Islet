@@ -3,76 +3,76 @@
 // Without one, Windows gives a blank window for it.
 bool HasIcon(const std::wstring& path) { return !path.empty() && ExtractIconExW(path.c_str(), -1, nullptr, nullptr, 0) > 0; }
 PixelsRef ProgramIcon(const std::wstring& path) {
-    wil::unique_hicon icon;
-    if (SUCCEEDED(SHDefExtractIconW(path.c_str(), 0, 0, &icon, nullptr, MAKELONG(kIconSide, 0))) && icon) return IconPixels(icon.get());
-    SHFILEINFOW info = {};
-    if (!SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON)) return {};
-    icon.reset(info.hIcon);
-    return IconPixels(icon.get());
+	wil::unique_hicon icon;
+	if (SUCCEEDED(SHDefExtractIconW(path.c_str(), 0, 0, &icon, nullptr, MAKELONG(kIconSide, 0))) && icon) return IconPixels(icon.get());
+	SHFILEINFOW info = {};
+	if (!SHGetFileInfoW(path.c_str(), 0, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON)) return {};
+	icon.reset(info.hIcon);
+	return IconPixels(icon.get());
 }
 
 // What the window itself shows in the taskbar. One that hangs isn't waited for.
 PixelsRef OwnIconOf(HWND hwnd) {
-    for (const WPARAM size : {ICON_BIG, ICON_SMALL}) {
-        DWORD_PTR icon = 0;
-        SendMessageTimeoutW(hwnd, WM_GETICON, size, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 80, &icon);
-        if (PixelsRef pixels = IconPixels(reinterpret_cast<HICON>(icon))) return pixels;
-    }
-    for (const int which : {GCLP_HICON, GCLP_HICONSM}) {
-        if (PixelsRef pixels = IconPixels(reinterpret_cast<HICON>(GetClassLongPtrW(hwnd, which)))) return pixels;
-    }
-    return {};
+	for (const WPARAM size : {ICON_BIG, ICON_SMALL}) {
+		DWORD_PTR icon = 0;
+		SendMessageTimeoutW(hwnd, WM_GETICON, size, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 80, &icon);
+		if (PixelsRef pixels = IconPixels(reinterpret_cast<HICON>(icon))) return pixels;
+	}
+	for (const int which : {GCLP_HICON, GCLP_HICONSM}) {
+		if (PixelsRef pixels = IconPixels(reinterpret_cast<HICON>(GetClassLongPtrW(hwnd, which)))) return pixels;
+	}
+	return {};
 }
 
 // By the program's path. The least recently used ones go first.
 class ProgramIcons {
    public:
-    PixelsRef Of(const std::wstring& path) {
-        if (path.empty()) return {};
-        std::lock_guard lock(m_);
-        auto kept = icons_.find(path);
-        if (kept == icons_.end()) {
-            PixelsRef icon = ProgramIcon(path);
-            if (!icon) return {};
-            if (icons_.size() >= 32) icons_.erase(std::ranges::min_element(icons_, {}, [](const auto& e) { return e.second.usedAt; }));
-            kept = icons_.emplace(path, Kept{std::move(icon)}).first;
-        }
-        kept->second.usedAt = ++uses_;
-        return kept->second.icon;
-    }
+	PixelsRef Of(const std::wstring& path) {
+		if (path.empty()) return {};
+		std::lock_guard lock(m_);
+		auto kept = icons_.find(path);
+		if (kept == icons_.end()) {
+			PixelsRef icon = ProgramIcon(path);
+			if (!icon) return {};
+			if (icons_.size() >= 32) icons_.erase(std::ranges::min_element(icons_, {}, [](const auto& e) { return e.second.usedAt; }));
+			kept = icons_.emplace(path, Kept{std::move(icon)}).first;
+		}
+		kept->second.usedAt = ++uses_;
+		return kept->second.icon;
+	}
 
    private:
-    struct Kept {
-        PixelsRef icon;
-        uint64_t usedAt = 0;
-    };
-    std::mutex m_;
-    std::unordered_map<std::wstring, Kept> icons_;
-    uint64_t uses_ = 0;
+	struct Kept {
+		PixelsRef icon;
+		uint64_t usedAt = 0;
+	};
+	std::mutex m_;
+	std::unordered_map<std::wstring, Kept> icons_;
+	uint64_t uses_ = 0;
 } g_programIcons;
 
 PixelsRef IconOfWindow(HWND hwnd) {
-    if (PixelsRef icon = g_programIcons.Of(ProgramPath(hwnd))) return icon;
-    if (PixelsRef icon = OwnIconOf(hwnd)) return icon;
-    return IconPixels(LoadIconW(nullptr, IDI_APPLICATION));
+	if (PixelsRef icon = g_programIcons.Of(ProgramPath(hwnd))) return icon;
+	if (PixelsRef icon = OwnIconOf(hwnd)) return icon;
+	return IconPixels(LoadIconW(nullptr, IDI_APPLICATION));
 }
 
 // For apps from the Store: their windows belong to another program.
 ComPtr<IShellItem> AppItem(const std::wstring& id) {
-    ComPtr<IShellItem> app;
-    if (!id.empty()) SHCreateItemFromParsingName((L"shell:AppsFolder\\" + id).c_str(), nullptr, IID_PPV_ARGS(&app));
-    return app;
+	ComPtr<IShellItem> app;
+	if (!id.empty()) SHCreateItemFromParsingName((L"shell:AppsFolder\\" + id).c_str(), nullptr, IID_PPV_ARGS(&app));
+	return app;
 }
 PixelsRef IconOfApp(const std::wstring& id) {
-    ComPtr<IShellItemImageFactory> images;
-    const auto app = AppItem(id);
-    wil::unique_hbitmap bitmap;
-    if (!app || FAILED(app.As(&images)) ||
-        FAILED(images->GetImage({kIconSide, kIconSide}, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &bitmap)) || !bitmap) return {};
-    return BitmapPixelsOf(bitmap.get());
+	ComPtr<IShellItemImageFactory> images;
+	const auto app = AppItem(id);
+	wil::unique_hbitmap bitmap;
+	if (!app || FAILED(app.As(&images)) ||
+		FAILED(images->GetImage({kIconSide, kIconSide}, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK, &bitmap)) || !bitmap) return {};
+	return BitmapPixelsOf(bitmap.get());
 }
 std::wstring NameOfApp(const std::wstring& id) {
-    const auto app = AppItem(id);
-    wil::unique_cotaskmem_string name;
-    return app && SUCCEEDED(app->GetDisplayName(SIGDN_NORMALDISPLAY, &name)) && name ? std::wstring(name.get()) : std::wstring();
+	const auto app = AppItem(id);
+	wil::unique_cotaskmem_string name;
+	return app && SUCCEEDED(app->GetDisplayName(SIGDN_NORMALDISPLAY, &name)) && name ? std::wstring(name.get()) : std::wstring();
 }

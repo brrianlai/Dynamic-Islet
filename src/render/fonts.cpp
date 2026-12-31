@@ -1,121 +1,121 @@
 // Every digit as a 0, the widest one: the pill keeps its width as the time changes.
 std::wstring WidestDigitForm(std::wstring text) {
-    for (wchar_t& c : text) {
-        if (c >= L'0' && c <= L'9') {
-            c = L'0';
-        }
-    }
-    return text;
+	for (wchar_t& c : text) {
+		if (c >= L'0' && c <= L'9') {
+			c = L'0';
+		}
+	}
+	return text;
 }
 
 // The fonts of the pill and the player, and how wide their texts are.
 class Fonts {
    public:
-    // By the text alone: EnsureTextFormats empties them when it makes the formats anew. A format's address wouldn't do,
-    // since a new one can get the address of the old.
-    struct TextWidthCache {
-        std::wstring key;
-        float width = 0.0f;
-        bool valid = false;
-    };
-    struct TextWidths { TextWidthCache clock, date, title, weather, weatherIcon, rain, battery; } widths_;
+	// By the text alone: EnsureTextFormats empties them when it makes the formats anew. A format's address wouldn't do,
+	// since a new one can get the address of the old.
+	struct TextWidthCache {
+		std::wstring key;
+		float width = 0.0f;
+		bool valid = false;
+	};
+	struct TextWidths { TextWidthCache clock, date, title, weather, weatherIcon, rain, battery; } widths_;
 
-    float MeasureTextWidthCached(const std::wstring& text, IDWriteTextFormat* fmt,
-                                 TextWidthCache& cache, bool tabular = false) {
-        if (cache.valid && cache.key == text) {
-            return cache.width;
-        }
+	float MeasureTextWidthCached(const std::wstring& text, IDWriteTextFormat* fmt,
+								 TextWidthCache& cache, bool tabular = false) {
+		if (cache.valid && cache.key == text) {
+			return cache.width;
+		}
 
-        float width = 0.0f;
-        if (IDWriteTextLayout* layout = TextCache::Get(dwriteFactory_.Get(), text, fmt, TextCache::kNoEnd, IdleStripLayout::kHeight, tabular)) {
-            DWRITE_TEXT_METRICS tm = {};
-            if (SUCCEEDED(layout->GetMetrics(&tm))) {
-                width = std::max(tm.width, tm.widthIncludingTrailingWhitespace);
-            }
-        }
+		float width = 0.0f;
+		if (IDWriteTextLayout* layout = TextCache::Get(dwriteFactory_.Get(), text, fmt, TextCache::kNoEnd, IdleStripLayout::kHeight, tabular)) {
+			DWRITE_TEXT_METRICS tm = {};
+			if (SUCCEEDED(layout->GetMetrics(&tm))) {
+				width = std::max(tm.width, tm.widthIncludingTrailingWhitespace);
+			}
+		}
 
-        cache.key = text;
-        cache.width = width;
-        cache.valid = true;
-        return width;
-    }
+		cache.key = text;
+		cache.width = width;
+		cache.valid = true;
+		return width;
+	}
 
-    float lastFontScale_ = 0.0f, lastFontSize_ = 0.0f;   // with the monitor's scaling, and without
-    std::wstring lastFontFamily_;
-    // As fractions of the em, so text can be centered on its capitals whatever font is in use.
-    struct CapMetrics { float ascent = 0.92f, cap = 0.70f; };
-    CapMetrics CapMetricsFor(IDWriteTextFormat* format) {
-        CapMetrics m;
-        if (!format || !dwriteFactory_) return m;
-        ComPtr<IDWriteFontCollection> fonts;
-        format->GetFontCollection(&fonts);
-        if (!fonts) dwriteFactory_->GetSystemFontCollection(&fonts, FALSE);
-        WCHAR name[128] = {};
-        UINT32 index = 0;
-        BOOL exists = FALSE;
-        ComPtr<IDWriteFontFamily> family;
-        ComPtr<IDWriteFont> font;
-        if (!fonts || FAILED(format->GetFontFamilyName(name, 128)) ||
-            FAILED(fonts->FindFamilyName(name, &index, &exists)) || !exists ||
-            FAILED(fonts->GetFontFamily(index, &family)) ||
-            FAILED(family->GetFirstMatchingFont(format->GetFontWeight(), format->GetFontStretch(), format->GetFontStyle(), &font)))
-            return m;
-        DWRITE_FONT_METRICS fm{};
-        font->GetMetrics(&fm);
-        if (fm.designUnitsPerEm == 0) return m;
-        m.ascent = float(fm.ascent) / fm.designUnitsPerEm;
-        m.cap = float(fm.capHeight) / fm.designUnitsPerEm;
-        return m;
-    }
+	float lastFontScale_ = 0.0f, lastFontSize_ = 0.0f;   // with the monitor's scaling, and without
+	std::wstring lastFontFamily_;
+	// As fractions of the em, so text can be centered on its capitals whatever font is in use.
+	struct CapMetrics { float ascent = 0.92f, cap = 0.70f; };
+	CapMetrics CapMetricsFor(IDWriteTextFormat* format) {
+		CapMetrics m;
+		if (!format || !dwriteFactory_) return m;
+		ComPtr<IDWriteFontCollection> fonts;
+		format->GetFontCollection(&fonts);
+		if (!fonts) dwriteFactory_->GetSystemFontCollection(&fonts, FALSE);
+		WCHAR name[128] = {};
+		UINT32 index = 0;
+		BOOL exists = FALSE;
+		ComPtr<IDWriteFontFamily> family;
+		ComPtr<IDWriteFont> font;
+		if (!fonts || FAILED(format->GetFontFamilyName(name, 128)) ||
+			FAILED(fonts->FindFamilyName(name, &index, &exists)) || !exists ||
+			FAILED(fonts->GetFontFamily(index, &family)) ||
+			FAILED(family->GetFirstMatchingFont(format->GetFontWeight(), format->GetFontStretch(), format->GetFontStyle(), &font)))
+			return m;
+		DWRITE_FONT_METRICS fm{};
+		font->GetMetrics(&fm);
+		if (fm.designUnitsPerEm == 0) return m;
+		m.ascent = float(fm.ascent) / fm.designUnitsPerEm;
+		m.cap = float(fm.capHeight) / fm.designUnitsPerEm;
+		return m;
+	}
 
-    void EnsureTextFormats(const Settings& settings) {
-        const float scale = SizeScale(settings);
-        const std::wstring& fontFamily = settings.fontFamily;
-        if (std::abs(scale - lastFontScale_) < 0.001f && settings.baseSizeScale == lastFontSize_ && fontFamily == lastFontFamily_) {
-            return;
-        }
+	void EnsureTextFormats(const Settings& settings) {
+		const float scale = SizeScale(settings);
+		const std::wstring& fontFamily = settings.fontFamily;
+		if (std::abs(scale - lastFontScale_) < 0.001f && settings.baseSizeScale == lastFontSize_ && fontFamily == lastFontFamily_) {
+			return;
+		}
 
-        // Widths measured against the old formats are stale.
-        widths_ = {};
+		// Widths measured against the old formats are stale.
+		widths_ = {};
 
-        textFormat_ = nullptr;
-        mediaTitleFormat_ = nullptr;
-        mediaArtistFormat_ = nullptr;
-        idleTextFormat_ = nullptr;
+		textFormat_ = nullptr;
+		mediaTitleFormat_ = nullptr;
+		mediaArtistFormat_ = nullptr;
+		idleTextFormat_ = nullptr;
 
-        // Same rule as IslandUI::Ui::Font: the Segoe UI Variable cut for the size,
-        // or the font chosen in settings.
-        auto createFormat = [&](DWRITE_FONT_WEIGHT weight, float size,
-                                ComPtr<IDWriteTextFormat>& out) {
-            out = IslandUI::MakeFormat(dwriteFactory_.Get(), IslandUI::FaceFor(size * settings.baseSizeScale, fontFamily), size, weight);
-        };
+		// Same rule as IslandUI::Ui::Font: the Segoe UI Variable cut for the size,
+		// or the font chosen in settings.
+		auto createFormat = [&](DWRITE_FONT_WEIGHT weight, float size,
+								ComPtr<IDWriteTextFormat>& out) {
+			out = IslandUI::MakeFormat(dwriteFactory_.Get(), IslandUI::FaceFor(size * settings.baseSizeScale, fontFamily), size, weight);
+		};
 
-        createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0f, textFormat_);
-        // For the expanded player.
-        createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, 15.0f, mediaTitleFormat_);
-        createFormat(DWRITE_FONT_WEIGHT_NORMAL, 14.0f, mediaArtistFormat_);
-        createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, kPillTextPx, idleTextFormat_);
+		createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, 14.0f, textFormat_);
+		// For the expanded player.
+		createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, 15.0f, mediaTitleFormat_);
+		createFormat(DWRITE_FONT_WEIGHT_NORMAL, 14.0f, mediaArtistFormat_);
+		createFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, kPillTextPx, idleTextFormat_);
 
-        if (textFormat_) {
-            textFormat_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-        }
-        if (idleTextFormat_) {
-            idleTextFormat_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-            idleTextFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            idleTextFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-        }
+		if (textFormat_) {
+			textFormat_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+		}
+		if (idleTextFormat_) {
+			idleTextFormat_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+			idleTextFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+			idleTextFormat_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+		}
 
-        ++fontsMade_;
+		++fontsMade_;
 
-        lastFontScale_ = scale;
-        lastFontSize_ = settings.baseSizeScale;
-        lastFontFamily_ = fontFamily;
-    }
+		lastFontScale_ = scale;
+		lastFontSize_ = settings.baseSizeScale;
+		lastFontFamily_ = fontFamily;
+	}
 
-    int fontsMade_ = 0;       // goes up when the text formats are made again: layouts that hold one are out of date
-    ComPtr<IDWriteFactory> dwriteFactory_;
-    ComPtr<IDWriteTextFormat> textFormat_;
-    ComPtr<IDWriteTextFormat> mediaTitleFormat_;
-    ComPtr<IDWriteTextFormat> mediaArtistFormat_;
-    ComPtr<IDWriteTextFormat> idleTextFormat_;
+	int fontsMade_ = 0;       // goes up when the text formats are made again: layouts that hold one are out of date
+	ComPtr<IDWriteFactory> dwriteFactory_;
+	ComPtr<IDWriteTextFormat> textFormat_;
+	ComPtr<IDWriteTextFormat> mediaTitleFormat_;
+	ComPtr<IDWriteTextFormat> mediaArtistFormat_;
+	ComPtr<IDWriteTextFormat> idleTextFormat_;
 };

@@ -1,15 +1,15 @@
 struct MarqueeLayoutCache {
-    std::wstring text;
-    IDWriteTextFormat* format = nullptr;
-    int fontsMade = 0;         // a font made again can sit where the old one was
-    float wrapWidth = 0.0f;
-    ComPtr<IDWriteTextLayout> layout;
-    DWRITE_TEXT_METRICS metrics{};
-    double startedAt = -1.0;   // when its rest and glide began
-    float offset = 0.0f;       // where it was when last drawn: this far to the left,
-    float scrolls = 0.0f;      // 1 if it is too long and goes round, 0 if all of it fits
-    float moved = 0.0f;        // 1 once it has left its start
-    bool forward = false;      // it is on its way to the start that comes round, not back to the first
+	std::wstring text;
+	IDWriteTextFormat* format = nullptr;
+	int fontsMade = 0;         // a font made again can sit where the old one was
+	float wrapWidth = 0.0f;
+	ComPtr<IDWriteTextLayout> layout;
+	DWRITE_TEXT_METRICS metrics{};
+	double startedAt = -1.0;   // when its rest and glide began
+	float offset = 0.0f;       // where it was when last drawn: this far to the left,
+	float scrolls = 0.0f;      // 1 if it is too long and goes round, 0 if all of it fits
+	float moved = 0.0f;        // 1 once it has left its start
+	bool forward = false;      // it is on its way to the start that comes round, not back to the first
 };
 
 // Titles that are too long, and the change from one song to the next
@@ -17,167 +17,167 @@ struct MarqueeLayoutCache {
 // Every place that shows the title asks here, so they scroll in step and change together.
 class ScrollingText {
    public:
-    explicit ScrollingText(Canvas& canvas) : canvas_(canvas) {}
+	explicit ScrollingText(Canvas& canvas) : canvas_(canvas) {}
 
-    // Notes a song change (title or artist). Safe to call from every surface each frame.
-    const SongSwap& UpdateSongSwap(const Media::State& media, double now) {
-        SongSwap& sw = songSwap_;
-        const std::wstring key = media.title + L"\x1f" + media.artist + L"\x1f" + media.sourceAppUserModelId;
-        if (key == sw.key) return sw;
-        // A blank title is usually a player between songs, so it waits; but switching to
-        // another app that has nothing playing still animates.
-        if (!sw.key.empty() && (!media.title.empty() || media.sourceAppUserModelId != sw.source)) {
-            sw.prevTitle = sw.title;
-            sw.prevArtist = sw.artist;
-            sw.at = now;
-            sw.dir = (now - media.skips.at < 4.0 && media.skips.direction < 0) ? -1 : 1;
-            // The player's titles still hold the old song; keep them for the fade-out.
-            marqueeTitleOld_ = marqueeTitleCache_;
-            marqueeArtistOld_ = sw.prevArtist.empty() ? MarqueeLayoutCache{} : marqueeArtistCache_;   // with no artist it still has an older one
-        }
-        sw.key = key;
-        sw.title = media.title;
-        sw.artist = media.artist;
-        sw.source = media.sourceAppUserModelId;
-        return sw;
-    }
+	// Notes a song change (title or artist). Safe to call from every surface each frame.
+	const SongSwap& UpdateSongSwap(const Media::State& media, double now) {
+		SongSwap& sw = songSwap_;
+		const std::wstring key = media.title + L"\x1f" + media.artist + L"\x1f" + media.sourceAppUserModelId;
+		if (key == sw.key) return sw;
+		// A blank title is usually a player between songs, so it waits; but switching to
+		// another app that has nothing playing still animates.
+		if (!sw.key.empty() && (!media.title.empty() || media.sourceAppUserModelId != sw.source)) {
+			sw.prevTitle = sw.title;
+			sw.prevArtist = sw.artist;
+			sw.at = now;
+			sw.dir = (now - media.skips.at < 4.0 && media.skips.direction < 0) ? -1 : 1;
+			// The player's titles still hold the old song; keep them for the fade-out.
+			marqueeTitleOld_ = marqueeTitleCache_;
+			marqueeArtistOld_ = sw.prevArtist.empty() ? MarqueeLayoutCache{} : marqueeArtistCache_;   // with no artist it still has an older one
+		}
+		sw.key = key;
+		sw.title = media.title;
+		sw.artist = media.artist;
+		sw.source = media.sourceAppUserModelId;
+		return sw;
+	}
 
-    // The old text slides out (toward -dir) and fades, the new one slides in from +dir. Returns false once the change
-    // has settled.
-    struct SongTextMotion { float outA = 0.0f, outDx = 0.0f, inA = 1.0f, inDx = 0.0f; };
-    bool SongTextMotionAt(double now, SongTextMotion& m, float distance = 10.0f) {
-        const SongSwap& sw = songSwap_;
-        const float el = MotionSince(sw.at, now);
-        if (el < 0.0f || el >= 0.9f) { m = SongTextMotion{}; return false; }
-        const float slide = SpringCurve(el, Springs::kLyrics);
-        const float d = Shift(distance) * static_cast<float>(sw.dir);
-        m.outA = FadeOut(el, Fades::kSlowOut);
-        m.outDx = -d * slide;
-        m.inA = FadeIn(el, Fades::kSlowIn);
-        m.inDx = d * (1.0f - slide);
-        KeepAnimating();
-        return true;
-    }
+	// The old text slides out (toward -dir) and fades, the new one slides in from +dir. Returns false once the change
+	// has settled.
+	struct SongTextMotion { float outA = 0.0f, outDx = 0.0f, inA = 1.0f, inDx = 0.0f; };
+	bool SongTextMotionAt(double now, SongTextMotion& m, float distance = 10.0f) {
+		const SongSwap& sw = songSwap_;
+		const float el = MotionSince(sw.at, now);
+		if (el < 0.0f || el >= 0.9f) { m = SongTextMotion{}; return false; }
+		const float slide = SpringCurve(el, Springs::kLyrics);
+		const float d = Shift(distance) * static_cast<float>(sw.dir);
+		m.outA = FadeOut(el, Fades::kSlowOut);
+		m.outDx = -d * slide;
+		m.inA = FadeIn(el, Fades::kSlowIn);
+		m.inDx = d * (1.0f - slide);
+		KeepAnimating();
+		return true;
+	}
 
-    // Rests at the start, eases into the glide, then keeps scrolling. Returns the distance traveled; the draw offset is
-    // that modulo the repeat cycle. With animations off, it stays, and fades out at the end.
-    static float MarqueeTravel(double sinceStart, float speed) {
-        if (ReduceMotion()) return 0.0f;
-        constexpr double kAccel = 0.45;
-        const double v = std::max(1.0f, speed);
-        const double t = sinceStart - kMarqueeHold;
-        if (t <= 0.0) return 0.0f;
-        return static_cast<float>(t < kAccel ? v * t * t / (2.0 * kAccel) : v * kAccel * 0.5 + v * (t - kAccel));
-    }
+	// Rests at the start, eases into the glide, then keeps scrolling. Returns the distance traveled; the draw offset is
+	// that modulo the repeat cycle. With animations off, it stays, and fades out at the end.
+	static float MarqueeTravel(double sinceStart, float speed) {
+		if (ReduceMotion()) return 0.0f;
+		constexpr double kAccel = 0.45;
+		const double v = std::max(1.0f, speed);
+		const double t = sinceStart - kMarqueeHold;
+		if (t <= 0.0) return 0.0f;
+		return static_cast<float>(t < kAccel ? v * t * t / (2.0 * kAccel) : v * kAccel * 0.5 + v * (t - kAccel));
+	}
 
-    // How far the playing title has scrolled, in whole trips. The pill, the player, and the lyrics pane each multiply
-    // by their own length, so they stay in step. A title that hasn't been on screen for a moment starts over.
-    float TitleTrips(const std::wstring& text, double now) {
-        IDWriteTextFormat* format = canvas_.mediaTitleFormat_.Get();
-        const bool here = titleScroll_.seen.Here(0.5);   // while it rests no frames are drawn
-        if (text != titleScroll_.text || format != titleScroll_.format || !here) {
-            titleScroll_ = {.text = text, .format = format, .startedAt = now, .seen = titleScroll_.seen};
-            ComPtr<IDWriteTextLayout> layout;
-            DWRITE_TEXT_METRICS m{};
-            if (format && SUCCEEDED(canvas_.dwriteFactory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format,
-                                                                     TextCache::kNoEnd, 40.0f, &layout)) && layout) {
-                layout->GetMetrics(&m);
-            }
-            titleScroll_.trip = m.widthIncludingTrailingWhitespace + kMarqueeGap;
-        }
-        return MarqueeTravel(now - titleScroll_.startedAt, kTitleSpeed) / titleScroll_.trip;
-    }
-    // None while it rests at its start, and few, as it is slow.
-    static void KeepScrolling(double startedAt, double now) {
-        if (ReduceMotion()) return;
-        if (now - startedAt < kMarqueeHold) DrawAgainAt(startedAt + kMarqueeHold);
-        else KeepAnimatingGently();
-    }
-    static constexpr float kMarqueeGap = 40.0f;   // between the end of a scrolling text and its start coming round
-    struct TitleScroll {
-        std::wstring text;
-        IDWriteTextFormat* format = nullptr;
-        double startedAt = 0.0;
-        float trip = kMarqueeGap;   // px from one start to the next, at the player's size
-        Presence seen;
-    } titleScroll_;
+	// How far the playing title has scrolled, in whole trips. The pill, the player, and the lyrics pane each multiply
+	// by their own length, so they stay in step. A title that hasn't been on screen for a moment starts over.
+	float TitleTrips(const std::wstring& text, double now) {
+		IDWriteTextFormat* format = canvas_.mediaTitleFormat_.Get();
+		const bool here = titleScroll_.seen.Here(0.5);   // while it rests no frames are drawn
+		if (text != titleScroll_.text || format != titleScroll_.format || !here) {
+			titleScroll_ = {.text = text, .format = format, .startedAt = now, .seen = titleScroll_.seen};
+			ComPtr<IDWriteTextLayout> layout;
+			DWRITE_TEXT_METRICS m{};
+			if (format && SUCCEEDED(canvas_.dwriteFactory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format,
+																	 TextCache::kNoEnd, 40.0f, &layout)) && layout) {
+				layout->GetMetrics(&m);
+			}
+			titleScroll_.trip = m.widthIncludingTrailingWhitespace + kMarqueeGap;
+		}
+		return MarqueeTravel(now - titleScroll_.startedAt, kTitleSpeed) / titleScroll_.trip;
+	}
+	// None while it rests at its start, and few, as it is slow.
+	static void KeepScrolling(double startedAt, double now) {
+		if (ReduceMotion()) return;
+		if (now - startedAt < kMarqueeHold) DrawAgainAt(startedAt + kMarqueeHold);
+		else KeepAnimatingGently();
+	}
+	static constexpr float kMarqueeGap = 40.0f;   // between the end of a scrolling text and its start coming round
+	struct TitleScroll {
+		std::wstring text;
+		IDWriteTextFormat* format = nullptr;
+		double startedAt = 0.0;
+		float trip = kMarqueeGap;   // px from one start to the next, at the player's size
+		Presence seen;
+	} titleScroll_;
 
-    static constexpr float kMarqueeEdge = 14.0f;
-    // For a line that is cut off at its ends, 0..1 each.
-    struct SoftLine : Canvas::SoftEnds {
-        SoftLine(ScrollingText& titles, const D2D1_RECT_F& area, float left, float right, float edge = kMarqueeEdge)
-            : SoftEnds(titles.canvas_, titles.marqueeEdgeGrad_, area, Along::X, left, right, edge) {}
-    };
+	static constexpr float kMarqueeEdge = 14.0f;
+	// For a line that is cut off at its ends, 0..1 each.
+	struct SoftLine : Canvas::SoftEnds {
+		SoftLine(ScrollingText& titles, const D2D1_RECT_F& area, float left, float right, float edge = kMarqueeEdge)
+			: SoftEnds(titles.canvas_, titles.marqueeEdgeGrad_, area, Along::X, left, right, edge) {}
+	};
 
-    // Its own: scrolls at `speed`. Title: in step with the other places that show the title (TitleTrips).
-    // Frozen: stays where it was last drawn, for a title that is leaving.
-    enum class Marquee { Own, Title, Frozen };
-    struct MarqueeLook {
-        float scrolls = 0.0f;   // 1: too long for its room, 0: all of it shows, and between the two on the way
-        float px = 1.0f;        // the gap and the soft edges are this much larger
-        Marquee mode = Marquee::Own;
-    };
-    // On one line. The layout is made anew only when the text, the format, or the height changed.
-    float MeasureMarquee(const std::wstring& text, IDWriteTextFormat* format, float height, MarqueeLayoutCache& cache) {
-        if (!format || text.empty()) return 0.0f;
-        if (cache.text != text || cache.format != format || cache.fontsMade != canvas_.fontsMade_ ||
-            std::fabs(cache.wrapWidth - height) > 0.01f || !cache.layout) {
-            cache.layout.Reset();
-            canvas_.dwriteFactory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format, 2000.0f, height, &cache.layout);
-            cache.text = text;
-            cache.startedAt = -1.0;   // a new title rests at the start first
-            cache.format = format;
-            cache.fontsMade = canvas_.fontsMade_;
-            cache.wrapWidth = height;
-            cache.metrics = {};
-            if (cache.layout) cache.layout->GetMetrics(&cache.metrics);
-        }
-        return cache.metrics.widthIncludingTrailingWhitespace;
-    }
-    // Draws what MeasureMarquee has laid out.
-    void DrawMarqueeText(D2D1_RECT_F rect, ID2D1Brush* brush, double now, float speed, MarqueeLayoutCache& cache, const MarqueeLook& look) {
-        if (!brush || !cache.layout) return;
-        const float width = cache.metrics.widthIncludingTrailingWhitespace;
-        const auto draw = [&](float x) {
-            TextCache::DrawLayout(canvas_.target_.Get(), D2D1::Point2F(rect.left + x, rect.top), cache.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_NONE, &cache);
-        };
-        const D2D1_RECT_F area = D2D1::RectF(rect.left, rect.top - 10.0f, rect.right, rect.bottom + 10.0f);
-        cache.scrolls = look.scrolls;
-        if (look.scrolls <= 0.0f) {
-            const SoftLine line(*this, area, 0.0f, 0.0f);
-            draw(0.0f);
-            cache.startedAt = -1.0;
-            cache.offset = 0.0f;
-            cache.forward = false;
-            return;
-        }
-        const float cycle = width + kMarqueeGap * look.px;
-        if (cache.startedAt < 0.0) cache.startedAt = now;
-        if (look.mode != Marquee::Frozen) {
-            const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
-            cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
-            const float at = (trips - std::floor(trips)) * cycle;
-            // Where all of it shows, it goes to its nearest start: its own or the one that comes round.
-            if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
-            else if (at < cycle * 0.5f) cache.forward = false;
-            cache.offset = cache.forward ? cycle - (cycle - at) * look.scrolls : at * look.scrolls;
-        }
-        // The right edge fades, and the left one once the text is moving.
-        const float edge = kMarqueeEdge * look.px, end = width - cache.offset + (cache.forward ? cycle : 0.0f);
-        const float cutLeft = std::clamp(std::min(cache.offset, width - cache.offset) / (10.0f * look.px), 0.0f, 1.0f);
-        const float cutRight = std::clamp((end - (rect.right - rect.left)) / edge, 0.0f, 1.0f);
-        const SoftLine line(*this, area, std::max(cache.moved * look.scrolls, cutLeft), std::max(look.scrolls, cutRight), edge);
-        draw(-cache.offset);
-        brush->SetOpacity(cache.forward ? 1.0f : look.scrolls);
-        draw(cycle - cache.offset);
-        brush->SetOpacity(1.0f);
-        if (look.mode != Marquee::Frozen) KeepScrolling(look.mode == Marquee::Title ? titleScroll_.startedAt : cache.startedAt, now);
-    }
+	// Its own: scrolls at `speed`. Title: in step with the other places that show the title (TitleTrips).
+	// Frozen: stays where it was last drawn, for a title that is leaving.
+	enum class Marquee { Own, Title, Frozen };
+	struct MarqueeLook {
+		float scrolls = 0.0f;   // 1: too long for its room, 0: all of it shows, and between the two on the way
+		float px = 1.0f;        // the gap and the soft edges are this much larger
+		Marquee mode = Marquee::Own;
+	};
+	// On one line. The layout is made anew only when the text, the format, or the height changed.
+	float MeasureMarquee(const std::wstring& text, IDWriteTextFormat* format, float height, MarqueeLayoutCache& cache) {
+		if (!format || text.empty()) return 0.0f;
+		if (cache.text != text || cache.format != format || cache.fontsMade != canvas_.fontsMade_ ||
+			std::fabs(cache.wrapWidth - height) > 0.01f || !cache.layout) {
+			cache.layout.Reset();
+			canvas_.dwriteFactory_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format, 2000.0f, height, &cache.layout);
+			cache.text = text;
+			cache.startedAt = -1.0;   // a new title rests at the start first
+			cache.format = format;
+			cache.fontsMade = canvas_.fontsMade_;
+			cache.wrapWidth = height;
+			cache.metrics = {};
+			if (cache.layout) cache.layout->GetMetrics(&cache.metrics);
+		}
+		return cache.metrics.widthIncludingTrailingWhitespace;
+	}
+	// Draws what MeasureMarquee has laid out.
+	void DrawMarqueeText(D2D1_RECT_F rect, ID2D1Brush* brush, double now, float speed, MarqueeLayoutCache& cache, const MarqueeLook& look) {
+		if (!brush || !cache.layout) return;
+		const float width = cache.metrics.widthIncludingTrailingWhitespace;
+		const auto draw = [&](float x) {
+			TextCache::DrawLayout(canvas_.target_.Get(), D2D1::Point2F(rect.left + x, rect.top), cache.layout.Get(), brush, D2D1_DRAW_TEXT_OPTIONS_NONE, &cache);
+		};
+		const D2D1_RECT_F area = D2D1::RectF(rect.left, rect.top - 10.0f, rect.right, rect.bottom + 10.0f);
+		cache.scrolls = look.scrolls;
+		if (look.scrolls <= 0.0f) {
+			const SoftLine line(*this, area, 0.0f, 0.0f);
+			draw(0.0f);
+			cache.startedAt = -1.0;
+			cache.offset = 0.0f;
+			cache.forward = false;
+			return;
+		}
+		const float cycle = width + kMarqueeGap * look.px;
+		if (cache.startedAt < 0.0) cache.startedAt = now;
+		if (look.mode != Marquee::Frozen) {
+			const float trips = look.mode == Marquee::Title ? TitleTrips(cache.text, now) : MarqueeTravel(now - cache.startedAt, speed) / cycle;
+			cache.moved = std::clamp(trips * cycle / (10.0f * look.px), 0.0f, 1.0f);
+			const float at = (trips - std::floor(trips)) * cycle;
+			// Where all of it shows, it goes to its nearest start: its own or the one that comes round.
+			if (look.scrolls >= 1.0f) cache.forward = at > cycle * 0.5f;
+			else if (at < cycle * 0.5f) cache.forward = false;
+			cache.offset = cache.forward ? cycle - (cycle - at) * look.scrolls : at * look.scrolls;
+		}
+		// The right edge fades, and the left one once the text is moving.
+		const float edge = kMarqueeEdge * look.px, end = width - cache.offset + (cache.forward ? cycle : 0.0f);
+		const float cutLeft = std::clamp(std::min(cache.offset, width - cache.offset) / (10.0f * look.px), 0.0f, 1.0f);
+		const float cutRight = std::clamp((end - (rect.right - rect.left)) / edge, 0.0f, 1.0f);
+		const SoftLine line(*this, area, std::max(cache.moved * look.scrolls, cutLeft), std::max(look.scrolls, cutRight), edge);
+		draw(-cache.offset);
+		brush->SetOpacity(cache.forward ? 1.0f : look.scrolls);
+		draw(cycle - cache.offset);
+		brush->SetOpacity(1.0f);
+		if (look.mode != Marquee::Frozen) KeepScrolling(look.mode == Marquee::Title ? titleScroll_.startedAt : cache.startedAt, now);
+	}
 
-    SongSwap songSwap_;
-    MarqueeLayoutCache marqueeTitleOld_, marqueeArtistOld_;
-    MarqueeLayoutCache marqueeTitleCache_;
-    MarqueeLayoutCache marqueeArtistCache_;
-    Canvas::LinearGradientSlot marqueeEdgeGrad_;
-    Canvas& canvas_;
+	SongSwap songSwap_;
+	MarqueeLayoutCache marqueeTitleOld_, marqueeArtistOld_;
+	MarqueeLayoutCache marqueeTitleCache_;
+	MarqueeLayoutCache marqueeArtistCache_;
+	Canvas::LinearGradientSlot marqueeEdgeGrad_;
+	Canvas& canvas_;
 };

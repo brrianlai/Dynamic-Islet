@@ -3,13 +3,13 @@ struct PageName { const wchar_t *stored, *label; };   // as Windhawk keeps it, a
 
 // "wind, conditions" -> those two in page order. All of them when it names none.
 std::vector<int> PagesIn(std::wstring_view text, std::span<const PageName> names) {
-    const std::vector<std::wstring> words = WordsIn(text);
-    std::vector<int> all, named;
-    for (int i = 0; i < static_cast<int>(names.size()); ++i) {
-        all.push_back(i);
-        if (std::ranges::contains(words, names[static_cast<size_t>(i)].stored)) named.push_back(i);
-    }
-    return named.empty() ? all : named;
+	const std::vector<std::wstring> words = WordsIn(text);
+	std::vector<int> all, named;
+	for (int i = 0; i < static_cast<int>(names.size()); ++i) {
+		all.push_back(i);
+		if (std::ranges::contains(words, names[static_cast<size_t>(i)].stored)) named.push_back(i);
+	}
+	return named.empty() ? all : named;
 }
 std::wstring TextOfPages(const std::vector<int>& pages, std::span<const PageName> names) {
 	std::wstring text;
