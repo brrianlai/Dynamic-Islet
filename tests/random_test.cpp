@@ -115,7 +115,7 @@ void SomeWeather() {
     w.windKmph = OneOfThese({-1.0, 0.0, 12.0, 220.0}), w.gustKmph = OneOfThese({-1.0, 30.0}), w.humidityPct = OneOfThese({-1.0, 0.0, 100.0});
     w.windFromDeg = OneOfThese({-1.0, 0.0, 359.9}), w.visibilityKm = OneOfThese({-1.0, 0.0, 10.0}), w.precipMm = OneOfThese({-1.0, 0.0, 4.4});
     w.uvIndex = OneOfThese({-1.0, 0.0, 14.0}), w.pressureHpa = OneOfThese({-1.0, 1013.0});
-    w.sunriseMin = OneOfThese({-1, 360}), w.sunsetMin = OneOfThese({-1, 1200});
+    for (Weather::SunTimes& sun : w.sun) sun = {OneOfThese({-1, 360}), OneOfThese({-1, 1200})};
     w.utcOffsetMin = OneOfThese({INT_MIN, 0, 840, -720}), w.day = OneOfThese<int64_t>({-1, 155000});
     w.high = {OneOfThese({NAN, 25.0f})}, w.low = {OneOfThese({NAN, 25.0f, 12.0f})};
     w.hourCount = Any(0, 6);

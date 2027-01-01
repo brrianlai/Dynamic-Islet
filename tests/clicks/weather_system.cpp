@@ -149,9 +149,12 @@ void TheForecastKnowsTheMidnightSun() {
         const auto hours = card().hours;
         CHECK(hours.size() == 6 && std::ranges::all_of(hours, [&](const auto& h) { return IslandWeather::IsDark(h.look.phase) != up; }));
     }
-    w.sunriseMin = 120, w.sunsetMin = 5;
+    w.sun.fill({120, 5});
     const auto hours = card().hours;
     CHECK(hours.size() == 8 && hours[5].event == 2 && hours[5].minutes == 1445 && hours[6].event == 1 && hours[6].minutes == 1560);
+    w.sun = {{{120, 5}, {-1, 5}, {-1, -1}}};   // it sets after midnight, and then stays down
+    const auto dark = card().hours;
+    CHECK(dark.size() == 7 && dark[5].event == 2 && dark[5].minutes == 1445 && !dark[6].event);
     settings.weatherFahrenheit = true;   // as wttr.in rounds it, like the temperature now
     CHECK(card().highLow == L"High: 76\x00B0 \x00B7 Low: 53\x00B0" && card().hours[0].temp == L"-3\x00B0");
 }

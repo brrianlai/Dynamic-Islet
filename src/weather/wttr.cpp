@@ -123,11 +123,10 @@ bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc
 	if (days.empty()) return true;
 	w->high = ReadTemperature(days[0], "maxtempC", "maxtempF", -90, 70);
 	w->low = ReadTemperature(days[0], "mintempC", "mintempF", -90, 70);
-	if (const Json* sun = days[0].First("astronomy")) {
-		w->sunriseMin = ClockMinutes(sun->Str("sunrise"));
-		w->sunsetMin = ClockMinutes(sun->Str("sunset"));
+	for (size_t day = 0; day < std::min(days.size(), w->sun.size()); ++day) {
+		if (const Json* sun = days[day].First("astronomy")) w->sun[day] = {ClockMinutes(sun->Str("sunrise")), ClockMinutes(sun->Str("sunset"))};
 	}
-	if (w->sunriseMin >= 0 && !std::isnan(w->lat) && !std::isnan(w->lon)) w->utcOffsetMin = ZoneOf(w->sunriseMin, w->lat, w->lon, nowUtc);
+	if (w->sun[0].rise >= 0 && !std::isnan(w->lat) && !std::isnan(w->lon)) w->utcOffsetMin = ZoneOf(w->sun[0].rise, w->lat, w->lon, nowUtc);
 	const PlaceTime there = TimeThere(w->utcOffsetMin != INT_MIN ? w->utcOffsetMin : utcOffsetMin);
 	w->day = there.day;
 	ReadHours(days, there.minutes, *w);

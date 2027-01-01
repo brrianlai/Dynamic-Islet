@@ -111,7 +111,7 @@ void SomethingToShow() {
 }
 void AddForecast() {
     Weather::Snapshot& w = g_state.weather.Edit();
-    w.high = {15.0f}, w.low = {7.0f}, w.sunriseMin = 7 * 60 + 34, w.sunsetMin = 19 * 60 + 8;   // Vancouver on March 10
+    w.high = {15.0f}, w.low = {7.0f}, w.sun.fill({7 * 60 + 34, 19 * 60 + 8});   // Vancouver on March 10
     w.windKmph = 15, w.windFromDeg = 220, w.gustKmph = 28, w.precipMm = 0.0;
     w.feelsLike = {9.0f}, w.uvIndex = 4, w.humidityPct = 81, w.visibilityKm = 9, w.pressureHpa = 1024;
     const double uv[6] = {5, 7, 2, 0, 0, 0}, sight[6] = {10, 6, 4, 8, 11, 10};

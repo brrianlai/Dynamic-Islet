@@ -4455,6 +4455,9 @@ struct Temperature {
 	float In(bool imperial) const { return !imperial ? celsius : std::isnan(fahrenheit) ? static_cast<float>(FahrenheitFrom(celsius)) : fahrenheit; }
 };
 
+// In local minutes after midnight. -1: not on that day, or unknown.
+struct SunTimes { int rise = -1, set = -1; };
+
 struct Snapshot {
 	bool requestFailed = false;
 	bool hasData = false;
@@ -4467,7 +4470,7 @@ struct Snapshot {
 	double windKmph = -1, gustKmph = -1, humidityPct = -1;
 	double windFromDeg = -1;
 	double visibilityKm = -1, precipMm = -1, uvIndex = -1, pressureHpa = -1;
-	int sunriseMin = -1, sunsetMin = -1;   // local minutes after midnight
+	std::array<SunTimes, 3> sun;           // today and the days after
 	int utcOffsetMin = INT_MIN;            // the place's UTC offset; INT_MIN: use this PC's
 	int64_t day = -1;                      // the one that is today here. The next one may have begun since; -1: unknown
 	Temperature high, low;                 // today
@@ -4483,6 +4486,8 @@ struct Snapshot {
 	std::array<Hour, 6> hours{};           // the next 3-hourly forecasts
 	int hourCount = 0;
 
+	// `minutes` count on from today's midnight.
+	const SunTimes& SunOn(int minutes) const { return sun[static_cast<size_t>(std::clamp(minutes / kDayMin, 0, static_cast<int>(sun.size()) - 1))]; }
 	// -1: unknown.
 	double ExpectedMm() const {
 		double sum = -1;
@@ -4543,15 +4548,16 @@ inline IslandWeather::Look LookFor(const Snapshot& w) {
 	IslandWeather::Look in;
 	const double nowUtc = UnixNowUtc();
 	const int minutes = MinutesNow(w.utcOffsetMin);
+	const SunTimes& sun = w.SunOn(MinutesOf(w));
 	if (w.lat == w.lat && w.lon == w.lon) {
 		in.phase = IslandWeather::PhaseOf(IslandWeather::SolarPosition(w.lat, w.lon, nowUtc));
-	} else if (w.sunriseMin >= 0 && w.sunsetMin >= 0) {
-		in.phase = minutes < w.sunriseMin - 25 || minutes > w.sunsetMin + 25 ? DayPhase::Night
-				 : minutes < w.sunriseMin - 5                         ? DayPhase::Dawn
-				 : minutes < w.sunriseMin + 10                        ? DayPhase::Sunrise
-				 : minutes > w.sunsetMin + 5                          ? DayPhase::Dusk
-				 : minutes > w.sunsetMin - 10                         ? DayPhase::Sunset
-				 : minutes > w.sunsetMin - 45 || minutes < w.sunriseMin + 45 ? DayPhase::Golden
+	} else if (sun.rise >= 0 && sun.set >= 0) {
+		in.phase = minutes < sun.rise - 25 || minutes > sun.set + 25 ? DayPhase::Night
+				 : minutes < sun.rise - 5                         ? DayPhase::Dawn
+				 : minutes < sun.rise + 10                        ? DayPhase::Sunrise
+				 : minutes > sun.set + 5                          ? DayPhase::Dusk
+				 : minutes > sun.set - 10                         ? DayPhase::Sunset
+				 : minutes > sun.set - 45 || minutes < sun.rise + 45 ? DayPhase::Golden
 																: DayPhase::Day;
 	} else {
 		in.phase = minutes < 360 || minutes >= 1110 ? DayPhase::Night : DayPhase::Day;
@@ -10980,11 +10986,10 @@ bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc
 	if (days.empty()) return true;
 	w->high = ReadTemperature(days[0], "maxtempC", "maxtempF", -90, 70);
 	w->low = ReadTemperature(days[0], "mintempC", "mintempF", -90, 70);
-	if (const Json* sun = days[0].First("astronomy")) {
-		w->sunriseMin = ClockMinutes(sun->Str("sunrise"));
-		w->sunsetMin = ClockMinutes(sun->Str("sunset"));
+	for (size_t day = 0; day < std::min(days.size(), w->sun.size()); ++day) {
+		if (const Json* sun = days[day].First("astronomy")) w->sun[day] = {ClockMinutes(sun->Str("sunrise")), ClockMinutes(sun->Str("sunset"))};
 	}
-	if (w->sunriseMin >= 0 && !std::isnan(w->lat) && !std::isnan(w->lon)) w->utcOffsetMin = ZoneOf(w->sunriseMin, w->lat, w->lon, nowUtc);
+	if (w->sun[0].rise >= 0 && !std::isnan(w->lat) && !std::isnan(w->lon)) w->utcOffsetMin = ZoneOf(w->sun[0].rise, w->lat, w->lon, nowUtc);
 	const PlaceTime there = TimeThere(w->utcOffsetMin != INT_MIN ? w->utcOffsetMin : utcOffsetMin);
 	w->day = there.day;
 	ReadHours(days, there.minutes, *w);
@@ -16659,10 +16664,11 @@ class View {
 		using IslandWeather::DayPhase;
 		if (!std::isnan(w.lat) && !std::isnan(w.lon)) return IslandWeather::PhaseOf(IslandWeather::SolarPosition(w.lat, w.lon, UnixNowUtc() + 60.0 * (minutes - MinutesOf(w))));
 		const int m = minutes % kDayMin;
-		if (w.sunriseMin < 0 || w.sunsetMin <= w.sunriseMin) return m < 360 || m >= 1110 ? DayPhase::Night : DayPhase::Day;
-		if (m < w.sunriseMin - 30 || m > w.sunsetMin + 30) return DayPhase::Night;
-		if (std::abs(m - w.sunriseMin) <= 30) return DayPhase::Sunrise;
-		return std::abs(m - w.sunsetMin) <= 30 ? DayPhase::Sunset : DayPhase::Day;
+		const SunTimes& sun = w.SunOn(minutes);
+		if (sun.rise < 0 || sun.set <= sun.rise) return m < 360 || m >= 1110 ? DayPhase::Night : DayPhase::Day;
+		if (m < sun.rise - 30 || m > sun.set + 30) return DayPhase::Night;
+		if (std::abs(m - sun.rise) <= 30) return DayPhase::Sunrise;
+		return std::abs(m - sun.set) <= 30 ? DayPhase::Sunset : DayPhase::Day;
 	}
 	// `look`: of the weather now.
 	HourView HourOf(const Snapshot& w, const Snapshot::Hour& h, const IslandWeather::Look& look, const Settings& settings) {
@@ -16688,15 +16694,16 @@ class View {
 		return hv;
 	}
 	// Sunrise and sunset fall between the hours: their exact time, the symbol, and the word where the temperature goes.
-	// In the far north, the sun may set after midnight, before it rises.
+	// In the far north, the sun may set after midnight, before it rises, and on some days do only one of the two.
 	void AddSunTimes(Card& v, const Snapshot& w, const Settings& settings) {
-		if (v.hours.empty() || w.sunriseMin < 0 || w.sunsetMin < 0) return;
+		if (v.hours.empty()) return;
 		const int nowMin = MinutesOf(w);
 		const int lastMin = v.hours.back().minutes;
-		for (int day = 0; day < 3; ++day) {
+		for (int day = 0; day < static_cast<int>(w.sun.size()); ++day) {
 			for (int e = 1; e <= 2; ++e) {
-				const int at = (e == 1 ? w.sunriseMin : w.sunsetMin) + day * kDayMin;
-				if (at <= nowMin || at >= lastMin) continue;
+				const SunTimes& sun = w.sun[static_cast<size_t>(day)];
+				const int minute = e == 1 ? sun.rise : sun.set, at = minute + day * kDayMin;
+				if (minute < 0 || at <= nowMin || at >= lastMin) continue;
 				HourView ev;
 				ev.look = v.look;
 				ev.minutes = at;

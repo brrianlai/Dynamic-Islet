@@ -1223,7 +1223,7 @@ void TheForecastSurvivesMidnight() {
     Weather::View view(core);
     const auto at = [&](int local, int daysSince) {   // the strip when it is that late there
         Weather::State w;
-        w.hasData = true, w.lastUpdated = NowSeconds(), w.sunriseMin = 420, w.sunsetMin = 1080, w.hourCount = 6;
+        w.hasData = true, w.lastUpdated = NowSeconds(), w.sun.fill({420, 1080}), w.hourCount = 6;
         w.utcOffsetMin = local - (utc.wHour * 60 + utc.wMinute);
         w.day = Weather::TimeThere(w.utcOffsetMin).day - daysSince;
         for (int i = 0; i < 6; ++i) w.hours[static_cast<size_t>(i)] = {.minutes = 1440 + 180 * i, .code = 113, .temp = {10.0f}, .chanceRain = i == 1 ? 90 : 0};

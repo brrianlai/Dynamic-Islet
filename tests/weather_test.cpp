@@ -55,6 +55,14 @@ void OnlyGoodJsonIsRead() {
     CHECK(numbers->Number("plain", 0, 10) == 5.0 && numbers->Number("text", 0, 10) == 5.5 && !numbers->Number("plain", 6, 10));
     CHECK(!numbers->Number("words", 0, 10) && !numbers->Number("huge", 0, 1e308) && !numbers->Number("none", 0, 10));
 }
+// The sun doesn't keep to the same times, and some days have no sunrise or sunset.
+void EachDayHasItsOwnSun() {
+    Weather::Snapshot w;
+    CHECK(Weather::Wttr::Parse(R"({"current_condition": [{"temp_C": "1", "weatherCode": "113"}], "weather": [
+        {"astronomy": [{"sunrise": "02:00 AM", "sunset": "11:50 PM"}]}, {"astronomy": [{"sunrise": "01:40 AM", "sunset": "No sunset"}]}, {"astronomy": [{"sunrise": "No sunrise", "sunset": "No sunset"}]}]})", 0, &w));
+    CHECK(w.sun[0].rise == 120 && w.sun[0].set == 1430 && w.sun[1].rise == 100 && w.sun[1].set == -1 && w.sun[2].rise == -1 && w.sun[2].set == -1);
+    CHECK(w.SunOn(1439).rise == 120 && w.SunOn(1440).rise == 100 && w.SunOn(99999).rise == -1);
+}
 void AstronomyTimesAreRead() {
     using Weather::Wttr::ClockMinutes;
     CHECK(ClockMinutes("06:25 AM") == 385 && ClockMinutes("06:25 pm") == 1105);
@@ -130,6 +138,7 @@ int main() {
     OldAnswersAreDropped();
     AFailureKeepsTheLastReading();
     PassedHoursAreForgotten();
+    EachDayHasItsOwnSun();
     TheWindAndTheDew();
     TheRainAddsUp();
     TheReadingsComeThrough();

@@ -8,6 +8,9 @@ struct Temperature {
 	float In(bool imperial) const { return !imperial ? celsius : std::isnan(fahrenheit) ? static_cast<float>(FahrenheitFrom(celsius)) : fahrenheit; }
 };
 
+// In local minutes after midnight. -1: not on that day, or unknown.
+struct SunTimes { int rise = -1, set = -1; };
+
 struct Snapshot {
 	bool requestFailed = false;
 	bool hasData = false;
@@ -20,7 +23,7 @@ struct Snapshot {
 	double windKmph = -1, gustKmph = -1, humidityPct = -1;
 	double windFromDeg = -1;
 	double visibilityKm = -1, precipMm = -1, uvIndex = -1, pressureHpa = -1;
-	int sunriseMin = -1, sunsetMin = -1;   // local minutes after midnight
+	std::array<SunTimes, 3> sun;           // today and the days after
 	int utcOffsetMin = INT_MIN;            // the place's UTC offset; INT_MIN: use this PC's
 	int64_t day = -1;                      // the one that is today here. The next one may have begun since; -1: unknown
 	Temperature high, low;                 // today
@@ -36,6 +39,8 @@ struct Snapshot {
 	std::array<Hour, 6> hours{};           // the next 3-hourly forecasts
 	int hourCount = 0;
 
+	// `minutes` count on from today's midnight.
+	const SunTimes& SunOn(int minutes) const { return sun[static_cast<size_t>(std::clamp(minutes / kDayMin, 0, static_cast<int>(sun.size()) - 1))]; }
 	// -1: unknown.
 	double ExpectedMm() const {
 		double sum = -1;
@@ -96,15 +101,16 @@ inline IslandWeather::Look LookFor(const Snapshot& w) {
 	IslandWeather::Look in;
 	const double nowUtc = UnixNowUtc();
 	const int minutes = MinutesNow(w.utcOffsetMin);
+	const SunTimes& sun = w.SunOn(MinutesOf(w));
 	if (w.lat == w.lat && w.lon == w.lon) {
 		in.phase = IslandWeather::PhaseOf(IslandWeather::SolarPosition(w.lat, w.lon, nowUtc));
-	} else if (w.sunriseMin >= 0 && w.sunsetMin >= 0) {
-		in.phase = minutes < w.sunriseMin - 25 || minutes > w.sunsetMin + 25 ? DayPhase::Night
-				 : minutes < w.sunriseMin - 5                         ? DayPhase::Dawn
-				 : minutes < w.sunriseMin + 10                        ? DayPhase::Sunrise
-				 : minutes > w.sunsetMin + 5                          ? DayPhase::Dusk
-				 : minutes > w.sunsetMin - 10                         ? DayPhase::Sunset
-				 : minutes > w.sunsetMin - 45 || minutes < w.sunriseMin + 45 ? DayPhase::Golden
+	} else if (sun.rise >= 0 && sun.set >= 0) {
+		in.phase = minutes < sun.rise - 25 || minutes > sun.set + 25 ? DayPhase::Night
+				 : minutes < sun.rise - 5                         ? DayPhase::Dawn
+				 : minutes < sun.rise + 10                        ? DayPhase::Sunrise
+				 : minutes > sun.set + 5                          ? DayPhase::Dusk
+				 : minutes > sun.set - 10                         ? DayPhase::Sunset
+				 : minutes > sun.set - 45 || minutes < sun.rise + 45 ? DayPhase::Golden
 																: DayPhase::Day;
 	} else {
 		in.phase = minutes < 360 || minutes >= 1110 ? DayPhase::Night : DayPhase::Day;
