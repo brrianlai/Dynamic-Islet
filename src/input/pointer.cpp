@@ -34,7 +34,7 @@ class PointerInput {
 		}
 
 		SetCapture(hwnd);   // a press whose release never came, as when the screen is locked, is lost here
-		press_ = Press{.on = HitAt(x, y), .pill = g_onIsland.PillAt(static_cast<float>(x)), .x = x, .y = y, .at = GetTickCount64(), .seconds = NowSeconds()};
+		press_ = Press{.on = HitAt(x, y), .pill = g_onIsland.PillAt(static_cast<float>(x)), .x = x, .y = y, .at = GetTickCount64(), .seconds = NowSeconds(), .output = CurrentState()->audio->levelOf};
 		press_->drag = DragOf(press_->on);
 		if (press_->drag == Drag::Dial) {
 			Tools::g_ui.dial.Press(static_cast<float>(x), press_->on.l, press_->on.r, Tools::TimerMinutes(), NowSeconds());
@@ -72,7 +72,7 @@ class PointerInput {
 	void Lost() {
 		const auto press = std::exchange(press_, std::nullopt);
 		if (!press) return;   // our own ReleaseCapture
-		if (press->drag == Drag::Volume || press->drag == Drag::Brightness) EndSlider();
+		if (press->drag == Drag::Volume || press->drag == Drag::Brightness) EndSlider(*press);
 		Tools::g_ui.dial.held = false;
 		g_store.pointer.scrubbing = false;
 		Leave();
@@ -116,6 +116,7 @@ class PointerInput {
 		int x = 0, y = 0;
 		ULONGLONG at = 0;
 		double seconds = 0.0;   // the same by NowSeconds
+		std::wstring output;    // whose volume showed
 		Media::State song;      // whose timeline is in hand
 	};
 
@@ -149,7 +150,7 @@ class PointerInput {
 	}
 	void Follow(int x) const {
 		switch (press_->drag) {
-			case Drag::Volume: Send(VolumeDragged{.level = Level(x), .output = CurrentState()->audio->levelOf}); break;
+			case Drag::Volume: Send(VolumeDragged{.level = Level(x), .output = press_->output}); break;
 			case Drag::Brightness: Send(Devices::BrightnessDragged{static_cast<int>(std::lround(100.0f * Level(x)))}); break;
 			case Drag::Dial:
 				Tools::g_ui.dial.Move(static_cast<float>(x), NowSeconds());
@@ -162,9 +163,9 @@ class PointerInput {
 			case Drag::No: break;
 		}
 	}
-	static void EndSlider() {
+	static void EndSlider(const Press& press) {
 		const auto state = CurrentState();
-		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true, state->audio->levelOf});
+		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true, press.output});
 		if (state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown(), true});
 	}
 	static void LetGo(const Press& press) {
@@ -177,7 +178,7 @@ class PointerInput {
 			// The next song may have begun meanwhile.
 			if (state->media->CanSeek() && Reducer::SameTrack(press.song, *state->media)) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
 		} else {
-			EndSlider();
+			EndSlider(press);
 		}
 	}
 

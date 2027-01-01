@@ -110,6 +110,24 @@ void TheTogglesAnswerClicks() {
     CHECK(std::fabs(StateStore::app.audio->level.Shown() - 0.60f) < 0.01f);
     send(WM_LBUTTONUP, volume, 0.60f);
     const auto audio = [] { return *StateStore::app.audio; };
+    // Another output comes into use while the slider, or the speaker on it, is in hand: it keeps its own volume, and stays muted.
+    const AudioState before = audio();
+    for (const int from : {kVolume, kMute}) {
+        for (const bool released : {false, true}) {
+            send(WM_LBUTTONDOWN, from == kMute ? find(kMute) : volume, 0.5f);
+            send(WM_MOUSEMOVE, volume, 0.70f);
+            CHECK(audio().dragging);
+            StateStore::app.audio.Edit().outputs.inUse = {.reported = L"b"};
+            Send(VolumeReported{L"b", 0.3f, true});
+            CHECK(!audio().dragging);
+            send(WM_MOUSEMOVE, volume, 0.90f);
+            if (released) send(WM_LBUTTONUP, volume, 0.90f);
+            else OverlayWndProc(g_testWindow, WM_CAPTURECHANGED, 0, 0);
+            CHECK(audio().level.Shown() == 0.3f && audio().muted.Shown() && !audio().dragging);
+            StateStore::app.audio.Edit() = before;
+            PublishState();
+        }
+    }
     const auto items = [](bool input) {
         StateStore::published = std::make_shared<AppState>(StateStore::app);
         return Devices::SoundItems(input);

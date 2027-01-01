@@ -24,10 +24,11 @@ Outcome Apply(AppState& app, OutputsListed&& e, double now) {
 Outcome Apply(AppState& app, VolumeReported&& e, double now) {
 	if (e.output != app.audio->outputs.inUse.reported) return {};
 	AudioState& audio = app.audio.Edit();
-	if (audio.levelOf != e.output) {   // the first one after a switch: what is still asked for is the earlier output's
+	if (audio.levelOf != e.output) {   // the first one after a switch: what is still asked for is the earlier output's, as is a drag
 		audio.levelOf = std::move(e.output);
 		audio.level = {.reported = e.level};
 		audio.muted = {.reported = e.muted};
+		audio.dragging = false;
 		return {.changed = true};
 	}
 	bool changed = audio.muted.Report(e.muted, now, kVolumePatience);

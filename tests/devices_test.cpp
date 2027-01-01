@@ -159,7 +159,9 @@ void EachOutputKeepsItsVolume() {
     CHECK(app.audio->level.reported != 0.9f && !app.audio->muted.Shown());
     Send(app, Outputs(L"c"), 1.6);                                   // by another program
     CHECK(drag(0.5f, 1.7) == L"");
+    CHECK(app.audio->dragging);
     Send(app, VolumeReported{L"c", 0.6f, false}, 1.8);
+    CHECK(!app.audio->dragging);                                     // the drag was the earlier one's
     CHECK(app.audio->level.Shown() == 0.6f && drag(0.5f, 1.8) == L"c");   // still held
     Send(app, VolumeDragged{0.5f, true, L"c"}, 1.9);
     Send(app, VolumeReported{L"c", 0.5f, false}, 2.0);
