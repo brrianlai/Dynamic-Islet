@@ -22,6 +22,15 @@ bool IsPlaying(const Session& session) {
 		return false;
 	}
 }
+// Its player hasn't closed it. One that is kept goes on answering, but is not the same object as the one in a later list.
+bool IsThere(const Session& session) {
+	try {
+		const auto playback = session ? session.GetPlaybackInfo() : nullptr;
+		return playback && playback.PlaybackStatus() != SessionStatus::Closed;
+	} catch (...) {
+		return false;
+	}
+}
 // Only the apps that count as players.
 Session PlayerOrNone(const Session& session) { return session && IsPlayer(IdOf(session)) ? session : nullptr; }
 std::vector<Session> PlayersAmong(std::vector<Session> sessions) {

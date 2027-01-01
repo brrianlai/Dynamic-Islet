@@ -9937,6 +9937,15 @@ bool IsPlaying(const Session& session) {
 		return false;
 	}
 }
+// Its player hasn't closed it. One that is kept goes on answering, but is not the same object as the one in a later list.
+bool IsThere(const Session& session) {
+	try {
+		const auto playback = session ? session.GetPlaybackInfo() : nullptr;
+		return playback && playback.PlaybackStatus() != SessionStatus::Closed;
+	} catch (...) {
+		return false;
+	}
+}
 // Only the apps that count as players.
 Session PlayerOrNone(const Session& session) { return session && IsPlayer(IdOf(session)) ? session : nullptr; }
 std::vector<Session> PlayersAmong(std::vector<Session> sessions) {
@@ -12607,14 +12616,23 @@ Task<std::vector<Session>> AllSessions() {
 	}
 	co_return std::vector<Session>();
 }
-// By their ids.
-void PausePlayers(const std::vector<std::wstring>& players) {
-	g_playerWork.Post([players]() -> Task<> {
+std::vector<Session> g_askedToPause;   // on g_playerWork only
+// By their ids. `again`: only the sessions that were asked before, as the app may have begun another since. If they have
+// all closed, as some do between two songs, those that took their place.
+void PausePlayers(const std::vector<std::wstring>& players, bool again = false) {
+	g_playerWork.Post([players, again]() -> Task<> {
 		const auto look = wil::scope_exit([] { g_mediaWake.Set(); });
 		// Not in the loop's own line: compiled ahead, as for the tests, Windhawk's compiler makes something of that which crashes.
 		const std::vector<Session> sessions = co_await AllSessions();
-		for (const Session& session : sessions) {
-			if (!std::ranges::contains(players, IdOf(session))) continue;
+		std::vector<Session> asked;
+		if (again) std::ranges::copy_if(g_askedToPause, std::back_inserter(asked), [&](const Session& session) { return IsThere(session) && std::ranges::contains(players, IdOf(session)); });
+		const std::vector<Session> before = asked;
+		std::ranges::copy_if(sessions, std::back_inserter(asked), [&](const Session& session) {
+			const std::wstring id = IdOf(session);
+			return std::ranges::contains(players, id) && !std::ranges::contains(before, id, IdOf);
+		});
+		g_askedToPause = asked;
+		for (const Session& session : asked) {
 			try {
 				co_await Answered(session.TryPauseAsync());
 			} catch (...) {}   // gone meanwhile
@@ -12933,8 +12951,8 @@ std::vector<std::wstring> PlayersThatPlay(const AppState& app) {
 	return ids;
 }
 
-// Asks the player to pause, or all that play, and again those that play on: between two songs one may not listen. Not if the user
-// has pressed play. What is started after the first time is left alone, as is a player that has paused and plays again.
+// Asks the player to pause, or all that play, and again those that play on: between two songs one may not listen. Not one whose
+// play button the user has pressed. What is started after the first time is left alone, as is a player that has paused and plays again.
 class PauseForSleep {
    public:
 	void Start(const AppState& app, double now, bool all) {
@@ -12946,8 +12964,9 @@ class PauseForSleep {
 	bool Step(const AppState& app, double now) {
 		if (tries_ == 0) return false;
 		const auto playing = PlayersThatPlay(app);
-		std::erase_if(players_, [&](const std::wstring& id) { return !std::ranges::contains(playing, id); });
-		if (players_.empty() || app.media->playing.wantedAt > startedAt_) return tries_ = 0, false;
+		const bool pressed = app.media->playing.wantedAt > startedAt_;
+		std::erase_if(players_, [&](const std::wstring& id) { return !std::ranges::contains(playing, id) || (pressed && id == app.media->sourceAppUserModelId); });
+		if (players_.empty()) return tries_ = 0, false;
 		if (now < askedAt_ + kWait) return false;
 		if (tries_ >= kTries) return tries_ = 0, false;
 		Ask(now);
@@ -12980,7 +12999,7 @@ double SecondsToSleep(const State& media, double now) {
 }
 
 void CheckSleepTimer(const AppState& app, double now) {
-	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.Players());
+	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.Players(), true);
 	if (g_sleepAt > 0.0 && now >= g_sleepAt) {
 		g_sleepAt = 0.0;
 		if (!PlayersThatPlay(app).empty()) PauseForSleepTimer(app, true);

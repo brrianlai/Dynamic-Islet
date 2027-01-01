@@ -89,8 +89,8 @@ std::vector<std::wstring> PlayersThatPlay(const AppState& app) {
 	return ids;
 }
 
-// Asks the player to pause, or all that play, and again those that play on: between two songs one may not listen. Not if the user
-// has pressed play. What is started after the first time is left alone, as is a player that has paused and plays again.
+// Asks the player to pause, or all that play, and again those that play on: between two songs one may not listen. Not one whose
+// play button the user has pressed. What is started after the first time is left alone, as is a player that has paused and plays again.
 class PauseForSleep {
    public:
 	void Start(const AppState& app, double now, bool all) {
@@ -102,8 +102,9 @@ class PauseForSleep {
 	bool Step(const AppState& app, double now) {
 		if (tries_ == 0) return false;
 		const auto playing = PlayersThatPlay(app);
-		std::erase_if(players_, [&](const std::wstring& id) { return !std::ranges::contains(playing, id); });
-		if (players_.empty() || app.media->playing.wantedAt > startedAt_) return tries_ = 0, false;
+		const bool pressed = app.media->playing.wantedAt > startedAt_;
+		std::erase_if(players_, [&](const std::wstring& id) { return !std::ranges::contains(playing, id) || (pressed && id == app.media->sourceAppUserModelId); });
+		if (players_.empty()) return tries_ = 0, false;
 		if (now < askedAt_ + kWait) return false;
 		if (tries_ >= kTries) return tries_ = 0, false;
 		Ask(now);
@@ -136,7 +137,7 @@ double SecondsToSleep(const State& media, double now) {
 }
 
 void CheckSleepTimer(const AppState& app, double now) {
-	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.Players());
+	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.Players(), true);
 	if (g_sleepAt > 0.0 && now >= g_sleepAt) {
 		g_sleepAt = 0.0;
 		if (!PlayersThatPlay(app).empty()) PauseForSleepTimer(app, true);

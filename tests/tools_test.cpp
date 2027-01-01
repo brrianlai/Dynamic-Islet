@@ -833,6 +833,11 @@ void ASleepyPlayerIsAskedAgain() {
     CHECK(!pause.Step(app, 200.5));
     sources[0].playing = true;
     CHECK(pause.Step(app, 202.0) && pause.Players() == std::vector<std::wstring>{L"other"});
+    // The same from the island, where its press is known of: the other is still asked.
+    sources[0].playing = sources[1].playing = true;
+    pause.Start(app, 300.0, true);
+    m.playing.wantedAt = 300.7;
+    CHECK(pause.Step(app, 302.0) && pause.Players() == std::vector<std::wstring>{L"other"});
 }
 void SlidersGlide() {
     SliderGlide s;

@@ -69,14 +69,23 @@ Task<std::vector<Session>> AllSessions() {
 	}
 	co_return std::vector<Session>();
 }
-// By their ids.
-void PausePlayers(const std::vector<std::wstring>& players) {
-	g_playerWork.Post([players]() -> Task<> {
+std::vector<Session> g_askedToPause;   // on g_playerWork only
+// By their ids. `again`: only the sessions that were asked before, as the app may have begun another since. If they have
+// all closed, as some do between two songs, those that took their place.
+void PausePlayers(const std::vector<std::wstring>& players, bool again = false) {
+	g_playerWork.Post([players, again]() -> Task<> {
 		const auto look = wil::scope_exit([] { g_mediaWake.Set(); });
 		// Not in the loop's own line: compiled ahead, as for the tests, Windhawk's compiler makes something of that which crashes.
 		const std::vector<Session> sessions = co_await AllSessions();
-		for (const Session& session : sessions) {
-			if (!std::ranges::contains(players, IdOf(session))) continue;
+		std::vector<Session> asked;
+		if (again) std::ranges::copy_if(g_askedToPause, std::back_inserter(asked), [&](const Session& session) { return IsThere(session) && std::ranges::contains(players, IdOf(session)); });
+		const std::vector<Session> before = asked;
+		std::ranges::copy_if(sessions, std::back_inserter(asked), [&](const Session& session) {
+			const std::wstring id = IdOf(session);
+			return std::ranges::contains(players, id) && !std::ranges::contains(before, id, IdOf);
+		});
+		g_askedToPause = asked;
+		for (const Session& session : asked) {
 			try {
 				co_await Answered(session.TryPauseAsync());
 			} catch (...) {}   // gone meanwhile

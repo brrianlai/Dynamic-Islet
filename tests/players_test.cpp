@@ -204,6 +204,34 @@ void OnlyTheNamedPlayersArePaused() {
     CHECK(WaitForSingleObject(Tasks::idle.get(), 5000) == WAIT_OBJECT_0 && made[0]->pauses == 1);
     g_mediaCmdManager = nullptr;
 }
+// Asked again, it is the same sessions: not one that the same app has begun since, unless it took the place of the others.
+void TheSameSessionsAreAskedAgain() {
+    const auto manager = winrt::make_self<PretendManager>();
+    const auto begin = [&] {
+        const auto made = winrt::make_self<GoneSession>();
+        made->id = L"Chrome";
+        made->playback = winrt::make<PlaysOn>().as<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo>();
+        manager->sessions.push_back(made.as<Session>());
+        return made;
+    };
+    const auto pause = [](bool again) {
+        PausePlayers({L"Chrome"}, again);
+        CHECK(WaitForSingleObject(Tasks::idle.get(), 5000) == WAIT_OBJECT_0);
+    };
+    const auto one = begin(), two = begin();
+    g_mediaCmdManager = manager.as<SessionManager>();
+    pause(false);
+    const auto later = begin();
+    pause(true);
+    CHECK(one->pauses == 2 && two->pauses == 2 && later->pauses == 0);
+    one->playback = two->playback = nullptr;   // closed
+    manager->sessions.erase(manager->sessions.begin(), manager->sessions.begin() + 2);
+    pause(true);
+    CHECK(one->pauses == 2 && two->pauses == 2 && later->pauses == 1);
+    pause(false);   // the next time it is one like any other
+    CHECK(later->pauses == 2);
+    g_mediaCmdManager = nullptr;
+}
 
 int main() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -219,6 +247,7 @@ int main() {
     SnippingToolIsNoPlayer();
     AnIgnoredAppTakesNothingOver();
     OnlyTheNamedPlayersArePaused();
+    TheSameSessionsAreAskedAgain();
     std::printf(g_failures ? "%d check(s) failed\n" : "all player tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }
