@@ -18,6 +18,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 
 - Don't guess how something works now, what an API promises, or what the architecture intends; read the code or the docs. If it's still unclear and the answer would change the design, ask first.
 - Edit `src/` and `mod/`, never `dist/`. Run `python build/build.py` to rebuild it.
+- Follow the conventions in `docs/code-conventions.md` for the code being changed.
 - There are no headers: a new file goes in `build/manifest.txt`, after everything it uses.
 - Colors, sizes, and springs come from `src/ui/tokens.cpp` and `src/ui/island_ui.cpp`.
 - SVG icons will be provided as needed where possible. When drawing one from Windows' Fluent icons instead, say which icon it is and where it's used, so it can be swapped for a custom one.
@@ -45,7 +46,7 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 
 - Review the whole diff for bugs, and fix what you find.
 - Go through the interactions the change touches: hovering, clicking, scrolling, and dragging, interrupting an animation halfway, an alert arriving in the middle, switching tabs quickly, full-screen apps, more than one monitor, and animations turned off.
-- Add a test for a fixed bug or new behavior where one is practical.
+- Add a test for a fixed bug or new behavior where one is practical. Extend an existing test when the new check belongs to the same behavior and setup, and give distinct behaviors their own tests. Test a regression at the lowest level that reliably reproduces it.
 - While working, run `python build/build.py --check` and `--test --quick`, and `--test clicks` for input changes. Run `loop`, `motion`, and `shots` only when drawing, animation, or the island's loop changed. Changes to docs or readmes alone need no tests.
 - Committing needs no more tests if those passed on the same files. When work is split into several commits, only check that each one builds.
 - Run the full `--test` once before a push, on what is being pushed, or when I ask.

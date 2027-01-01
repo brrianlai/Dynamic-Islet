@@ -1,8 +1,8 @@
 # Performance plan
 
-[Roadmap](../roadmap.md#performance) · [Architecture plan](architecture.md)
+[Roadmap](../roadmap.md#performance)
 
-**On hold**, apart from the wake counter, which the [architecture plan](architecture.md#before-changing-the-loop) needs as well.
+**On hold.**
 
 ## How to measure
 
@@ -14,7 +14,19 @@
 
 ## 1. Idle
 
-At rest, the loop still wakes about 22 times a second to see where the pointer is, since a click-through window isn't told. With the pointer on it, it is about 33. It asks for 33 and 16 ms, and Windows' timer makes them longer, so it can be up to 30 and 60 where that is finer ([all numbers](architecture.md#before-changing-the-loop)). This goes on all day, so it matters more than the cost of a frame.
+At rest, the loop still wakes about 22 times a second to see where the pointer is, since a click-through window isn't told. With the pointer on it, it is about 33. It asks for 33 and 16 ms, and Windows' timer makes them longer, so it can be up to 30 and 60 where that is finer. This goes on all day, so it matters more than the cost of a frame.
+
+`python build/build.py --wakes` gave these on 30 December 2026. On the same PC, runs were about 1 wake a second apart at most.
+
+| | Frames a second | Wakes a second |
+| --- | --- | --- |
+| Clock | 0 | 22 |
+| Clock, open under the pointer | 0 | 33 |
+| Paused player, closed or open | 0 | 22 |
+| Running timer | 1 | 22 |
+| Open menu | 0 | 23 |
+| Hidden by hand | 0 | 0 |
+| Behind a full-screen app | 0 | 0.2 at most |
 
 1. Record processor time for the same moments as the wakes.
 2. Try waiting longer while the pointer is far away or hasn't moved, and mouse input from Windows (raw input) instead of looking. Raw input also wakes the thread for every movement anywhere, so compare both while the mouse is in use.
