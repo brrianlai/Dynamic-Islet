@@ -41,6 +41,7 @@ class PointerInput {
 		} else if (press_->drag == Drag::Scrubber) {
 			g_store.pointer.scrubDragFraction = std::max(0.0f, ScrubFractionAt(x));
 			g_store.pointer.scrubbing = true;
+			press_->song = *CurrentState()->media;
 		} else if (press_->drag != Drag::No) {
 			Follow(x);
 		}
@@ -86,7 +87,7 @@ class PointerInput {
 		g_store.keys.on = Spot{};
 		const HitRegion hit = HitAt(x, y);
 		if (press->drag != Drag::No) {
-			LetGo(press->drag);
+			LetGo(*press);
 			Show(x, y);
 		} else if (press->on.kind == HitKind::Tool) {
 			if (Same(press->on, hit)) RunTool(hit, x, settings);
@@ -115,6 +116,7 @@ class PointerInput {
 		int x = 0, y = 0;
 		ULONGLONG at = 0;
 		double seconds = 0.0;   // the same by NowSeconds
+		Media::State song;      // whose timeline is in hand
 	};
 
 	static Drag DragOf(const HitRegion& hit) {
@@ -165,13 +167,15 @@ class PointerInput {
 		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true, state->audio->levelOf});
 		if (state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown(), true});
 	}
-	static void LetGo(Drag drag) {
-		if (drag == Drag::Dial) {
+	static void LetGo(const Press& press) {
+		if (press.drag == Drag::Dial) {
 			if (const auto to = Tools::g_ui.dial.Release(NowSeconds())) Tools::SetTimerMinutes(*to);
-		} else if (drag == Drag::Scrubber) {
+		} else if (press.drag == Drag::Scrubber) {
 			g_store.pointer.scrubbing = false;
 			const float to = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
-			if (const auto state = CurrentState(); state->media->CanSeek()) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
+			const auto state = CurrentState();
+			// The next song may have begun meanwhile.
+			if (state->media->CanSeek() && Reducer::SameTrack(press.song, *state->media)) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
 		} else {
 			EndSlider();
 		}

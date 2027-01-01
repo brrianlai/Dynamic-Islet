@@ -6177,12 +6177,13 @@ void FoldTimeline(AppState& app, Media::Polled& poll) {
 
 	const int64_t reported = next.positionTicks;
 	const auto since = [&poll](int64_t tick, double rate) { return static_cast<int64_t>(static_cast<double>(poll.tick - tick) * kTicksPerMs * rate); };
-	const int64_t predicted = cur.positionTicks + since(cur.lastUpdatedTicks, cur.rate);
-	const bool sameSong = SameTrack(cur, next) && cur.playing.reported == next.playing.reported && cur.endTicks == next.endTicks, sameClock = sameSong && cur.rate == next.rate;
+	const int64_t predicted = cur.positionTicks + (cur.playing.reported ? since(cur.lastUpdatedTicks, cur.rate) : 0);
+	const bool sameSong = SameTrack(cur, next) && cur.endTicks == next.endTicks;
+	const bool sameClock = sameSong && cur.playing.reported == next.playing.reported && cur.rate == next.rate;
 	const bool sameReport = poll.stamp == core.stamp && poll.rawPosition == core.rawPosition;
 	bool keep = sameClock && reported == cur.positionTicks;
-	// It goes on at another speed from where it is, until the player says where that was.
-	if (sameSong && !sameClock && sameReport && next.playing.reported) next.positionTicks = next.endTicks > 0 ? std::min(predicted, next.endTicks) : predicted;
+	// Paused, playing again or at another speed, it goes on from where it is, until the player says where that was.
+	if (sameSong && !sameClock && sameReport && next.endTicks > 0) next.positionTicks = std::min(predicted, next.endTicks);
 
 	if (sameClock && next.endTicks > 0 && core.pendingSeek < 0 && sameReport) {
 		// A player may publish the same position for minutes. Keep our running clock until the session actually
@@ -6835,10 +6836,9 @@ TrackTimes ShownTrackTimes(double positionSec, double durationSec) {
 	return t;
 }
 
-// Browser videos skip 10 seconds in place of previous and next. A browser offers no shuffle or repeat, which tells it
-// apart from a music player. The session must also accept a new position.
+// Browser videos skip 10 seconds in place of previous and next. The session must also accept a new position.
 bool UsesSeekButtons(const Media::State& media) {
-	return media.CanSeek() && !media.shuffleSupported && !media.repeatSupported;
+	return media.CanSeek() && !media.FromMusicPlayer();
 }
 // @source src/lyrics/sync.cpp
 // Lyrics sync offset: positive = EARLIER, negative = LATER. Draw code only reads the atomics.
@@ -25958,6 +25958,7 @@ class PointerInput {
 		} else if (press_->drag == Drag::Scrubber) {
 			g_store.pointer.scrubDragFraction = std::max(0.0f, ScrubFractionAt(x));
 			g_store.pointer.scrubbing = true;
+			press_->song = *CurrentState()->media;
 		} else if (press_->drag != Drag::No) {
 			Follow(x);
 		}
@@ -26003,7 +26004,7 @@ class PointerInput {
 		g_store.keys.on = Spot{};
 		const HitRegion hit = HitAt(x, y);
 		if (press->drag != Drag::No) {
-			LetGo(press->drag);
+			LetGo(*press);
 			Show(x, y);
 		} else if (press->on.kind == HitKind::Tool) {
 			if (Same(press->on, hit)) RunTool(hit, x, settings);
@@ -26032,6 +26033,7 @@ class PointerInput {
 		int x = 0, y = 0;
 		ULONGLONG at = 0;
 		double seconds = 0.0;   // the same by NowSeconds
+		Media::State song;      // whose timeline is in hand
 	};
 
 	static Drag DragOf(const HitRegion& hit) {
@@ -26082,13 +26084,15 @@ class PointerInput {
 		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true, state->audio->levelOf});
 		if (state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown(), true});
 	}
-	static void LetGo(Drag drag) {
-		if (drag == Drag::Dial) {
+	static void LetGo(const Press& press) {
+		if (press.drag == Drag::Dial) {
 			if (const auto to = Tools::g_ui.dial.Release(NowSeconds())) Tools::SetTimerMinutes(*to);
-		} else if (drag == Drag::Scrubber) {
+		} else if (press.drag == Drag::Scrubber) {
 			g_store.pointer.scrubbing = false;
 			const float to = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
-			if (const auto state = CurrentState(); state->media->CanSeek()) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
+			const auto state = CurrentState();
+			// The next song may have begun meanwhile.
+			if (state->media->CanSeek() && Reducer::SameTrack(press.song, *state->media)) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
 		} else {
 			EndSlider();
 		}

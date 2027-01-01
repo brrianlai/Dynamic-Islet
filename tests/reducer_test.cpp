@@ -132,6 +132,30 @@ void ASeekWhilePausedStays() {
     Send(app, Poll(L"A", false, 40, 4500, 3), 4.5);         // moved in the player itself
     CHECK(app.media->positionTicks == 40 * kSec);
 }
+// Some players say where they are only now and then, and nothing new when they pause or play on.
+void PausingWithAnOldReportStaysInPlace() {
+    AppState app;
+    Send(app, Poll(L"A", true, 10, 0, 1), 0);
+    Media::Polled paused = Poll(L"A", false, 10, 30000, 1);
+    Send(app, paused, 30);
+    CHECK(std::fabs(ShownAt(app, 30000) - 40) < 0.01);
+    paused.tick = 60000;
+    Send(app, paused, 60);
+    CHECK(std::fabs(ShownAt(app, 60000) - 40) < 0.01);
+    Media::Polled on = Poll(L"A", true, 10, 90000, 1);
+    on.media.positionTicks = 100 * kSec;   // its report, aged over the pause too
+    Send(app, on, 90);
+    CHECK(std::fabs(ShownAt(app, 92000) - 42) < 0.01);
+    Send(app, Poll(L"A", false, 44, 94000, 2), 94);   // a new report counts
+    CHECK(std::fabs(ShownAt(app, 94000) - 44) < 0.01);
+}
+// Apple Music offers no shuffle or repeat, as a browser.
+void OnlyVideosSkipSeconds() {
+    Media::State media{.sourceAppUserModelId = L"Chrome", .endTicks = 200 * kSec, .seekSupported = true};
+    CHECK(UsesSeekButtons(media));
+    media.sourceAppUserModelId = L"AppleInc.AppleMusicWin_nzyj5cx40ttqa!App";
+    CHECK(!UsesSeekButtons(media));
+}
 void AClickStaysWithItsPlayer() {
     AppState app;
     Send(app, Poll(L"A", true, 10, 0, 1), 0);
@@ -930,6 +954,8 @@ int main() {
     AForwardSeekShowsAtOnce();
     ALocalSeekHoldsUntilThePlayerReports();
     ASeekWhilePausedStays();
+    PausingWithAnOldReportStaysInPlace();
+    OnlyVideosSkipSeconds();
     AClickStaysWithItsPlayer();
     TwoQuickClicksDontFlicker();
     PlayAnswersTheClickAtOnce();

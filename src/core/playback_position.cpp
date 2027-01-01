@@ -67,8 +67,7 @@ TrackTimes ShownTrackTimes(double positionSec, double durationSec) {
 	return t;
 }
 
-// Browser videos skip 10 seconds in place of previous and next. A browser offers no shuffle or repeat, which tells it
-// apart from a music player. The session must also accept a new position.
+// Browser videos skip 10 seconds in place of previous and next. The session must also accept a new position.
 bool UsesSeekButtons(const Media::State& media) {
-	return media.CanSeek() && !media.shuffleSupported && !media.repeatSupported;
+	return media.CanSeek() && !media.FromMusicPlayer();
 }

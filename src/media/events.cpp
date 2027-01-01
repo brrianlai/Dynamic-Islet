@@ -17,12 +17,13 @@ void FoldTimeline(AppState& app, Media::Polled& poll) {
 
 	const int64_t reported = next.positionTicks;
 	const auto since = [&poll](int64_t tick, double rate) { return static_cast<int64_t>(static_cast<double>(poll.tick - tick) * kTicksPerMs * rate); };
-	const int64_t predicted = cur.positionTicks + since(cur.lastUpdatedTicks, cur.rate);
-	const bool sameSong = SameTrack(cur, next) && cur.playing.reported == next.playing.reported && cur.endTicks == next.endTicks, sameClock = sameSong && cur.rate == next.rate;
+	const int64_t predicted = cur.positionTicks + (cur.playing.reported ? since(cur.lastUpdatedTicks, cur.rate) : 0);
+	const bool sameSong = SameTrack(cur, next) && cur.endTicks == next.endTicks;
+	const bool sameClock = sameSong && cur.playing.reported == next.playing.reported && cur.rate == next.rate;
 	const bool sameReport = poll.stamp == core.stamp && poll.rawPosition == core.rawPosition;
 	bool keep = sameClock && reported == cur.positionTicks;
-	// It goes on at another speed from where it is, until the player says where that was.
-	if (sameSong && !sameClock && sameReport && next.playing.reported) next.positionTicks = next.endTicks > 0 ? std::min(predicted, next.endTicks) : predicted;
+	// Paused, playing again or at another speed, it goes on from where it is, until the player says where that was.
+	if (sameSong && !sameClock && sameReport && next.endTicks > 0) next.positionTicks = std::min(predicted, next.endTicks);
 
 	if (sameClock && next.endTicks > 0 && core.pendingSeek < 0 && sameReport) {
 		// A player may publish the same position for minutes. Keep our running clock until the session actually

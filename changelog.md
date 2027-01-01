@@ -76,6 +76,9 @@
 - Battery alerts also show while a full-screen app is in front or nobody is at the PC
 - Caps Lock and other small alerts beside a finished timer or due reminder stay while pointed at
 - A charging alert goes once the PC is unplugged
+- Dragging the timeline as the next song begins no longer jumps ahead in that song
+- Pausing or resuming no longer moves the position in players that rarely report it
+- Apple Music always has previous and next buttons instead of 10-second skips
 - An open menu no longer keeps the island busy
 
 ### Performance
