@@ -20,6 +20,7 @@ struct NotificationSnapshot {
 	double arrivedAt = 0.0;
 	double shownAt = 0.0;
 	double expiresAt = 0.0;
+	double makesWayAt = 0.0;  // while others wait, more from the same app don't keep it up for longer than this
 	double waited = 0.0;      // of that, what was added while another alert covered it
 	uint64_t revision = 0;
 };

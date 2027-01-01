@@ -1,6 +1,7 @@
 // What puts alerts up and takes them down. A notification with more waiting behind it goes sooner, but still gets long
 // enough to read.
 constexpr double kQueuedNotificationSeconds = 2.5;
+constexpr double kMostWhileOthersWait = 6.0;   // for an app that goes on sending, from when another one waits
 constexpr size_t kMaxQueuedToasts = 5;
 constexpr size_t kMaxQueuedUnknown = 2;   // of those places, for senders without an app id
 constexpr size_t kMaxToastIds = 64;   // older notifications stay in Windows
@@ -23,6 +24,7 @@ void AdvanceToast(Alerts::State& alerts, double now) {
 	alerts.toasts.pop_front();
 	alerts.notification.shownAt = now;
 	alerts.notification.expiresAt = now + NotificationTime(alerts);
+	alerts.notification.makesWayAt = now + kMostWhileOthersWait;
 	alerts.notification.waited = 0.0;
 	alerts.notification.revision = ++alerts.lastRevision;
 }
@@ -60,6 +62,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		if (!next.icon) next.icon = into.icon;
 		next.shownAt = into.shownAt;
 		next.expiresAt = into.expiresAt;
+		next.makesWayAt = into.makesWayAt;
 		into = std::move(next);
 	};
 	if (const auto old = std::ranges::find_if(alerts.toasts, replaced); old != alerts.toasts.end()) return fold(*old);
@@ -75,7 +78,8 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 	}
 	if (current.active && current.expiresAt > now && (SameSender(current, next) || replaced(current))) {
 		fold(current);
-		current.expiresAt = now + NotificationTime(alerts);
+		const double until = now + NotificationTime(alerts);
+		current.expiresAt = alerts.toasts.empty() ? until : std::max(current.expiresAt, std::min(until, current.makesWayAt));
 		return;
 	}
 	if (!alerts.toasts.empty() && SameSender(alerts.toasts.back(), next)) {
@@ -88,6 +92,7 @@ void QueueToast(Alerts::State& alerts, Alerts::NotificationSnapshot next, double
 		current = std::move(next);
 		return;
 	}
+	if (alerts.toasts.empty()) current.makesWayAt = now + kMostWhileOthersWait;
 	if (const double soon = now + kQueuedNotificationSeconds; soon < current.expiresAt) current.expiresAt = soon, current.waited = 0.0;
 	PushToast(alerts.toasts, std::move(next));
 }

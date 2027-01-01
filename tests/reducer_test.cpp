@@ -310,6 +310,31 @@ void NotificationsFoldAndQueue() {
     CHECK(Send(app, ShownNotification(app), 5).changed);
     CHECK(!app.alerts->notification.active);
 }
+// An app that sends one after another makes way for the others all the same.
+void ANoisyAppMakesWay() {
+    using namespace Alerts;
+    AppState app;
+    const auto up = [&] { return app.alerts->notification.app; };
+    const auto mailUntil = [&](double from, double until) {
+        for (double at = from; at < until; at += 2.0) {
+            Reducer::Expire(app, at);
+            if (up() != L"Mail") return at;
+            Send(app, NotificationsArrived{{Toast(L"Mail", L"more")}}, at);
+        }
+        return until;
+    };
+    Send(app, NotificationsArrived{{Toast(L"Mail", L"1")}}, 0);
+    CHECK(mailUntil(2, 20) == 20);   // nobody else waits
+    Send(app, NotificationsArrived{{Toast(L"Chat", L"2")}}, 20);
+    const double way = mailUntil(21, 60);
+    CHECK(way > 24 && way <= 20 + kMostWhileOthersWait + 2 && up() == L"Chat");
+    // The same for one that came up with others behind it.
+    app = {};
+    Send(app, AlertsHeld{true}, 0);
+    for (const wchar_t* name : {L"Mail", L"Chat"}) Send(app, NotificationsArrived{{Toast(name, L"1")}}, 1);
+    Send(app, AlertsHeld{false}, 100);
+    CHECK(up() == L"Mail" && mailUntil(102, 160) <= 100 + kMostWhileOthersWait + 2 && up() == L"Chat");
+}
 // While the island is open, they wait, however long that is, and then come one after another.
 void NotificationsWaitForAnOpenIsland() {
     AppState app;
@@ -1010,6 +1035,7 @@ int main() {
     MediaGoneClears();
     SourcesKeptWhenUnreadable();
     NotificationsFoldAndQueue();
+    ANoisyAppMakesWay();
     NotificationsWaitForAnOpenIsland();
     ALowBatteryWaitsForAnOpenIsland();
     AnAlertIsThereForThePointer();
