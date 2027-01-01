@@ -89,8 +89,8 @@ std::vector<std::wstring> PlayersThatPlay(const AppState& app) {
 	return ids;
 }
 
-// Asks the player to pause, or all that play, and again if one of them plays on: between two songs it may not listen. Not if the
-// user has pressed play. What is started after the first time is left alone.
+// Asks the player to pause, or all that play, and again those that play on: between two songs one may not listen. Not if the user
+// has pressed play. What is started after the first time is left alone, as is a player that has paused and plays again.
 class PauseForSleep {
    public:
 	void Start(const AppState& app, double now, bool all) {
@@ -102,8 +102,8 @@ class PauseForSleep {
 	bool Step(const AppState& app, double now) {
 		if (tries_ == 0) return false;
 		const auto playing = PlayersThatPlay(app);
-		if (std::ranges::none_of(players_, [&](const std::wstring& id) { return std::ranges::contains(playing, id); })) heard_ = true;
-		if (heard_ || app.media->playing.wantedAt > startedAt_) return tries_ = 0, false;
+		std::erase_if(players_, [&](const std::wstring& id) { return !std::ranges::contains(playing, id); });
+		if (players_.empty() || app.media->playing.wantedAt > startedAt_) return tries_ = 0, false;
 		if (now < askedAt_ + kWait) return false;
 		if (tries_ >= kTries) return tries_ = 0, false;
 		Ask(now);
@@ -116,13 +116,12 @@ class PauseForSleep {
 	static constexpr double kWait = 1.5;   // seconds
 	static constexpr int kTries = 4;
 	void Ask(double now) {
-		if (tries_++ == 0) startedAt_ = now, heard_ = false;
+		if (tries_++ == 0) startedAt_ = now;
 		askedAt_ = now;
 	}
-	std::vector<std::wstring> players_;   // by their ids
+	std::vector<std::wstring> players_;   // those that haven't paused yet, by their ids
 	int tries_ = 0;
 	double startedAt_ = 0.0, askedAt_ = 0.0;
-	bool heard_ = false;
 };
 PauseForSleep g_sleepPause;
 

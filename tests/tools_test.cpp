@@ -825,6 +825,14 @@ void ASleepyPlayerIsAskedAgain() {
     CHECK(pause.Step(app, 102.0) && (pause.Players() == std::vector<std::wstring>{L"shown", L"other"}));
     m.playing.reported = app.mediaSources.Edit()[0].playing = app.mediaSources.Edit()[1].playing = false;
     CHECK(!pause.Step(app, 104.0) && pause.NextLook(104.0) == kForever);
+    // One pauses and is started again, outside the island, while the other doesn't listen: only that one is asked again.
+    auto& sources = app.mediaSources.Edit();
+    sources[0].playing = sources[1].playing = true, sources[2].playing = false;
+    pause.Start(app, 200.0, true);
+    sources[0].playing = false;
+    CHECK(!pause.Step(app, 200.5));
+    sources[0].playing = true;
+    CHECK(pause.Step(app, 202.0) && pause.Players() == std::vector<std::wstring>{L"other"});
 }
 void SlidersGlide() {
     SliderGlide s;

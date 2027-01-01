@@ -95,7 +95,7 @@
 - The brightness slider changes the screen the island is on, follows the brightness keys, and says when a screen can't be changed
 - Turning lyrics off also ends a search that is under way
 - A network's sign-in page is no longer taken for a song without lyrics
-- A clicked notification opens its own app and not another one of the same name, and stays in Windows if that isn't sure
+- A clicked notification prefers the app with its ID over one of the same name, and stays in Windows if it isn't sure
 - An app that sends many notifications no longer keeps those of other apps waiting
 - Notifications that are up go when the island starts to follow Do Not Disturb while it is on
 - A quick toggle clicked twice no longer jumps back when only the first click was refused
@@ -103,7 +103,7 @@
 - Reminders are saved again later when they couldn't be at first
 - Letting go of the timeline no longer jumps in a song that has just begun again
 - Sunrise and sunset in the forecast are those of each day
-- The sleep timer pauses everything that plays, also players that aren't showing, but not ignored apps or what is started just after
+- The sleep timer pauses everything that plays, also players that aren't showing, but not ignored apps or what is started after it ends
 - A menu with more rows than the screen has room for can be scrolled
 - An open menu no longer keeps the island busy
 
