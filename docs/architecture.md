@@ -18,7 +18,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 
 `mod/settings.yaml` is the only list of the settings. A note at the end of each line (`#> toolVolume 0..100`) says which field it becomes, and `build/settings.py` makes the struct, its defaults, and the code that reads it. The build stops if a setting has no note. The few that need more, such as the other time zones, are marked `by hand` and read in `src/core/settings_load.cpp`. The right-click menu can pick over a few of them, such as the screen, the size, and the units. `PickedOver` there keeps such a pick until its setting is changed, and `Settings::own` has what Windhawk itself says. Which weather and system pages show is only in that menu (`PickPages`).
 
-Use tabs at four columns for C++ indentation in changed blocks. Keep alignment spaces. The build recognizes test-only markers indented with tabs or spaces. Check and test runs verify that every source and both generated settings fragments occur once in the manifest. Compilation checks dependency order.
+Indent `src/` with tabs at four columns, and changed blocks in `tests/` too. Keep alignment spaces. The build recognizes test-only markers indented with tabs or spaces. Check and test runs verify that every source and both generated settings fragments occur once in the manifest. Compilation checks dependency order.
 
 A malformed saved menu value leaves the Windhawk setting in place. System converts hits to pages before changing selection. Its overview is page zero and each detail page is one above its statistic index. Menu rows carry callbacks. Windows hotkey IDs use the scoped `Shortcut` type at dispatch.
 

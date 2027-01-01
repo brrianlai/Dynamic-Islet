@@ -26,8 +26,7 @@ MenuItem ShowSecondsItem(const Settings& settings) {
 MenuItem UnitsItem(const Settings& settings) { return PickItem(settings, L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
 
 // The last visible page cannot be hidden.
-MenuItem ShowPagesItem(const PageList& list, const Settings& settings, std::vector<int> availablePages) {
-	std::erase_if(availablePages, [&](int page) { return page < 0 || static_cast<size_t>(page) >= list.names.size(); });
+MenuItem ShowPagesItem(const PageList& list, const Settings& settings, const std::vector<int>& availablePages) {
 	const std::vector<int>& selectedPages = settings.*list.pages;
 	const std::vector<int> shown = PagesShown(selectedPages, availablePages);
 	MenuItem item{.label = L"Show pages", .detail = std::format(L"{} of {}", shown.size(), availablePages.size())};

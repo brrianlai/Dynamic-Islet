@@ -212,11 +212,13 @@ class RemindersPage : ToolPart {
 		return hit;
 	}
 
+	// @testing
 	std::optional<std::wstring_view> WaitRollingFrom(int64_t id) const {
 		const auto row = rows_.now.find(id);
 		if (row != rows_.now.end() && row->second.wait.Rolls()) return row->second.wait.Before();
 		return std::nullopt;
 	}
+	// @end testing
 
    private:
 	RowSet rows_;   // on their page

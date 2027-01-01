@@ -180,10 +180,12 @@ class TimerPage : ToolPart {
 							   0, RenderCore::Outline{Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 1.0f}, 9.0f});
 	}
 
+	// @testing
 	std::optional<std::wstring_view> EndRollingFrom() const {
 		if (ends_.Rolls()) return ends_.Before();
 		return std::nullopt;
 	}
+	// @end testing
 
    private:
 	RollingText ends_;   // the note at the top: the time the timer ends at, or "Paused"

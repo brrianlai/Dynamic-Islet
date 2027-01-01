@@ -1068,7 +1068,6 @@ std::vector<int> PagesIn(std::wstring_view text, std::span<const PageName> names
 std::wstring TextOfPages(const std::vector<int>& pages, std::span<const PageName> names) {
 	std::wstring text;
 	for (const int page : pages) {
-		if (page < 0 || static_cast<size_t>(page) >= names.size()) continue;
 		if (!text.empty()) text += L", ";
 		text += names[static_cast<size_t>(page)].stored;
 	}
@@ -1084,7 +1083,6 @@ std::vector<int> PagesShown(const std::vector<int>& selectedPages, const std::ve
 
 // When the page that shows is hidden, the one before it takes over, or the first if there is none.
 int PageAfter(int page, const std::vector<int>& before, const std::vector<int>& now) {
-	if (now.empty()) return page;
 	auto at = std::ranges::find(before, page);
 	if (at == before.end() || std::ranges::contains(now, page)) return page;
 	while (at != before.begin()) {
@@ -4257,15 +4255,10 @@ std::vector<int> StatsThere(const Readings& r) {
 
 // Hit indices also encode the overview cells and back arrow. Only page numbers reach the switch.
 enum class Page : int { Overview = 0 };
-constexpr std::optional<Page> DetailPage(int stat) {
-	if (stat < 0 || stat >= kStats) return std::nullopt;
-	return static_cast<Page>(stat + 1);
-}
-constexpr std::optional<Page> PageForHit(int hit) {
+constexpr Page DetailPage(int stat) { return static_cast<Page>(stat + 1); }
+constexpr Page PageForHit(int hit) {
 	if (hit == kBack) return Page::Overview;
-	if (hit >= kCells) return DetailPage(hit - kCells);
-	if (hit >= 0 && hit <= kStats) return static_cast<Page>(hit);
-	return std::nullopt;
+	return hit >= kCells ? DetailPage(hit - kCells) : static_cast<Page>(hit);
 }
 Drawn<int> shown{0};
 
@@ -4273,10 +4266,8 @@ Drawn<int> shown{0};
 std::vector<int> ViewsOf(const std::vector<int>& stats) {
 	std::vector<int> views;
 	views.reserve(stats.size() + 1);
-	for (const int stat : stats) {
-		if (const auto page = DetailPage(stat)) views.push_back(static_cast<int>(*page));
-	}
-	if (views.size() != 1) views.insert(views.begin(), static_cast<int>(Page::Overview));
+	if (stats.size() != 1) views.push_back(static_cast<int>(Page::Overview));
+	for (const int stat : stats) views.push_back(static_cast<int>(DetailPage(stat)));
 	return views;
 }
 int ShownView(const std::vector<int>& views) { return std::ranges::contains(views, shown.Value()) ? shown.Value() : views.front(); }
@@ -12919,8 +12910,7 @@ MenuItem ShowSecondsItem(const Settings& settings) {
 MenuItem UnitsItem(const Settings& settings) { return PickItem(settings, L"Units", Picks::kUnits, {{L"Metric", Picks::kMetric}, {L"Imperial", Picks::kImperial}}); }
 
 // The last visible page cannot be hidden.
-MenuItem ShowPagesItem(const PageList& list, const Settings& settings, std::vector<int> availablePages) {
-	std::erase_if(availablePages, [&](int page) { return page < 0 || static_cast<size_t>(page) >= list.names.size(); });
+MenuItem ShowPagesItem(const PageList& list, const Settings& settings, const std::vector<int>& availablePages) {
 	const std::vector<int>& selectedPages = settings.*list.pages;
 	const std::vector<int> shown = PagesShown(selectedPages, availablePages);
 	MenuItem item{.label = L"Show pages", .detail = std::format(L"{} of {}", shown.size(), availablePages.size())};
@@ -22546,10 +22536,6 @@ class TimerPage : ToolPart {
 							   0, RenderCore::Outline{Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 1.0f}, 9.0f});
 	}
 
-	std::optional<std::wstring_view> EndRollingFrom() const {
-		if (ends_.Rolls()) return ends_.Before();
-		return std::nullopt;
-	}
 
    private:
 	RollingText ends_;   // the note at the top: the time the timer ends at, or "Paused"
@@ -22876,11 +22862,6 @@ class RemindersPage : ToolPart {
 		return hit;
 	}
 
-	std::optional<std::wstring_view> WaitRollingFrom(int64_t id) const {
-		const auto row = rows_.now.find(id);
-		if (row != rows_.now.end() && row->second.wait.Rolls()) return row->second.wait.Before();
-		return std::nullopt;
-	}
 
    private:
 	RowSet rows_;   // on their page
@@ -26176,9 +26157,7 @@ class PointerInput {
 		switch (on.kind) {
 			case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
 			case HitKind::WeatherSegment: Weather::mode = on.index; break;
-			case HitKind::Stat:
-				if (const auto page = System::PageForHit(on.index)) System::shown = static_cast<int>(*page);
-				break;
+			case HitKind::Stat: System::shown = static_cast<int>(System::PageForHit(on.index)); break;
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
 			case HitKind::SourceSlot: PickSource(on.index, x, y); break;
 			case HitKind::Transport:
@@ -26643,7 +26622,6 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			return 0;
 		case WM_APP_STATE_EVENTS: ApplyEvents(); return 0;
 		case WM_APP_LOCKKEY:
-			if (wParam != VK_NUMLOCK && wParam != VK_CAPITAL) return 0;
 			if (wParam == VK_NUMLOCK ? settings.numLock : settings.capsLock) {
 				PostEvent(Alerts::LockKeyPressed{(lParam & 1) != 0, wParam == VK_NUMLOCK ? Alerts::LockKey::Num : Alerts::LockKey::Caps});
 			}

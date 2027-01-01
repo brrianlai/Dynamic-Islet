@@ -195,10 +195,7 @@ void TabsKeepTheOrderAskedFor() {
 
 // Hidden pages don't show. Nothing it knows: all of them. The order is always the same.
 void PagesCanBeHidden() {
-	CHECK(TextOfPages({-1, 0, 100}, Weather::kModeNames) == L"conditions");
-	CHECK(PageAfter(2, {1, 2}, {}) == 2);
 	CHECK(System::PageForHit(System::kBack) == System::Page::Overview);
-	CHECK(!System::PageForHit(-1) && !System::PageForHit(System::kBack + 1) && !System::PageForHit(System::kCells - 1));
 	for (int stat = 0; stat < System::kStats; ++stat) {
 		CHECK(System::PageForHit(System::kCells + stat) == System::PageForHit(stat + 1));
 	}

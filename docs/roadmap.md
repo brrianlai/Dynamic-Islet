@@ -90,8 +90,8 @@ Measure before changing anything. Idle wakes come first, then System description
 
 Apply the [code conventions](plans/code-conventions.md#conventions-for-ongoing-changes) as files change.
 
-- [ ] Remove the checks for page numbers that can't occur from `692ba35`, with their tests. Keep the `default` for shortcuts, since that number comes with a Windows message.
-- [ ] Put `EndRollingFrom` and `WaitRollingFrom`, which only the tests use, between `// @testing` markers.
+- [x] Remove the checks for page numbers and lock keys that can't occur from `692ba35`, with their tests. Keep the `default` for shortcuts, since that number comes with a Windows message.
+- [x] Put `EndRollingFrom` and `WaitRollingFrom`, which only the tests use, between `// @testing` markers.
 
 ### Test coverage
 

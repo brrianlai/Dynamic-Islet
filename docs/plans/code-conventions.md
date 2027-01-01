@@ -33,7 +33,7 @@ The [architecture guide](../architecture.md) describes the implemented boundarie
 
 ### Readable state changes
 
-- Indent changed C++ blocks with tabs at four columns. Preserve line endings and alignment. Keep formatting-only changes separate.
+- Indent `src/` with tabs at four columns, and changed blocks in `tests/` too. Preserve line endings and alignment. Keep formatting-only changes separate.
 - Use braces for multi-step branches and one statement per state change. Keep evaluation order, short-circuiting and early returns intact.
 - Name values by purpose, such as selected and available pages. Explain unusual ordering, borrowing and platform constraints where they arise.
 
@@ -54,4 +54,5 @@ A label is recognized from one frame to the next by its words and font, so it st
 ### Build and state boundaries
 
 - List every source once in dependency order and keep generated settings in the single-file build. Publish state through the store, change it in reducers and return effects for outside work.
+- Put what only the tests or the test menu use between `// @testing` markers.
 - Keep positive and negative examples for each build rule. Inspect the source diff, regenerate the distribution through the build and run the checks for affected code. Update the architecture guide when ownership changes.

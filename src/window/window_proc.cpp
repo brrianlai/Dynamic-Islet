@@ -126,7 +126,6 @@ LRESULT CALLBACK OverlayWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 			return 0;
 		case WM_APP_STATE_EVENTS: ApplyEvents(); return 0;
 		case WM_APP_LOCKKEY:
-			if (wParam != VK_NUMLOCK && wParam != VK_CAPITAL) return 0;
 			if (wParam == VK_NUMLOCK ? settings.numLock : settings.capsLock) {
 				PostEvent(Alerts::LockKeyPressed{(lParam & 1) != 0, wParam == VK_NUMLOCK ? Alerts::LockKey::Num : Alerts::LockKey::Caps});
 			}

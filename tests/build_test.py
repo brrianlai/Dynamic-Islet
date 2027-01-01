@@ -201,7 +201,7 @@ class TestMenu(unittest.TestCase):
 
     def test_the_published_mod_has_no_trace_of_it(self):
         self.assertIn("Test alerts", build.stitch(testing=True))
-        for word in ("Test alerts", "TestAlertItems", "AlertTried", "AnimationSpeedItems", "g_testSpeed", "EnterIdleItem", "PretendIdle", "test_menu", "@testing"):
+        for word in ("Test alerts", "TestAlertItems", "AlertTried", "AnimationSpeedItems", "g_testSpeed", "EnterIdleItem", "PretendIdle", "test_menu", "EndRollingFrom", "WaitRollingFrom", "@testing"):
             self.assertNotIn(word, build.stitch())
 
 
