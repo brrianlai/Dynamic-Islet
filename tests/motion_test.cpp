@@ -67,6 +67,13 @@ void MovesEvenly(const Transition& t, const std::function<void()>& reset) {
         ++g_failures;
         std::printf("  FAILED %s: picture %zu changes by %.0f, those beside it by %.0f, all by %.0f\n", t.name, i, c[i], beside, all);
     }
+	// A flash of a single picture changes it twice, there and back, and above, each of the two hides the other.
+	for (size_t i = 1; !t.counts && i + 2 < c.size(); ++i) {
+		const float both = std::min(c[i], c[i + 1]), beside = std::max(c[i - 1], c[i + 2]);
+		if (both <= 0.08f * all || both < 2.0f * beside) continue;
+		++g_failures;
+		std::printf("  FAILED %s: picture %zu flashes, by %.0f, those beside it change by %.0f, all by %.0f\n", t.name, i, both, beside, all);
+	}
     if (GetEnvironmentVariableW(L"ISLAND_FRAMES", nullptr, 0)) {
         std::printf("%s:", t.name);
         for (const float change : c) std::printf(" %.0f", change);
