@@ -3407,7 +3407,7 @@ struct HitRegion {
 	float radius = 0.0f;
 	int page = 0;
 	float alpha = 1.0f;        // how much of it there is to see
-	int64_t item = 0;          // the ID of the reminder or alert it was drawn for: another one can take its place
+	int64_t item = 0;          // the ID of the reminder, alert, player or lyric line it was drawn for: another one can take its place
 	int partOf = -1;           // the index of the one of its kind that it lies on: a reminder's circle. Tab goes there right after that
 	bool outOfSight = false;   // scrolled away in a list, or under the volume slider: only the keys reach it, and bring it back
 };
@@ -3842,6 +3842,8 @@ struct State {
 	std::wstring matchedArtist;
 	LyricsLines lines;
 	std::wstring Song() const { return matchedArtist + L"|" + matchedTitle; }
+	// Of a line with a time: the same one only in the same song, at the same time.
+	int64_t LineId(size_t line) const { return static_cast<int64_t>(std::hash<std::wstring>{}(std::format(L"{}|{}", Song(), lines[line].timeMs))); }
 };
 
 struct LyricsChanged { State lyrics; };   // counts only while matchedTitle / matchedArtist still play
@@ -7939,7 +7941,6 @@ struct DockSlots {
 	int overflow = 0;                   // N in "+N" (0 = none)
 };
 
-// Drawing and hit testing call this with the same inputs, so they always agree.
 DockSlots ComputeDockSlots(int sourceCount, int activeIndex) {
 	DockSlots d;
 	if (sourceCount < 2) return d;
@@ -7956,32 +7957,8 @@ DockSlots ComputeDockSlots(int sourceCount, int activeIndex) {
 	return d;
 }
 
-struct DockHit {
-	int slot = -1;
-	bool overflow = false;
-	bool isActive = false;
-	std::wstring aumid;
-};
-
-// What a dock slot (from its hit region) stands for right now.
-DockHit ResolveSourceDockSlot(int slot) {
-	DockHit hit;
-	const auto state = CurrentState();
-	const int count = static_cast<int>(state->mediaSources->size());
-	const int active = ActiveMediaSourceIndex(*state);
-	const DockSlots slots = ComputeDockSlots(count, active);
-	if (slot < 0 || slot >= slots.count) return hit;
-
-	hit.slot = slot;
-	const int idx = slots.sourceIndex[slot];
-	if (idx < 0) {
-		hit.overflow = true;
-		return hit;
-	}
-	hit.aumid = (*state->mediaSources)[idx].aumid;
-	hit.isActive = (idx == active);
-	return hit;
-}
+// What a slot's click area stands for, whatever the order is by then. 0 is the "+N" slot.
+int64_t SourceId(const std::wstring& aumid) { return static_cast<int64_t>(std::hash<std::wstring>{}(aumid) | 1); }
 
 }
 // @source src/core/hit_test.cpp
@@ -17287,7 +17264,8 @@ class View {
 		if (seen <= 0.01f) return;
 		// A click goes there in the song.
 		if (seen > 0.35f && i >= 0 && f.Line(i).timeMs >= 0 && f.state.media->CanSeek()) {
-			core_.AddHit(HitKind::LyricLine, i, D2D1::RectF(f.Left(), top - f.LineGap() * 0.5f, f.Right(), top + line.height + f.LineGap() * 0.5f));
+			HitRegion* hit = core_.AddHit(HitKind::LyricLine, i, D2D1::RectF(f.Left(), top - f.LineGap() * 0.5f, f.Right(), top + line.height + f.LineGap() * 0.5f));
+			if (hit) hit->item = f.state.lyrics->LineId(static_cast<size_t>(i));
 		}
 		const TextCache::Row textRow(&f.list.lines.vec(), i);
 		rest += (std::max(rest, kPointed) - rest) * PointerMotion::Hover(lineHover_[i], i >= 0 && g_store.pointer.Hovered(HitKind::LyricLine) == i);
@@ -17892,7 +17870,8 @@ class View : public Lyrics::View {
 			constexpr float kHalfH = MediaLayout::kDockHeight * 0.5f;
 			for (int i = 0; i < slots.count; ++i) {
 				const float x = slotCenter(static_cast<float>(i)).x;
-				core_.AddHit(HitKind::SourceSlot, i, Around(D2D1::Point2F(x, cy), kHalfW, kHalfH), 1);
+				HitRegion* hit = core_.AddHit(HitKind::SourceSlot, i, Around(D2D1::Point2F(x, cy), kHalfW, kHalfH), 1);
+				if (const int source = slots.sourceIndex[i]; hit && source >= 0) hit->item = SourceId((*state.mediaSources)[source].aumid);
 			}
 		}
 
@@ -26192,14 +26171,14 @@ class PointerInput {
 
 	// Controls act on the release, over what was pressed.
 	static void ClickControl(const HitRegion& on, const HitRegion& hit, int x, int y) {
-		if (on.kind == HitKind::LyricLine && hit.kind == HitKind::LyricLine) return SeekToLine(on.index);   // they may scroll meanwhile
+		if (on.kind == HitKind::LyricLine && hit.kind == HitKind::LyricLine) return SeekToLine(on);   // they may scroll meanwhile
 		if (!Same(on, hit)) return;
 		switch (on.kind) {
 			case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
 			case HitKind::WeatherSegment: Weather::mode = on.index; break;
 			case HitKind::Stat: System::shown = static_cast<int>(System::PageForHit(on.index)); break;
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
-			case HitKind::SourceSlot: PickSource(on.index, x, y); break;
+			case HitKind::SourceSlot: PickSource(on.item, x, y); break;
 			case HitKind::Transport:
 				if (on.index == kSpeaker) Send(MuteToggled{CurrentState()->audio->levelOf});
 				else Media::Press(static_cast<Media::Button>(on.index));
@@ -26208,22 +26187,25 @@ class PointerInput {
 			default: break;   // the app's icon only opens the switcher, by pointing at it
 		}
 	}
-	static void SeekToLine(int index) {
-		Lyrics::g_browse.on = false;   // it is the current one now
+	static void SeekToLine(const HitRegion& line) {
 		const auto state = CurrentState();
 		const Lyrics::LyricsLines& lines = state->lyrics->lines;
-		if (index >= 0 && static_cast<size_t>(index) < lines.size() && lines[index].timeMs >= 0) Media::SeekTicks(lines[index].timeMs * kTicksPerMs);
+		const auto index = static_cast<size_t>(line.index);
+		// The next song, or better lyrics, may have come meanwhile.
+		if (!Lyrics::LookedUp(*state) || index >= lines.size() || state->lyrics->LineId(index) != line.item) return;
+		Lyrics::g_browse.on = false;   // it is the current one now
+		Media::SeekTicks(lines[index].timeMs * kTicksPerMs);
 	}
 	// "+N" opens the list of the rest.
-	static void PickSource(int slot, int x, int y) {
-		const Media::DockHit dock = Media::ResolveSourceDockSlot(slot);
-		if (dock.overflow) {
+	static void PickSource(int64_t id, int x, int y) {
+		if (id == 0) {
 			POINT at = {x, y};
 			ClientToScreen(g_hwnd, &at);
-			ShowMediaSourcePopup(at);
-		} else if (dock.slot >= 0 && !dock.isActive) {
-			Media::RequestMediaSource(dock.aumid);
+			return ShowMediaSourcePopup(at);
 		}
+		const auto state = CurrentState();
+		const auto source = std::ranges::find(*state->mediaSources, id, [](const Media::SourceInfo& s) { return Media::SourceId(s.aumid); });
+		if (source != state->mediaSources->end() && source->aumid != state->media->sourceAppUserModelId) Media::RequestMediaSource(source->aumid);
 	}
 
 	std::optional<Press> press_;

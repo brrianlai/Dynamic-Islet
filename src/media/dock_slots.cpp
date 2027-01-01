@@ -6,7 +6,6 @@ struct DockSlots {
 	int overflow = 0;                   // N in "+N" (0 = none)
 };
 
-// Drawing and hit testing call this with the same inputs, so they always agree.
 DockSlots ComputeDockSlots(int sourceCount, int activeIndex) {
 	DockSlots d;
 	if (sourceCount < 2) return d;
@@ -23,31 +22,7 @@ DockSlots ComputeDockSlots(int sourceCount, int activeIndex) {
 	return d;
 }
 
-struct DockHit {
-	int slot = -1;
-	bool overflow = false;
-	bool isActive = false;
-	std::wstring aumid;
-};
-
-// What a dock slot (from its hit region) stands for right now.
-DockHit ResolveSourceDockSlot(int slot) {
-	DockHit hit;
-	const auto state = CurrentState();
-	const int count = static_cast<int>(state->mediaSources->size());
-	const int active = ActiveMediaSourceIndex(*state);
-	const DockSlots slots = ComputeDockSlots(count, active);
-	if (slot < 0 || slot >= slots.count) return hit;
-
-	hit.slot = slot;
-	const int idx = slots.sourceIndex[slot];
-	if (idx < 0) {
-		hit.overflow = true;
-		return hit;
-	}
-	hit.aumid = (*state->mediaSources)[idx].aumid;
-	hit.isActive = (idx == active);
-	return hit;
-}
+// What a slot's click area stands for, whatever the order is by then. 0 is the "+N" slot.
+int64_t SourceId(const std::wstring& aumid) { return static_cast<int64_t>(std::hash<std::wstring>{}(aumid) | 1); }
 
 }

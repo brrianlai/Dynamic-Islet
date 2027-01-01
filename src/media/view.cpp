@@ -125,7 +125,8 @@ class View : public Lyrics::View {
 			constexpr float kHalfH = MediaLayout::kDockHeight * 0.5f;
 			for (int i = 0; i < slots.count; ++i) {
 				const float x = slotCenter(static_cast<float>(i)).x;
-				core_.AddHit(HitKind::SourceSlot, i, Around(D2D1::Point2F(x, cy), kHalfW, kHalfH), 1);
+				HitRegion* hit = core_.AddHit(HitKind::SourceSlot, i, Around(D2D1::Point2F(x, cy), kHalfW, kHalfH), 1);
+				if (const int source = slots.sourceIndex[i]; hit && source >= 0) hit->item = SourceId((*state.mediaSources)[source].aumid);
 			}
 		}
 

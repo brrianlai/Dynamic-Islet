@@ -241,14 +241,14 @@ class PointerInput {
 
 	// Controls act on the release, over what was pressed.
 	static void ClickControl(const HitRegion& on, const HitRegion& hit, int x, int y) {
-		if (on.kind == HitKind::LyricLine && hit.kind == HitKind::LyricLine) return SeekToLine(on.index);   // they may scroll meanwhile
+		if (on.kind == HitKind::LyricLine && hit.kind == HitKind::LyricLine) return SeekToLine(on);   // they may scroll meanwhile
 		if (!Same(on, hit)) return;
 		switch (on.kind) {
 			case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
 			case HitKind::WeatherSegment: Weather::mode = on.index; break;
 			case HitKind::Stat: System::shown = static_cast<int>(System::PageForHit(on.index)); break;
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
-			case HitKind::SourceSlot: PickSource(on.index, x, y); break;
+			case HitKind::SourceSlot: PickSource(on.item, x, y); break;
 			case HitKind::Transport:
 				if (on.index == kSpeaker) Send(MuteToggled{CurrentState()->audio->levelOf});
 				else Media::Press(static_cast<Media::Button>(on.index));
@@ -257,22 +257,25 @@ class PointerInput {
 			default: break;   // the app's icon only opens the switcher, by pointing at it
 		}
 	}
-	static void SeekToLine(int index) {
-		Lyrics::g_browse.on = false;   // it is the current one now
+	static void SeekToLine(const HitRegion& line) {
 		const auto state = CurrentState();
 		const Lyrics::LyricsLines& lines = state->lyrics->lines;
-		if (index >= 0 && static_cast<size_t>(index) < lines.size() && lines[index].timeMs >= 0) Media::SeekTicks(lines[index].timeMs * kTicksPerMs);
+		const auto index = static_cast<size_t>(line.index);
+		// The next song, or better lyrics, may have come meanwhile.
+		if (!Lyrics::LookedUp(*state) || index >= lines.size() || state->lyrics->LineId(index) != line.item) return;
+		Lyrics::g_browse.on = false;   // it is the current one now
+		Media::SeekTicks(lines[index].timeMs * kTicksPerMs);
 	}
 	// "+N" opens the list of the rest.
-	static void PickSource(int slot, int x, int y) {
-		const Media::DockHit dock = Media::ResolveSourceDockSlot(slot);
-		if (dock.overflow) {
+	static void PickSource(int64_t id, int x, int y) {
+		if (id == 0) {
 			POINT at = {x, y};
 			ClientToScreen(g_hwnd, &at);
-			ShowMediaSourcePopup(at);
-		} else if (dock.slot >= 0 && !dock.isActive) {
-			Media::RequestMediaSource(dock.aumid);
+			return ShowMediaSourcePopup(at);
 		}
+		const auto state = CurrentState();
+		const auto source = std::ranges::find(*state->mediaSources, id, [](const Media::SourceInfo& s) { return Media::SourceId(s.aumid); });
+		if (source != state->mediaSources->end() && source->aumid != state->media->sourceAppUserModelId) Media::RequestMediaSource(source->aumid);
 	}
 
 	std::optional<Press> press_;

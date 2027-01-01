@@ -34,6 +34,8 @@ void TheTabsAndControls() {
     ATabStaysPutWhileTheIslandOpens();
     TheLyricsHaveTheirOwnControls();
     NobodyIsLeftWithoutLyrics();
+    AClickIsForTheSourceThatShowed();
+    AClickIsForTheLyricLineThatShowed();
     TheLyricsCacheCanAlwaysBeCleared();
     TheWheelLeavesTheCalendar();
     BackReturnsToTheCalendar();

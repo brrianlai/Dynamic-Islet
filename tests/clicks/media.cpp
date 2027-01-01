@@ -264,6 +264,83 @@ void TheLyricsHaveTheirOwnControls() {
     OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, pixel(3));
     CHECK(StateStore::app.media->shuffle.Shown() != shuffled);
 }
+// Presses the area of that kind, lets `between` happen, and lets go there.
+void ClickOn(HitKind kind, int index, const std::function<void()>& between) {
+    const HitRegion* found = RegionOf(g_store.hits.regions, {kind, index});
+    CHECK(found);
+    if (!found) return;
+    const LPARAM at = MAKELPARAM(static_cast<int>((found->l + found->r) * 0.5f), static_cast<int>((found->t + found->b) * 0.5f));
+    OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at);
+    between();
+    OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at);
+}
+// The players can change places while the button is down, before the next frame or after it.
+void AClickIsForTheSourceThatShowed() {
+    AppState& state = StateStore::app;
+    const Part<Media::State> media = state.media;
+    const auto before = state.mediaSources;
+    state.media.Edit() = {.available = true, .title = L"Song", .artist = L"Someone", .sourceAppUserModelId = L"one", .endTicks = 2000000000};
+    g_store.tabs.mediaViewActive = true;
+    GoToTab(Tab::Media);
+    Media::g_ui.lyricsOpen = false;
+    Tools::g_ui.holdClosed = false;
+    const Activity open = ActivityForKind(IslandKind::Media, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    const auto show = [&](std::initializer_list<const wchar_t*> ids, bool drawn) {
+        auto& sources = state.mediaSources.Edit();
+        sources.clear();
+        for (const wchar_t* id : ids) sources.push_back({.aumid = id, .name = id});
+        PublishState();
+        g_store.pointer.hovered = Spot{HitKind::SourceBadge, 0};
+        for (int i = 0; drawn && i < 30; ++i) Draw(state, open, std::nullopt);
+    };
+    const auto picked = [] { return Media::g_mediaSourceChoice.Current().temporary; };
+    const auto pick = [&](std::initializer_list<const wchar_t*> then, bool drawn) {
+        Media::g_mediaSourceChoice.Set(L"", false);
+        show({L"one", L"two", L"three"}, true);
+        ClickOn(HitKind::SourceSlot, 1, [&] { show(then, drawn); });
+        return picked();
+    };
+    CHECK(pick({L"one", L"two", L"three"}, true) == L"two");
+    CHECK(pick({L"one", L"three", L"two"}, false) == L"two");
+    CHECK(pick({L"one", L"three", L"two"}, true).empty());
+    CHECK(pick({L"one", L"three"}, false).empty());   // it has closed
+    Media::g_mediaSourceChoice.Set(L"", false);
+    g_store.pointer.hovered = Spot{};
+    state.media = media, state.mediaSources = before;
+    PublishState();
+}
+// The next song, or better lyrics, can come while the button is down. Another line under the pointer by then is still a click.
+void AClickIsForTheLyricLineThatShowed() {
+    AppState& state = StateStore::app;
+    const Part<Media::State> media = state.media;
+    const auto before = state.lyrics;
+    const auto lyrics = [&](const wchar_t* title, int firstMs) {
+        std::vector<Lyrics::LyricsLine> lines;
+        for (int i = 0; i < 8; ++i) lines.push_back({.timeMs = firstMs + i * 10000, .text = L"A line"});
+        state.lyrics.Edit() = {.hasData = true, .synced = true, .matchedTitle = title, .matchedArtist = L"Someone", .lines = Lyrics::LyricsLines(std::move(lines))};
+    };
+    g_store.tabs.mediaViewActive = true;
+    GoToTab(Tab::Media);
+    Tools::g_ui.holdClosed = false;
+    const auto sought = [&](const std::function<void()>& between) {
+        state.media.Edit() = {.available = true, .title = L"Song", .artist = L"Someone", .sourceAppUserModelId = L"one", .endTicks = 2000000000, .shuffleSupported = true, .seekSupported = true};
+        lyrics(L"Song", 0);
+        PublishState();
+        Media::g_ui.lyricsOpen = true;
+        const Activity open = ActivityForKind(IslandKind::Media, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+        for (int i = 0; i < 60; ++i) Draw(state, open, std::nullopt);
+        ClickOn(HitKind::LyricLine, 1, [&] { between(), PublishState(); });
+        return state.media->positionTicks / 10000000;
+    };
+    CHECK(sought([] {}) == 10);
+    CHECK(sought([&] { lyrics(L"Song", 0); }) == 10);
+    CHECK(sought([&] { lyrics(L"Song", 5000); }) == 0);
+    CHECK(sought([&] { state.media.Edit().title = L"Next"; }) == 0);
+    CHECK(sought([&] { state.media.Edit().title = L"Next", lyrics(L"Next", 0); }) == 0);
+    Media::g_ui.lyricsOpen = false;
+    state.media = media, state.lyrics = before;
+    PublishState();
+}
 // Files from before the limit was set to 0 are still there.
 void TheLyricsCacheCanAlwaysBeCleared() {
     Settings settings = g_testSettings;

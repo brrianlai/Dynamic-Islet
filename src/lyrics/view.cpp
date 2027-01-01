@@ -272,7 +272,8 @@ class View {
 		if (seen <= 0.01f) return;
 		// A click goes there in the song.
 		if (seen > 0.35f && i >= 0 && f.Line(i).timeMs >= 0 && f.state.media->CanSeek()) {
-			core_.AddHit(HitKind::LyricLine, i, D2D1::RectF(f.Left(), top - f.LineGap() * 0.5f, f.Right(), top + line.height + f.LineGap() * 0.5f));
+			HitRegion* hit = core_.AddHit(HitKind::LyricLine, i, D2D1::RectF(f.Left(), top - f.LineGap() * 0.5f, f.Right(), top + line.height + f.LineGap() * 0.5f));
+			if (hit) hit->item = f.state.lyrics->LineId(static_cast<size_t>(i));
 		}
 		const TextCache::Row textRow(&f.list.lines.vec(), i);
 		rest += (std::max(rest, kPointed) - rest) * PointerMotion::Hover(lineHover_[i], i >= 0 && g_store.pointer.Hovered(HitKind::LyricLine) == i);

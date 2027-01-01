@@ -42,6 +42,8 @@ struct State {
 	std::wstring matchedArtist;
 	LyricsLines lines;
 	std::wstring Song() const { return matchedArtist + L"|" + matchedTitle; }
+	// Of a line with a time: the same one only in the same song, at the same time.
+	int64_t LineId(size_t line) const { return static_cast<int64_t>(std::hash<std::wstring>{}(std::format(L"{}|{}", Song(), lines[line].timeMs))); }
 };
 
 struct LyricsChanged { State lyrics; };   // counts only while matchedTitle / matchedArtist still play

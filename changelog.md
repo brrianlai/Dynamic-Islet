@@ -90,6 +90,7 @@
 - The timeline goes back to where it was when a player refuses to jump
 - Cutting text in a timer or reminder keeps it if the clipboard is in use by another app
 - The lyrics cache can be cleared with its size limit at 0
+- Clicking a player in the source switcher or a line of the lyrics reaches the one that was showing, also if it has just changed
 - An open menu no longer keeps the island busy
 
 ### Performance
