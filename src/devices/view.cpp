@@ -14,7 +14,12 @@ class View {
 		const double next = g_toggles.askedAt + kRefreshSec;
 		DrawAgainAt(next > now ? next : now + kRefreshSec);   // still at the last one
 		if (again > now) DrawAgainAt(again);
-		if (!seen_.Here(1.0)) Brightness::Refresh();
+		// It can change by its own keys, and the island can move to another screen.
+		const HMONITOR screen = GetAnchorMonitor();
+		if (std::exchange(screen_, screen) != screen || now >= brightnessAskedAt_ + kRefreshSec) {
+			brightnessAskedAt_ = now;
+			Brightness::Refresh();
+		}
 
 		const RenderCore::CardSpace card(core_.target_.Get(), rect);
 		IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
@@ -27,7 +32,8 @@ class View {
 	// @end testing
 	static constexpr Box kPage{IslandSpacing::kEdge, IslandSpacing::kEdge, kIslandWidth - IslandSpacing::kEdge, kIslandHeight - IslandSpacing::kEdge};
 	static constexpr float kGap = 8.0f, kRadius = kCardRound, kInset = 5.0f;   // kInset: of the rows in their card
-	Presence seen_;
+	HMONITOR screen_ = nullptr;   // when it was drawn last
+	double brightnessAskedAt_ = -100.0;
 	std::unordered_map<int, Animated> hover_, press_;
 	float Hover(int id) {
 		return std::clamp(PointerMotion::Hover(hover_[id], id == g_store.pointer.Hovered(HitKind::Toggle)), 0.0f, 1.0f);
@@ -105,11 +111,20 @@ class View {
 		return {head, in.Bottom(22.0f)};
 	}
 	void DrawDisplay(const State& devices, IslandUI::Ui& ui, const Box& card) {
-		const float level = devices.brightness.Shown() / 100.0f;
-		if (std::exchange(brightnessRead_, devices.brightnessRead) != devices.brightnessRead) brightnessShown_.Snap(level);   // the first reading
+		const bool here = devices.brightnessHere;
+		const float level = here ? devices.brightness.Shown() / 100.0f : 0.0f;
+		if (std::exchange(brightnessRead_, devices.brightnessRead) != devices.brightnessRead) {   // the first reading
+			brightnessShown_.Snap(level);
+			brightnessHere_ = here ? 1.0f : 0.0f;
+			status_[ToggleHit::kBrightness].seen.Forget();
+		}
+		const float lit = std::clamp(brightnessHere_.To(here ? 1.0f : 0.0f, Springs::kCross.response), 0.0f, 1.0f);
 		brightnessShown_.Glide(level, devices.brightnessDrag);
 		const float bright = std::clamp<float>(brightnessShown_.shown, 0.0f, 1.0f);
-		DrawSlider(ui, ToggleHit::kBrightness, DrawName(ui, card, L"Display").slider, bright, 0.93f, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) { DrawSun(c, bright, ink); });
+		const auto [head, slider] = DrawName(ui, card, L"Display");
+		const float drop = IslandUI::BaselineFromMiddle(ui, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, 11, DWRITE_FONT_WEIGHT_NORMAL);
+		DrawStatus(ui, ToggleHit::kBrightness, here ? L"" : L"Unavailable", head.Moved(0.0f, drop), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
+		DrawSlider(ui, ToggleHit::kBrightness, slider, bright, 0.39f + 0.54f * lit, here, lit, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) { DrawSun(c, bright, ink); });
 	}
 	void DrawSound(const AudioState& audio, IslandUI::Ui& ui, const Box& sound) {
 		using namespace ToggleHit;
@@ -130,7 +145,7 @@ class View {
 		DrawChevron({sound.right - kArrowIn, soundHead.Center().y + drop}, quiet);
 		core_.AddHit(HitKind::Toggle, kSound, output, 0, RenderCore::Whole(output, output.H() * 0.5f));
 		const float size = 1.0f - PointerMotion::kSink * Press(kMute);
-		DrawSlider(ui, kVolume, volume, loud, 0.93f - 0.54f * dim, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
+		DrawSlider(ui, kVolume, volume, loud, 0.93f - 0.54f * dim, true, 1.0f, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
 			speaker_.Draw(core_, c, 15.0f / 24.0f * size, 1.0f, ink);
 		});
 		// A click on the speaker mutes; a drag moves the slider.
@@ -138,7 +153,7 @@ class View {
 		core_.AddHit(HitKind::Toggle, kMute, Around(speaker, 11.0f), 0, RenderCore::Round(speaker, 11.0f));
 	}
 	bool read_ = false, brightnessRead_ = false;   // as in the state, when it was drawn last
-	Animated on_[4], volumeMuted_;   // the microphone and the sound are on when they are muted
+	Animated on_[4], volumeMuted_, brightnessHere_{1.0f};   // the microphone and the sound are on when they are muted
 	SliderGlide brightnessShown_, volumeShown_;
 	static constexpr float kIcon = 16.0f;
 	static constexpr float kFiguresPx = 10.0f;
@@ -149,9 +164,10 @@ class View {
 	static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Center().y}; }
 	static float FillTo(const Box& track, float level) { return track.left + 2.0f * kIconIn + (track.W() - 2.0f * kIconIn) * level; }
 	// A capsule that fills from the left, with its icon at that end and the level at the other. The figures stand
-	// out from the fill and from the empty part, also when the fill ends in the middle of one.
+	// out from the fill and from the empty part, also when the fill ends in the middle of one. `figuresSeen`: how much of them
+	// there is to see.
 	template <typename Icon>
-	void DrawSlider(IslandUI::Ui& ui, int id, const Box& track, float level, float strength, const Icon& icon) {
+	void DrawSlider(IslandUI::Ui& ui, int id, const Box& track, float level, float strength, bool moves, float figuresSeen, const Icon& icon) {
 		const float radius = track.H() * 0.5f, to = FillTo(track, level);
 		core_.FillRound(track, radius, IslandUI::White(Fill::kButton + Fill::kHover * Hover(id)));
 		core_.FillRound(Box{track.left, track.top, to, track.bottom}, radius, IslandUI::White(strength));
@@ -164,9 +180,9 @@ class View {
 			IslandUI::Text(ui, figures, kFiguresPx, DWRITE_FONT_WEIGHT_NORMAL, says, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 			core_.target_->PopAxisAlignedClip();
 		};
-		put(track.left, to, IslandUI::Black(0.8f));
-		put(to, track.right, SystemColor::kSecondaryLabel);
-		core_.AddHit(HitKind::Toggle, id, track, 0, RenderCore::Outline{track, radius});
+		put(track.left, to, IslandUI::Black(0.8f * figuresSeen));
+		put(to, track.right, SystemColor::A(SystemColor::kSecondaryLabel, figuresSeen));
+		if (moves) core_.AddHit(HitKind::Toggle, id, track, 0, RenderCore::Outline{track, radius});
 	}
 	// The back arrow, turned around. One shape, so its transparency is even.
 	void DrawChevron(D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
@@ -189,7 +205,7 @@ class View {
 		std::wstring text, before;
 		double at = -10.0;
 		Presence seen;
-	} status_[4];
+	} status_[ToggleHit::kBrightness + 1];
 	void DrawStatus(IslandUI::Ui& ui, int card, const std::wstring& word, const Box& box, const D2D1_COLOR_F& color, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
 		Status& n = status_[card];
 		const bool here = n.seen.Here();

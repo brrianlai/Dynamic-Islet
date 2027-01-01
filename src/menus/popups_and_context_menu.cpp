@@ -36,12 +36,12 @@ struct NamedScreen { std::wstring id, name; };
 std::vector<NamedScreen> NamedScreens() {
 	const std::vector<HMONITOR> screens = Screens();
 	if (screens.size() < 2) return {};
-	const std::map<std::wstring, std::wstring> names = ScreenNames();
+	const auto known = ScreensByTheirId();
 	std::vector<NamedScreen> named;
 	for (HMONITOR screen : screens) {
 		const std::wstring id = ScreenId(screen);
-		const auto name = names.find(ToLowerCopy(id));
-		named.push_back({id, name == names.end() ? L"" : name->second});
+		const auto facts = known.find(ToLowerCopy(id));
+		named.push_back({id, facts == known.end() ? L"" : facts->second.name});
 	}
 	return named;
 }

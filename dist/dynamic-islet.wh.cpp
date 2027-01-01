@@ -3869,6 +3869,7 @@ struct State {
 	std::wstring wifiName, bluetoothName;                           // what they are connected to, or empty
 	Pending<int> brightness{.reported = 50};                        // 0..100
 	bool brightnessRead = false;
+	bool brightnessHere = true;                                     // false: nothing can change it on the island's screen
 	bool brightnessDrag = false;
 	bool operator==(const State&) const = default;
 };
@@ -3883,7 +3884,7 @@ enum class Toggle { Wifi, Bluetooth, Microphone, Output, Input };
 struct ToggleClicked { Toggle which{}; };        // one of the first three
 struct SoundDevicePicked { bool input = false; std::wstring id; };
 struct ToggleRefused { Toggle which{}; };        // Windows said no
-struct BrightnessReported { int level = 0; };
+struct BrightnessReported { int level = 0; };    // -1: nothing can change it
 struct BrightnessDragged { int level = 0; bool done = false; };
 using Event = std::variant<DevicesRead, ToggleClicked, SoundDevicePicked, ToggleRefused, BrightnessReported, BrightnessDragged>;
 
@@ -5701,14 +5702,20 @@ Outcome Apply(AppState& app, Devices::ToggleRefused&& e, double) {
 Outcome Apply(AppState& app, Devices::BrightnessReported&& e, double now) {
 	Devices::State& devices = app.devices.Edit();
 	const bool first = !std::exchange(devices.brightnessRead, true);
+	const bool here = e.level >= 0, news = std::exchange(devices.brightnessHere, here) != here || first;
+	if (!here) {
+		devices.brightnessDrag = false;
+		return {.changed = devices.brightness.GiveUp() || news};
+	}
 	if (devices.brightnessDrag) {
 		devices.brightness.reported = e.level;
-		return {};
+		return {.changed = news};
 	}
-	return {.changed = devices.brightness.Report(e.level, now, kBrightnessPatience) || first};
+	return {.changed = devices.brightness.Report(e.level, now, kBrightnessPatience) || news};
 }
 
 Outcome Apply(AppState& app, Devices::BrightnessDragged&& e, double now) {
+	if (!app.devices->brightnessHere) return {};
 	Devices::State& devices = app.devices.Edit();
 	const int level = std::clamp(e.level, 0, 100);
 	Outcome out{.changed = true};
@@ -8197,14 +8204,19 @@ std::wstring ScreenId(HMONITOR monitor) {
 	DISPLAY_DEVICEW device = {.cb = sizeof(device)};
 	return GetMonitorInfoW(monitor, &info) && EnumDisplayDevicesW(info.szDevice, 0, &device, EDD_GET_DEVICE_INTERFACE_NAME) ? device.DeviceID : L"";
 }
-// The name each says it has, "DELL U2720Q", by its id.
-std::map<std::wstring, std::wstring> ScreenNames() {
-	std::map<std::wstring, std::wstring> names;
+// What Windows knows of each screen that is on.
+struct KnownScreen {
+	std::wstring name;   // the one it says it has, "DELL U2720Q"
+	bool builtIn = false;
+};
+// By the screen's id, in small letters.
+std::map<std::wstring, KnownScreen> ScreensByTheirId() {
+	std::map<std::wstring, KnownScreen> screens;
 	UINT32 pathCount = 0, modeCount = 0;
-	if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS) return names;
+	if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS) return screens;
 	std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
 	std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
-	if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr) != ERROR_SUCCESS) return names;
+	if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr) != ERROR_SUCCESS) return screens;
 	paths.resize(pathCount);
 	for (const DISPLAYCONFIG_PATH_INFO& path : paths) {
 		DISPLAYCONFIG_TARGET_DEVICE_NAME target = {};
@@ -8213,9 +8225,9 @@ std::map<std::wstring, std::wstring> ScreenNames() {
 		const auto by = target.outputTechnology;
 		const bool builtIn = by == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL || by == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS ||
 							 by == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED || by == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
-		names[ToLowerCopy(target.monitorDevicePath)] = builtIn ? L"Built-in display" : target.monitorFriendlyDeviceName;
+		screens[ToLowerCopy(target.monitorDevicePath)] = {builtIn ? L"Built-in display" : target.monitorFriendlyDeviceName, builtIn};
 	}
-	return names;
+	return screens;
 }
 
 // Which screen the island belongs on: the Monitor setting, or the one picked in the right-click menu.
@@ -12993,12 +13005,12 @@ struct NamedScreen { std::wstring id, name; };
 std::vector<NamedScreen> NamedScreens() {
 	const std::vector<HMONITOR> screens = Screens();
 	if (screens.size() < 2) return {};
-	const std::map<std::wstring, std::wstring> names = ScreenNames();
+	const auto known = ScreensByTheirId();
 	std::vector<NamedScreen> named;
 	for (HMONITOR screen : screens) {
 		const std::wstring id = ScreenId(screen);
-		const auto name = names.find(ToLowerCopy(id));
-		named.push_back({id, name == names.end() ? L"" : name->second});
+		const auto facts = known.find(ToLowerCopy(id));
+		named.push_back({id, facts == known.end() ? L"" : facts->second.name});
 	}
 	return named;
 }
@@ -20234,13 +20246,32 @@ void BringIntoSight(int id) {
 // @source src/devices/brightness.cpp
 // Brightness
 //
-// A laptop panel goes through WMI (WmiMonitorBrightnessMethods); an external monitor through DDC/CI. With neither, the
-// slider still moves but changes nothing. It runs in the background: DDC/CI calls take tens of ms.
+// A laptop panel goes through WMI (WmiMonitorBrightnessMethods); an external monitor through DDC/CI. It is
+// the screen the island is on that changes. It runs in the background: DDC/CI calls take tens of ms.
 namespace Devices {
 
 namespace Brightness {
-std::atomic<int> want{-1};         // a level waiting to be applied, -1 none
-std::atomic<int> backend{0};       // 0 none, 1 laptop panel, 2 monitor over DDC/CI
+// The level to set next. Only the newest: a drag sends many, and DDC/CI can't keep up.
+class Wanted {
+   public:
+	struct Level { int level = 0; HMONITOR screen = nullptr; };   // the screen the island was on
+	void Ask(Level level) {
+		std::lock_guard lock(mutex_);
+		next_ = level;
+	}
+	std::optional<Level> Take() {
+		std::lock_guard lock(mutex_);
+		return std::exchange(next_, std::nullopt);
+	}
+	bool Waiting() {
+		std::lock_guard lock(mutex_);
+		return next_.has_value();
+	}
+
+   private:
+	std::mutex mutex_;
+	std::optional<Level> next_;
+} wanted;
 std::atomic<bool> refresh{true};
 Signal wake;
 
@@ -20303,38 +20334,53 @@ bool WmiWrite(IWbemServices* services, int value) {
 	return ok;
 }
 
-// The island's monitor, over DDC/CI.
-struct Ddc {
-	std::vector<PHYSICAL_MONITOR> monitors;
+// A monitor's own steps, and percent of them.
+struct Steps {
 	DWORD low = 0, high = 100;
+	int Percent(DWORD raw) const { return static_cast<int>(((raw - low) * 100 + (high - low) / 2) / (high - low)); }
+	DWORD Raw(int percent) const { return low + ((high - low) * static_cast<DWORD>(percent) + 50) / 100; }
+};
+// An external monitor, over DDC/CI.
+class Ddc {
+   public:
 	Ddc() = default;
 	Ddc(const Ddc&) = delete;
 	Ddc& operator=(const Ddc&) = delete;
 	~Ddc() { Close(); }
 	void Close() {
-		if (!monitors.empty()) DestroyPhysicalMonitors(static_cast<DWORD>(monitors.size()), monitors.data());
-		monitors.clear();
+		if (!monitors_.empty()) DestroyPhysicalMonitors(static_cast<DWORD>(monitors_.size()), monitors_.data());
+		monitors_.clear();
 	}
-	// Returns the level, 0..100. Nothing if no monitor answers.
-	std::optional<int> Open() {
-		Close();
-		const HMONITOR monitor = MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY);
-		DWORD count = 0;
-		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor, &count) || count == 0) return std::nullopt;
-		std::vector<PHYSICAL_MONITOR> found(count);
-		if (!GetPhysicalMonitorsFromHMONITOR(monitor, count, found.data())) return std::nullopt;
-		monitors = std::move(found);
-		DWORD now = 0;
-		if (!GetMonitorBrightness(monitors[0].hPhysicalMonitor, &low, &now, &high) || high <= low || now < low) {
-			Close();
-			return std::nullopt;
+	// 0..100. Nothing if it doesn't answer.
+	std::optional<int> Read(HMONITOR monitor) {
+		if (!monitors_.empty()) {
+			if (const auto level = Ask()) return level;
 		}
-		return static_cast<int>((now - low) * 100 / (high - low));
+		Open(monitor);   // what was open may be from before the screens changed
+		const auto level = Ask();
+		if (!level) Close();
+		return level;
 	}
 	void Set(int percent) const {
-		const DWORD raw = low + (high - low) * static_cast<DWORD>(percent) / 100;
-		for (const PHYSICAL_MONITOR& m : monitors) SetMonitorBrightness(m.hPhysicalMonitor, raw);
+		for (const PHYSICAL_MONITOR& m : monitors_) SetMonitorBrightness(m.hPhysicalMonitor, steps_.Raw(percent));
 	}
+
+   private:
+	void Open(HMONITOR monitor) {
+		Close();
+		DWORD count = 0;
+		if (!GetNumberOfPhysicalMonitorsFromHMONITOR(monitor, &count) || count == 0) return;
+		std::vector<PHYSICAL_MONITOR> found(count);
+		if (GetPhysicalMonitorsFromHMONITOR(monitor, count, found.data())) monitors_ = std::move(found);
+	}
+	std::optional<int> Ask() {
+		DWORD now = 0;
+		if (monitors_.empty() || !GetMonitorBrightness(monitors_[0].hPhysicalMonitor, &steps_.low, &now, &steps_.high)) return std::nullopt;
+		if (steps_.high <= steps_.low || now < steps_.low) return std::nullopt;
+		return steps_.Percent(now);
+	}
+	std::vector<PHYSICAL_MONITOR> monitors_;
+	Steps steps_;
 };
 
 // The laptop's own panel. The connection can go stale, so what worked before is tried once more on a new one.
@@ -20362,29 +20408,78 @@ class Panel {
 	bool worked_ = false;
 };
 
-Task<> Follow() {
-	Panel panel;
-	Ddc ddc;
-	for (; !Tasks::Stopping(); co_await wake.Wait()) {   // reads the level once at the start
-		if (refresh.exchange(false)) {
-			ddc.Close();
-			std::optional<int> current = panel.Read();
-			backend = current ? 1 : 0;
-			if (!current && (current = ddc.Open())) backend = 2;
-			if (current && want.load() < 0) PostEvent(BrightnessReported{*current});
+enum class Way { Panel, Monitor };
+// How a screen may be reached, the likelier way first. The laptop's panel is never changed in place of another screen. With
+// only one, Windows may just not say that it is built in.
+std::vector<Way> WaysTo(bool builtIn, bool onlyOne) {
+	if (builtIn) return {Way::Panel, Way::Monitor};
+	return onlyOne ? std::vector{Way::Monitor, Way::Panel} : std::vector{Way::Monitor};
+}
+
+// The brightness of one screen at a time.
+class Dimmer {
+   public:
+	// 0..100. Nothing if there is no way to change it.
+	std::optional<int> Read(HMONITOR screen) {
+		if (std::exchange(screen_, screen) != screen) {
+			ddc_.Close();
+			way_.reset(), worked_ = false, nextTry_ = 0.0;
 		}
-		// Only the newest level: a drag sends many, and DDC/CI can't keep up.
-		for (int v; (v = want.exchange(-1)) >= 0;) {
-			if (backend == 1) panel.Set(v);
-			else if (backend == 2) ddc.Set(v);
-			if (want.load() < 0) PostEvent(BrightnessReported{v});
-			if (co_await Pause(40)) break;
+		if (!worked_ && NowSeconds() < nextTry_) return std::nullopt;
+		const auto screens = ScreensByTheirId();
+		const auto facts = screens.find(ToLowerCopy(ScreenId(screen)));
+		way_.reset();
+		for (const Way way : WaysTo(facts != screens.end() && facts->second.builtIn, screens.size() <= 1)) {
+			if (const auto level = way == Way::Panel ? panel_.Read() : ddc_.Read(screen)) {
+				way_ = way, worked_ = true;
+				return level;
+			}
+		}
+		constexpr double kTryAgainSec = 30.0;   // asking a monitor that has never answered takes it long to say nothing
+		nextTry_ = NowSeconds() + kTryAgainSec;
+		return std::nullopt;
+	}
+	void Set(HMONITOR screen, int percent) {
+		if ((screen != screen_ || !way_) && !Read(screen)) return;
+		if (way_ == Way::Panel) panel_.Set(percent);
+		else ddc_.Set(percent);
+	}
+	bool Worked() const { return worked_; }
+
+   private:
+	Panel panel_;
+	Ddc ddc_;
+	HMONITOR screen_ = nullptr;
+	std::optional<Way> way_;
+	bool worked_ = false;   // on this screen
+	double nextTry_ = 0.0;
+};
+
+// What the screen really has, which needn't be what it was asked for.
+Task<> Report(Dimmer& dimmer) {
+	const HMONITOR screen = GetAnchorMonitor();
+	auto level = dimmer.Read(screen);
+	if (!level && dimmer.Worked()) {   // it may have been busy
+		if (co_await Pause(200)) co_return;
+		level = dimmer.Read(screen);
+	}
+	if (!wanted.Waiting() && screen == GetAnchorMonitor()) PostEvent(BrightnessReported{level.value_or(-1)});
+}
+
+Task<> Follow() {
+	Dimmer dimmer;
+	for (; !Tasks::Stopping(); co_await wake.Wait()) {   // reads the level once at the start
+		if (refresh.exchange(false)) co_await Report(dimmer);
+		while (const auto asked = wanted.Take()) {
+			dimmer.Set(asked->screen, asked->level);
+			if (co_await Pause(40)) co_return;
+			if (!wanted.Waiting()) co_await Report(dimmer);
 		}
 	}
 }
 
-void Set(int v) {
-	want = v;
+void Set(int level) {
+	wanted.Ask({level, GetAnchorMonitor()});
 	wake.Set();
 }
 void Refresh() {
@@ -21643,7 +21738,12 @@ class View {
 		const double next = g_toggles.askedAt + kRefreshSec;
 		DrawAgainAt(next > now ? next : now + kRefreshSec);   // still at the last one
 		if (again > now) DrawAgainAt(again);
-		if (!seen_.Here(1.0)) Brightness::Refresh();
+		// It can change by its own keys, and the island can move to another screen.
+		const HMONITOR screen = GetAnchorMonitor();
+		if (std::exchange(screen_, screen) != screen || now >= brightnessAskedAt_ + kRefreshSec) {
+			brightnessAskedAt_ = now;
+			Brightness::Refresh();
+		}
 
 		const RenderCore::CardSpace card(core_.target_.Get(), rect);
 		IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
@@ -21653,7 +21753,8 @@ class View {
    private:
 	static constexpr Box kPage{IslandSpacing::kEdge, IslandSpacing::kEdge, kIslandWidth - IslandSpacing::kEdge, kIslandHeight - IslandSpacing::kEdge};
 	static constexpr float kGap = 8.0f, kRadius = kCardRound, kInset = 5.0f;   // kInset: of the rows in their card
-	Presence seen_;
+	HMONITOR screen_ = nullptr;   // when it was drawn last
+	double brightnessAskedAt_ = -100.0;
 	std::unordered_map<int, Animated> hover_, press_;
 	float Hover(int id) {
 		return std::clamp(PointerMotion::Hover(hover_[id], id == g_store.pointer.Hovered(HitKind::Toggle)), 0.0f, 1.0f);
@@ -21731,11 +21832,20 @@ class View {
 		return {head, in.Bottom(22.0f)};
 	}
 	void DrawDisplay(const State& devices, IslandUI::Ui& ui, const Box& card) {
-		const float level = devices.brightness.Shown() / 100.0f;
-		if (std::exchange(brightnessRead_, devices.brightnessRead) != devices.brightnessRead) brightnessShown_.Snap(level);   // the first reading
+		const bool here = devices.brightnessHere;
+		const float level = here ? devices.brightness.Shown() / 100.0f : 0.0f;
+		if (std::exchange(brightnessRead_, devices.brightnessRead) != devices.brightnessRead) {   // the first reading
+			brightnessShown_.Snap(level);
+			brightnessHere_ = here ? 1.0f : 0.0f;
+			status_[ToggleHit::kBrightness].seen.Forget();
+		}
+		const float lit = std::clamp(brightnessHere_.To(here ? 1.0f : 0.0f, Springs::kCross.response), 0.0f, 1.0f);
 		brightnessShown_.Glide(level, devices.brightnessDrag);
 		const float bright = std::clamp<float>(brightnessShown_.shown, 0.0f, 1.0f);
-		DrawSlider(ui, ToggleHit::kBrightness, DrawName(ui, card, L"Display").slider, bright, 0.93f, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) { DrawSun(c, bright, ink); });
+		const auto [head, slider] = DrawName(ui, card, L"Display");
+		const float drop = IslandUI::BaselineFromMiddle(ui, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD) - IslandUI::BaselineFromMiddle(ui, 11, DWRITE_FONT_WEIGHT_NORMAL);
+		DrawStatus(ui, ToggleHit::kBrightness, here ? L"" : L"Unavailable", head.Moved(0.0f, drop), SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
+		DrawSlider(ui, ToggleHit::kBrightness, slider, bright, 0.39f + 0.54f * lit, here, lit, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) { DrawSun(c, bright, ink); });
 	}
 	void DrawSound(const AudioState& audio, IslandUI::Ui& ui, const Box& sound) {
 		using namespace ToggleHit;
@@ -21756,7 +21866,7 @@ class View {
 		DrawChevron({sound.right - kArrowIn, soundHead.Center().y + drop}, quiet);
 		core_.AddHit(HitKind::Toggle, kSound, output, 0, RenderCore::Whole(output, output.H() * 0.5f));
 		const float size = 1.0f - PointerMotion::kSink * Press(kMute);
-		DrawSlider(ui, kVolume, volume, loud, 0.93f - 0.54f * dim, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
+		DrawSlider(ui, kVolume, volume, loud, 0.93f - 0.54f * dim, true, 1.0f, [&](D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
 			speaker_.Draw(core_, c, 15.0f / 24.0f * size, 1.0f, ink);
 		});
 		// A click on the speaker mutes; a drag moves the slider.
@@ -21764,7 +21874,7 @@ class View {
 		core_.AddHit(HitKind::Toggle, kMute, Around(speaker, 11.0f), 0, RenderCore::Round(speaker, 11.0f));
 	}
 	bool read_ = false, brightnessRead_ = false;   // as in the state, when it was drawn last
-	Animated on_[4], volumeMuted_;   // the microphone and the sound are on when they are muted
+	Animated on_[4], volumeMuted_, brightnessHere_{1.0f};   // the microphone and the sound are on when they are muted
 	SliderGlide brightnessShown_, volumeShown_;
 	static constexpr float kIcon = 16.0f;
 	static constexpr float kFiguresPx = 10.0f;
@@ -21775,9 +21885,10 @@ class View {
 	static D2D1_POINT_2F IconOn(const Box& track) { return {track.left + kIconIn, track.Center().y}; }
 	static float FillTo(const Box& track, float level) { return track.left + 2.0f * kIconIn + (track.W() - 2.0f * kIconIn) * level; }
 	// A capsule that fills from the left, with its icon at that end and the level at the other. The figures stand
-	// out from the fill and from the empty part, also when the fill ends in the middle of one.
+	// out from the fill and from the empty part, also when the fill ends in the middle of one. `figuresSeen`: how much of them
+	// there is to see.
 	template <typename Icon>
-	void DrawSlider(IslandUI::Ui& ui, int id, const Box& track, float level, float strength, const Icon& icon) {
+	void DrawSlider(IslandUI::Ui& ui, int id, const Box& track, float level, float strength, bool moves, float figuresSeen, const Icon& icon) {
 		const float radius = track.H() * 0.5f, to = FillTo(track, level);
 		core_.FillRound(track, radius, IslandUI::White(Fill::kButton + Fill::kHover * Hover(id)));
 		core_.FillRound(Box{track.left, track.top, to, track.bottom}, radius, IslandUI::White(strength));
@@ -21790,9 +21901,9 @@ class View {
 			IslandUI::Text(ui, figures, kFiguresPx, DWRITE_FONT_WEIGHT_NORMAL, says, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 			core_.target_->PopAxisAlignedClip();
 		};
-		put(track.left, to, IslandUI::Black(0.8f));
-		put(to, track.right, SystemColor::kSecondaryLabel);
-		core_.AddHit(HitKind::Toggle, id, track, 0, RenderCore::Outline{track, radius});
+		put(track.left, to, IslandUI::Black(0.8f * figuresSeen));
+		put(to, track.right, SystemColor::A(SystemColor::kSecondaryLabel, figuresSeen));
+		if (moves) core_.AddHit(HitKind::Toggle, id, track, 0, RenderCore::Outline{track, radius});
 	}
 	// The back arrow, turned around. One shape, so its transparency is even.
 	void DrawChevron(D2D1_POINT_2F c, const D2D1_COLOR_F& ink) {
@@ -21815,7 +21926,7 @@ class View {
 		std::wstring text, before;
 		double at = -10.0;
 		Presence seen;
-	} status_[4];
+	} status_[ToggleHit::kBrightness + 1];
 	void DrawStatus(IslandUI::Ui& ui, int card, const std::wstring& word, const Box& box, const D2D1_COLOR_F& color, DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING) {
 		Status& n = status_[card];
 		const bool here = n.seen.Here();

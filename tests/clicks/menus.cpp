@@ -105,13 +105,13 @@ void TheScreensAreInTheMenu() {
     CHECK(PickedOver::From(PickedOver::Stored(1, L"a"), 0).empty() && PickedOver::From(L"", 0).empty());
     // A real screen has an id and a name, and they go together.
     const std::vector<HMONITOR> screens = Screens();
-    const auto names = ScreenNames();
+    const auto known = ScreensByTheirId();
     double took = NowSeconds();
     for (int i = 0; i < 100; ++i) ScreenId(screens.front());
     took = NowSeconds() - took;
     CHECK(took < 0.5);   // it is asked in every frame while the island goes
-    if (!screens.empty() && !names.empty()) CHECK(names.contains(ToLowerCopy(ScreenId(screens.front()))));
-    if (std::getenv("ISLAND_SAY")) for (const auto& [id, name] : names) std::printf("SCREEN %ls = %ls (%.3f ms)\n", id.c_str(), name.c_str(), took * 10.0);
+    if (!screens.empty() && !known.empty()) CHECK(known.contains(ToLowerCopy(ScreenId(screens.front()))));
+    if (std::getenv("ISLAND_SAY")) for (const auto& [id, screen] : known) std::printf("SCREEN %ls = %ls (%.3f ms)\n", id.c_str(), screen.name.c_str(), took * 10.0);
 }
 // The card of a timer or stopwatch that isn't going starts it.
 void IdleCardsStartFromTheirMenu() {

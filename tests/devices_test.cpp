@@ -212,9 +212,20 @@ void BrightnessFollowsTheDrag() {
     Send(app, Devices::BrightnessDragged{70, true}, 1.3);
     CHECK(!app.devices->brightnessDrag);
     Reducer::Expire(app, 60.0);
-    CHECK(app.devices->brightness.Shown() == 70);           // nothing to control: the slider stays where it was put
+    CHECK(app.devices->brightness.Shown() == 70);           // until Windows says something else
     Send(app, Devices::BrightnessReported{40}, 61.0);
     CHECK(app.devices->brightness.Shown() == 40);
+}
+void AScreenCanHaveNoBrightness() {
+    AppState app;
+    Send(app, Devices::BrightnessReported{50}, 1.0);
+    Send(app, Devices::BrightnessDragged{70, false}, 2.0);
+    CHECK(Send(app, Devices::BrightnessReported{-1}, 2.1).changed);
+    CHECK(!app.devices->brightnessHere && !app.devices->brightnessDrag && app.devices->brightness.Shown() == 50);
+    CHECK(Send(app, Devices::BrightnessDragged{80, false}, 2.2).effects.empty() && !app.devices->brightnessDrag);
+    CHECK(!Send(app, Devices::BrightnessReported{-1}, 4.0).changed);
+    CHECK(Send(app, Devices::BrightnessReported{50}, 6.0).changed && app.devices->brightnessHere);   // on another screen
+    CHECK(Asked<Devices::SetBrightness>(Send(app, Devices::BrightnessDragged{80, true}, 7.0)));
 }
 
 // An output that Windows can refuse to report about.
@@ -294,6 +305,7 @@ int main() {
     ASwitchNeverPassesTheVolumeOn();
     TwoDevicesOfOneNameKeepTheirRole();
     BrightnessFollowsTheDrag();
+    AScreenCanHaveNoBrightness();
     OnlyTheOutputInUseIsFollowed();
     std::printf(g_failures ? "%d check(s) failed\n" : "all device tests passed\n", g_failures);
     return g_failures ? 1 : 0;

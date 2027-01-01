@@ -514,6 +514,9 @@ void TheFullTabs() {
         devices.brightness.reported = level;
         Shot(std::format("tab_toggles_brightness_{}", level).c_str(), Open());
     }
+    devices.brightnessHere = false;
+    Shot("tab_toggles_no_brightness", Open());
+    devices.brightnessHere = true;
     devices.brightness.reported = 11, audio.level.reported = 0.0f;
     Shot("tab_toggles_low", Open());
     audio.level.reported = 1.0f, audio.muted.reported = true;

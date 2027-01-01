@@ -82,14 +82,20 @@ Outcome Apply(AppState& app, Devices::ToggleRefused&& e, double) {
 Outcome Apply(AppState& app, Devices::BrightnessReported&& e, double now) {
 	Devices::State& devices = app.devices.Edit();
 	const bool first = !std::exchange(devices.brightnessRead, true);
+	const bool here = e.level >= 0, news = std::exchange(devices.brightnessHere, here) != here || first;
+	if (!here) {
+		devices.brightnessDrag = false;
+		return {.changed = devices.brightness.GiveUp() || news};
+	}
 	if (devices.brightnessDrag) {
 		devices.brightness.reported = e.level;
-		return {};
+		return {.changed = news};
 	}
-	return {.changed = devices.brightness.Report(e.level, now, kBrightnessPatience) || first};
+	return {.changed = devices.brightness.Report(e.level, now, kBrightnessPatience) || news};
 }
 
 Outcome Apply(AppState& app, Devices::BrightnessDragged&& e, double now) {
+	if (!app.devices->brightnessHere) return {};
 	Devices::State& devices = app.devices.Edit();
 	const int level = std::clamp(e.level, 0, 100);
 	Outcome out{.changed = true};

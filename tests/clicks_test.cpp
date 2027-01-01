@@ -24,6 +24,7 @@ void TheTabsAndControls() {
     TheDateComesAndGoesOnTheClosedIsland();
     TheClosedIslandHasRoomForEverything();
     TheTogglesAreThereAtOnce();
+    AScreenWithoutBrightnessSaysSo();
     TheDialHasNoMinutesPastItsEnds();
     TheHoursNumbersDoNotJump();
     TheLightGoesWithItsButtonAsTheIslandCloses(), WhatIsOnItGoesWithTheIsland(), AnAlertMeetsAnIslandThatHides(), AnOpenIslandHides();

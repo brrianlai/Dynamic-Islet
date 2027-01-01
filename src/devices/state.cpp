@@ -7,6 +7,7 @@ struct State {
 	std::wstring wifiName, bluetoothName;                           // what they are connected to, or empty
 	Pending<int> brightness{.reported = 50};                        // 0..100
 	bool brightnessRead = false;
+	bool brightnessHere = true;                                     // false: nothing can change it on the island's screen
 	bool brightnessDrag = false;
 	bool operator==(const State&) const = default;
 };
@@ -21,7 +22,7 @@ enum class Toggle { Wifi, Bluetooth, Microphone, Output, Input };
 struct ToggleClicked { Toggle which{}; };        // one of the first three
 struct SoundDevicePicked { bool input = false; std::wstring id; };
 struct ToggleRefused { Toggle which{}; };        // Windows said no
-struct BrightnessReported { int level = 0; };
+struct BrightnessReported { int level = 0; };    // -1: nothing can change it
 struct BrightnessDragged { int level = 0; bool done = false; };
 using Event = std::variant<DevicesRead, ToggleClicked, SoundDevicePicked, ToggleRefused, BrightnessReported, BrightnessDragged>;
 

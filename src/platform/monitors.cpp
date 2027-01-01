@@ -63,14 +63,19 @@ std::wstring ScreenId(HMONITOR monitor) {
 	DISPLAY_DEVICEW device = {.cb = sizeof(device)};
 	return GetMonitorInfoW(monitor, &info) && EnumDisplayDevicesW(info.szDevice, 0, &device, EDD_GET_DEVICE_INTERFACE_NAME) ? device.DeviceID : L"";
 }
-// The name each says it has, "DELL U2720Q", by its id.
-std::map<std::wstring, std::wstring> ScreenNames() {
-	std::map<std::wstring, std::wstring> names;
+// What Windows knows of each screen that is on.
+struct KnownScreen {
+	std::wstring name;   // the one it says it has, "DELL U2720Q"
+	bool builtIn = false;
+};
+// By the screen's id, in small letters.
+std::map<std::wstring, KnownScreen> ScreensByTheirId() {
+	std::map<std::wstring, KnownScreen> screens;
 	UINT32 pathCount = 0, modeCount = 0;
-	if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS) return names;
+	if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS) return screens;
 	std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
 	std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
-	if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr) != ERROR_SUCCESS) return names;
+	if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr) != ERROR_SUCCESS) return screens;
 	paths.resize(pathCount);
 	for (const DISPLAYCONFIG_PATH_INFO& path : paths) {
 		DISPLAYCONFIG_TARGET_DEVICE_NAME target = {};
@@ -79,9 +84,9 @@ std::map<std::wstring, std::wstring> ScreenNames() {
 		const auto by = target.outputTechnology;
 		const bool builtIn = by == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL || by == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS ||
 							 by == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED || by == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED;
-		names[ToLowerCopy(target.monitorDevicePath)] = builtIn ? L"Built-in display" : target.monitorFriendlyDeviceName;
+		screens[ToLowerCopy(target.monitorDevicePath)] = {builtIn ? L"Built-in display" : target.monitorFriendlyDeviceName, builtIn};
 	}
-	return names;
+	return screens;
 }
 
 // Which screen the island belongs on: the Monitor setting, or the one picked in the right-click menu.

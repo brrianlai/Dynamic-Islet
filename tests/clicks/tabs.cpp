@@ -33,6 +33,30 @@ void TheTogglesAreThereAtOnce() {
     for (int i = 0; i < 60; ++i) frame();
 }
 
+// The laptop's panel isn't changed in place of the screen that the island is on, and a slider that can do nothing can't be moved.
+void AScreenWithoutBrightnessSaysSo() {
+    using namespace Devices::Brightness;
+    CHECK(WaysTo(true, false).front() == Way::Panel && WaysTo(false, false) == std::vector{Way::Monitor});
+    CHECK(WaysTo(false, true) == (std::vector{Way::Monitor, Way::Panel}));
+    for (const Steps steps : {Steps{0, 100}, Steps{0, 255}, Steps{20, 1000}}) {
+        for (int i = 0; i <= 100; ++i) CHECK(steps.Percent(steps.Raw(i)) == i);   // else the slider moves by itself after a drag
+        CHECK(steps.Raw(0) == steps.low && steps.Raw(100) == steps.high);
+    }
+    AppState state;
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, g_testSettings, g_testNow}, false, true);
+    GoToTab(Tab::Toggles);
+    state.devices.Edit().brightnessRead = true;
+    const auto slider = [] { return RegionOf(g_store.hits.regions, {HitKind::Toggle, Devices::ToggleHit::kBrightness}) != nullptr; };
+    Draw(state, open, std::nullopt);
+    CHECK(slider());
+    state.devices.Edit().brightnessHere = false;
+    Draw(state, open, std::nullopt);
+    const Devices::View& view = g_testRenderer->toggles_;
+    CHECK(!slider() && view.status_[Devices::ToggleHit::kBrightness].text == L"Unavailable" && view.brightnessHere_ > 0.05f);   // it fades
+    for (int i = 0; i < 12; ++i) Draw(state, open, std::nullopt);
+    CHECK(view.brightnessHere_ < 0.05f);
+}
+
 // The open pill springs past its size on the way. What is on a tab must not move or stretch with that.
 void ATabStaysPutWhileTheIslandOpens() {
     AppState state;
