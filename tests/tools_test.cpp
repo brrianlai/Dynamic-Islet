@@ -960,6 +960,12 @@ void TheAlarmPlaysAgain() {
     Tools::g_pretendSound = nullptr;
     g_publishedSettings = before;
 }
+// A sound picked in the settings is the file that comes with Windows.
+void APickedSoundIsFound() {
+    CHECK(!Tools::ReadSoundFile(Tools::WindowsSound(L"Alarm01")).empty());
+    CHECK(Tools::WindowsSound(L"windows").empty() && Tools::WindowsSound(L"No such sound").empty());
+}
+
 // The sounds Windows has picked on this PC can be read and made quieter.
 void WindowsOwnSoundsWork() {
     for (const wchar_t* alias : {L"Notification.Looping.Alarm", L"Notification.Reminder"}) {
@@ -1318,6 +1324,7 @@ int main() {
     TheSmallPillComesOutFromBehind();
     SoundsGetQuieter();
     ASoundSaysHowLongItIs();
+    APickedSoundIsFound();
     TheAlarmPlaysAgain();
     WindowsOwnSoundsWork();
     TheForecastSurvivesMidnight();

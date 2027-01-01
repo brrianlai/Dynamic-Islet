@@ -89,7 +89,8 @@ std::wstring WindowsSound(const std::wstring& name) {
 	if (name.empty() || name == L"windows") return {};
 	wchar_t folder[MAX_PATH] = {};
 	if (!GetWindowsDirectoryW(folder, MAX_PATH)) return {};
-	const std::wstring path = std::format(L"{}\\Media\\{}.wav", folder, name);
+	// As a string: std::format takes all of an array, with the zeros after its text.
+	const std::wstring path = std::format(L"{}\\Media\\{}.wav", std::wstring(folder), name);
 	return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES ? path : std::wstring();
 }
 

@@ -36,6 +36,7 @@
 - Hovering an alert no longer lifts the timer beside it
 - Quick toggles stay up to date while open
 - Alarm sounds are no longer held up by drawing
+- The timer and reminder sounds picked in the settings are played, instead of always Windows' own
 - Do Not Disturb alerts are skipped while the Snipping Tool is open
 - The system graph's time lines no longer flicker
 - The island no longer stops a pixel out of place after a slow frame
