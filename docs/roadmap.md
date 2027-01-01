@@ -57,6 +57,10 @@ Follow the [calendar and privacy plan](plans/calendar-and-privacy.md) for option
 
 Follow the [alerts plan](plans/alerts.md) to announce Windows Focus sessions and indicate microphone and camera use. Verify each signal independently in Windhawk before showing app names.
 
+### Phone Link
+
+Support Phone Link, primarily for notifications from the phone. Start with what its Windows notifications already say: the phone's app, the sender and the text. Check whether they can be told apart by phone app, and whether dismissing one on the island also clears it on the phone.
+
 ### Device battery
 
 Windows documents Bluetooth LE and classic headset battery reporting. Individual devices and drivers still need testing. Start with Windows device properties, then try direct LE reads and controller reports. XInput supplies four levels only. Keep undocumented headset properties and AirPods component readings experimental.
@@ -69,7 +73,13 @@ Follow the [device battery plan](plans/device-battery.md) to validate hardware, 
 
 Start with [solid light and dark themes](plans/light-mode.md) and check accent contrast. The island currently fades as one solid picture. Prototype [acrylic while dimmed](plans/acrylic-while-dimmed.md) before offering [acrylic while awake](plans/light-mode.md#acrylic) or experimenting with a blurred border.
 
+### Settings page
+
+Add a settings page on the island that replaces most of the right-click menu. Keep quick actions for the open page in the menu, such as starting a timer. Prototype the layout first and decide which settings stay in Windhawk only.
+
 ### Controls
+
+Add a sound mixer menu with a volume slider and mute for each app that is playing sound.
 
 Redesign the full quick toggles and control centre layouts before considering Lock, Sleep and a shortcut to Windows Night light settings.
 

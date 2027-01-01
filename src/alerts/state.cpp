@@ -81,7 +81,6 @@ struct LockKeySnapshot {
 	bool active = false;
 	bool on = false;
 	double shownAt = 0.0;     // drives the pop-in, once
-	double changedAt = 0.0;
 	double expiresAt = 0.0;
 	LockKey key = LockKey::Caps;
 	uint64_t revision = 0;

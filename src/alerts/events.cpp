@@ -300,7 +300,6 @@ Outcome Apply(AppState& app, Alerts::LockKeyPressed&& e, double now) {
 	lock.on = e.on;
 	lock.key = e.key;
 	if (fresh) lock.shownAt = now;
-	lock.changedAt = now;
 	lock.expiresAt = now + alerts.times.quick;
 	lock.revision = ++alerts.lastRevision;
 	TakePlace(alerts, Alerts::AlertKind::LockKey);

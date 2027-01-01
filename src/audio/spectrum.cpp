@@ -57,23 +57,16 @@ class Spectrum {
 	}
 
 	const Bands& Now() const { return bands_; }
-	// True when the bands have changed. A format it can't read counts as silence.
-	bool Hear(const BYTE* data, UINT32 frames, const WAVEFORMATEX& format) {
+	// A format it can't read counts as silence.
+	void Hear(const BYTE* data, UINT32 frames, const WAVEFORMATEX& format) {
 		const Samples samples(data, format);
-		if (!samples || frames == 0) {
-			Silence();
-			return true;
-		}
+		if (!samples || frames == 0) return Silence();
 		SetRate(static_cast<float>(format.nSamplesPerSec));
-		bool changed = false;
 		for (UINT32 frame = 0; frame < frames; ++frame) {
 			heard_[at_] = samples.Mono(frame);
 			at_ = (at_ + 1) % kWindow;
-			if (at_ % (kWindow / 2) != 0) continue;
-			Measure();
-			changed = true;
+			if (at_ % (kWindow / 2) == 0) Measure();
 		}
-		return changed;
 	}
 	void Silence() {
 		for (float& band : bands_) band *= 0.88f;

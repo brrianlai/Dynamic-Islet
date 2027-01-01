@@ -18,7 +18,7 @@ bool AlertFrames(IDWriteFactory* dw) {
 	Settings settings;
 	r.EnsureTextFormats(settings);
 	AppState state;
-	state.alerts.Edit().lockKey = {true, true, 1, 1, 100};
+	state.alerts.Edit().lockKey = {true, true, 1, 100};
 	const Box box(0, 0, 184, 40);
 	TextCache::g_resting = &r.resting_;
 	const auto reset = wil::scope_exit([] { TextCache::g_resting = nullptr; });

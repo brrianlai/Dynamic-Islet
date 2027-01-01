@@ -188,7 +188,7 @@ void ALockKeyStaysPutWithAnimationsOff() {
         g_reduceMotion = reduced;
         AppState state;
         const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
-        state.alerts.Edit().lockKey = {true, false, g_testNow, g_testNow, 1e9, Alerts::LockKey::Num};
+        state.alerts.Edit().lockKey = {true, false, g_testNow, 1e9, Alerts::LockKey::Num};
         Draw(state, ActivityForKind(IslandKind::LockKey, c), {});
         state.alerts.Edit().lockKey.on = true;
         Draw(state, ActivityForKind(IslandKind::LockKey, c), {});

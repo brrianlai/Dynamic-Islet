@@ -170,7 +170,7 @@ void AnAlertMeetsAnIslandThatHides() {
         const float tall = island.Height();
         while (island.Height() > 0.75f * tall) island.Frame(IslandKind::Idle, true);
         const float left = island.Look().vanish.Alpha();
-        island.state.alerts.Edit().lockKey = {true, true, g_testNow, g_testNow, 1e9};
+        island.state.alerts.Edit().lockKey = {true, true, g_testNow, 1e9};
         island.state.alerts.Edit().batteryAlert = {true, Alerts::BatteryAlertKind::Charging, L"Charging", L"60%", 60, g_testNow, 1e9};
         const int before = Lit();
         island.Frame(alert, false);
