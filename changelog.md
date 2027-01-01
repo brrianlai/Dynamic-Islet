@@ -89,6 +89,7 @@
 - Switching outputs while dragging the volume no longer changes or unmutes the new one
 - The timeline goes back to where it was when a player refuses to jump
 - Cutting text in a timer or reminder keeps it if the clipboard is in use by another app
+- The lyrics cache can be cleared with its size limit at 0
 - An open menu no longer keeps the island busy
 
 ### Performance

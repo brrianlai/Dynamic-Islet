@@ -264,6 +264,20 @@ void TheLyricsHaveTheirOwnControls() {
     OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, pixel(3));
     CHECK(StateStore::app.media->shuffle.Shown() != shuffled);
 }
+// Files from before the limit was set to 0 are still there.
+void TheLyricsCacheCanAlwaysBeCleared() {
+    Settings settings = g_testSettings;
+    settings.lyricsCacheMaxMB = 0;
+    for (const MenuItem& item : Media::MediaMenuItems(settings, true)) {
+        if (item.label != L"Lyrics") continue;
+        const auto clear = std::ranges::find(item.sub, L"Clear cache", &MenuItem::label);
+        CHECK(clear != item.sub.end() && clear->Usable());
+        if (clear != item.sub.end()) clear->run();
+        CHECK(Lyrics::g_cacheStatus.clear.exchange(false));
+        return;
+    }
+    CHECK(!"there");
+}
 // The button is there for songs that have lyrics, and the pane never stays open with nothing to show.
 void NobodyIsLeftWithoutLyrics() {
     AppState state;

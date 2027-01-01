@@ -57,7 +57,7 @@ MenuItems MediaMenuItems(const Settings& settings, bool open) {
 	else if (g_songEnd.On()) left = L"End of song";
 	items.push_back(OutputItem());
 	items.push_back({.label = L"Media source", .icon = FluentGlyphs::kSource, .sub = MediaSourceItems()});
-	items.push_back({.label = L"Lyrics", .icon = FluentGlyphs::kLyricsSettings, .sub = Lyrics::LyricsMenuItems(settings)});
+	items.push_back({.label = L"Lyrics", .icon = FluentGlyphs::kLyricsSettings, .sub = Lyrics::LyricsMenuItems()});
 	items.push_back({.label = L"Sleep timer", .detail = std::move(left), .icon = FluentGlyphs::kDoNotDisturb, .sub = SleepMenuItems()});
 	return items;
 }

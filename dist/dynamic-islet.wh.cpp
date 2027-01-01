@@ -12826,7 +12826,7 @@ bool NoLyricsFor(const AppState& state) { return LookedUp(state) && state.lyrics
 // No lyrics with times, which is all the collapsed pill shows.
 bool NoSyncedLyricsFor(const AppState& state) { return NoLyricsFor(state) || (LookedUp(state) && !state.lyrics->synced); }
 
-MenuItems LyricsMenuItems(const Settings& settings) {
+MenuItems LyricsMenuItems() {
 	const int offset = g_lyricsOffsetMs.load(std::memory_order_relaxed);
 	auto nudge = [](const wchar_t* label, int ms) {
 		return MenuItem{.label = label, .run = [ms] { AdjustLyricsOffset(ms); }, .stays = true};
@@ -12848,8 +12848,7 @@ MenuItems LyricsMenuItems(const Settings& settings) {
 	}
 	return {{.label = L"Sync", .sub = std::move(sync)},
 			// Only sets a flag: the lyrics task does the deletion. Lyrics on screen stay.
-			{.label = L"Clear cache", .detail = std::move(cache), .run = [] { g_cacheStatus.clear = true; g_lyricsWake.Set(); },
-			 .enabled = settings.lyricsCacheMaxMB > 0}};
+			{.label = L"Clear cache", .detail = std::move(cache), .run = [] { g_cacheStatus.clear = true; g_lyricsWake.Set(); }}};
 }
 
 }
@@ -12913,7 +12912,7 @@ MenuItems MediaMenuItems(const Settings& settings, bool open) {
 	else if (g_songEnd.On()) left = L"End of song";
 	items.push_back(OutputItem());
 	items.push_back({.label = L"Media source", .icon = FluentGlyphs::kSource, .sub = MediaSourceItems()});
-	items.push_back({.label = L"Lyrics", .icon = FluentGlyphs::kLyricsSettings, .sub = Lyrics::LyricsMenuItems(settings)});
+	items.push_back({.label = L"Lyrics", .icon = FluentGlyphs::kLyricsSettings, .sub = Lyrics::LyricsMenuItems()});
 	items.push_back({.label = L"Sleep timer", .detail = std::move(left), .icon = FluentGlyphs::kDoNotDisturb, .sub = SleepMenuItems()});
 	return items;
 }
