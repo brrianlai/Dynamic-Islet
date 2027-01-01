@@ -4,7 +4,7 @@
 Weather::Snapshot Read(const std::string& extra) {
     Weather::Snapshot w;
     const std::string body = R"({"current_condition": [{"weatherCode": "116", "temp_C": "5", "temp_F": "41")" + extra + R"(}],
-        "weather": [{"hourly": []}, {"hourly": [{"time": "300", "weatherCode": "113", "tempC": "4", "FeelsLikeC": "1", "uvIndex": "2",
+        "weather": [{"maxtempC": "24", "maxtempF": "76", "hourly": []}, {"hourly": [{"time": "300", "weatherCode": "113", "tempC": "4", "tempF": "40", "FeelsLikeC": "1", "uvIndex": "2",
         "humidity": "86", "visibility": "7", "pressure": "999"}]}]})";
     CHECK(Weather::Wttr::Parse(body, 0, &w));
     return w;
@@ -14,9 +14,10 @@ void TheReadingsComeThrough() {
     const Weather::Snapshot w = Read(more);
     CHECK(w.Shown(false, false) == 5.0f && w.Shown(true, false) == 3.0f);
     CHECK(w.uvIndex == 1 && w.humidityPct == 85 && w.visibilityKm == 10 && w.pressureHpa == 1000);
-    CHECK(w.hourCount == 1 && w.hours[0].feelsC == 1 && w.hours[0].uvIndex == 2 && w.hours[0].humidityPct == 86);
+    CHECK(w.hourCount == 1 && w.hours[0].feels.celsius == 1.0f && w.hours[0].uvIndex == 2 && w.hours[0].humidityPct == 86);
     CHECK(w.hours[0].visibilityKm == 7 && w.hours[0].pressureHpa == 999);
     CHECK(w.Shown(false, true) == 41.0f && w.Shown(true, true) == 38.0f);   // as wttr.in rounds it: 3 is 37.4
+    CHECK(w.high.In(true) == 76.0f && w.hours[0].temp.In(true) == 40.0f && !w.low.Known());
 }
 void WhatIsMissingIsUnknown() {
     const Weather::Snapshot w = Read(R"(, "uvIndex": "lots", "pressure": "3")");
@@ -68,6 +69,7 @@ void ThePlaceTellsItsClock() {
     CHECK(zone(35.7, 139.7, 5 * 60 + 49) == 9 * 60);
     CHECK(zone(51.5, -0.1, 6 * 60 + 7) == 0 && zone(40.7, -74.0, 7 * 60 + 2) == -4 * 60 && zone(27.7, 85.3, 6 * 60 + 9) == 5 * 60 + 45);
     CHECK(zone(-36.8, 174.8, 7 * 60 + 29) == 13 * 60);   // Auckland, in summer time
+    CHECK(Weather::Wttr::ZoneOf(60, 69.6, 18.9, 1750507200.0) == INT_MIN);   // Tromso in June, where the sun stays up
 }
 void TheRestOfTheDayIsAhead() {
     const auto day = SharedJson::ParseJson(R"([{"hourly": [{"time": "0", "WindGustKmph": "10"}, {"time": "1200", "WindGustKmph": "20", "tempC": "8"},

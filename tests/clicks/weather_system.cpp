@@ -135,12 +135,33 @@ void TurningTheWeatherOffKeepsWhatFadesOut() {
     PublishState();
 }
 
+// Near the poles, the sun can stay up or down all day, or set after midnight.
+void TheForecastKnowsTheMidnightSun() {
+    Settings settings = g_testSettings;
+    AppState state;
+    Weather::Snapshot& w = state.weather.Edit();
+    w.hasData = true, w.hourCount = 6;
+    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = 720 + 180 * i, .code = 113, .temp = {-20.0f, -3.0f}};
+    w.high = {24.0f, 76.0f}, w.low = {12.0f, 53.0f};
+    const auto card = [&] { return g_testRenderer->weather_.BuildCard(state, settings, true, 0.0); };
+    for (const bool up : {true, false}) {   // in March it is up at one of them, and down at the other
+        w.lat = up ? -89.0 : 89.0, w.lon = 0.0;
+        const auto hours = card().hours;
+        CHECK(hours.size() == 6 && std::ranges::all_of(hours, [&](const auto& h) { return IslandWeather::IsDark(h.look.phase) != up; }));
+    }
+    w.sunriseMin = 120, w.sunsetMin = 5;
+    const auto hours = card().hours;
+    CHECK(hours.size() == 8 && hours[5].event == 2 && hours[5].minutes == 1445 && hours[6].event == 1 && hours[6].minutes == 1560);
+    settings.weatherFahrenheit = true;   // as wttr.in rounds it, like the temperature now
+    CHECK(card().highLow == L"High: 76\x00B0 \x00B7 Low: 53\x00B0" && card().hours[0].temp == L"-3\x00B0");
+}
+
 // From one weather graph to the next, the line bends, and a click on the way there carries on from where it is.
 void TheWeatherGraphBends() {
     AppState state;
     Weather::Snapshot& w = state.weather.Edit();
     w.hasData = true, w.hourCount = 6;
-    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60 * (i + 1), .tempC = 12, .windKmph = 10, .gustKmph = 30, .uvIndex = 1, .humidityPct = 95, .visibilityKm = 2, .pressureHpa = 1000.0 + 5 * i};
+    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60 * (i + 1), .temp = {12.0f}, .windKmph = 10, .gustKmph = 30, .uvIndex = 1, .humidityPct = 95, .visibilityKm = 2, .pressureHpa = 1000.0 + 5 * i};
     Settings settings = g_testSettings;
     settings.weather = true, settings.weatherPages = {0, 1, 2, 3, 4, 5, 6};
     const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
@@ -181,7 +202,7 @@ void ThePrecipitationBarsRise() {
     Weather::Snapshot& w = state.weather.Edit();
     w.hasData = true, w.hourCount = 6;
     const auto rain = [&](double mm) {
-        for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60 * (i + 1), .tempC = 12, .chanceRain = 90, .precipMm = mm};
+        for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60 * (i + 1), .temp = {12.0f}, .chanceRain = 90, .precipMm = mm};
     };
     rain(7.6);   // two thirds
     Settings settings = g_testSettings;

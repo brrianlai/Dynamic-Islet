@@ -117,10 +117,10 @@ void SomeWeather() {
     w.uvIndex = OneOfThese({-1.0, 0.0, 14.0}), w.pressureHpa = OneOfThese({-1.0, 1013.0});
     w.sunriseMin = OneOfThese({-1, 360}), w.sunsetMin = OneOfThese({-1, 1200});
     w.utcOffsetMin = OneOfThese({INT_MIN, 0, 840, -720}), w.day = OneOfThese<int64_t>({-1, 155000});
-    w.maxTempC = OneOfThese({-999.0, 25.0}), w.minTempC = OneOfThese({-999.0, 25.0, 12.0});
+    w.high = {OneOfThese({NAN, 25.0f})}, w.low = {OneOfThese({NAN, 25.0f, 12.0f})};
     w.hourCount = Any(0, 6);
     for (int i = 0; i < w.hourCount; ++i) {
-        w.hours[static_cast<size_t>(i)] = {.minutes = 180 * (i + Any(0, 6)), .code = OneOfThese({0, 63, 75}), .tempC = OneOfThese({-999.0, 20.0, 5.0}), .chanceRain = OneOfThese({-1, 0, 100}),
+        w.hours[static_cast<size_t>(i)] = {.minutes = 180 * (i + Any(0, 6)), .code = OneOfThese({0, 63, 75}), .temp = {OneOfThese({NAN, 20.0f, 5.0f})}, .chanceRain = OneOfThese({-1, 0, 100}),
                                           .precipMm = OneOfThese({-1.0, 0.0, 30.0}), .windKmph = OneOfThese({-1.0, 9.0}), .uvIndex = OneOfThese({-1.0, 3.0})};
     }
     PostEvent(Weather::Fetched{CurrentState()->weather->revision, w});

@@ -126,7 +126,7 @@ void TheHoursNumbersDoNotJump() {
     Weather::Snapshot& w = state.weather.Edit();
     w = {.hasData = true, .windKmph = 24, .humidityPct = 61, .visibilityKm = 10, .uvIndex = 4, .pressureHpa = 1013};
     w.hourCount = 6;
-    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = 720 + 180 * i, .code = 113, .tempC = 13.0, .chanceRain = 10, .chanceSnow = 0, .precipMm = 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0,
+    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = 720 + 180 * i, .code = 113, .temp = {13.0f}, .chanceRain = 10, .chanceSnow = 0, .precipMm = 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0,
                                               .uvIndex = i < 3 ? 5.0 : -1.0, .humidityPct = 80.0, .visibilityKm = 9.0, .pressureHpa = 1013.0};
     Settings settings = g_testSettings;
     settings.weather = true, settings.weatherPages = {0, 1, 2, 3, 4, 5, 6};

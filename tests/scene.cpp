@@ -111,13 +111,13 @@ void SomethingToShow() {
 }
 void AddForecast() {
     Weather::Snapshot& w = g_state.weather.Edit();
-    w.maxTempC = 15, w.minTempC = 7, w.sunriseMin = 7 * 60 + 34, w.sunsetMin = 19 * 60 + 8;   // Vancouver on March 10
+    w.high = {15.0f}, w.low = {7.0f}, w.sunriseMin = 7 * 60 + 34, w.sunsetMin = 19 * 60 + 8;   // Vancouver on March 10
     w.windKmph = 15, w.windFromDeg = 220, w.gustKmph = 28, w.precipMm = 0.0;
     w.feelsLike = {9.0f}, w.uvIndex = 4, w.humidityPct = 81, w.visibilityKm = 9, w.pressureHpa = 1024;
     const double uv[6] = {5, 7, 2, 0, 0, 0}, sight[6] = {10, 6, 4, 8, 11, 10};
     const int codes[6] = {116, 296, 308, 296, 113, 113};
     for (int i = 0; i < 6; ++i) {
-        w.hours[i] = {.minutes = 720 + 180 * i, .code = codes[i], .tempC = 13.0 - i, .chanceRain = i < 4 ? 80 - 10 * i : 0, .chanceSnow = 0,
+        w.hours[i] = {.minutes = 720 + 180 * i, .code = codes[i], .temp = {13.0f - i}, .chanceRain = i < 4 ? 80 - 10 * i : 0, .chanceSnow = 0,
                       .precipMm = i < 4 ? 1.2 : 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0 + i,
                       .uvIndex = uv[i], .humidityPct = 80.0 + 4 * (i % 4), .visibilityKm = sight[i], .pressureHpa = 1023.0 - 4 * i};
     }

@@ -1177,7 +1177,7 @@ void TheForecastSurvivesMidnight() {
         w.hasData = true, w.lastUpdated = NowSeconds(), w.sunriseMin = 420, w.sunsetMin = 1080, w.hourCount = 6;
         w.utcOffsetMin = local - (utc.wHour * 60 + utc.wMinute);
         w.day = Weather::TimeThere(w.utcOffsetMin).day - daysSince;
-        for (int i = 0; i < 6; ++i) w.hours[static_cast<size_t>(i)] = {.minutes = 1440 + 180 * i, .code = 113, .tempC = 10, .chanceRain = i == 1 ? 90 : 0};
+        for (int i = 0; i < 6; ++i) w.hours[static_cast<size_t>(i)] = {.minutes = 1440 + 180 * i, .code = 113, .temp = {10.0f}, .chanceRain = i == 1 ? 90 : 0};
         state.weather.Set(w);
         std::wstring strip;
         for (const Weather::HourView& h : view.BuildCard(state, s, true, 0.0).hours) strip += (h.event ? h.temp : h.time) + L" ";

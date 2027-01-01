@@ -1127,7 +1127,8 @@ inline double Deg(double r) { return r * 180.0 / std::numbers::pi; }
 struct Sun {
 	double elevation = 0.0;   // degrees above the horizon (no refraction correction)
 	bool morning = true;      // before solar noon
-	double sunriseUtcMin = -1, noonUtcMin = -1;  // minutes after 00:00 UTC that day; -1: none
+	double noonUtcMin = 0.0;  // minutes after 00:00 UTC that day
+	std::optional<double> sunriseUtcMin;   // nothing when it stays up or down all day
 };
 
 // NOAA's simplified equations. `unixUtc`: seconds since 1970, UTC.
@@ -4427,6 +4428,7 @@ constexpr double FahrenheitFrom(double celsius) { return celsius * 9.0 / 5.0 + 3
 // As it was read, in both units: wttr.in rounds each by itself.
 struct Temperature {
 	float celsius = NAN, fahrenheit = NAN;   // without the second, it is worked out
+	bool Known() const { return !std::isnan(celsius); }
 	float In(bool imperial) const { return !imperial ? celsius : std::isnan(fahrenheit) ? static_cast<float>(FahrenheitFrom(celsius)) : fahrenheit; }
 };
 
@@ -4445,11 +4447,11 @@ struct Snapshot {
 	int sunriseMin = -1, sunsetMin = -1;   // local minutes after midnight
 	int utcOffsetMin = INT_MIN;            // the place's UTC offset; INT_MIN: use this PC's
 	int64_t day = -1;                      // the one that is today here. The next one may have begun since; -1: unknown
-	double maxTempC = -999, minTempC = -999;   // today
+	Temperature high, low;                 // today
 	struct Hour {
 		int minutes = -1;                  // local minutes after today's midnight (tomorrow: + 1440)
 		int code = 0;
-		double tempC = -999, feelsC = -999;
+		Temperature temp, feels;
 		int chanceRain = -1, chanceSnow = -1;
 		double precipMm = -1;              // per hour, though each of these covers three
 		double windKmph = -1, gustKmph = -1;
@@ -4471,7 +4473,7 @@ struct Snapshot {
 		const auto gone = std::ranges::remove_if(std::span(hours).first(static_cast<size_t>(hourCount)), [now](const Hour& h) { return h.minutes <= now; });
 		hourCount -= static_cast<int>(gone.size());
 	}
-	float Shown(bool feels, bool imperial) const { return (feels && !std::isnan(feelsLike.celsius) ? feelsLike : temperature).In(imperial); }
+	float Shown(bool feels, bool imperial) const { return (feels && feelsLike.Known() ? feelsLike : temperature).In(imperial); }
 };
 
 // In mm or inches, without the unit: "4.5", "14", "0.57". Empty when it is unknown.
@@ -4488,7 +4490,8 @@ std::wstring RainAmount(double mm, bool imperial) {
 
 constexpr double kMilesPerKm = 0.621371;
 // "12°"
-std::wstring Degrees(const Snapshot& w, bool feels, bool imperial) { return std::format(L"{:.0f}\u00B0", w.Shown(feels, imperial)); }
+std::wstring Degrees(float degrees) { return std::to_wstring(std::lround(degrees)) + L"\u00B0"; }
+std::wstring Degrees(const Snapshot& w, bool feels, bool imperial) { return Degrees(w.Shown(feels, imperial)); }
 
 inline double UnixNowUtc() {
 	return SecondsOf(UnixNowTicks());
@@ -10796,14 +10799,15 @@ std::wstring ReadText(const Json& root, const char* list, size_t longest) {
 	return text;
 }
 
+Temperature ReadTemperature(const Json& from, const char* celsius, const char* fahrenheit, double least, double most) {
+	return {static_cast<float>(Read(from, celsius, least, most, NAN)), static_cast<float>(Read(from, fahrenheit, -200, 200, NAN))};
+}
+
 // Pages about too many requests and unknown places come without a usable one.
 bool ReadNow(const Json& now, Snapshot& w) {
 	w.weatherCode = static_cast<int>(Read(now, "weatherCode", 100, 999, 0));
-	const auto degrees = [&](const char* celsius, const char* other, double least, double most) {
-		return Temperature{static_cast<float>(Read(now, celsius, least, most, NAN)), static_cast<float>(Read(now, other, -200, 200, NAN))};
-	};
-	w.temperature = degrees("temp_C", "temp_F", -90, 70);
-	w.feelsLike = degrees("FeelsLikeC", "FeelsLikeF", -120, 90);
+	w.temperature = ReadTemperature(now, "temp_C", "temp_F", -90, 70);
+	w.feelsLike = ReadTemperature(now, "FeelsLikeC", "FeelsLikeF", -120, 90);
 	w.uvIndex = Read(now, "uvIndex", 0, 20);
 	w.pressureHpa = Read(now, "pressure", 800, 1100);
 	w.windKmph = Read(now, "windspeedKmph", 0, 400);
@@ -10811,15 +10815,15 @@ bool ReadNow(const Json& now, Snapshot& w) {
 	w.humidityPct = Read(now, "humidity", 0, 100);
 	w.visibilityKm = Read(now, "visibility", 0, 100);
 	w.precipMm = Read(now, "precipMM", 0, 500);
-	w.hasData = w.weatherCode != 0 && Read(now, "temp_C", -90, 70, NAN) > -100;
+	w.hasData = w.weatherCode != 0 && w.temperature.Known();
 	return w.hasData;
 }
 
 Snapshot::Hour ReadHour(const Json& from, int minutes) {
 	return {.minutes = minutes,
 			.code = static_cast<int>(Read(from, "weatherCode", 100, 999, 113)),
-			.tempC = Read(from, "tempC", -90, 70, -999),
-			.feelsC = Read(from, "FeelsLikeC", -120, 90, -999),
+			.temp = ReadTemperature(from, "tempC", "tempF", -90, 70),
+			.feels = ReadTemperature(from, "FeelsLikeC", "FeelsLikeF", -120, 90),
 			.chanceRain = static_cast<int>(Read(from, "chanceofrain", 0, 100)),
 			.chanceSnow = static_cast<int>(Read(from, "chanceofsnow", 0, 100)),
 			.precipMm = Read(from, "precipMM", 0, 500),
@@ -10857,10 +10861,12 @@ int ClockMinutes(const std::string& clock) {
 }
 
 // In minutes. wttr.in doesn't say it, but it does say when the sun rises there, by that clock; when it rises by UTC is
-// math. The two may disagree by some minutes, and clocks go by quarters of an hour.
+// math. The two may disagree by some minutes, and clocks go by quarters of an hour. INT_MIN: the math finds no sunrise,
+// as on some days near the poles.
 int ZoneOf(int sunriseMin, double lat, double lon, double nowUtc) {
 	const IslandWeather::Sun sun = IslandWeather::SolarPosition(lat, lon, nowUtc);
-	int zone = static_cast<int>(std::lround((sunriseMin - sun.sunriseUtcMin) / 15.0)) * 15;
+	if (!sun.sunriseUtcMin) return INT_MIN;
+	int zone = static_cast<int>(std::lround((sunriseMin - *sun.sunriseUtcMin) / 15.0)) * 15;
 	zone = ((zone + kDayMin / 2) % kDayMin + kDayMin) % kDayMin - kDayMin / 2;
 	return zone <= -10 * 60 && lon > 0 ? zone + kDayMin : zone;   // up to +14 in the far east
 }
@@ -10897,8 +10903,8 @@ bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc
 
 	const std::span<const Json> days = root->Items("weather");
 	if (days.empty()) return true;
-	w->maxTempC = Read(days[0], "maxtempC", -90, 70, -999);
-	w->minTempC = Read(days[0], "mintempC", -90, 70, -999);
+	w->high = ReadTemperature(days[0], "maxtempC", "maxtempF", -90, 70);
+	w->low = ReadTemperature(days[0], "mintempC", "mintempF", -90, 70);
 	if (const Json* sun = days[0].First("astronomy")) {
 		w->sunriseMin = ClockMinutes(sun->Str("sunrise"));
 		w->sunsetMin = ClockMinutes(sun->Str("sunset"));
@@ -16560,11 +16566,11 @@ class View {
 	// An old reading stays, with its age, when no newer one can be had. Some of its forecast is still to come.
 	static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
 
-	static std::wstring DegreesFrom(double c, bool imperial) {
-		return c < -100 ? std::wstring() : std::to_wstring(int(std::lround(imperial ? FahrenheitFrom(c) : c))) + L"\x00B0";
-	}
+	static std::wstring DegreesIn(const Temperature& t, bool imperial) { return t.Known() ? Degrees(t.In(imperial)) : std::wstring(); }
+	// As LookFor does for now.
 	static IslandWeather::DayPhase PhaseAt(const Snapshot& w, int minutes) {
 		using IslandWeather::DayPhase;
+		if (!std::isnan(w.lat) && !std::isnan(w.lon)) return IslandWeather::PhaseOf(IslandWeather::SolarPosition(w.lat, w.lon, UnixNowUtc() + 60.0 * (minutes - MinutesOf(w))));
 		const int m = minutes % kDayMin;
 		if (w.sunriseMin < 0 || w.sunsetMin <= w.sunriseMin) return m < 360 || m >= 1110 ? DayPhase::Night : DayPhase::Day;
 		if (m < w.sunriseMin - 30 || m > w.sunsetMin + 30) return DayPhase::Night;
@@ -16581,7 +16587,7 @@ class View {
 		hv.look.phase = PhaseAt(w, h.minutes);
 		hv.look.condition = IslandWeather::Classify(c);
 		hv.time = HourLabel(h.minutes, settings);
-		hv.temp = DegreesFrom(settings.weatherFeelsLike && h.feelsC > -200 ? h.feelsC : h.tempC, settings.weatherFahrenheit);
+		hv.temp = DegreesIn(settings.weatherFeelsLike && h.feels.Known() ? h.feels : h.temp, settings.weatherFahrenheit);
 		hv.readings = Readings({h.uvIndex, h.humidityPct, h.visibilityKm, h.pressureHpa}, settings.weatherFahrenheit);
 		const int chance = std::max(h.chanceRain, h.chanceSnow);
 		if (chance >= 20) hv.chance = std::to_wstring(chance) + L"%";
@@ -16595,8 +16601,9 @@ class View {
 		return hv;
 	}
 	// Sunrise and sunset fall between the hours: their exact time, the symbol, and the word where the temperature goes.
+	// In the far north, the sun may set after midnight, before it rises.
 	void AddSunTimes(Card& v, const Snapshot& w, const Settings& settings) {
-		if (v.hours.empty() || w.sunriseMin < 0 || w.sunsetMin <= w.sunriseMin) return;
+		if (v.hours.empty() || w.sunriseMin < 0 || w.sunsetMin < 0) return;
 		const int nowMin = MinutesOf(w);
 		const int lastMin = v.hours.back().minutes;
 		for (int day = 0; day < 3; ++day) {
@@ -16633,8 +16640,8 @@ class View {
 		v.city = w.city;
 		v.temp = Degrees(w, settings.weatherFeelsLike, imperial);
 		v.headline = Widen(IslandWeather::Headline(in.condition, in.phase));
-		for (const auto& [name, at] : {std::pair{L"High: ", w.maxTempC}, {L"Low: ", w.minTempC}}) {
-			if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" \x00B7 ") + (name + DegreesFrom(at, imperial));
+		for (const auto& [name, at] : {std::pair{L"High: ", w.high}, {L"Low: ", w.low}}) {
+			if (at.Known()) v.highLow += (v.highLow.empty() ? L"" : L" \x00B7 ") + (name + DegreesIn(at, imperial));
 		}
 
 		// What each of the other modes is about, as it is now.
@@ -16655,7 +16662,7 @@ class View {
 						.note = uv < 0 ? L"" : uv < 3 ? L"Low" : uv < 6 ? L"Moderate" : uv < 8 ? L"High" : uv < 11 ? L"Very high" : L"Extreme"};
 		v.details[3] = {.name = L"Humidity", .value = now4[1].text};
 		if (w.humidityPct >= 0) {
-			v.details[3].note = L"Dew point " + DegreesFrom(IslandWeather::DewPointC(w.temperature.celsius, w.humidityPct), imperial);
+			v.details[3].note = L"Dew point " + DegreesIn({static_cast<float>(IslandWeather::DewPointC(w.temperature.celsius, w.humidityPct))}, imperial);
 		}
 		v.details[4] = {.name = L"Visibility", .value = now4[2].text, .unit = km < 0 ? L"" : imperial ? L"mi" : L"km",
 						.note = km < 0 ? L"" : km < 1 ? L"Very poor" : km < 4 ? L"Poor" : km < 10 ? L"Fairly clear" : L"Clear"};

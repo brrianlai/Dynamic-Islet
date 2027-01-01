@@ -17,14 +17,15 @@ std::wstring ReadText(const Json& root, const char* list, size_t longest) {
 	return text;
 }
 
+Temperature ReadTemperature(const Json& from, const char* celsius, const char* fahrenheit, double least, double most) {
+	return {static_cast<float>(Read(from, celsius, least, most, NAN)), static_cast<float>(Read(from, fahrenheit, -200, 200, NAN))};
+}
+
 // Pages about too many requests and unknown places come without a usable one.
 bool ReadNow(const Json& now, Snapshot& w) {
 	w.weatherCode = static_cast<int>(Read(now, "weatherCode", 100, 999, 0));
-	const auto degrees = [&](const char* celsius, const char* other, double least, double most) {
-		return Temperature{static_cast<float>(Read(now, celsius, least, most, NAN)), static_cast<float>(Read(now, other, -200, 200, NAN))};
-	};
-	w.temperature = degrees("temp_C", "temp_F", -90, 70);
-	w.feelsLike = degrees("FeelsLikeC", "FeelsLikeF", -120, 90);
+	w.temperature = ReadTemperature(now, "temp_C", "temp_F", -90, 70);
+	w.feelsLike = ReadTemperature(now, "FeelsLikeC", "FeelsLikeF", -120, 90);
 	w.uvIndex = Read(now, "uvIndex", 0, 20);
 	w.pressureHpa = Read(now, "pressure", 800, 1100);
 	w.windKmph = Read(now, "windspeedKmph", 0, 400);
@@ -32,15 +33,15 @@ bool ReadNow(const Json& now, Snapshot& w) {
 	w.humidityPct = Read(now, "humidity", 0, 100);
 	w.visibilityKm = Read(now, "visibility", 0, 100);
 	w.precipMm = Read(now, "precipMM", 0, 500);
-	w.hasData = w.weatherCode != 0 && Read(now, "temp_C", -90, 70, NAN) > -100;
+	w.hasData = w.weatherCode != 0 && w.temperature.Known();
 	return w.hasData;
 }
 
 Snapshot::Hour ReadHour(const Json& from, int minutes) {
 	return {.minutes = minutes,
 			.code = static_cast<int>(Read(from, "weatherCode", 100, 999, 113)),
-			.tempC = Read(from, "tempC", -90, 70, -999),
-			.feelsC = Read(from, "FeelsLikeC", -120, 90, -999),
+			.temp = ReadTemperature(from, "tempC", "tempF", -90, 70),
+			.feels = ReadTemperature(from, "FeelsLikeC", "FeelsLikeF", -120, 90),
 			.chanceRain = static_cast<int>(Read(from, "chanceofrain", 0, 100)),
 			.chanceSnow = static_cast<int>(Read(from, "chanceofsnow", 0, 100)),
 			.precipMm = Read(from, "precipMM", 0, 500),
@@ -78,10 +79,12 @@ int ClockMinutes(const std::string& clock) {
 }
 
 // In minutes. wttr.in doesn't say it, but it does say when the sun rises there, by that clock; when it rises by UTC is
-// math. The two may disagree by some minutes, and clocks go by quarters of an hour.
+// math. The two may disagree by some minutes, and clocks go by quarters of an hour. INT_MIN: the math finds no sunrise,
+// as on some days near the poles.
 int ZoneOf(int sunriseMin, double lat, double lon, double nowUtc) {
 	const IslandWeather::Sun sun = IslandWeather::SolarPosition(lat, lon, nowUtc);
-	int zone = static_cast<int>(std::lround((sunriseMin - sun.sunriseUtcMin) / 15.0)) * 15;
+	if (!sun.sunriseUtcMin) return INT_MIN;
+	int zone = static_cast<int>(std::lround((sunriseMin - *sun.sunriseUtcMin) / 15.0)) * 15;
 	zone = ((zone + kDayMin / 2) % kDayMin + kDayMin) % kDayMin - kDayMin / 2;
 	return zone <= -10 * 60 && lon > 0 ? zone + kDayMin : zone;   // up to +14 in the far east
 }
@@ -118,8 +121,8 @@ bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc
 
 	const std::span<const Json> days = root->Items("weather");
 	if (days.empty()) return true;
-	w->maxTempC = Read(days[0], "maxtempC", -90, 70, -999);
-	w->minTempC = Read(days[0], "mintempC", -90, 70, -999);
+	w->high = ReadTemperature(days[0], "maxtempC", "maxtempF", -90, 70);
+	w->low = ReadTemperature(days[0], "mintempC", "mintempF", -90, 70);
 	if (const Json* sun = days[0].First("astronomy")) {
 		w->sunriseMin = ClockMinutes(sun->Str("sunrise"));
 		w->sunsetMin = ClockMinutes(sun->Str("sunset"));

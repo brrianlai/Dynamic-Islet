@@ -7,7 +7,8 @@ inline double Deg(double r) { return r * 180.0 / std::numbers::pi; }
 struct Sun {
 	double elevation = 0.0;   // degrees above the horizon (no refraction correction)
 	bool morning = true;      // before solar noon
-	double sunriseUtcMin = -1, noonUtcMin = -1;  // minutes after 00:00 UTC that day; -1: none
+	double noonUtcMin = 0.0;  // minutes after 00:00 UTC that day
+	std::optional<double> sunriseUtcMin;   // nothing when it stays up or down all day
 };
 
 // NOAA's simplified equations. `unixUtc`: seconds since 1970, UTC.

@@ -4,6 +4,7 @@ constexpr double FahrenheitFrom(double celsius) { return celsius * 9.0 / 5.0 + 3
 // As it was read, in both units: wttr.in rounds each by itself.
 struct Temperature {
 	float celsius = NAN, fahrenheit = NAN;   // without the second, it is worked out
+	bool Known() const { return !std::isnan(celsius); }
 	float In(bool imperial) const { return !imperial ? celsius : std::isnan(fahrenheit) ? static_cast<float>(FahrenheitFrom(celsius)) : fahrenheit; }
 };
 
@@ -22,11 +23,11 @@ struct Snapshot {
 	int sunriseMin = -1, sunsetMin = -1;   // local minutes after midnight
 	int utcOffsetMin = INT_MIN;            // the place's UTC offset; INT_MIN: use this PC's
 	int64_t day = -1;                      // the one that is today here. The next one may have begun since; -1: unknown
-	double maxTempC = -999, minTempC = -999;   // today
+	Temperature high, low;                 // today
 	struct Hour {
 		int minutes = -1;                  // local minutes after today's midnight (tomorrow: + 1440)
 		int code = 0;
-		double tempC = -999, feelsC = -999;
+		Temperature temp, feels;
 		int chanceRain = -1, chanceSnow = -1;
 		double precipMm = -1;              // per hour, though each of these covers three
 		double windKmph = -1, gustKmph = -1;
@@ -48,7 +49,7 @@ struct Snapshot {
 		const auto gone = std::ranges::remove_if(std::span(hours).first(static_cast<size_t>(hourCount)), [now](const Hour& h) { return h.minutes <= now; });
 		hourCount -= static_cast<int>(gone.size());
 	}
-	float Shown(bool feels, bool imperial) const { return (feels && !std::isnan(feelsLike.celsius) ? feelsLike : temperature).In(imperial); }
+	float Shown(bool feels, bool imperial) const { return (feels && feelsLike.Known() ? feelsLike : temperature).In(imperial); }
 };
 
 // In mm or inches, without the unit: "4.5", "14", "0.57". Empty when it is unknown.
@@ -65,7 +66,8 @@ std::wstring RainAmount(double mm, bool imperial) {
 
 constexpr double kMilesPerKm = 0.621371;
 // "12°"
-std::wstring Degrees(const Snapshot& w, bool feels, bool imperial) { return std::format(L"{:.0f}\u00B0", w.Shown(feels, imperial)); }
+std::wstring Degrees(float degrees) { return std::to_wstring(std::lround(degrees)) + L"\u00B0"; }
+std::wstring Degrees(const Snapshot& w, bool feels, bool imperial) { return Degrees(w.Shown(feels, imperial)); }
 
 inline double UnixNowUtc() {
 	return SecondsOf(UnixNowTicks());

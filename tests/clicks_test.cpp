@@ -77,6 +77,7 @@ void TheRest() {
 }
 
 void TheMenusAndTheWindow() {
+    TheForecastKnowsTheMidnightSun();
     TheWeatherGraphBends();
     ThePrecipitationBarsRise();
     AUnitStaysInItsPlace();

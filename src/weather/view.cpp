@@ -93,11 +93,11 @@ class View {
 	// An old reading stays, with its age, when no newer one can be had. Some of its forecast is still to come.
 	static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
 
-	static std::wstring DegreesFrom(double c, bool imperial) {
-		return c < -100 ? std::wstring() : std::to_wstring(int(std::lround(imperial ? FahrenheitFrom(c) : c))) + L"\x00B0";
-	}
+	static std::wstring DegreesIn(const Temperature& t, bool imperial) { return t.Known() ? Degrees(t.In(imperial)) : std::wstring(); }
+	// As LookFor does for now.
 	static IslandWeather::DayPhase PhaseAt(const Snapshot& w, int minutes) {
 		using IslandWeather::DayPhase;
+		if (!std::isnan(w.lat) && !std::isnan(w.lon)) return IslandWeather::PhaseOf(IslandWeather::SolarPosition(w.lat, w.lon, UnixNowUtc() + 60.0 * (minutes - MinutesOf(w))));
 		const int m = minutes % kDayMin;
 		if (w.sunriseMin < 0 || w.sunsetMin <= w.sunriseMin) return m < 360 || m >= 1110 ? DayPhase::Night : DayPhase::Day;
 		if (m < w.sunriseMin - 30 || m > w.sunsetMin + 30) return DayPhase::Night;
@@ -114,7 +114,7 @@ class View {
 		hv.look.phase = PhaseAt(w, h.minutes);
 		hv.look.condition = IslandWeather::Classify(c);
 		hv.time = HourLabel(h.minutes, settings);
-		hv.temp = DegreesFrom(settings.weatherFeelsLike && h.feelsC > -200 ? h.feelsC : h.tempC, settings.weatherFahrenheit);
+		hv.temp = DegreesIn(settings.weatherFeelsLike && h.feels.Known() ? h.feels : h.temp, settings.weatherFahrenheit);
 		hv.readings = Readings({h.uvIndex, h.humidityPct, h.visibilityKm, h.pressureHpa}, settings.weatherFahrenheit);
 		const int chance = std::max(h.chanceRain, h.chanceSnow);
 		if (chance >= 20) hv.chance = std::to_wstring(chance) + L"%";
@@ -128,8 +128,9 @@ class View {
 		return hv;
 	}
 	// Sunrise and sunset fall between the hours: their exact time, the symbol, and the word where the temperature goes.
+	// In the far north, the sun may set after midnight, before it rises.
 	void AddSunTimes(Card& v, const Snapshot& w, const Settings& settings) {
-		if (v.hours.empty() || w.sunriseMin < 0 || w.sunsetMin <= w.sunriseMin) return;
+		if (v.hours.empty() || w.sunriseMin < 0 || w.sunsetMin < 0) return;
 		const int nowMin = MinutesOf(w);
 		const int lastMin = v.hours.back().minutes;
 		for (int day = 0; day < 3; ++day) {
@@ -166,8 +167,8 @@ class View {
 		v.city = w.city;
 		v.temp = Degrees(w, settings.weatherFeelsLike, imperial);
 		v.headline = Widen(IslandWeather::Headline(in.condition, in.phase));
-		for (const auto& [name, at] : {std::pair{L"High: ", w.maxTempC}, {L"Low: ", w.minTempC}}) {
-			if (at >= -100) v.highLow += (v.highLow.empty() ? L"" : L" \x00B7 ") + (name + DegreesFrom(at, imperial));
+		for (const auto& [name, at] : {std::pair{L"High: ", w.high}, {L"Low: ", w.low}}) {
+			if (at.Known()) v.highLow += (v.highLow.empty() ? L"" : L" \x00B7 ") + (name + DegreesIn(at, imperial));
 		}
 
 		// What each of the other modes is about, as it is now.
@@ -188,7 +189,7 @@ class View {
 						.note = uv < 0 ? L"" : uv < 3 ? L"Low" : uv < 6 ? L"Moderate" : uv < 8 ? L"High" : uv < 11 ? L"Very high" : L"Extreme"};
 		v.details[3] = {.name = L"Humidity", .value = now4[1].text};
 		if (w.humidityPct >= 0) {
-			v.details[3].note = L"Dew point " + DegreesFrom(IslandWeather::DewPointC(w.temperature.celsius, w.humidityPct), imperial);
+			v.details[3].note = L"Dew point " + DegreesIn({static_cast<float>(IslandWeather::DewPointC(w.temperature.celsius, w.humidityPct))}, imperial);
 		}
 		v.details[4] = {.name = L"Visibility", .value = now4[2].text, .unit = km < 0 ? L"" : imperial ? L"mi" : L"km",
 						.note = km < 0 ? L"" : km < 1 ? L"Very poor" : km < 4 ? L"Poor" : km < 10 ? L"Fairly clear" : L"Clear"};

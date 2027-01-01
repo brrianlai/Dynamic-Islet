@@ -81,6 +81,8 @@
 - Apple Music always has previous and next buttons instead of 10-second skips
 - Lyrics no longer show as not available before they are looked up
 - Notifications whose text arrives late are no longer lost
+- The forecast shows day and night correctly where the sun stays up, stays down, or sets after midnight
+- Fahrenheit highs, lows, and hourly temperatures match the current temperature's rounding
 - An open menu no longer keeps the island busy
 
 ### Performance
