@@ -62,15 +62,19 @@ bool FromAConsole(const std::wstring& app) {
 }
 constexpr const wchar_t* kNoName = L"Notification";   // stands in for an app that doesn't say who it is
 
-// A title that is never empty, and text cut to what there is room for. NotYet if there is nothing to say.
-Toast FinishText(NotificationSnapshot& toast) {
+// How long a notification's words may take to come.
+constexpr std::chrono::seconds kWordsTake{3};
+
+// A title that is never empty, and text cut to what there is room for. NotYet if there is nothing to say: after `age`, an
+// app that gives no words shows with its name alone.
+Toast FinishText(NotificationSnapshot& toast, winrt::Windows::Foundation::TimeSpan age) {
 	const bool silent = toast.title.empty() && toast.body.empty();
 	if (toast.title.empty()) toast.title = toast.app.empty() ? L"New notification" : toast.app;
 	for (std::wstring* text : {&toast.title, &toast.body}) {
 		constexpr size_t kMostLetters = 120;
 		if (text->size() > kMostLetters) *text = text->substr(0, kMostLetters) + L"...";
 	}
-	return silent && toast.app == kNoName ? Toast::NotYet : Toast::Show;
+	return silent && (toast.app == kNoName || age < kWordsTake) ? Toast::NotYet : Toast::Show;
 }
 
 // Reads the notifications of other apps through Windows' listener, and posts the new ones.
@@ -156,7 +160,7 @@ class NotificationWatch {
 				if (age > std::chrono::seconds(20) || Quiet()) continue;
 				NotificationSnapshot toast;
 				AppDisplayInfo app{nullptr};
-				what = Read(notification, toast, app);
+				what = Read(notification, age, toast, app);
 				if (what == Toast::Show) {
 					if (!toast.icon && !toast.aumid.empty()) iconless.try_emplace(toast.aumid, std::move(app));
 					fresh.emplace_back(key.second, std::move(toast));
@@ -181,7 +185,7 @@ class NotificationWatch {
 		co_return missed;
 	}
 
-	Toast Read(const UserNotification& from, NotificationSnapshot& toast, AppDisplayInfo& app) const {
+	Toast Read(const UserNotification& from, winrt::Windows::Foundation::TimeSpan age, NotificationSnapshot& toast, AppDisplayInfo& app) const {
 		toast.active = true;
 		toast.windowsIds = {{from.Id(), CameAt(from)}};
 		toast.app = kNoName;
@@ -207,7 +211,7 @@ class NotificationWatch {
 			if (texts.Size() > 0) toast.title = texts.GetAt(0).Text().c_str();
 			if (texts.Size() > 1) toast.body = texts.GetAt(1).Text().c_str();
 		}
-		return FinishText(toast);
+		return FinishText(toast, age);
 	}
 
 	Task<> FindIcons(const std::unordered_map<std::wstring, AppDisplayInfo>& apps) {

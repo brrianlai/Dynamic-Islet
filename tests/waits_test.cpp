@@ -122,12 +122,13 @@ void NotificationSubscriptionsReleasePartialSetup() {
 
 void ANotificationHasTwoLines() {
     using namespace Alerts;
-    const auto lines = [](const wchar_t* app, const wchar_t* title, std::wstring body = L"") {
+    const auto lines = [](const wchar_t* app, const wchar_t* title, std::wstring body = L"", int age = 5) {
         NotificationSnapshot n{.app = app, .title = title, .body = std::move(body)};
-        return FinishText(n) == Toast::Show ? n.title + L"|" + n.body : L"(later)";
+        return FinishText(n, std::chrono::seconds(age)) == Toast::Show ? n.title + L"|" + n.body : L"(later)";
     };
     CHECK(lines(L"Mail", L"Hello", L"A message") == L"Hello|A message" && lines(L"Mail", L"Hello") == L"Hello|");
     CHECK(lines(L"Mail", L"") == L"Mail|" && lines(L"Mail", L"", L"A message") == L"Mail|A message" && lines(L"", L"") == L"New notification|");
+    CHECK(lines(L"Mail", L"", L"", 1) == L"(later)" && lines(L"Mail", L"Hello", L"", 1) == L"Hello|" && lines(L"Mail", L"", L"A message", 1) == L"Mail|A message");   // only the words are waited for
     CHECK(lines(kNoName, L"") == L"(later)" && lines(kNoName, L"Hello") == L"Hello|");   // its words may still come
     CHECK(lines(kNoName, L"", L"A message") == std::wstring(kNoName) + L"|A message");
     CHECK(lines(L"Mail", L"Hello", std::wstring(200, L'x')) == L"Hello|" + std::wstring(120, L'x') + L"...");
