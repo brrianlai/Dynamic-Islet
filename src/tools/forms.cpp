@@ -431,17 +431,18 @@ std::wstring ReadClipboardText() {
 	const auto* chars = static_cast<const wchar_t*>(locked.get());
 	return {chars, wcsnlen(chars, GlobalSize(data) / sizeof(wchar_t))};
 }
-void WriteClipboardText(const std::wstring& text) {
-	if (text.empty()) return;
+// False if Windows didn't take it, as while another program has the clipboard open.
+bool WriteClipboardText(const std::wstring& text) {
+	if (text.empty()) return false;
 	const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
 	wil::unique_hglobal data(GlobalAlloc(GMEM_MOVEABLE, bytes));
-	if (!data) return;
+	if (!data) return false;
 	if (const wil::unique_hglobal_locked locked(data.get()); locked) std::memcpy(locked.get(), text.c_str(), bytes);
-	else return;
+	else return false;
 	const auto clipboard = wil::open_clipboard(g_hwnd);
-	if (!clipboard) return;
-	EmptyClipboard();
-	if (SetClipboardData(CF_UNICODETEXT, data.get())) data.release();   // Windows owns it now
+	if (!clipboard || !EmptyClipboard() || !SetClipboardData(CF_UNICODETEXT, data.get())) return false;
+	data.release();   // Windows owns it now
+	return true;
 }
 
 void SwapHalf() {
@@ -534,8 +535,7 @@ bool NumberKey(WPARAM key, bool ctrl) {
 		case 'C':
 		case 'X':
 			if (!ctrl) return false;
-			WriteClipboardText(std::to_wstring(number.Value()));
-			if (key == 'X') number.TakeOut();
+			if (WriteClipboardText(std::to_wstring(number.Value())) && key == 'X') number.TakeOut();
 			return true;
 		case 'V':
 			if (ctrl) PasteTime(ReadClipboardText());
@@ -583,10 +583,7 @@ void TextKeyDown(TextField& text, WPARAM key, bool ctrl, bool shift) {
 		case 'A': if (ctrl) text.SelectAll(); break;
 		case 'C': if (ctrl) WriteClipboardText(text.Selected()); break;
 		case 'X':
-			if (ctrl && text.HasSelection()) {
-				WriteClipboardText(text.Selected());
-				text.EraseSelection();
-			}
+			if (ctrl && text.HasSelection() && WriteClipboardText(text.Selected())) text.EraseSelection();
 			break;
 		case 'V': if (ctrl) text.Insert(ReadClipboardText()); break;
 	}

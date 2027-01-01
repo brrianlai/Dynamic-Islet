@@ -381,3 +381,28 @@ void TheStopwatchHandGoesRoundInAMinute() {
     CHECK(std::fabs(hand(15500) - 0.25f) < 1e-5f);
     g_reduceMotion = was;
 }
+// Another window has the clipboard open. Nothing is written to it here, since it is this PC's own.
+void CutKeepsWhatTheClipboardDoesNotTake() {
+    using namespace Tools;
+    const HWND before = g_hwnd;
+    g_hwnd = g_testWindow;
+    const HWND other = CreateWindowExW(0, L"IslandTest", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    bool held = false;
+    for (int i = 0; i < 100 && !held; ++i) if (!(held = OpenClipboard(other) != FALSE)) Sleep(20);
+    CHECK(held);
+    if (held) {
+        OpenReminderForm(0, *CurrentSettings());
+        g_form.message.Set(L"Call the bank");
+        g_form.message.SelectAll();
+        FormKeyDown('X', true, false);
+        CHECK(g_form.message.text == L"Call the bank" && g_form.message.HasSelection());
+        FocusField(ToolHit::kFieldHours);
+        g_form.hours.Set(L"7");
+        FormKeyDown('X', true, false);
+        CHECK(g_form.hours.text == L"7");
+        CloseClipboard();
+        ResetForm(ToolPage::kGrid);
+    }
+    DestroyWindow(other);
+    g_hwnd = before;
+}

@@ -115,6 +115,7 @@ void TheMenusAndTheWindow() {
     APickDuringAReloadStays();
     TheSizeChangesAsAWhole();
     TypingGoesOnUnderAnAlert();
+    CutKeepsWhatTheClipboardDoesNotTake();
     TheOpenShortcutFollowsKeyboardHandoff();
     WithoutTheKeyboardTheOpenShortcutEndsWithTheApp();
     TheOpenShortcutWorksOverAFullScreenApp();
