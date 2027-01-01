@@ -322,6 +322,33 @@ void TheStopwatchStaysBesideAnAlert() {
     OnWindow([] { g_pretendPointer.reset(); });
 }
 
+// A timer that rings has nothing to open, so Caps Lock beside it stays with the pointer on it, and goes when its time is up.
+void CapsLockStaysBesideATimerAlert() {
+    static bool s_both;
+    const auto both = [] {
+        OnWindow([] { s_both = g_onIsland.split > 0.0f && g_onIsland.kinds == std::vector{IslandKind::ToolAlert, IslandKind::LockKey}; });
+        return s_both;
+    };
+    Change([](Settings& s) { s.capsLock = true; });
+    PostEvent(Alerts::AlertTimesSet{{.quick = 4.0}});
+    OnWindow([] { Tools::StartTimer(Tools::ToolMs(300), L""); });
+    CHECK(Within(3.0, [] { return !CurrentState()->tools->alerts.empty(); }));
+    PostEvent(Alerts::LockKeyPressed{true});
+    CHECK(Within(2.0, both));
+    Sleep(600);
+    OnWindow([] {
+        POINT at{static_cast<LONG>(g_onIsland.split) + 60, static_cast<LONG>(g_pillClientRect.top + g_pillClientRect.bottom) / 2};
+        ClientToScreen(g_hwnd, &at);
+        g_pretendPointer = at;
+    });
+    for (int i = 0; i < 12; ++i) {
+        Sleep(100);
+        CHECK(both());
+    }
+    CHECK(Within(4.0, [&] { return !both(); }));
+    OnWindow([] { ToolsNow().alerts.clear(), g_pretendPointer.reset(); });
+}
+
 // Windows says that the display went off or came back.
 void TurnScreen(BYTE on) {
     POWERBROADCAST_SETTING news = {.PowerSetting = GUID_SESSION_DISPLAY_STATUS, .DataLength = sizeof(DWORD)};
@@ -2214,7 +2241,7 @@ int main() {
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
                                     [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel,
-                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp, DoNotDisturbIsNoNewsAfterAnotherAlert, ASlowFrameKeepsTheMinute};
+                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp, DoNotDisturbIsNoNewsAfterAnotherAlert, ASlowFrameKeepsTheMinute, CapsLockStaysBesideATimerAlert};
     static_assert(std::size(kQuiet) == 8);   // all of them are above
     for (int i = 0; wakes && i < static_cast<int>(std::size(kQuiet)); ++i) StaysQuiet(i, true);
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {

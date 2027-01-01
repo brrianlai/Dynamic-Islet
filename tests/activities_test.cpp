@@ -48,6 +48,16 @@ void TheMostPressingComesFirst() {
     Tools::ResetTimer();
     CHECK((ChooseActivities(WithTools(), AllOn(), kNow) == Kinds{IslandKind::Idle}));
 }
+// Pointing at an alert counts as open, but one that waits for an answer doesn't make way for the tabs, so what is beside it stays.
+void PointingAtATimerAlertKeepsTheOther() {
+    AppState s;
+    s.alerts.Edit().lockKey = {.active = true, .on = true, .expiresAt = kNow + 1.0};
+    g_store.view.open = true;
+    CHECK((ChooseActivities(s, AllOn(), kNow) == Kinds{IslandKind::Idle}));
+    s.tools.Edit().alerts.push_back({.timer = true});
+    CHECK((ChooseActivities(s, AllOn(), kNow) == Kinds{IslandKind::ToolAlert, IslandKind::LockKey}));
+    g_store.view.open = false;
+}
 void AlertsWaitWhileTyping() {
     IslandKeys::active = true;
     CHECK((ChooseActivities(Busy(), AllOn(), kNow) == Kinds{IslandKind::Media}));
@@ -270,6 +280,7 @@ int main() {
     PagesCanBeHidden();
     EveryKindIsRegisteredOnce();
     TheMostPressingComesFirst();
+    PointingAtATimerAlertKeepsTheOther();
     AlertsWaitWhileTyping();
     FewShowInFullScreen();
     EachStatusHasItsSetting();

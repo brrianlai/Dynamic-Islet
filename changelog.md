@@ -73,6 +73,7 @@
 - Snooze and dismiss only answer the alert they were pressed on
 - Clicking a reminder reaches the one that was showing, also if the list has just changed
 - Timers and reminders ring while the graphics driver restarts
+- Caps Lock and other small alerts beside a finished timer or due reminder stay while pointed at
 - An open menu no longer keeps the island busy
 
 ### Performance
