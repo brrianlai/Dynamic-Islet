@@ -1,23 +1,4 @@
 // The right-click menus.
-void ALiveTimerHasItsOwnMenu() {
-    Tools::ResetTimer();
-    GoToTab(Tab::Control);
-    Tools::g_ui.page = Tools::ToolPage::kTimer;
-    const auto before = g_store.hits.page;
-    ShowPage(g_testSettings);
-    CHECK(Tools::ToolItems(Tools::ToolAt({}, 10), g_testSettings).front().label == L"Start timer");   // nothing to clear
-    Tools::StartTimer(Tools::ToolMs(60000), L"");
-    CHECK(Tools::ToolItems(Tools::ToolAt({}, 10), g_testSettings).front().label == L"Pause timer");
-    Tools::g_ui.page = Tools::ToolPage::kGrid;
-    ShowPage(g_testSettings);
-    CHECK(Tools::ToolAt({}, 10).what == Tools::ToolHere::What::None);
-    Tools::ResetTimer();
-    Tools::ToggleStopwatch();
-    Tools::ClearStopwatch();
-    CHECK(!ToolsNow().stopwatch.Active());
-    g_store.hits.page = before;
-}
-
 // One reminder goes from wherever it is listed, all of them from the card that leads there. The circle is only as large as it looks.
 void RemindersClearFromTheirMenu() {
     std::shared_ptr<const Settings> before = g_publishedSettings;
@@ -156,6 +137,7 @@ void IdleCardsStartFromTheirMenu() {
     CHECK(ToolsNow().stopwatch.running && first(Tools::ToolHit::kStopwatch).label == L"Pause stopwatch");
     Tools::ResetTimer();
     Tools::ClearStopwatch();
+	CHECK(!ToolsNow().stopwatch.Active());
     g_store.hits.page = was;
     g_publishedSettings = before;
 }

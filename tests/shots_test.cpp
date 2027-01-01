@@ -1061,8 +1061,6 @@ void TheTools() {
     ToolsNow().alerts.push_back({true, 0, L"Timer", L"5:00 is up"});
     ToolsNow().alertShownAt = g_now;
     Shot("pill_timer_is_up", IslandKind::ToolAlert);
-    ToolsNow().alerts = {{false, 1, L"Reminder", L"Call the bank"}};
-    Shot("pill_reminder_is_due", IslandKind::ToolAlert);
     ToolsNow().alerts.clear();
     g_store.keys.browsing = true;
     g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimer};

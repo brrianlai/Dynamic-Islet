@@ -82,7 +82,6 @@ void TheMenusAndTheWindow() {
     AUnitStaysInItsPlace();
     ManyRemindersScroll();
     AStatOpensAndCloses();
-    ALiveTimerHasItsOwnMenu();
     AToolAlertHasItsOwnMenu();
     EachPageHasItsOwnMenu();
     TheScreensAreInTheMenu();

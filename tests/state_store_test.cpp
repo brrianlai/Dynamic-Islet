@@ -3,11 +3,9 @@
 void ShowPlayerTab() {}
 void RunEffect(const Effect&) {}
 
-void SendShowsAtOnce() {
-    Send(Alerts::OutputChanged{L"Headset"});
-    CHECK(CurrentState()->alerts->output.name == L"Headset");
-}
 void WhatWasPostedEarlierGoesFirst() {
+	Send(Alerts::OutputChanged{L"Headset"});
+	CHECK(CurrentState()->alerts->output.name == L"Headset");   // at once
     PostEvent(Alerts::OutputChanged{L"Old"});
     CHECK(CurrentState()->alerts->output.name == L"Headset");   // still waiting
     Send(Alerts::OutputChanged{L"New"});
@@ -23,7 +21,6 @@ void AReaderKeepsItsCopy() {
 }
 
 int main() {
-    SendShowsAtOnce();
     WhatWasPostedEarlierGoesFirst();
     AReaderKeepsItsCopy();
     std::printf(g_failures ? "%d check(s) failed\n" : "all state store tests passed\n", g_failures);

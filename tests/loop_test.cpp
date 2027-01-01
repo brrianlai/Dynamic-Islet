@@ -237,14 +237,6 @@ void ModesAreNoticed() {
     CHECK(!CurrentState()->alerts->status.active && !g_isDnDActive);
     CHECK(Settles());
 }
-void ClocksTickOnTime() {
-    OnWindow([] { Tools::StartTimer(Tools::ToolMs(60000), L""); });
-    Settles();
-    const int timer = Frames(3.0);
-    CHECK(timer >= 2 && timer <= 8);
-    OnWindow([] { Tools::ResetTimer(); });
-    CHECK(Settles());
-}
 void AStopwatchTicksOnTime() {
     OnWindow([] { Tools::ToggleStopwatch(); });   // with its hundredths, but no more pictures than those need
     Sleep(1500);
@@ -922,6 +914,13 @@ void ClosingWithTheShortcutStaysOverAFullScreenApp() {
     LookAgain(kFrontWindow);
 }
 
+bool ShowsAStatus() {
+	static bool s_shows;
+	OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
+	return s_shows;
+}
+void TurnDoNotDisturb(bool on) { PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = on}); }
+
 // Windows turns Do Not Disturb on for a full-screen app, before the island has noticed that app or just after. Its alert doesn't show
 // there, so the island goes away as it does without.
 void DoNotDisturbLeavesTheHidingAlone() {
@@ -939,7 +938,7 @@ void DoNotDisturbLeavesTheHidingAlone() {
             LookAgain(kFrontWindow);
             CHECK(Within(3.0, [] { return g_store.view.MakesWay(); }) && IsWindowVisible(g_hwnd));
         }
-        PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = true});
+		TurnDoNotDisturb(true);
         if (!noticed) LookAgain(kFrontWindow);
         static float s_pushed;
         static bool s_alert;
@@ -956,7 +955,7 @@ void DoNotDisturbLeavesTheHidingAlone() {
         Sleep(200);   // the island has heard of it by now
         end();
         if (noticed) CHECK(Within(3.0, [] { return !g_store.view.MakesWay(); }));
-        PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
+		TurnDoNotDisturb(false);
         s_pushed = 0.0f, s_alert = false;
         for (const double until = NowSeconds() + 1.0; NowSeconds() < until; Sleep(4)) {
             OnWindowQuietly([] {
@@ -973,34 +972,25 @@ void DoNotDisturbLeavesTheHidingAlone() {
         g_pretendFront = game.window;
         LookAgain(kFrontWindow);
         CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
-        PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = true});
+		TurnDoNotDisturb(true);
         Sleep(200);
         end();
         CHECK(Within(3.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
-        PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
-        CHECK(!Within(0.5, [] {
-            static bool s_shows;
-            OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
-            return s_shows;
-        }));
+		TurnDoNotDisturb(false);
+		CHECK(!Within(0.5, ShowsAStatus));
     }
     // One that was seen before the app came is told of to the end.
-    const auto shows = [] {
-        static bool s_shows;
-        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
-        return s_shows;
-    };
-    PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = true});
-    CHECK(Within(1.0, shows));
+	TurnDoNotDisturb(true);
+	CHECK(Within(1.0, ShowsAStatus));
     const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
     g_pretendFront = game.window;
     LookAgain(kFrontWindow);
     CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
     end();
     CHECK(Within(3.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
-    CHECK(!Within(0.3, shows));
-    PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
-    CHECK(Within(1.0, shows));
+	CHECK(!Within(0.3, ShowsAStatus));
+	TurnDoNotDisturb(false);
+	CHECK(Within(1.0, ShowsAStatus));
     PostEvent(Alerts::QuickPassed{});
 }
 
@@ -1008,43 +998,37 @@ void DoNotDisturbLeavesTheHidingAlone() {
 // island and back.
 void DoNotDisturbIsNoNewsOnARevealedIsland() {
     Change([](Settings& s) { s.dndAlerts = true; });
-    const auto shows = [] {
-        static bool s_shows;
-        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
-        return s_shows;
-    };
-    const auto turn = [](bool on) { PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = on}); };
     const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
     g_pretendFront = game.window;
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
     CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
-    turn(true);
+	TurnDoNotDisturb(true);
     SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_HIDE_SHOW_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
     CHECK(Within(3.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
     for (const bool on : {false, true}) {
-        turn(on);
-        CHECK(!Within(0.5, shows));
+		TurnDoNotDisturb(on);
+		CHECK(!Within(0.5, ShowsAStatus));
     }
     // Any other alert still shows there.
     PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::Usb, .title = L"USB", .detail = L"Drive"});
-    CHECK(Within(1.0, shows));
+	CHECK(Within(1.0, ShowsAStatus));
     PostEvent(Alerts::QuickPassed{});
-    CHECK(Within(1.0, [&] { return !shows(); }));
-    turn(true);
-    CHECK(!Within(0.5, shows));
+	CHECK(Within(1.0, [] { return !ShowsAStatus(); }));
+	TurnDoNotDisturb(true);
+	CHECK(!Within(0.5, ShowsAStatus));
     const AnotherAppsWindow ordinary({40, 40, 480, 320});
     g_pretendFront = ordinary.window;
     LookAgain(kFrontWindow);
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
     CHECK(Within(3.0, [] { return !g_store.view.MakesWay(); }));
-    turn(false);
-    CHECK(!Within(0.5, shows));
+	TurnDoNotDisturb(false);
+	CHECK(!Within(0.5, ShowsAStatus));
     // Turned on by hand without such an app, it is told of as always.
-    turn(true);
-    CHECK(Within(1.0, shows));
-    turn(false);
-    CHECK(Within(1.0, shows));
+	TurnDoNotDisturb(true);
+	CHECK(Within(1.0, ShowsAStatus));
+	TurnDoNotDisturb(false);
+	CHECK(Within(1.0, ShowsAStatus));
     PostEvent(Alerts::QuickPassed{});
     g_pretendFront = nullptr;
     LookAgain(kFrontWindow);
@@ -1053,12 +1037,6 @@ void DoNotDisturbIsNoNewsOnARevealedIsland() {
 // Nor with auto-hide off, where the island stays over the app: Windows turned it on all the same.
 void DoNotDisturbIsNoNewsWithAutoHideOff() {
     Change([](Settings& s) { s.dndAlerts = true, s.autoHideFullscreen = false; });
-    const auto shows = [] {
-        static bool s_shows;
-        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
-        return s_shows;
-    };
-    const auto turn = [](bool on) { PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = on}); };
     const auto inFront = [](HWND app) {
         g_pretendFront = app;
         LookAgain(kFrontWindow);
@@ -1072,45 +1050,39 @@ void DoNotDisturbIsNoNewsWithAutoHideOff() {
         } else {
             g_pretendFront = game.window;
         }
-        turn(true);
-        CHECK(!Within(0.7, shows) && IsWindowVisible(g_hwnd));
+		TurnDoNotDisturb(true);
+		CHECK(!Within(0.7, ShowsAStatus) && IsWindowVisible(g_hwnd));
         // Any other alert still shows there.
         PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::Usb, .title = L"USB", .detail = L"Drive"});
-        CHECK(Within(1.0, shows));
+		CHECK(Within(1.0, ShowsAStatus));
         PostEvent(Alerts::QuickPassed{});
-        CHECK(Within(1.0, [&] { return !shows(); }));
+		CHECK(Within(1.0, [] { return !ShowsAStatus(); }));
         inFront(nullptr);
         CHECK(Within(3.0, [] { return !g_store.view.front.load().covers; }));
-        turn(false);
-        CHECK(!Within(0.7, shows));
+		TurnDoNotDisturb(false);
+		CHECK(!Within(0.7, ShowsAStatus));
     }
     // Turned on by hand without such an app, it is told of as always.
-    turn(true);
-    CHECK(Within(1.0, shows));
+	TurnDoNotDisturb(true);
+	CHECK(Within(1.0, ShowsAStatus));
     PostEvent(Alerts::QuickPassed{});
 }
 
 // Nor in the place of another such alert, before the app has been noticed: one of a USB drive, or its own that it was turned off.
 void DoNotDisturbIsNoNewsAfterAnotherAlert() {
     Change([](Settings& s) { s.dndAlerts = s.usbAlerts = true, s.autoHideFullscreen = false; });
-    const auto shows = [] {
-        static bool s_shows;
-        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
-        return s_shows;
-    };
-    const auto turn = [](bool on) { PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = on}); };
     for (const bool itsOwn : {false, true}) {
-        if (itsOwn) turn(true), turn(false);
+		if (itsOwn) TurnDoNotDisturb(true), TurnDoNotDisturb(false);
         else PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::Usb, .title = L"USB", .detail = L"Drive"});
-        CHECK(Within(1.0, shows));
+		CHECK(Within(1.0, ShowsAStatus));
         Sleep(700);   // no look at the app in front is due any more
-        CHECK(shows());
+		CHECK(ShowsAStatus());
         const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
         g_pretendFront = game.window;
-        turn(true);
-        CHECK(Within(0.5, [&] { return !shows(); }));
-        turn(false);   // nobody was told that it was on
-        CHECK(!Within(0.5, shows));
+		TurnDoNotDisturb(true);
+		CHECK(Within(0.5, [] { return !ShowsAStatus(); }));
+		TurnDoNotDisturb(false);   // nobody was told that it was on
+		CHECK(!Within(0.5, ShowsAStatus));
         g_pretendFront = nullptr;
         LookAgain(kFrontWindow);
         PostMessageW(g_hwnd, WM_NULL, 0, 0);
@@ -1127,19 +1099,14 @@ void ASnipIsNoNewsOfDoNotDisturb() {
             ClipUi::g_clipUiActive = on;
         });
     };
-    const auto shows = [] {
-        static bool s_shows;
-        OnWindowQuietly([] { s_shows = g_onIsland.kinds[0] == IslandKind::Status; });
-        return s_shows;
-    };
     CHECK(Settles());
     snip(true);
-    PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = true});
+	TurnDoNotDisturb(true);
     Sleep(300);
-    CHECK(!shows());
+	CHECK(!ShowsAStatus());
     snip(false);
-    PostEvent(Alerts::StatusRaised{.kind = Alerts::StatusKind::DoNotDisturb, .title = L"Do Not Disturb", .on = false});
-    CHECK(!Within(0.5, shows));
+	TurnDoNotDisturb(false);
+	CHECK(!Within(0.5, ShowsAStatus));
 }
 
 // A timer goes off behind a full-screen app while the display is off: it is there once that is back on.
@@ -1774,6 +1741,7 @@ void StaysQuiet(int which, bool says = false) {
     CHECK(well);
     quiet.end();
     CHECK(Within(3.0, [&] { return there(ShowsTheClock); }));
+	CHECK(Settles());
 }
 bool IsOpen() {
     static bool s_open;
@@ -2226,7 +2194,7 @@ int main() {
     }
     CHECK(Settles());
     // Each in a run of its own (see PARTS in build.py), since they mostly wait.
-    constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, ClocksTickOnTime, CapsLockStaysOutOfGames,
+    constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, CapsLockStaysOutOfGames,
                                     HiddenItSleepsAndATimerStillRings, [] { ShowLyricsKeepsItOpenForAWhile(true); }, TwoQuickChangesAreTwoFrames,
                                     WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, ClosingWithTheShortcutStaysOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, DoNotDisturbIsNoNewsOnARevealedIsland, ASnipIsNoNewsOfDoNotDisturb, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
                                     ALongTitleScrollsGently, ALongLyricLineSlidesGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,

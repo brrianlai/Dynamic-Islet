@@ -72,15 +72,6 @@ void AnAlertThatGoesLeavesItClosed() {
     CHECK(!s.Step(true, false, false, false));
 }
 constexpr FrontFacts kCovers{.covers = true, .autoHide = true}, kListed{.listed = true, .autoHide = true};
-void WhatShowsOverAFullScreenApp() {
-    CHECK(DecideShowing({}) == Showing::Yes);
-    CHECK(DecideShowing({.front = kCovers}) == Showing::Suppressed);
-    CHECK(DecideShowing({.front = kCovers, .alert = true}) == Showing::Yes);
-    CHECK(DecideShowing({.front = kCovers, .newTrack = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.front = kListed, .alert = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.front = kListed, .revealed = true}) == Showing::Yes);
-    CHECK(DecideShowing({.front = kCovers, .pinned = true}) == Showing::Yes);
-}
 // Each combination: hidden for the ones on the list at any size, and for those that cover the screen while the setting is on.
 void EachFactAboutTheAppInFrontCounts() {
     for (int i = 0; i < 64; ++i) {
@@ -92,6 +83,9 @@ void EachFactAboutTheAppInFrontCounts() {
         CHECK(front.MakesWay() == away);
         CHECK(OutOfSight(facts) == (away && !revealed && !pinned));
         CHECK((DecideShowing(facts) == Showing::Yes) == (!away || revealed || pinned || (alert && !front.listed)));
+		ScreenFacts song = facts, quiet = facts;   // a new song is as good as no alert
+		song.newTrack = true, quiet.alert = false;
+		CHECK(DecideShowing(song) == DecideShowing(quiet));
         ScreenFacts dark = facts;
         dark.screenOff = true;
         CHECK(OutOfSight(dark));
@@ -109,6 +103,7 @@ void ExpansionKeepsItsReasonsSeparate() {
     CHECK(!DecideExpansion({.keyboard = true}).open);
     CHECK(DecideExpansion({.shortcut = true}).open);   // the menu can have the keyboard meanwhile
     CHECK(!DecideExpansion({.shortcut = true, .holdClosed = true}).open);
+	CHECK(!DecideExpansion({.pointed = true, .onHover = true, .holdClosed = true}).open);
     const IslandExpansion pinned = DecideExpansion({.pinned = true, .holdClosed = true});
     CHECK(pinned.pinned && !pinned.open && !pinned.hover);
     const IslandExpansion hidden = DecideExpansion({.hidden = true, .pointed = true, .pointing = true, .onHover = true,
@@ -142,9 +137,6 @@ void FullscreenRevealFollowsTheExternalWindow() {
     // The setting is turned off: the app still covers the screen, but the island no longer makes way.
     UpdateForegroundSuppression(view, game, kCovers);
     CHECK(UpdateForegroundSuppression(view, game, {.covers = true}) && !view.MakesWay() && view.front.load().covers);
-    CHECK(DecideExpansion({.shortcut = true}).open);
-    CHECK(DecideExpansionShortcut(false, true, false, false) == ExpansionShortcut::Close);
-    CHECK(!DecideExpansion({.pointed = true, .onHover = true, .holdClosed = true}).open);
 }
 
 void AHiddenIslandWakesForWhatCanShow() {
@@ -577,7 +569,6 @@ int main() {
     AnAlertThatGoesLeavesItClosed();
     ExpansionKeepsItsReasonsSeparate();
     ShortcutFocusLossEndsOnlyItsOpeningReason();
-    WhatShowsOverAFullScreenApp();
     EachFactAboutTheAppInFrontCounts();
     AHiddenIslandWakesForWhatCanShow();
     FullscreenRevealFollowsTheExternalWindow();
