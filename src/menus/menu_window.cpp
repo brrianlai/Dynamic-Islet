@@ -68,7 +68,7 @@ class MenuWindow {
 		POINT pointer = at;
 		GetCursorPos(&pointer);   // it may be elsewhere, and only counts once it moves
 		lastPointer_ = {static_cast<float>(pointer.x), static_cast<float>(pointer.y)};
-		if (g_store.keys.menuAt) menu_.Begin();
+		if (g_store.keys.menuAt) menu_.Begin(NowSeconds());
 		surfaces_ = renderer.surfaces_;
 		if (!surfaces_ || !visuals_.Attach(hwnd_)) return false;
 		Sync();
@@ -151,7 +151,7 @@ class MenuWindow {
 				self->Close();
 				return 0;
 			case WM_KEYDOWN:
-				if (self->Open()) self->Handle(self->menu_.Key(wParam, GetKeyState(VK_SHIFT) < 0));
+				if (self->Open()) self->Handle(self->menu_.Key(wParam, GetKeyState(VK_SHIFT) < 0, NowSeconds()));
 				return 0;
 			case WM_MOUSEMOVE: {
 				// Windows also sends this when a window appears under a pointer that hasn't moved.
@@ -170,12 +170,12 @@ class MenuWindow {
 				return 0;
 			case WM_LBUTTONDOWN:
 			case WM_RBUTTONDOWN:
-				if (self->menu_.At(p).level < 0) self->Close();
+				if (self->menu_.At(p, NowSeconds()).level < 0) self->Close();
 				else self->pressed_ = true;
 				return 0;
 			case WM_LBUTTONUP:
 			case WM_RBUTTONUP:
-				if (std::exchange(self->pressed_, false) && self->Open()) self->Handle(self->menu_.Click(p));
+				if (std::exchange(self->pressed_, false) && self->Open()) self->Handle(self->menu_.Click(p, NowSeconds()));
 				return 0;
 		}
 		return DefWindowProcW(hwnd, msg, wParam, lParam);
@@ -295,7 +295,7 @@ class MenuWindow {
 
 	void Scroll(const PanelView& view) {
 		const float to = -std::round(view.scroll);
-		if (!ReduceMotion()) return Compose::Spring(view.inside, L"Offset.Y", to, Springs::kSlide.response, 1.0f);
+		if (!ReduceMotion()) return Compose::Spring(view.inside, L"Offset.Y", to, MenuPanel::kScroll.response, MenuPanel::kScroll.damping);
 		view.inside.StopAnimation(L"Offset.Y");
 		view.inside.Offset({0.0f, to, 0.0f});
 	}

@@ -241,19 +241,61 @@ void ALongMenuScrolls() {
     CHECK(list().hot == 39 && whole(39) && list().scroll == list().most);
     // The wheel lights what comes under the pointer, and ends at the ends.
     const D2D1_POINT_2F middle = list().box.Center();
-    menu.Wheel(middle, 100.0f, 1.0);
+    double now = 1.0;
+    const auto rest = [&] { menu.Step(now += 2.0); };
+    menu.Step(now);
+    menu.Wheel(middle, 100.0f, now), rest();
     const int top = list().hot;
     CHECK(list().scroll == 0.0f && top > 0);
-    menu.Wheel(middle, -1.0f, 1.1);
+    menu.Wheel(middle, -1.0f, now), rest();
     CHECK(list().hot == top + 2);
-    menu.Wheel(middle, -100.0f, 1.2);
-    CHECK(list().scroll == list().most && menu.Click(middle).chosen == &menu.ItemsOf(list().path)[static_cast<size_t>(list().hot)]);
+    menu.Wheel(middle, -100.0f, now), rest();
+    CHECK(list().scroll == list().most && menu.Click(middle, now).chosen == &menu.ItemsOf(list().path)[static_cast<size_t>(list().hot)]);
     // Nothing is clicked past the edge, where rows are cut off.
-    CHECK(menu.At({middle.x, list().box.top + 2.0f}).row == -1);
+    CHECK(menu.At({middle.x, list().box.top + 2.0f}, now).row == -1);
     // A short one stays as it is.
     const float before = menu.Panels()[0].scroll;
-    menu.Wheel(Row(menu, 0, 0), -3.0f, 1.3);
+    menu.Wheel(Row(menu, 0, 0), -3.0f, now);
     CHECK(menu.Panels()[0].scroll == before);
+}
+// The rows take a moment to get there. What is clicked and lit meanwhile is the one that is seen under the pointer.
+void AClickWhileItScrollsIsForTheRowItIsOn() {
+    MenuItems many;
+    for (int i = 0; i < 80; ++i) many.push_back({.label = std::format(L"Row {}", i)});
+    const auto scrolled = [&] {
+        Menu menu;
+        menu.Open(many, {100, 100}, kScreen, 1.0f, Wide);
+        menu.Step(1.0);
+        return menu;
+    };
+    Menu menu = scrolled();
+    const MenuPanel& list = menu.Panels()[0];
+    const D2D1_POINT_2F middle = list.box.Center();
+    const int first = menu.At(middle, 1.0).row;
+    menu.Wheel(middle, -3.0f, 1.0);
+    CHECK(list.scroll == 6.0f * Menu::kRowH && list.hot == first && menu.Click(middle, 1.0).chosen == &menu.ItemsOf({})[static_cast<size_t>(first)]);
+    // As the same spring has it, step by step, also when the wheel turns on halfway.
+    SpringFloat spring = 0.0f;
+    int last = first;
+    for (double now = 1.0; now < 3.0; now += 0.004) {
+        if (std::fabs(now - 1.1) < 0.002) menu.Wheel(middle, -2.0f, now);
+        menu.Step(now);
+        CHECK(std::fabs(list.scroll + list.StillToScroll(now) - spring) < 2.0f);
+        CHECK(list.hot == menu.At(middle, now).row && list.hot >= last);
+        last = list.hot;
+        spring.Step(list.scroll, 0.004f, MenuPanel::kScroll.response, MenuPanel::kScroll.damping);
+    }
+    CHECK(last == first + 10);
+    // The keys light another row, and the pointer doesn't take that back.
+    menu.Wheel(middle, 1.0f, 3.0);
+    menu.Key(VK_HOME, false, 3.05);
+    menu.Step(3.1);
+    CHECK(list.hot == 0);
+    g_reduceMotion = true;   // it is there at once
+    Menu still = scrolled();
+    still.Wheel(middle, -3.0f, 1.0);
+    CHECK(still.At(middle, 1.0).row == first + 6);
+    g_reduceMotion = false;
 }
 
 int main() {
@@ -270,6 +312,7 @@ int main() {
     WhatIsPickedFits();
     SubmenusLookAhead();
     ALongMenuScrolls();
+    AClickWhileItScrollsIsForTheRowItIsOn();
     if (!g_failures) std::printf("all menu tests passed\n");
     return g_failures ? 1 : 0;
 }
