@@ -39,6 +39,7 @@ struct State {
 	bool CanSeek() const { return seekSupported && endTicks > 0; }
 	Pending<bool> shuffle;
 	Pending<int> repeat;        // 0 off, 1 this song, 2 the list (SMTC's MediaPlaybackAutoRepeatMode)
+	int run = 0;                // counts up with each song that begins, also the same one again: what is in hand may be of the one before
 	// The island's own: a look at the session leaves these alone.
 	Skips skips;
 	int seeks = 0;              // counts up with each one, so the playback clock jumps along

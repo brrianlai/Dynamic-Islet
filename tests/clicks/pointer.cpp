@@ -411,7 +411,7 @@ void TheTimelineCanBeMoved() {
     OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at(0.5f)), OverlayWndProc(g_testWindow, WM_MOUSEMOVE, 0, at(0.75f)), OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at(0.75f));
     CHECK(std::fabs(seconds() - 150.0) < 1.5);
     OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at(0.25f));
-    app.media.Edit().title = L"Next song", app.media.Edit().positionTicks = 0, PublishState();   // it begins while the timeline is in hand
+    ++app.media.Edit().run, app.media.Edit().positionTicks = 0, PublishState();   // it begins while the timeline is in hand
     OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at(0.25f));
     CHECK(seconds() == 0.0);
     app.media.Edit().positionTicks = 1500000000, PublishState();

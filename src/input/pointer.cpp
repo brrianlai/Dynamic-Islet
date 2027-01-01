@@ -41,7 +41,7 @@ class PointerInput {
 		} else if (press_->drag == Drag::Scrubber) {
 			g_store.pointer.scrubDragFraction = std::max(0.0f, ScrubFractionAt(x));
 			g_store.pointer.scrubbing = true;
-			press_->song = *CurrentState()->media;
+			press_->run = CurrentState()->media->run;
 		} else if (press_->drag != Drag::No) {
 			Follow(x);
 		}
@@ -117,7 +117,7 @@ class PointerInput {
 		ULONGLONG at = 0;
 		double seconds = 0.0;   // the same by NowSeconds
 		std::wstring output;    // whose volume showed
-		Media::State song;      // whose timeline is in hand
+		int run = 0;            // of the song whose timeline is in hand (Media::State::run)
 	};
 
 	static Drag DragOf(const HitRegion& hit) {
@@ -175,8 +175,8 @@ class PointerInput {
 			g_store.pointer.scrubbing = false;
 			const float to = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
 			const auto state = CurrentState();
-			// The next song may have begun meanwhile.
-			if (state->media->CanSeek() && Reducer::SameTrack(press.song, *state->media)) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
+			// The next song may have begun meanwhile, or this one again.
+			if (state->media->CanSeek() && press.run == state->media->run) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
 		} else {
 			EndSlider(press);
 		}

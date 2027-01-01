@@ -52,6 +52,27 @@ void AnIdenticalPollChangesNothing() {
         CHECK(!again.newTrack);
     }
 }
+// What is in hand on the timeline is for one run of a song: see PointerInput::LetGo.
+void EachRunOfASongCounts() {
+    AppState app;
+    const auto run = [&](Media::Polled poll, double at) { Send(app, std::move(poll), at); return app.media->run; };
+    const int first = run(Poll(L"A", true, 100, 1000, 1), 1);
+    CHECK(run(Poll(L"A", true, 101, 2000, 2), 2) == first && run(Poll(L"A", false, 102, 3000, 3), 3) == first);
+    CHECK(run(Poll(L"A", true, 102, 60000, 4), 60) == first);   // paused for a while
+    Send(app, Media::Seeked{5 * kSec, 61000}, 61);
+    CHECK(run(Poll(L"A", true, 5, 61500, 5), 61.5) == first && run(Poll(L"A", true, 6, 62500, 6), 62.5) == first);   // the island's own seek
+    Send(app, Media::Seeked{190 * kSec, 63000}, 63);
+    run(Poll(L"A", true, 190, 63500, 7), 63.5);
+    const int before = app.media->run;
+    run(Poll(L"A", true, 1, 74000, 8), 74), run(Poll(L"A", true, 2, 75000, 9), 75);   // on repeat
+    const int again = app.media->run;
+    CHECK(again == before + 1);
+    Media::Polled album = Poll(L"A", true, 3, 76000, 10);
+    album.media.albumTitle = L"Live";   // it may come late
+    CHECK(run(album, 76) == again);
+    album.media.albumTitle = L"Studio", album.stamp = 11, album.tick = 76500;
+    CHECK(run(album, 76.5) == again + 1 && run(Poll(L"B", true, 3, 77000, 12), 77) == again + 2);
+}
 void NewTrackOnlyWhenOneStarts() {
     AppState app;
     CHECK(!Send(app, Poll(L"A", false, 0, 1000, 1), 1).newTrack);
@@ -1013,6 +1034,7 @@ int main() {
     TheNextToEndIsKnown();
     ALowBatteryBeatsAndThenRests();
     AnIdenticalPollChangesNothing();
+    EachRunOfASongCounts();
     NewTrackOnlyWhenOneStarts();
     ASongStartsOnce();
     PickingASourceIsNotANewTrack();

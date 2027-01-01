@@ -101,6 +101,7 @@
 - A quick toggle clicked twice no longer jumps back when only the first click was refused
 - The volume shows also when Windows couldn't tell it at first
 - Reminders are saved again later when they couldn't be at first
+- Letting go of the timeline no longer jumps in a song that has just begun again
 - An open menu no longer keeps the island busy
 
 ### Performance

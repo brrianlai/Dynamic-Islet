@@ -4012,6 +4012,7 @@ struct State {
 	bool CanSeek() const { return seekSupported && endTicks > 0; }
 	Pending<bool> shuffle;
 	Pending<int> repeat;        // 0 off, 1 this song, 2 the list (SMTC's MediaPlaybackAutoRepeatMode)
+	int run = 0;                // counts up with each song that begins, also the same one again: what is in hand may be of the one before
 	// The island's own: a look at the session leaves these alone.
 	Skips skips;
 	int seeks = 0;              // counts up with each one, so the playback clock jumps along
@@ -6205,6 +6206,20 @@ bool SameTrack(const Media::State& a, const Media::State& b) {
 	return a.title == b.title && a.artist == b.artist && a.sourceAppUserModelId == b.sourceAppUserModelId;
 }
 
+// Where the clock is then, which for a song without a length may be past its end.
+int64_t PositionAt(const Media::State& media, int64_t tick) {
+	return media.positionTicks + (media.playing.reported ? static_cast<int64_t>(static_cast<double>(tick - media.lastUpdatedTicks) * kTicksPerMs * media.rate) : 0);
+}
+
+// Another song, or the same one from the top: on repeat, or as another release with the same names.
+bool BeganAnew(const Media::State& before, const Media::State& now, int64_t tick) {
+	if (!SameTrack(before, now)) return true;
+	if (!before.albumTitle.empty() && !now.albumTitle.empty() && before.albumTitle != now.albumTitle) return true;
+	constexpr int64_t kStart = 10 * kTicksPerSecond, kBack = 5 * kTicksPerSecond;
+	const int64_t at = PositionAt(now, tick);
+	return at < kStart && PositionAt(before, tick) - at > kBack;
+}
+
 // Some players (notably the Spotify desktop app) refresh their timestamp without moving the position, which looks like
 // a jump backwards. Hold off until a second poll confirms a real seek. When the report agrees with the running clock,
 // its anchor stays, so an uneventful poll changes nothing. False when the position is now the player's.
@@ -6218,7 +6233,7 @@ bool FoldTimeline(AppState& app, Media::Polled& poll) {
 
 	const int64_t reported = next.positionTicks;
 	const auto since = [&poll](int64_t tick, double rate) { return static_cast<int64_t>(static_cast<double>(poll.tick - tick) * kTicksPerMs * rate); };
-	const int64_t predicted = cur.positionTicks + (cur.playing.reported ? since(cur.lastUpdatedTicks, cur.rate) : 0);
+	const int64_t predicted = PositionAt(cur, poll.tick);
 	const bool sameSong = SameTrack(cur, next) && cur.endTicks == next.endTicks;
 	const bool sameClock = sameSong && cur.playing.reported == next.playing.reported && cur.rate == next.rate;
 	const bool sameReport = poll.stamp == core.stamp && poll.rawPosition == core.rawPosition;
@@ -6290,6 +6305,7 @@ Outcome Apply(AppState& app, Media::Polled&& poll, double now) {
 	fold(next.repeat, cur.repeat, Media::kModePatience);
 	next.skips = cur.skips;
 	next.seeks = cur.seeks;
+	next.run = cur.run + (BeganAnew(cur, next, poll.tick) ? 1 : 0);
 	if (next != cur) {
 		app.media.Set(std::move(next));
 		out.changed = true;
@@ -6304,8 +6320,7 @@ Outcome Apply(AppState& app, Media::Polled&& poll, double now) {
 Outcome Apply(AppState& app, Media::Seeked&& e, double) {
 	Media::State& media = app.media.Edit();
 	Media::Report& core = app.report;
-	const int64_t played = media.playing.reported ? static_cast<int64_t>(static_cast<double>(e.tick - media.lastUpdatedTicks) * kTicksPerMs * media.rate) : 0;
-	const int64_t before = std::min(media.positionTicks + played, media.endTicks);
+	const int64_t before = std::min(PositionAt(media, e.tick), media.endTicks);
 	media.positionTicks = e.position;
 	media.lastUpdatedTicks = e.tick;
 	++media.seeks;
@@ -26215,7 +26230,7 @@ class PointerInput {
 		} else if (press_->drag == Drag::Scrubber) {
 			g_store.pointer.scrubDragFraction = std::max(0.0f, ScrubFractionAt(x));
 			g_store.pointer.scrubbing = true;
-			press_->song = *CurrentState()->media;
+			press_->run = CurrentState()->media->run;
 		} else if (press_->drag != Drag::No) {
 			Follow(x);
 		}
@@ -26291,7 +26306,7 @@ class PointerInput {
 		ULONGLONG at = 0;
 		double seconds = 0.0;   // the same by NowSeconds
 		std::wstring output;    // whose volume showed
-		Media::State song;      // whose timeline is in hand
+		int run = 0;            // of the song whose timeline is in hand (Media::State::run)
 	};
 
 	static Drag DragOf(const HitRegion& hit) {
@@ -26349,8 +26364,8 @@ class PointerInput {
 			g_store.pointer.scrubbing = false;
 			const float to = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
 			const auto state = CurrentState();
-			// The next song may have begun meanwhile.
-			if (state->media->CanSeek() && Reducer::SameTrack(press.song, *state->media)) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
+			// The next song may have begun meanwhile, or this one again.
+			if (state->media->CanSeek() && press.run == state->media->run) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
 		} else {
 			EndSlider(press);
 		}
