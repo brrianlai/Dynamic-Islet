@@ -11,6 +11,7 @@ struct Transition {
     bool lands = false;   // its letters may hop by a quarter of a pixel once the closed pill has its size: that can lie right between two places for them
     bool tool = false;    // with the timer or stopwatch beside it
 };
+// How much each picture differs from the one before it. With animations off only the last picture counts, so nothing is compared.
 std::vector<float> Play(const Transition& t, Picture& last) {
     IslandSprings springs;
     const auto step = [&] {
@@ -39,11 +40,12 @@ std::vector<float> Play(const Transition& t, Picture& last) {
     for (int i = 0; i < t.frames; ++i) {
         for (const auto& [at, act] : t.acts) if (at == i) act();
         step();
+		if (ReduceMotion()) continue;
         Picture now = whole();
         int64_t changed = 0;
         for (size_t k = 0; k < now.bgra.size(); ++k) changed += std::abs(int(now.bgra[k]) - int(before.bgra[k]));
         changes.push_back(static_cast<float>(changed) / 1000.0f);
-        if (keep && !ReduceMotion()) Save(std::format(L"{}\\{}_{:02}.png", std::wstring(folder), std::wstring(t.name, t.name + strlen(t.name)), i), now);
+        if (keep) Save(std::format(L"{}\\{}_{:02}.png", std::wstring(folder), std::wstring(t.name, t.name + strlen(t.name)), i), now);
         before = std::move(now);
     }
     for (int i = 0; i < 120; ++i) step();
