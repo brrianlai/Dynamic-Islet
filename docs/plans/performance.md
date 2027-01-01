@@ -1,6 +1,6 @@
-# Performance plan
+# Performance
 
-[Roadmap](../roadmap.md#performance)
+[Roadmap](../roadmap.md#code)
 
 **Done for 0.9.1.** What was measured is below, for when it comes up again.
 
