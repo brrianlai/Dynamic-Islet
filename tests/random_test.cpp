@@ -391,6 +391,7 @@ int main() {
         g_menu.Close();
         if (IslandKeys::active) Tools::CloseForm(), IslandKeys::Lost();
         g_store.view.pinnedExpanded = g_store.view.clickExpanded = g_store.view.manuallyHidden = false;
+        g_store.view.openUntil = 0.0;   // a menu may just have opened it on a tab, for five seconds
         if (GetCapture()) ReleaseCapture();
         Tools::Do(Tools::TimerCanceled{});
         Tools::Do(Tools::RemindersCleared{});

@@ -15,6 +15,15 @@ int Frames(double seconds) {
     Sleep(static_cast<DWORD>(seconds * 1000));
     return g_last = static_cast<int>(count() - before);
 }
+// The island's clock in these tests: it goes on as usual, but the minute is over when a test says. Each test begins with a
+// whole one, and none takes that long, so there is never a frame too many because of when it was run.
+std::atomic<double> g_minuteEnds = 0.0;   // NowSeconds() at 10:30
+void NextMinuteIn(double seconds) { g_minuteEnds = NowSeconds() + seconds; }
+SYSTEMTIME TestTime() {
+    const int ms = (10 * 60 + 30) * 60000 - static_cast<int>(std::ceil((g_minuteEnds - NowSeconds()) * 1000.0));
+    const auto part = [ms](int unit, int of) { return static_cast<WORD>(ms / unit % of); };
+    return {2026, 3, 2, 10, part(3600000, 24), part(60000, 60), part(1000, 60), part(1, 1000)};
+}
 // Waits until nothing moves any more: no frame for half a second.
 bool Settles() {
     for (int i = 0; i < 30; ++i) if (Frames(0.5) == 0) return true;
@@ -47,11 +56,11 @@ LRESULT CALLBACK TestWndProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
 
 void AStillIslandDrawsNothing() {
     CHECK(IsWindowVisible(g_hwnd));
-    CHECK(Frames(1.5) <= 1);   // the minute may change
+    CHECK(Frames(1.5) == 0);
     Pin(true);
     CHECK(Frames(0.5) > 10);   // it opens
     Sleep(4000);               // and the page dots go
-    CHECK(Settles() && Frames(1.0) <= 1);
+    CHECK(Settles() && Frames(1.0) == 0);
     Pin(false);
     CHECK(Settles());
 }
@@ -61,7 +70,7 @@ void TheTogglesLookAgain() {
     Pin(true);
     Sleep(4000);   // the page dots go
     CHECK(Settles());
-    CHECK(Frames(7.0) >= 2);   // the minute may change, which is one
+    CHECK(Frames(7.0) >= 2);
     CHECK(g_last <= 6);
     Pin(false);
     CHECK(Settles());
@@ -76,7 +85,7 @@ void APausedPlayerDrawsNothing() {
     OnWindow([] { GoToTab(Tab::Media); });
     CHECK(Frames(0.5) > 10);
     Sleep(4000);               // and the page dots go
-    CHECK(Settles() && Frames(1.0) <= 1);
+    CHECK(Settles() && Frames(1.0) == 0);
     // It only stood still: the play button answers with a movement.
     OnWindow([] { g_store.pointer.pressed = Spot{HitKind::Transport, 1}; });
     CHECK(Frames(0.4) > 4);
@@ -100,7 +109,7 @@ void ALongTitleScrollsGently() {
     CHECK(Settles());
     PlaySong(L"A title that is much too long for the room there is beside the cover of the open player", false);
     Sleep(1500);
-    CHECK(Frames(1.0) <= 1);
+    CHECK(Frames(1.0) == 0);
     Sleep(1200);
     static int s_hz;
     OnWindow([] { s_hz = GetMonitorRefreshRate(GetAnchorMonitor()); });
@@ -150,7 +159,7 @@ void TheSmallWaveformIsCheap() {
 void OnlyWhatShowsTicks() {
     Change([](Settings& s) { s.secondsExpanded = true; });
     Settles();
-    CHECK(Frames(3.0) <= 1);
+    CHECK(Frames(3.0) == 0);
     Change([](Settings& s) { s.secondsExpanded = false; });
     CHECK(Settles());
 }
@@ -161,7 +170,7 @@ void AnOpenTimerTicksUntilItIsPaused() {
     const int running = Frames(3.0);
     CHECK(running >= 2 && running <= 8);
     OnWindow([] { Tools::ToggleTimer(); });
-    CHECK(Settles() && Frames(1.0) <= 1);
+    CHECK(Settles() && Frames(1.0) == 0);
     OnWindow([] { Tools::ResetTimer(); });
     Pin(false);
 }
@@ -255,27 +264,15 @@ void SecondsTickOnTime() {
 }
 // A frame that takes long neither draws the old minute again just before the next one, nor misses one that begins meanwhile.
 void ASlowFrameKeepsTheMinute() {
-    static double s_minute;   // when it goes from 10:29 to 10:30
-    s_minute = kForever;
-    OnWindow([] {
-        g_pretendTime = [] {
-            const double left = s_minute - NowSeconds();
-            if (left <= 0.0) return SYSTEMTIME{2026, 3, 2, 10, 10, 30, 0, 0};
-            const int ms = static_cast<int>(std::clamp((60.0 - left) * 1000.0, 0.0, 59999.0));
-            return SYSTEMTIME{2026, 3, 2, 10, 10, 29, static_cast<WORD>(ms / 1000), static_cast<WORD>(ms % 1000)};
-        };
-    });
     for (const double left : {0.3, 0.06}) {   // the minute begins after the slow frame, and in the middle of it
         CHECK(Settles());
         const uint64_t before = std::atomic_ref(g_frame.number).load();
-        OnWindow([left] { s_minute = NowSeconds() + left, GpuSurface::slowMs = 110; });
+        OnWindow([left] { NextMinuteIn(left), GpuSurface::slowMs = 110; });
         Sleep(1000);
         g_last = static_cast<int>(std::atomic_ref(g_frame.number).load() - before);
         CHECK(g_last == 2);   // the slow one, and the new minute
-        OnWindow([] { s_minute = kForever; });
+        NextMinuteIn(60);
     }
-    OnWindow([] { g_pretendTime = nullptr; });
-    CHECK(Settles());
 }
 void HiddenItSleepsAndATimerStillRings() {
     OnWindow([] { g_store.view.manuallyHidden = true; });
@@ -1702,9 +1699,9 @@ void AnOpenMenuLetsTheLoopSleep(int hz) {
     OnWindow([] { OpenMenu({200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }); });
     static bool s_open;
     Sleep(6000);
-    OnWindow([] { s_open = g_menu.Open(); });
+    OnWindowQuietly([] { s_open = g_menu.Open(); });
     const double before = LoopWorked();
-    CHECK(s_open && Frames(1.0) <= 1);
+    CHECK(s_open && Frames(1.0) == 0);
     CHECK(LoopWorked() - before < 0.3);
     OnWindow([] { g_menu.CloseNow(MenuWindow::Keyboard::GiveBack); });
     CHECK(Settles());
@@ -1762,15 +1759,15 @@ void InFront(HWND app) {
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
 }
 const Quiet kQuiet[] = {
-    {"Clock", Nothing, ShowsTheClock, Nothing, 0, 0.5, 15},
-    {"Clock, open under the pointer", PointAtTheIsland, [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Clock; }, PointAway, 0, 0.5, 75},
-    {"Paused player", [] { PlaySong(L"A Song", false); }, [] { return ShowsOnly(IslandKind::Media); }, NoSong, 0, 0.5, 15},
+    {"Clock", Nothing, ShowsTheClock, Nothing, 0, 0, 15},
+    {"Clock, open under the pointer", PointAtTheIsland, [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Clock; }, PointAway, 0, 0, 75},
+    {"Paused player", [] { PlaySong(L"A Song", false); }, [] { return ShowsOnly(IslandKind::Media); }, NoSong, 0, 0, 15},
     {"Paused player, open", [] { PlaySong(L"A Song", false), OnWindow([] { GoToTab(Tab::Media); }), Pin(true); },
-     [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Media; }, [] { Pin(false), OnWindow([] { GoToTab(Tab::Clock); }), NoSong(); }, 0, 0.5, 15},
+     [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Media; }, [] { Pin(false), OnWindow([] { GoToTab(Tab::Clock); }), NoSong(); }, 0, 0, 15},
     {"Running timer", [] { OnWindow([] { Tools::StartTimer(Tools::ToolMs(600000), L""); }); },
      [] { return ToolsNow().timer.phase == Tools::TimerState::Phase::Running && g_onIsland.kinds == std::vector{IslandKind::Idle, IslandKind::ToolLive}; }, [] { OnWindow([] { Tools::ResetTimer(); }); }, 0.7, 2.5, 15},
     {"Open menu", [] { OnWindow([] { OpenMenu({200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }); }); }, [] { return g_menu.Open(); },
-     [] { OnWindow([] { g_menu.CloseNow(MenuWindow::Keyboard::GiveBack); }); }, 0, 0.5, 40},
+     [] { OnWindow([] { g_menu.CloseNow(MenuWindow::Keyboard::GiveBack); }); }, 0, 0, 40},
     {"Hidden by hand", [] { OnWindow([] { g_store.view.manuallyHidden = true; }); }, [] { return !Shows() && g_store.view.manuallyHidden; }, [] { OnWindow([] { g_store.view.manuallyHidden = false; }); }, 0, 0, 1},
     {"Behind a full-screen app", [] {
         g_game.emplace(RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
@@ -1779,6 +1776,7 @@ const Quiet kQuiet[] = {
 };
 void StaysQuiet(int which, bool says = false) {
     const Quiet& quiet = kQuiet[which];
+    NextMinuteIn(60);
     static bool (*s_ask)();
     static bool s_there;
     const auto there = [](bool (*ask)()) { return s_ask = ask, OnWindowQuietly([] { s_there = s_ask(); }), s_there; };
@@ -1819,7 +1817,7 @@ void WithNobodyThereItDimsThenHides() {
     CHECK(Settles() && Shows() && Opacity() == 1.0f);
     const float rest = LookAtPill().W();
     LastUsed(31);
-    CHECK(GoesDim() && Settles() && Shows() && Frames(1.0) <= 1);
+    CHECK(GoesDim() && Settles() && Shows() && Frames(1.0) == 0);
     Change([](Settings& s) { s.idleOpacity = 0.8f; });    // chosen while it is dimmed, it goes there
     CHECK(Within(1.0, [] { return Opacity() == 0.8f; }));
     Change([](Settings& s) { s.idleOpacity = Settings{}.idleOpacity; });
@@ -2237,6 +2235,8 @@ int main() {
         return 2;
     }
     g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    g_pretendTime = TestTime;
+    NextMinuteIn(60);
     RenderCore::driver = D3D_DRIVER_TYPE_WARP;
     Tools::g_ui.loaded = true;
     Devices::g_toggles.refreshing = true;   // not this PC's radios
@@ -2270,7 +2270,7 @@ int main() {
     static_assert(std::size(kQuiet) == 8);   // all of them are above
     for (int i = 0; wakes && i < static_cast<int>(std::size(kQuiet)); ++i) StaysQuiet(i, true);
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
-        if (!wakes && (!part || _wtoi(part + 7) == i)) kParts[i]();
+        if (!wakes && (!part || _wtoi(part + 7) == i)) NextMinuteIn(60), kParts[i]();
     }
     SetEvent(g_stopEvent);
     CHECK(WaitForSingleObject(loop, 3000) == WAIT_OBJECT_0);

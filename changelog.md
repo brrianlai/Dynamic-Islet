@@ -121,6 +121,7 @@
 - Check the source manifest, state access and reducer boundaries during builds and tests
 - The weather and system tabs share one counting large number
 - The click tests are split by theme, and the loop tests run after the others
+- The loop tests have a clock of their own, so that none fails because a minute ends meanwhile
 - The loop tests also count how often the island's loop wakes
 - Monitor placement and visibility checks are separate from the main steps of the island loop
 - Full-screen apps, hidden apps, and the auto-hide setting are tracked separately, and one place decides whether the island shows
