@@ -61,7 +61,7 @@ void AQueueKeepsItsOrder() {
         else queue.Post([i]() -> Task<> { done.push_back(i); ++count; co_await Throws(); });   // the next one runs anyway
     }
     CHECK(Within(30000, [] { return count == 200; }));
-    CHECK(std::is_sorted(done.begin(), done.end()) && done.size() == 200);
+	CHECK(std::ranges::equal(done, std::views::iota(0, 200)));
 }
 // One that never answers is waited for only so long, and what comes after it goes on.
 // By hand: the ones that winrt makes need a function that the 32-bit import library doesn't have.

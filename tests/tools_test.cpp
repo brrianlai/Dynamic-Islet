@@ -563,11 +563,12 @@ void ManyZonesAreCheap() {
     const auto from = std::chrono::steady_clock::now();
     for (int i = 0; i < 300; ++i) for (const wchar_t* zone : {L"Tokyo Standard Time", L"India Standard Time", L"UTC"}) TimeInZone(zone, &there);
     CHECK(std::chrono::steady_clock::now() - from < std::chrono::milliseconds(60));   // 300 frames
-    GetSystemTime(&utc);
-    CHECK(there.wHour == utc.wHour || utc.wMinute == 0);
-    TimeInZone(L"India Standard Time", &there);
-	const int ahead = (there.wHour * 60 + there.wMinute - utc.wHour * 60 - utc.wMinute + 1440) % 1440;
-	CHECK(std::abs(ahead - 330) <= 1);   // the minute may change in between
+	for (const auto& [zone, ahead] : {std::pair{L"Tokyo Standard Time", 540}, {L"India Standard Time", 330}, {L"UTC", 0}}) {
+		GetSystemTime(&utc);
+		TimeInZone(zone, &there);
+		const int minutes = (there.wHour * 60 + there.wMinute - utc.wHour * 60 - utc.wMinute + 1440) % 1440;
+		CHECK(minutes == ahead || minutes == ahead + 1);   // the minute may change in between
+	}
 }
 void TickingOffAReminder() {
     Settings s;
@@ -660,7 +661,9 @@ void AnUnfinishedReminderIsKept() {
     g_form.offered = 180;
     g_ui.page = ToolPage::kGrid;
     OpenReminderForm(0, s);
-    CHECK(g_form.message.text == L"Eggs" && g_form.offered == g_form.HourOfDay() * 60 + g_form.minutes.Value() && g_form.Due() - UnixNowSeconds() <= 1800);
+    CHECK(g_form.message.text == L"Eggs" && g_form.offered == g_form.HourOfDay() * 60 + g_form.minutes.Value());
+	const int64_t wait = g_form.Due() - UnixNowSeconds();
+	CHECK(wait > 0 && wait <= 1800);
     CloseForm();
     ResetTimer();
     ToolsNow().reminders.clear();

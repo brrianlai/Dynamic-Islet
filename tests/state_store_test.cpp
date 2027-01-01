@@ -6,10 +6,12 @@ void RunEffect(const Effect&) {}
 void WhatWasPostedEarlierGoesFirst() {
 	Send(Alerts::OutputChanged{L"Headset"});
 	CHECK(CurrentState()->alerts->output.name == L"Headset");   // at once
+	PostEvent(System::Sampled{{.cpu = 40.0f}});
     PostEvent(Alerts::OutputChanged{L"Old"});
     CHECK(CurrentState()->alerts->output.name == L"Headset");   // still waiting
     Send(Alerts::OutputChanged{L"New"});
     CHECK(CurrentState()->alerts->output.name == L"New");
+	CHECK(CurrentState()->system->cpu == 40.0f);   // what waited isn't lost
     ApplyEvents();
     CHECK(CurrentState()->alerts->output.name == L"New");
 }

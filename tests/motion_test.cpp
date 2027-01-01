@@ -1,6 +1,6 @@
 // Plays the island's transitions picture by picture, also with another pick half way (see build/build.py --test).
 // What moves does so evenly: no picture on the way may differ from the last one far more than those around it do. Also when
-// something else is picked half way there. And it all ends where it does when nothing moves.
+// something else is picked half way there. And something does move, and it all ends where it does when nothing moves.
 struct Transition {
     const char* name;
     std::vector<std::pair<int, std::function<void()>>> acts;   // the picture before which each happens
@@ -57,6 +57,7 @@ void MovesEvenly(const Transition& t, const std::function<void()>& reset) {
     Picture moved, still;
     const std::vector<float> c = Play(t, moved);
     const float all = std::ranges::fold_left(c, 0.0f, std::plus());
+	if (all < 50.0f) ++g_failures, std::printf("  FAILED %s: nothing moves\n", t.name);
     for (size_t i = 1; i + 1 < c.size(); ++i) {
         const float beside = std::max(c[i - 1], c[i + 1]);
         if (t.counts || c[i] <= 0.08f * all || c[i] < 3.0f * beside) continue;
@@ -511,12 +512,14 @@ void TheOutlineStays(const char* name, const std::function<void()>& act) {
     };
     for (int i = 0; i < 90; ++i) step();
     const Picture rest = step();
+	if (rest.bgra.empty()) ++g_failures, std::printf("  FAILED %s: nothing is drawn\n", name);
     act();
     size_t most = 0;
     for (int i = 0; i < 40; ++i) {
         const Picture now = step();
-        size_t out = now.bgra.size() == rest.bgra.size() ? 0 : now.bgra.size();
-        for (size_t k = 3; k < std::min(now.bgra.size(), rest.bgra.size()); k += 4) out += std::abs(int(now.bgra[k]) - int(rest.bgra[k])) > 2;
+		const bool sameSize = now.width == rest.width && now.height == rest.height;
+		size_t out = sameSize ? 0 : rest.bgra.size() / 4;
+        for (size_t k = 3; sameSize && k < now.bgra.size(); k += 4) out += std::abs(int(now.bgra[k]) - int(rest.bgra[k])) > 2;
         most = std::max(most, out);
     }
     if (most) ++g_failures, std::printf("  FAILED %s: %zu pixels of its outline change\n", name, most);
