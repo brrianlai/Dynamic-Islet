@@ -94,6 +94,7 @@
 - Clicking a player in the source switcher or a line of the lyrics reaches the one that was showing, also if it has just changed
 - The brightness slider changes the screen the island is on, follows the brightness keys, and says when a screen can't be changed
 - Turning lyrics off also ends a search that is under way
+- A network's sign-in page is no longer taken for a song without lyrics
 - An open menu no longer keeps the island busy
 
 ### Performance

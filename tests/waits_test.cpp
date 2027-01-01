@@ -240,6 +240,7 @@ void ASkippedSongIsNotAskedFor() {
     using namespace Lyrics;
     static int s_asked;
     static std::atomic<int> s_over;
+    static std::atomic<bool> s_heard;
     const auto play = [](const wchar_t* title) {
         StateStore::app.media.Edit().title = title;
         PublishState();
@@ -249,12 +250,14 @@ void ASkippedSongIsNotAskedFor() {
         s_asked = 0, s_over = -1;
         Tasks::Run([](Get get) -> Task<> {
             const Answer answer = co_await AskAll({.title = L"Night Bus", .artist = L"The Band", .seconds = 200}, get);
+            s_heard = answer.heard;
             s_over = answer.over ? 1 : 0;
         }(get));
         for (int i = 0; i < 5000 && s_over < 0; ++i) Sleep(1);
         return s_over == 1;
     };
-    CHECK(!ask([](std::wstring) -> Task<HttpResult> { ++s_asked; co_return HttpResult{true, 404}; }) && s_asked == 3);
+    CHECK(!ask([](std::wstring) -> Task<HttpResult> { ++s_asked; co_return HttpResult{true, 404}; }) && s_asked == 3 && s_heard);
+    CHECK(!ask([](std::wstring) -> Task<HttpResult> { ++s_asked; co_return HttpResult{true, 200, "<html>Sign in</html>"}; }) && s_asked == 1 && !s_heard);   // it is asked again later
     CHECK(ask([](std::wstring) -> Task<HttpResult> {
         ++s_asked;
         StateStore::app.media.Edit().title = L"Another";

@@ -11808,11 +11808,16 @@ std::optional<int> Score(const SharedJson::Json& song, const Found& lyrics, cons
 	return score;
 }
 
-// Puts the best of an answer, which is one song or a list of them, in `best` if it beats what is there.
-void Consider(const std::string& answer, const Wanted& wanted, bool exact, Found& best, bool sure = false) {
+// Whether LRCLIB wrote this: a song, or a list of them. A network's sign-in page or an error can come as a good answer too.
+bool IsFromLrclib(const SharedJson::Json& answer) {
+	if (const auto* list = std::get_if<SharedJson::Json::Array>(&answer.value)) return list->empty() || list->front().Get("trackName");
+	return answer.Get("trackName");
+}
+// Puts the best of an answer, which is one song or a list of them, in `best` if it beats what is there. False if it isn't one.
+bool Consider(const std::string& answer, const Wanted& wanted, bool exact, Found& best, bool sure = false) {
 	constexpr int kSameTimes = 5;   // seconds
 	const auto root = SharedJson::ParseJson(answer);
-	if (!root) return;
+	if (!root || !IsFromLrclib(*root)) return false;
 	for (const SharedJson::Json& song : root->IsObject() ? std::span(&*root, 1) : root->Items()) {
 		const auto apart = SecondsApart(song, wanted);
 		if (song.True("instrumental")) {
@@ -11829,6 +11834,7 @@ void Consider(const std::string& answer, const Wanted& wanted, bool exact, Found
 		best = std::move(found);
 		best.score = *score;
 	}
+	return true;
 }
 
 // "The Band - Night Bus", as videos are called: the artist and the song.
@@ -11883,7 +11889,7 @@ std::vector<Question> Questions(const Wanted& playing, const Wanted& clean) {
 
 struct Answer {
 	Found lyrics;
-	bool heard = true;   // false: LRCLIB couldn't be reached, so nothing found means nothing
+	bool heard = true;   // false: LRCLIB couldn't be reached or sent something else, so nothing found means nothing
 	bool over = false;   // another song plays by now, or lyrics were turned off, so it wasn't asked everything
 };
 
@@ -11905,8 +11911,8 @@ Task<Answer> AskAll(Wanted playing, Get get) {
 		HttpResult reply = co_await get(question.path);
 		if (!reply.IsDefinitive() && !co_await Pause(400) && !IsOver(playing)) reply = co_await get(question.path);
 		answer.heard = reply.IsDefinitive();
+		if (reply.status == 200) answer.heard = Consider(reply.body, question.wanted, question.exact, answer.lyrics, question.sure);
 		if (!answer.heard) break;
-		if (reply.status == 200) Consider(reply.body, question.wanted, question.exact, answer.lyrics, question.sure);
 		if (answer.lyrics.synced) break;
 	}
 	co_return answer;
