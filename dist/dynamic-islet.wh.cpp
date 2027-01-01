@@ -12558,28 +12558,24 @@ void SendTransport(const std::wstring& player, Button button) {
 	});
 }
 // On g_playerWork only.
-Task<std::vector<Session>> PlayingSessions() {
+Task<std::vector<Session>> AllSessions() {
 	for (const bool again : {false, true}) {
 		if (!g_mediaCmdManager) g_mediaCmdManager = co_await Answered(SessionManager::RequestAsync());
 		if (!g_mediaCmdManager) break;
-		if (auto sessions = SessionsOf(g_mediaCmdManager)) {
-			std::erase_if(*sessions, [](const Session& session) { return !IsPlaying(session); });
-			co_return std::move(*sessions);
-		}
+		if (auto sessions = SessionsOf(g_mediaCmdManager)) co_return std::move(*sessions);
 		g_mediaCmdManager = nullptr;   // the kept one no longer answers
 		if (again) break;
 	}
 	co_return std::vector<Session>();
 }
-// For the sleep timer: all that play, or the one that shows by then.
-void PausePlayers(bool all) {
-	const auto pause = [](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); };
-	if (!all) return AskPlayer({}, pause, true);
-	g_playerWork.Post([pause]() -> Task<> {
+// By their ids.
+void PausePlayers(const std::vector<std::wstring>& players) {
+	g_playerWork.Post([players]() -> Task<> {
 		const auto look = wil::scope_exit([] { g_mediaWake.Set(); });
-		for (const Session& session : co_await PlayingSessions()) {
+		for (const Session& session : co_await AllSessions()) {
+			if (!std::ranges::contains(players, IdOf(session))) continue;
 			try {
-				co_await pause(session);
+				co_await Answered(session.TryPauseAsync());
 			} catch (...) {}   // gone meanwhile
 		}
 	});
@@ -12888,7 +12884,13 @@ class SongEnd {
 };
 SongEnd g_songEnd;
 
-bool AnythingPlays(const AppState& app) { return app.media->playing.reported || std::ranges::any_of(*app.mediaSources, &SourceInfo::playing); }
+// The ids of those that play. An app the settings ignore is never among them, as the island doesn't know it (PlayerWatch).
+std::vector<std::wstring> PlayersThatPlay(const AppState& app) {
+	std::vector<std::wstring> ids;
+	if (app.media->playing.reported) ids.push_back(app.media->sourceAppUserModelId);
+	for (const SourceInfo& source : *app.mediaSources) if (source.playing && !std::ranges::contains(ids, source.aumid)) ids.push_back(source.aumid);
+	return ids;
+}
 
 // Asks the player to pause, or all of them, and again if one plays on: between two songs it may not listen. Not if the user has
 // pressed play.
@@ -12902,14 +12904,14 @@ class PauseForSleep {
 	// True: ask now.
 	bool Step(const AppState& app, double now) {
 		if (tries_ == 0) return false;
-		if (all_ ? !AnythingPlays(app) : !app.media->playing.reported) heard_ = true;
+		if (all_ ? PlayersThatPlay(app).empty() : !app.media->playing.reported) heard_ = true;
 		if (heard_ || app.media->playing.wantedAt > startedAt_) return tries_ = 0, false;
 		if (now < askedAt_ + kWait) return false;
 		if (tries_ >= kTries) return tries_ = 0, false;
 		Ask(now);
 		return true;
 	}
-	bool All() const { return all_; }
+	std::vector<std::wstring> Players(const AppState& app) const { return all_ ? PlayersThatPlay(app) : std::vector{app.media->sourceAppUserModelId}; }
 	double NextLook(double now) const { return tries_ ? std::max(0.0, askedAt_ + kWait - now) : kForever; }
 
    private:
@@ -12926,10 +12928,10 @@ class PauseForSleep {
 };
 PauseForSleep g_sleepPause;
 
-void PauseForSleepTimer(bool all) {
+void PauseForSleepTimer(const AppState& app, bool all) {
 	Wh_Log(L"Sleep timer: pausing");
 	g_sleepPause.Start(NowSeconds(), all);
-	PausePlayers(all);
+	PausePlayers(g_sleepPause.Players(app));
 }
 double SecondsToSleep(const State& media, double now) {
 	return std::min({g_sleepAt > 0.0 ? std::max(0.0, g_sleepAt - now) : kForever, g_songEnd.NextLook(media, static_cast<int64_t>(GetTickCount64())),
@@ -12937,12 +12939,12 @@ double SecondsToSleep(const State& media, double now) {
 }
 
 void CheckSleepTimer(const AppState& app, double now) {
-	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.All());
+	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.Players(app));
 	if (g_sleepAt > 0.0 && now >= g_sleepAt) {
 		g_sleepAt = 0.0;
-		if (AnythingPlays(app)) PauseForSleepTimer(true);
+		if (!PlayersThatPlay(app).empty()) PauseForSleepTimer(app, true);
 	}
-	if (g_songEnd.Step(*app.media, static_cast<int64_t>(GetTickCount64()))) PauseForSleepTimer(false);
+	if (g_songEnd.Step(*app.media, static_cast<int64_t>(GetTickCount64()))) PauseForSleepTimer(app, false);
 }
 
 }

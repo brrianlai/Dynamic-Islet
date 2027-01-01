@@ -812,8 +812,12 @@ void ASleepyPlayerIsAskedAgain() {
     // Another player may be the one that plays.
     m.playing = {};
     app.mediaSources.Edit() = {{.aumid = L"shown"}, {.aumid = L"other", .playing = true}};
-    CHECK(Media::AnythingPlays(app) && asks(120.0, [](double) {}) == 0 && asks(120.0, [](double) {}, true) == 3);
-    CHECK(asks(120.0, [&](double now) { app.mediaSources.Edit()[1].playing = now < 101.0; }, true) == 0 && !Media::AnythingPlays(app));
+    CHECK(Media::PlayersThatPlay(app) == std::vector<std::wstring>{L"other"} && asks(120.0, [](double) {}) == 0 && asks(120.0, [](double) {}, true) == 3);
+    CHECK(asks(120.0, [&](double now) { app.mediaSources.Edit()[1].playing = now < 101.0; }, true) == 0 && Media::PlayersThatPlay(app).empty());
+    // Each once, whether it shows or not.
+    m.playing.reported = true, m.sourceAppUserModelId = L"shown";
+    app.mediaSources.Edit() = {{.aumid = L"shown", .playing = true}, {.aumid = L"other", .playing = true}, {.aumid = L"paused"}};
+    CHECK((Media::PlayersThatPlay(app) == std::vector<std::wstring>{L"shown", L"other"}));
 }
 void SlidersGlide() {
     SliderGlide s;

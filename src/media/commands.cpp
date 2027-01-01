@@ -59,28 +59,24 @@ void SendTransport(const std::wstring& player, Button button) {
 	});
 }
 // On g_playerWork only.
-Task<std::vector<Session>> PlayingSessions() {
+Task<std::vector<Session>> AllSessions() {
 	for (const bool again : {false, true}) {
 		if (!g_mediaCmdManager) g_mediaCmdManager = co_await Answered(SessionManager::RequestAsync());
 		if (!g_mediaCmdManager) break;
-		if (auto sessions = SessionsOf(g_mediaCmdManager)) {
-			std::erase_if(*sessions, [](const Session& session) { return !IsPlaying(session); });
-			co_return std::move(*sessions);
-		}
+		if (auto sessions = SessionsOf(g_mediaCmdManager)) co_return std::move(*sessions);
 		g_mediaCmdManager = nullptr;   // the kept one no longer answers
 		if (again) break;
 	}
 	co_return std::vector<Session>();
 }
-// For the sleep timer: all that play, or the one that shows by then.
-void PausePlayers(bool all) {
-	const auto pause = [](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); };
-	if (!all) return AskPlayer({}, pause, true);
-	g_playerWork.Post([pause]() -> Task<> {
+// By their ids.
+void PausePlayers(const std::vector<std::wstring>& players) {
+	g_playerWork.Post([players]() -> Task<> {
 		const auto look = wil::scope_exit([] { g_mediaWake.Set(); });
-		for (const Session& session : co_await PlayingSessions()) {
+		for (const Session& session : co_await AllSessions()) {
+			if (!std::ranges::contains(players, IdOf(session))) continue;
 			try {
-				co_await pause(session);
+				co_await Answered(session.TryPauseAsync());
 			} catch (...) {}   // gone meanwhile
 		}
 	});

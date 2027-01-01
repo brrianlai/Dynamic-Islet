@@ -158,7 +158,7 @@ void AnIgnoredAppTakesNothingOver() {
     Polled poll;
     CHECK(watch.PlayerOf({{music}}, music, poll) == music);
     CHECK(watch.PlayerOf({{music, browser}}, browser, poll) == music && sources(poll) == 1);
-    CHECK(!watch.PlayerOf({{browser}}, browser, poll) && sources(poll) == 0);
+    CHECK(!watch.PlayerOf({{browser}}, browser, poll) && sources(poll) == 0);   // so the sleep timer leaves it alone too
     CHECK(!watch.PlayerOf(std::nullopt, browser, poll) && watch.PlayerOf(std::nullopt, music, poll) == music);
     ignore({L"308046b0"});
     CHECK(watch.PlayerOf({{music, browser}}, browser, poll) == music);
