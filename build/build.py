@@ -547,7 +547,7 @@ def run_tests(names=None, args=(), x86=False, times=False):
         return compile_ahead(f"stage{STAGES.index(stage)}", ("namespace {\n" if before else "") + text + "}  // namespace\n", under)
 
     others = []   # those that aren't TIMED, as futures
-    ran = []   # how long each part took, and its name
+    ran = ([], [])   # how long each part took, and its name: of the others, and of those that are TIMED
     stages = {}   # the .pch of each, as a future. None: only the headers, "checked": those with CHECKS
 
     def ends(dll):
@@ -605,7 +605,8 @@ def run_tests(names=None, args=(), x86=False, times=False):
         parts = [subprocess.Popen([program, *args, f"--part={i}"], cwd=ROOT) for i in range(PARTS.get(test, 1))]
         until = time.monotonic() + PATIENCE   # for all of them, since they run at the same time
         well = all([went_well(test, i, part, until) for i, part in enumerate(parts)])
-        ran.extend((seconds_run(part), part_name(test, i)) for i, part in enumerate(parts))
+        if times:
+            ran[test in TIMED].extend((seconds_run(part), part_name(test, i)) for i, part in enumerate(parts))
         return well
 
     # With the display off, the island sleeps, and what counts frames would fail.
@@ -628,8 +629,9 @@ def run_tests(names=None, args=(), x86=False, times=False):
             others += [pool.submit(run, test) for test in wanted if test not in TIMED]
             timed = [pool.submit(run, test) for test in wanted if test in TIMED]
             well = all([test.result() for test in [*others, *timed]])
-        if times:
-            print("\nThe slowest parts, in seconds:", *(f"{seconds:6.1f}  {name}" for seconds, name in sorted(ran, reverse=True)[:12]), "", sep="\n")
+        for title, parts in (("The slowest parts", ran[0]), ("The slowest of those that run after them", ran[1])):
+            if parts:
+                print(f"\n{title}, in seconds:", *(f"{seconds:6.1f}  {name}" for seconds, name in sorted(parts, reverse=True)[:8]), "", sep="\n", flush=True)
         return well
     finally:
         awake(0x80000000)
@@ -715,7 +717,7 @@ def main():
     ap.add_argument("--verify", action="store_true", help="fail if dist/ doesn't match the sources")
     ap.add_argument("--test", nargs="*", metavar="NAME", help="build and run the unit tests: those named, or all")
     ap.add_argument("--quick", action="store_true", help="with --test: only the tests that need no screen")
-    ap.add_argument("--times", action="store_true", help="with --test: list the parts that took longest")
+    ap.add_argument("--times", action="store_true", help="with --test: list the parts that took longest, and those of the loop tests on their own")
     ap.add_argument("--x86", action="store_true", help="with --test: as 32-bit programs")
     ap.add_argument("--shots", nargs="*", metavar="NAME", help="list the pictures that look different, or keep those named")
     ap.add_argument("--wakes", action="store_true", help="count how often the loop wakes and draws while nothing happens")
