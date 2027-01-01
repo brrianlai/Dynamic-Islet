@@ -132,6 +132,48 @@ void ASeekWhilePausedStays() {
     Send(app, Poll(L"A", false, 40, 4500, 3), 4.5);         // moved in the player itself
     CHECK(app.media->positionTicks == 40 * kSec);
 }
+// A player that doesn't make a seek says so, and may say nothing new about where it is.
+void ARefusedSeekIsTakenBack() {
+    for (const bool pauses : {false, true}) {
+        AppState app;
+        Send(app, Poll(L"A", true, 10, 0, 1), 0);
+        const Outcome out = Send(app, Media::Seeked{100 * kSec, 1000}, 1);
+        Send(app, Poll(L"A", true, 10, 2000, 1), 2);
+        if (pauses) Send(app, Poll(L"A", false, 10, 3000, 1), 3);
+        CHECK(Send(app, Asked<Media::SeekTo>(out)->ifRefused, 4).changed);
+        CHECK(std::fabs(ShownAt(app, 4000) - (pauses ? 13 : 14)) < 0.01 && app.media->seeks == 2);
+        CHECK(!Send(app, Asked<Media::SeekTo>(out)->ifRefused, 5).changed);
+    }
+}
+// Two or three in a row, each with its own answer: what the last one that was made says counts.
+void EachSeekHasItsOwnAnswer() {
+    constexpr double kTo[] = {100, 150, 50};
+    for (int refused = 0; refused < 8; ++refused) {
+        AppState app;
+        Send(app, Poll(L"A", false, 10, 0, 1), 0);
+        std::vector<Media::SeekRefused> answers;
+        for (const double to : kTo) answers.push_back(Asked<Media::SeekTo>(Send(app, Media::Seeked{static_cast<int64_t>(to * kSec), 1000}, 1))->ifRefused);
+        double at = 10;
+        for (int i = 0; i < 3; ++i) {
+            if (refused & 1 << i) Send(app, answers[i], 2);
+            else at = kTo[i];
+        }
+        CHECK(std::fabs(ShownAt(app, 2000) - at) < 0.01);
+        const Outcome again = Send(app, Media::Seeked{180 * kSec, 3000}, 3);   // what came before is settled
+        Send(app, Asked<Media::SeekTo>(again)->ifRefused, 4);
+        CHECK(std::fabs(ShownAt(app, 4000) - at) < 0.01);
+    }
+}
+void ALateRefusalLeavesWhatThePlayerSaid() {
+    AppState app;
+    Send(app, Poll(L"A", false, 10, 0, 1), 0);
+    const Outcome first = Send(app, Media::Seeked{100 * kSec, 1000}, 1);
+    Send(app, Poll(L"A", false, 20, 2000, 2), 2);
+    CHECK(!Send(app, Asked<Media::SeekTo>(first)->ifRefused, 3).changed && app.media->positionTicks == 20 * kSec);
+    const Outcome next = Send(app, Media::Seeked{100 * kSec, 4000}, 4);
+    Send(app, Poll(L"B", false, 0, 5000, 3), 5);
+    CHECK(!Send(app, Asked<Media::SeekTo>(next)->ifRefused, 6).changed && app.media->positionTicks == 0);
+}
 // Some players say where they are only now and then, and nothing new when they pause or play on.
 void PausingWithAnOldReportStaysInPlace() {
     AppState app;
@@ -954,6 +996,9 @@ int main() {
     AForwardSeekShowsAtOnce();
     ALocalSeekHoldsUntilThePlayerReports();
     ASeekWhilePausedStays();
+    ARefusedSeekIsTakenBack();
+    EachSeekHasItsOwnAnswer();
+    ALateRefusalLeavesWhatThePlayerSaid();
     PausingWithAnOldReportStaysInPlace();
     OnlyVideosSkipSeconds();
     AClickStaysWithItsPlayer();

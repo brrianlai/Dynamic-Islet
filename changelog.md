@@ -87,6 +87,7 @@
 - Fahrenheit highs, lows, and hourly temperatures match the current temperature's rounding
 - A reminder's name no longer ends in half an emoji at the length limit
 - Switching outputs while dragging the volume no longer changes or unmutes the new one
+- The timeline goes back to where it was when a player refuses to jump
 - An open menu no longer keeps the island busy
 
 ### Performance

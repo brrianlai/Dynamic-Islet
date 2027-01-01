@@ -55,10 +55,15 @@ struct SourceInfo {
 	bool operator==(const SourceInfo&) const = default;
 };
 
-// For telling a real seek from a jumpy one.
+// A seek from the island that the player didn't make. `moved`: how far it took the clock.
+struct SeekRefused { int number = 0; int64_t moved = 0; };
+
 struct Report {
 	int64_t rawPosition = -1, stamp = 0;
-	int64_t pendingSeek = -1, pendingSeekTick = 0;
+	int64_t pendingSeek = -1, pendingSeekTick = 0;   // for telling a real seek from a jumpy one
+	// The island's own seeks, numbered from 1. The clock goes by them until the player says where it is.
+	int lastSeek = 0, firstSeek = 0;   // firstSeek: of those it goes by, 0 without any
+	SeekRefused refused;               // the last one while others wait for their answer, with those right before it
 };
 
 // One look at the media session. `media` holds what the session reported, its position already
@@ -76,13 +81,13 @@ enum class Button { Previous, PlayPause, Next, Shuffle, Repeat };   // as in the
 struct Pressed { Button button = Button::PlayPause; };
 struct Seeked { int64_t position = 0, tick = 0; };   // from the island: shown before the player agrees
 struct KeySkipped { bool forward = true; };          // a media key, which Windows passes to the player by itself
-using Event = std::variant<Polled, Pressed, Seeked, KeySkipped>;
+using Event = std::variant<Polled, Pressed, Seeked, SeekRefused, KeySkipped>;
 
 // `player`: the app id of the one that showed.
 struct Transport { std::wstring player; Button button = Button::PlayPause; };
 struct SetShuffle { std::wstring player; bool on = false; };
 struct SetRepeat { std::wstring player; int mode = 0; };
-struct SeekTo { std::wstring player; int64_t position = 0; };
+struct SeekTo { std::wstring player; int64_t position = 0; SeekRefused ifRefused; };
 
 // How long a click is shown while the player hasn't answered it, in seconds.
 constexpr double kPlayPatience = 2.0, kModePatience = 3.0;

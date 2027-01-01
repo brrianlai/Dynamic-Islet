@@ -4013,10 +4013,15 @@ struct SourceInfo {
 	bool operator==(const SourceInfo&) const = default;
 };
 
-// For telling a real seek from a jumpy one.
+// A seek from the island that the player didn't make. `moved`: how far it took the clock.
+struct SeekRefused { int number = 0; int64_t moved = 0; };
+
 struct Report {
 	int64_t rawPosition = -1, stamp = 0;
-	int64_t pendingSeek = -1, pendingSeekTick = 0;
+	int64_t pendingSeek = -1, pendingSeekTick = 0;   // for telling a real seek from a jumpy one
+	// The island's own seeks, numbered from 1. The clock goes by them until the player says where it is.
+	int lastSeek = 0, firstSeek = 0;   // firstSeek: of those it goes by, 0 without any
+	SeekRefused refused;               // the last one while others wait for their answer, with those right before it
 };
 
 // One look at the media session. `media` holds what the session reported, its position already
@@ -4034,13 +4039,13 @@ enum class Button { Previous, PlayPause, Next, Shuffle, Repeat };   // as in the
 struct Pressed { Button button = Button::PlayPause; };
 struct Seeked { int64_t position = 0, tick = 0; };   // from the island: shown before the player agrees
 struct KeySkipped { bool forward = true; };          // a media key, which Windows passes to the player by itself
-using Event = std::variant<Polled, Pressed, Seeked, KeySkipped>;
+using Event = std::variant<Polled, Pressed, Seeked, SeekRefused, KeySkipped>;
 
 // `player`: the app id of the one that showed.
 struct Transport { std::wstring player; Button button = Button::PlayPause; };
 struct SetShuffle { std::wstring player; bool on = false; };
 struct SetRepeat { std::wstring player; int mode = 0; };
-struct SeekTo { std::wstring player; int64_t position = 0; };
+struct SeekTo { std::wstring player; int64_t position = 0; SeekRefused ifRefused; };
 
 // How long a click is shown while the player hasn't answered it, in seconds.
 constexpr double kPlayPatience = 2.0, kModePatience = 3.0;
@@ -6170,8 +6175,8 @@ bool SameTrack(const Media::State& a, const Media::State& b) {
 
 // Some players (notably the Spotify desktop app) refresh their timestamp without moving the position, which looks like
 // a jump backwards. Hold off until a second poll confirms a real seek. When the report agrees with the running clock,
-// its anchor stays, so an uneventful poll changes nothing.
-void FoldTimeline(AppState& app, Media::Polled& poll) {
+// its anchor stays, so an uneventful poll changes nothing. False when the position is now the player's.
+bool FoldTimeline(AppState& app, Media::Polled& poll) {
 	constexpr int64_t kJitterTicks = 15000000LL;    // 1.5 s
 	constexpr int64_t kConfirmTicks = 5000000LL;    // 0.5 s
 	const Media::State& cur = *app.media;
@@ -6187,7 +6192,8 @@ void FoldTimeline(AppState& app, Media::Polled& poll) {
 	const bool sameReport = poll.stamp == core.stamp && poll.rawPosition == core.rawPosition;
 	bool keep = sameClock && reported == cur.positionTicks;
 	// Paused, playing again or at another speed, it goes on from where it is, until the player says where that was.
-	if (sameSong && !sameClock && sameReport && next.endTicks > 0) next.positionTicks = std::min(predicted, next.endTicks);
+	const bool goesOn = sameSong && !sameClock && sameReport && next.endTicks > 0;
+	if (goesOn) next.positionTicks = std::min(predicted, next.endTicks);
 
 	if (sameClock && next.endTicks > 0 && core.pendingSeek < 0 && sameReport) {
 		// A player may publish the same position for minutes. Keep our running clock until the session actually
@@ -6211,13 +6217,14 @@ void FoldTimeline(AppState& app, Media::Polled& poll) {
 		next.positionTicks = cur.positionTicks;
 		next.lastUpdatedTicks = cur.lastUpdatedTicks;
 	}
+	return keep || goesOn;
 }
 
 Outcome Apply(AppState& app, Media::Polled&& poll, double now) {
 	Outcome out;
 	const Media::State& cur = *app.media;
 	Media::State& next = poll.media;
-	if (poll.hasTimeline) FoldTimeline(app, poll);
+	if (!poll.hasTimeline || !FoldTimeline(app, poll)) app.report.firstSeek = 0;
 	app.report.rawPosition = poll.rawPosition;
 	app.report.stamp = poll.stamp;
 
@@ -6264,10 +6271,32 @@ Outcome Apply(AppState& app, Media::Polled&& poll, double now) {
 
 Outcome Apply(AppState& app, Media::Seeked&& e, double) {
 	Media::State& media = app.media.Edit();
+	Media::Report& core = app.report;
+	const int64_t played = media.playing.reported ? static_cast<int64_t>(static_cast<double>(e.tick - media.lastUpdatedTicks) * kTicksPerMs * media.rate) : 0;
+	const int64_t before = std::min(media.positionTicks + played, media.endTicks);
 	media.positionTicks = e.position;
 	media.lastUpdatedTicks = e.tick;
 	++media.seeks;
-	return {.changed = true, .effects = {Media::SeekTo{media.sourceAppUserModelId, e.position}}};
+	++core.lastSeek;
+	if (core.firstSeek == 0) core.firstSeek = core.lastSeek;
+	return {.changed = true, .effects = {Media::SeekTo{media.sourceAppUserModelId, e.position, {core.lastSeek, e.position - before}}}};
+}
+
+// The clock goes on from where it would be without that seek. Answers come in order, and a later seek may still be made.
+Outcome Apply(AppState& app, Media::SeekRefused&& e, double) {
+	Media::Report& core = app.report;
+	if (core.firstSeek == 0 || e.number < core.firstSeek) return {};   // the player has said since where it is
+	if (core.refused.number == e.number - 1) e.moved += core.refused.moved;
+	if (e.number != core.lastSeek) {
+		core.refused = e;
+		return {};
+	}
+	core.refused = {};
+	core.firstSeek = 0;
+	Media::State& media = app.media.Edit();
+	media.positionTicks = std::max<int64_t>(0, media.positionTicks - e.moved);
+	++media.seeks;
+	return {.changed = true};
 }
 
 Outcome Apply(AppState& app, Media::Pressed&& e, double now) {
@@ -12398,8 +12427,13 @@ void AskPlayer(const std::wstring& player, Command command, bool lookAfter = fal
 	});
 }
 
-void MovePlayer(const std::wstring& player, int64_t position) {
-	AskPlayer(player, [position](Session session) -> Task<> { co_await Answered(session.TryChangePlaybackPositionAsync(position)); });
+// Also refused without an answer, or with the player gone.
+void MovePlayer(const SeekTo& seek) {
+	g_playerWork.Post([seek]() -> Task<> {
+		auto refused = wil::scope_exit([&] { PostEvent(seek.ifRefused); });
+		const Session session = co_await ResolveMediaSession(seek.player);
+		if (session && co_await Answered(session.TryChangePlaybackPositionAsync(seek.position))) refused.release();
+	});
 }
 void SwitchShuffle(const std::wstring& player, bool on) {
 	AskPlayer(player, [on](Session session) -> Task<> { co_await Answered(session.TryChangeShuffleActiveAsync(on)); }, true);
@@ -20330,7 +20364,7 @@ void RunEffect(const Effect& effect) {
 		void operator()(const Media::Transport& e) const { Media::SendTransport(e.player, e.button); }
 		void operator()(const Media::SetShuffle& e) const { Media::SwitchShuffle(e.player, e.on); }
 		void operator()(const Media::SetRepeat& e) const { Media::SwitchRepeat(e.player, e.mode); }
-		void operator()(const Media::SeekTo& e) const { Media::MovePlayer(e.player, e.position); }
+		void operator()(const Media::SeekTo& e) const { Media::MovePlayer(e); }
 		void operator()(const Tools::Ring& e) const {
 			Tools::g_soundWork.Post([settings = CurrentSettings(), timer = e.timer] { Tools::PlayToolSound(*settings, timer); });
 		}

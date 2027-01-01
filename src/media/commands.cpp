@@ -34,8 +34,13 @@ void AskPlayer(const std::wstring& player, Command command, bool lookAfter = fal
 	});
 }
 
-void MovePlayer(const std::wstring& player, int64_t position) {
-	AskPlayer(player, [position](Session session) -> Task<> { co_await Answered(session.TryChangePlaybackPositionAsync(position)); });
+// Also refused without an answer, or with the player gone.
+void MovePlayer(const SeekTo& seek) {
+	g_playerWork.Post([seek]() -> Task<> {
+		auto refused = wil::scope_exit([&] { PostEvent(seek.ifRefused); });
+		const Session session = co_await ResolveMediaSession(seek.player);
+		if (session && co_await Answered(session.TryChangePlaybackPositionAsync(seek.position))) refused.release();
+	});
 }
 void SwitchShuffle(const std::wstring& player, bool on) {
 	AskPlayer(player, [on](Session session) -> Task<> { co_await Answered(session.TryChangeShuffleActiveAsync(on)); }, true);

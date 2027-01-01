@@ -6,8 +6,8 @@ bool SameTrack(const Media::State& a, const Media::State& b) {
 
 // Some players (notably the Spotify desktop app) refresh their timestamp without moving the position, which looks like
 // a jump backwards. Hold off until a second poll confirms a real seek. When the report agrees with the running clock,
-// its anchor stays, so an uneventful poll changes nothing.
-void FoldTimeline(AppState& app, Media::Polled& poll) {
+// its anchor stays, so an uneventful poll changes nothing. False when the position is now the player's.
+bool FoldTimeline(AppState& app, Media::Polled& poll) {
 	constexpr int64_t kJitterTicks = 15000000LL;    // 1.5 s
 	constexpr int64_t kConfirmTicks = 5000000LL;    // 0.5 s
 	const Media::State& cur = *app.media;
@@ -23,7 +23,8 @@ void FoldTimeline(AppState& app, Media::Polled& poll) {
 	const bool sameReport = poll.stamp == core.stamp && poll.rawPosition == core.rawPosition;
 	bool keep = sameClock && reported == cur.positionTicks;
 	// Paused, playing again or at another speed, it goes on from where it is, until the player says where that was.
-	if (sameSong && !sameClock && sameReport && next.endTicks > 0) next.positionTicks = std::min(predicted, next.endTicks);
+	const bool goesOn = sameSong && !sameClock && sameReport && next.endTicks > 0;
+	if (goesOn) next.positionTicks = std::min(predicted, next.endTicks);
 
 	if (sameClock && next.endTicks > 0 && core.pendingSeek < 0 && sameReport) {
 		// A player may publish the same position for minutes. Keep our running clock until the session actually
@@ -47,13 +48,14 @@ void FoldTimeline(AppState& app, Media::Polled& poll) {
 		next.positionTicks = cur.positionTicks;
 		next.lastUpdatedTicks = cur.lastUpdatedTicks;
 	}
+	return keep || goesOn;
 }
 
 Outcome Apply(AppState& app, Media::Polled&& poll, double now) {
 	Outcome out;
 	const Media::State& cur = *app.media;
 	Media::State& next = poll.media;
-	if (poll.hasTimeline) FoldTimeline(app, poll);
+	if (!poll.hasTimeline || !FoldTimeline(app, poll)) app.report.firstSeek = 0;
 	app.report.rawPosition = poll.rawPosition;
 	app.report.stamp = poll.stamp;
 
@@ -100,10 +102,32 @@ Outcome Apply(AppState& app, Media::Polled&& poll, double now) {
 
 Outcome Apply(AppState& app, Media::Seeked&& e, double) {
 	Media::State& media = app.media.Edit();
+	Media::Report& core = app.report;
+	const int64_t played = media.playing.reported ? static_cast<int64_t>(static_cast<double>(e.tick - media.lastUpdatedTicks) * kTicksPerMs * media.rate) : 0;
+	const int64_t before = std::min(media.positionTicks + played, media.endTicks);
 	media.positionTicks = e.position;
 	media.lastUpdatedTicks = e.tick;
 	++media.seeks;
-	return {.changed = true, .effects = {Media::SeekTo{media.sourceAppUserModelId, e.position}}};
+	++core.lastSeek;
+	if (core.firstSeek == 0) core.firstSeek = core.lastSeek;
+	return {.changed = true, .effects = {Media::SeekTo{media.sourceAppUserModelId, e.position, {core.lastSeek, e.position - before}}}};
+}
+
+// The clock goes on from where it would be without that seek. Answers come in order, and a later seek may still be made.
+Outcome Apply(AppState& app, Media::SeekRefused&& e, double) {
+	Media::Report& core = app.report;
+	if (core.firstSeek == 0 || e.number < core.firstSeek) return {};   // the player has said since where it is
+	if (core.refused.number == e.number - 1) e.moved += core.refused.moved;
+	if (e.number != core.lastSeek) {
+		core.refused = e;
+		return {};
+	}
+	core.refused = {};
+	core.firstSeek = 0;
+	Media::State& media = app.media.Edit();
+	media.positionTicks = std::max<int64_t>(0, media.positionTicks - e.moved);
+	++media.seeks;
+	return {.changed = true};
 }
 
 Outcome Apply(AppState& app, Media::Pressed&& e, double now) {

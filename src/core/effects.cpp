@@ -10,7 +10,7 @@ void RunEffect(const Effect& effect) {
 		void operator()(const Media::Transport& e) const { Media::SendTransport(e.player, e.button); }
 		void operator()(const Media::SetShuffle& e) const { Media::SwitchShuffle(e.player, e.on); }
 		void operator()(const Media::SetRepeat& e) const { Media::SwitchRepeat(e.player, e.mode); }
-		void operator()(const Media::SeekTo& e) const { Media::MovePlayer(e.player, e.position); }
+		void operator()(const Media::SeekTo& e) const { Media::MovePlayer(e); }
 		void operator()(const Tools::Ring& e) const {
 			Tools::g_soundWork.Post([settings = CurrentSettings(), timer = e.timer] { Tools::PlayToolSound(*settings, timer); });
 		}
