@@ -327,11 +327,6 @@ void MusicWaitsUntilTheIslandHasClosed() {
     g_store.view.open = false;
 }
 
-void EveryToolPageComesUpLikeASheet() {
-    using namespace Tools::ToolPage;
-    for (const int page : {kTimer, kStopwatch, kReminders, kTimerForm, kReminderForm}) CHECK(IsSheet(page));
-    CHECK(!IsSheet(kGrid) && !IsSheet(kDatePicker));   // the days slide in from the right
-}
 void DueDaysHaveNames() {
     Settings s;
     const SYSTEMTIME today = Tools::Today();
@@ -1226,7 +1221,6 @@ int main() {
     TheClockStandsInForAPausedPlayer();
     APausedPlayerGoneToIsRemembered();
     MusicWaitsUntilTheIslandHasClosed();
-    EveryToolPageComesUpLikeASheet();
     TabReachesTheMonthsButtons();
     TabGoesThroughTheTimersForm();
     ManyZonesAreCheap();

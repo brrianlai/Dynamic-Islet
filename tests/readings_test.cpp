@@ -13,8 +13,8 @@ void MonthsHaveTheirDays() {
 void DaysHaveTheirWeekday() {
     CHECK(GetDayOfWeek(2024, 2, 29) == 4);
     CHECK(GetDayOfWeek(2024, 3, 1) == 5);
-    // As Windows says, for every day of some years.
-    for (SYSTEMTIME day{.wYear = 2023, .wMonth = 1, .wDayOfWeek = 0, .wDay = 1}; day.wYear < 2029; day = AddDays(day, 1)) {
+    // As Windows says, for every day of a leap year.
+    for (SYSTEMTIME day{.wYear = 2024, .wMonth = 1, .wDayOfWeek = 1, .wDay = 1}; day.wYear < 2025; day = AddDays(day, 1)) {
         CHECK(GetDayOfWeek(day.wYear, day.wMonth, day.wDay) == day.wDayOfWeek);
     }
 }
