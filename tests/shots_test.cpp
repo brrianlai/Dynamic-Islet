@@ -554,8 +554,10 @@ void TheTimesIn24Hours() {
     g_shown.use24HourClock = true;
     g_publishedSettings = std::make_shared<Settings>(g_shown);
     Shot("pill_clock_24h", IslandKind::Idle);
-    GoToTab(Tab::Clock);
-    Shot("tab_clock_24h", Open());
+	g_fixedHour = 15;   // in the morning, both ways look the same there
+	GoToTab(Tab::Clock);
+	Shot("tab_clock_24h", Open());
+	g_fixedHour = 10;
     g_shown = shown;
     g_publishedSettings = std::make_shared<Settings>(g_shown);
 }
@@ -846,9 +848,23 @@ void TheTools() {
     };
     const auto turns = [&](const char* name, int which) {   // three pictures on the way there
         Tools::g_ui.page = which;
-        for (int i = 1; i <= 3; ++i) Shot(std::format("{}_{}", name, i).c_str(), Open(), std::nullopt, 3);
-        Shot(nullptr, Open());
-    };
+		const auto page = [] {   // without the tabs' dots at the right, which fade by themselves
+			Picture p = Capture();
+			for (UINT y = 0; y < p.height; ++y) std::fill(p.At(p.width * 9 / 10, y), p.At(0, y) + p.width * 4, uint8_t{0});
+			return p;
+		};
+		std::vector<Picture> way;
+		for (int i = 1; i <= 3; ++i) {
+			Shot(std::format("{}_{}", name, i).c_str(), Open(), std::nullopt, 3);
+			way.push_back(page());
+		}
+		Shot(nullptr, Open());
+		const Picture there = page();
+		for (size_t i = 0; i < way.size(); ++i) {
+			if (Different(way[i], there) == 0) ++g_failures, std::printf("  FAILED %s_%zu: it is there already, so nothing turns\n", name, i + 1);
+		}
+	};
+	Shot(nullptr, Open());   // a page only turns from one that was there
     turns("tool_stopwatch_opens", Tools::ToolPage::kStopwatch);
     turns("tool_stopwatch_closes", Tools::ToolPage::kGrid);
     page("tool_timer", Tools::ToolPage::kTimer, Tools::ToolHit::kPresetFirst + 1);

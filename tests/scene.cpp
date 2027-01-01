@@ -61,8 +61,9 @@ bool Save(const std::wstring& path, Picture p) {
            SUCCEEDED(frame->WritePixels(p.height, p.width * 4, static_cast<UINT>(p.bgra.size()), p.bgra.data())) &&
            SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
 }
-// The pixels are compared over black, as they look: the color of a clear pixel means nothing.
+// The pixels are compared over black, as they look: the color of a clear pixel means nothing. Of another size, all of them differ.
 size_t Different(const Picture& a, const Picture& b) {
+	if (a.width != b.width || a.height != b.height) return std::max(a.bgra.size(), b.bgra.size()) / 4;
     size_t different = 0;
     for (size_t i = 0; i < a.bgra.size(); i += 4) {
         int most = 0;

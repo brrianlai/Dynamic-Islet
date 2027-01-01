@@ -369,9 +369,9 @@ void TheBatteryStaysForItsAlert() {
         IslandSprings springs;
         FrameChange change;
         int least = 0;
-        float most = 0.0f;
-        const auto play = [&](bool alert, int frames) {
-            least = 1 << 30, most = 0.0f;
+		const auto play = [&](const char* what, bool alert, int frames) {
+			least = 1 << 30;
+			float most = 0.0f;
             for (int i = 0; i < frames; ++i) {
                 g_testNow += 1.0 / 60.0;
                 const Activity main = ActivityForKind(alert ? IslandKind::Battery : IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow});
@@ -381,24 +381,24 @@ void TheBatteryStaysForItsAlert() {
                 least = std::min(least, LitOnTheRight());
                 most = std::max(most, change.Step());
             }
+			if (most >= 560.0f) ++g_failures, std::printf("  FAILED the battery's alert %d %s: %.0f in one frame\n", static_cast<int>(kind), what, most);
         };
-        play(false, 60);
-        play(false, 5);
+		play("before it", false, 60);
+		play("at rest", false, 5);
         CHECK(least > 40);
         const int rest = least;
         state.alerts.Edit().battery = {.percent = 20, .plugged = kind == BatteryAlertKind::Charging, .saver = kind == BatteryAlertKind::LowPower};
         state.alerts.Edit().batteryAlert = {true, kind, kind == BatteryAlertKind::Charging ? L"Charging" : L"20% Battery", kind == BatteryAlertKind::Charging ? L"20%" : L"Low power mode on", 20, g_testNow, 1e9};
-        play(true, 60);
+		play("comes", true, 60);
         CHECK(least > rest / (kind == BatteryAlertKind::Charging ? 2 : 3));   // the large ones say the figure on the left
         CHECK(!g_testRenderer->mainLook_.handover);   // it has arrived
-        play(false, 60);
+		play("goes", false, 60);
         CHECK(least > rest / (kind == BatteryAlertKind::Charging ? 2 : 3));   // the large ones say the figure on the left
         CHECK(!g_testRenderer->mainLook_.handover && !g_testRenderer->mainLook_.leaving);
-        play(true, 6);
-        play(false, 60);   // answered before it was there
+		play("comes again", true, 6);
+		play("goes half way there", false, 60);   // answered before it was there
         CHECK(least > rest / (kind == BatteryAlertKind::Charging ? 2 : 3));   // the large ones say the figure on the left
         CHECK(!g_testRenderer->mainLook_.handover);
-        CHECK(most < 560.0f);
     }
 }
 // The testing build's battery that isn't there: Windows' answer is made up, and the real alerts follow from it.

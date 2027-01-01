@@ -574,7 +574,8 @@ void ManyZonesAreCheap() {
     GetSystemTime(&utc);
     CHECK(there.wHour == utc.wHour || utc.wMinute == 0);
     TimeInZone(L"India Standard Time", &there);
-    CHECK((there.wHour * 60 + there.wMinute - utc.wHour * 60 - utc.wMinute + 1440) % 1440 - 330 <= 1);
+	const int ahead = (there.wHour * 60 + there.wMinute - utc.wHour * 60 - utc.wMinute + 1440) % 1440;
+	CHECK(std::abs(ahead - 330) <= 1);   // the minute may change in between
 }
 void TickingOffAReminder() {
     Settings s;
