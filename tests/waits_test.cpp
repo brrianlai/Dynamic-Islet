@@ -267,6 +267,21 @@ void ASkippedSongIsNotAskedFor() {
         PublishState();
         co_return HttpResult{};
     }) == false && s_asked == 1);
+    // Lyrics are turned off meanwhile: during a question, and before a failed one is tried again.
+    const auto before = CurrentSettings();
+    static const auto turnOff = [] {
+        auto off = std::make_shared<Settings>(*CurrentSettings());
+        off->collapsedLyrics = off->lyricsButton = false;
+        g_publishedSettings = off;
+    };
+    CHECK(ask([](std::wstring) -> Task<HttpResult> { ++s_asked, turnOff(); co_return HttpResult{true, 404}; }) && s_asked == 1);
+    g_publishedSettings = before;
+    ask([](std::wstring) -> Task<HttpResult> {
+        if (++s_asked == 1) Tasks::Run([]() -> Task<> { co_await Pause(150); turnOff(); }());
+        co_return HttpResult{};
+    });
+    CHECK(s_asked == 1);
+    g_publishedSettings = before;
 }
 void WeatherComesBackSoonAfterSleep() {
     CHECK(Weather::RetryMs(0, true) == 5000 && Weather::RetryMs(1, true) == 10000 && Weather::RetryMs(3, true) == 60000);

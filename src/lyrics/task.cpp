@@ -24,7 +24,7 @@ class LyricsWatch {
 		cache_.Allow(static_cast<uint64_t>(std::max(0, settings->lyricsCacheMaxMB)) * 1024 * 1024);
 		cache_.ClearIfAsked();
 		int wait = Signal::kForGood;
-		if ((settings->collapsedLyrics || settings->lyricsButton) && settings->media && LyricsShowing(NowSeconds())) wait = co_await Follow();
+		if (LyricsAreOn(*settings) && LyricsShowing(NowSeconds())) wait = co_await Follow();
 		cache_.CleanUpWhenDue(NowSeconds());   // last, so that a song never waits for it
 		co_return wait;
 	}
@@ -63,7 +63,7 @@ class LyricsWatch {
 			// Title, artist, and length don't always change together, so LRCLIB is asked once they have settled.
 			if (co_await Pause(1500)) co_return kAtOnce;
 			song = Playing();
-			if (!song) co_return kAtOnce;
+			if (!song || !LyricsAreOn(*CurrentSettings())) co_return kAtOnce;
 		}
 		if (old_ || !Kept(*song)) co_await LookUp(std::move(*song), again);
 		co_return kAtOnce;

@@ -93,6 +93,7 @@
 - The lyrics cache can be cleared with its size limit at 0
 - Clicking a player in the source switcher or a line of the lyrics reaches the one that was showing, also if it has just changed
 - The brightness slider changes the screen the island is on, follows the brightness keys, and says when a screen can't be changed
+- Turning lyrics off also ends a search that is under way
 - An open menu no longer keeps the island busy
 
 ### Performance
