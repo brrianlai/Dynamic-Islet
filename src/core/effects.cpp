@@ -15,7 +15,7 @@ void RunEffect(const Effect& effect) {
 		void operator()(const Tools::Hush&) const { Tools::g_soundWork.Post(Tools::Silence); }
 		void operator()(const Alerts::RemoveFromWindows& e) const { Alerts::RemoveNotifications(e.ids); }
 		void operator()(const Alerts::OpenSender& e) const { Alerts::OpenNotification(e); }
-		void operator()(const Tools::SaveReminders& e) const { Wh_SetStringValue(L"Reminders", Tools::TextOf(e.list).c_str()); }
+		void operator()(const Tools::SaveReminders& e) const { Tools::g_reminderStorage.Save(Tools::TextOf(e.list)); }
 	} run;
 	std::visit(run, effect);
 }

@@ -95,6 +95,7 @@ void TheMenusAndTheWindow() {
     AMenuIsOfThePageOnTheScreen();
     SettingsCanBePicked();
     RemindersClearFromTheirMenu();
+    RemindersAreSavedInTheEnd();
     IdleCardsStartFromTheirMenu();
     AReminderFoundFromTheCalendarLightsUp();
     TextRollsUpInAndDownOut();

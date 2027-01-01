@@ -20191,6 +20191,36 @@ const State& Latest() { return *StateStore::OnWindowThread().tools; }
 
 void Do(Action what) { Send(Happened{std::move(what), {ToolClock::now(), UnixNowSeconds(), NowSeconds()}}); }
 
+// Tries again for as long as Windhawk couldn't keep them, so that none is gone after a restart. Only the newest list counts.
+class ReminderStorage {
+   public:
+	void Save(std::wstring text) {
+		std::lock_guard lock(mutex_);
+		const bool waiting = unsaved_.has_value();
+		unsaved_ = std::move(text);
+		if (TrySave() || waiting) return;
+		Wh_Log(L"Couldn't save the reminders; trying again.");
+		if (!Tasks::Run(SaveLater())) unsaved_.reset();   // so that the next time starts one
+	}
+
+   private:
+	static constexpr int kAgainMs = 2000, kMostMs = 60000;
+	bool TrySave() {
+		if (!Wh_SetStringValue(L"Reminders", unsaved_->c_str())) return false;
+		unsaved_.reset();
+		return true;
+	}
+	Task<> SaveLater() {
+		for (int ms = kAgainMs;; ms = std::min(ms * 2, kMostMs)) {
+			const bool last = co_await Pause(ms);   // also once more as the mod is unloaded
+			std::lock_guard lock(mutex_);
+			if (!unsaved_ || TrySave() || last) co_return;
+		}
+	}
+	std::mutex mutex_;
+	std::optional<std::wstring> unsaved_;
+} g_reminderStorage;
+
 void LoadReminders() {
 	if (g_ui.loaded) return;
 	g_ui.loaded = true;
@@ -20547,7 +20577,7 @@ void RunEffect(const Effect& effect) {
 		void operator()(const Tools::Hush&) const { Tools::g_soundWork.Post(Tools::Silence); }
 		void operator()(const Alerts::RemoveFromWindows& e) const { Alerts::RemoveNotifications(e.ids); }
 		void operator()(const Alerts::OpenSender& e) const { Alerts::OpenNotification(e); }
-		void operator()(const Tools::SaveReminders& e) const { Wh_SetStringValue(L"Reminders", Tools::TextOf(e.list).c_str()); }
+		void operator()(const Tools::SaveReminders& e) const { Tools::g_reminderStorage.Save(Tools::TextOf(e.list)); }
 	} run;
 	std::visit(run, effect);
 }

@@ -2,6 +2,7 @@
 // for the run, in place of the stubs.
 inline std::mutex g_storedMutex;
 inline std::unordered_map<std::wstring, std::wstring> g_stored;
+inline bool g_storageFails = false;
 inline size_t FakeGetStringValue(PCWSTR name, PWSTR buffer, size_t chars) {
     std::lock_guard lock(g_storedMutex);
     const std::wstring& value = g_stored[name];
@@ -11,6 +12,7 @@ inline size_t FakeGetStringValue(PCWSTR name, PWSTR buffer, size_t chars) {
 }
 inline BOOL FakeSetStringValue(PCWSTR name, PCWSTR value) {
     std::lock_guard lock(g_storedMutex);
+    if (g_storageFails) return FALSE;
     g_stored[name] = value;
     return TRUE;
 }

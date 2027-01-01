@@ -406,3 +406,20 @@ void CutKeepsWhatTheClipboardDoesNotTake() {
     DestroyWindow(other);
     g_hwnd = before;
 }
+// Windhawk may not be able to keep them right now. The newest list is saved once it can.
+void RemindersAreSavedInTheEnd() {
+    const auto fails = [](bool on) { std::lock_guard lock(g_storedMutex); g_storageFails = on; };
+    const auto saved = [] { std::lock_guard lock(g_storedMutex); return g_stored[L"Reminders"]; };
+    const auto save = [](const wchar_t* message) { RunEffect(Tools::SaveReminders{{{.id = 1, .dueUnix = 1767225600, .message = message}}}); };
+    const auto refuse = wil::scope_exit([was = std::exchange(Tasks::refuseWork, false)] { Tasks::refuseWork = was; });
+    save(L"first");
+    CHECK(saved().contains(L"first"));
+    fails(true);
+    save(L"second"), save(L"third");
+    CHECK(saved().contains(L"first"));
+    fails(false);
+    for (int i = 0; i < 400 && !saved().contains(L"third"); ++i) Sleep(10);
+    CHECK(saved().contains(L"third"));
+    RunEffect(Tools::SaveReminders{});
+    CHECK(saved().empty());
+}

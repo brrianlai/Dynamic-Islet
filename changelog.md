@@ -100,6 +100,7 @@
 - Notifications that are up go when the island starts to follow Do Not Disturb while it is on
 - A quick toggle clicked twice no longer jumps back when only the first click was refused
 - The volume shows also when Windows couldn't tell it at first
+- Reminders are saved again later when they couldn't be at first
 - An open menu no longer keeps the island busy
 
 ### Performance
