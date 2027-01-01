@@ -12892,26 +12892,27 @@ std::vector<std::wstring> PlayersThatPlay(const AppState& app) {
 	return ids;
 }
 
-// Asks the player to pause, or all of them, and again if one plays on: between two songs it may not listen. Not if the user has
-// pressed play.
+// Asks the player to pause, or all that play, and again if one of them plays on: between two songs it may not listen. Not if the
+// user has pressed play. What is started after the first time is left alone.
 class PauseForSleep {
    public:
-	void Start(double now, bool all) {
-		all_ = all;
+	void Start(const AppState& app, double now, bool all) {
+		players_ = all ? PlayersThatPlay(app) : std::vector{app.media->sourceAppUserModelId};
 		tries_ = 0;
 		Ask(now);
 	}
 	// True: ask now.
 	bool Step(const AppState& app, double now) {
 		if (tries_ == 0) return false;
-		if (all_ ? PlayersThatPlay(app).empty() : !app.media->playing.reported) heard_ = true;
+		const auto playing = PlayersThatPlay(app);
+		if (std::ranges::none_of(players_, [&](const std::wstring& id) { return std::ranges::contains(playing, id); })) heard_ = true;
 		if (heard_ || app.media->playing.wantedAt > startedAt_) return tries_ = 0, false;
 		if (now < askedAt_ + kWait) return false;
 		if (tries_ >= kTries) return tries_ = 0, false;
 		Ask(now);
 		return true;
 	}
-	std::vector<std::wstring> Players(const AppState& app) const { return all_ ? PlayersThatPlay(app) : std::vector{app.media->sourceAppUserModelId}; }
+	const std::vector<std::wstring>& Players() const { return players_; }
 	double NextLook(double now) const { return tries_ ? std::max(0.0, askedAt_ + kWait - now) : kForever; }
 
    private:
@@ -12921,7 +12922,7 @@ class PauseForSleep {
 		if (tries_++ == 0) startedAt_ = now, heard_ = false;
 		askedAt_ = now;
 	}
-	bool all_ = false;
+	std::vector<std::wstring> players_;   // by their ids
 	int tries_ = 0;
 	double startedAt_ = 0.0, askedAt_ = 0.0;
 	bool heard_ = false;
@@ -12930,8 +12931,8 @@ PauseForSleep g_sleepPause;
 
 void PauseForSleepTimer(const AppState& app, bool all) {
 	Wh_Log(L"Sleep timer: pausing");
-	g_sleepPause.Start(NowSeconds(), all);
-	PausePlayers(g_sleepPause.Players(app));
+	g_sleepPause.Start(app, NowSeconds(), all);
+	PausePlayers(g_sleepPause.Players());
 }
 double SecondsToSleep(const State& media, double now) {
 	return std::min({g_sleepAt > 0.0 ? std::max(0.0, g_sleepAt - now) : kForever, g_songEnd.NextLook(media, static_cast<int64_t>(GetTickCount64())),
@@ -12939,7 +12940,7 @@ double SecondsToSleep(const State& media, double now) {
 }
 
 void CheckSleepTimer(const AppState& app, double now) {
-	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.Players(app));
+	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.Players());
 	if (g_sleepAt > 0.0 && now >= g_sleepAt) {
 		g_sleepAt = 0.0;
 		if (!PlayersThatPlay(app).empty()) PauseForSleepTimer(app, true);

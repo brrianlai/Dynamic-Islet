@@ -797,7 +797,7 @@ void ASleepyPlayerIsAskedAgain() {
     m.playing.reported = true;
     const auto asks = [&](double until, auto&& change, bool all = false) {
         Media::PauseForSleep pause;
-        pause.Start(100.0, all);
+        pause.Start(app, 100.0, all);
         int count = 0;
         for (double now = 100.0; now < until; now += 0.1) {
             change(now);
@@ -818,6 +818,13 @@ void ASleepyPlayerIsAskedAgain() {
     m.playing.reported = true, m.sourceAppUserModelId = L"shown";
     app.mediaSources.Edit() = {{.aumid = L"shown", .playing = true}, {.aumid = L"other", .playing = true}, {.aumid = L"paused"}};
     CHECK((Media::PlayersThatPlay(app) == std::vector<std::wstring>{L"shown", L"other"}));
+    // One that is started while another still plays on isn't paused, nor does it keep the others being asked.
+    Media::PauseForSleep pause;
+    pause.Start(app, 100.0, true);
+    app.mediaSources.Edit()[2].playing = true;
+    CHECK(pause.Step(app, 102.0) && (pause.Players() == std::vector<std::wstring>{L"shown", L"other"}));
+    m.playing.reported = app.mediaSources.Edit()[0].playing = app.mediaSources.Edit()[1].playing = false;
+    CHECK(!pause.Step(app, 104.0) && pause.NextLook(104.0) == kForever);
 }
 void SlidersGlide() {
     SliderGlide s;
