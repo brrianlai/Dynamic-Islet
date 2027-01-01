@@ -517,6 +517,28 @@ void AMenuDrawsWithNewGraphics() {
     }
 }
 
+// Its window is no taller than the screen, and the rows move in it.
+void TheWheelScrollsALongMenu() {
+    MenuWindow menu;
+    const auto build = [](const Settings&) {
+        MenuItems items;
+        for (int i = 0; i < 90; ++i) items.push_back(i % 10 == 9 ? MenuLine() : MenuChoice(std::format(L"Row {}", i), i == 80, [] {}));
+        return items;
+    };
+    CHECK(menu.Prepare(*g_testRenderer, {200, 200}, g_testSettings, build, {}));
+    const HWND window = FindWindowW(L"DynamicIslet.Menu", nullptr);
+    const auto panel = [&]() -> const MenuPanel& { return menu.menu_.Panels()[0]; };
+    MONITORINFO screen = {sizeof(screen)};
+    GetMonitorInfoW(MonitorFromPoint({200, 200}, MONITOR_DEFAULTTONEAREST), &screen);
+    CHECK(panel().most > 0.0f && panel().box.top >= screen.rcWork.top && panel().box.bottom <= screen.rcWork.bottom);
+    const D2D1_POINT_2F middle = panel().box.Center();
+    MenuWindow::Proc(window, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), MAKELPARAM(static_cast<int>(middle.x), static_cast<int>(middle.y)));
+    CHECK(panel().scroll > 0.0f);
+    menu.Frame(NowSeconds());
+    CHECK(menu.Open() && menu.views_[0].scroll == panel().scroll);
+    menu.CloseNow();
+}
+
 // The island goes back on top when another app's window covers it, and its menu has to stay in front of it then.
 void TheMenuStaysInFrontOfTheIsland() {
     const HWND before = g_hwnd.exchange(g_testWindow);

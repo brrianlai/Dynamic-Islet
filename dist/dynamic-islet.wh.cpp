@@ -5055,6 +5055,7 @@ struct MenuPanel {
 	Box box;
 	float dir = 1.0f;               // which way it came out: 1 to the right, -1 to the left
 	int hot = -1;                   // the row under the pointer or picked with the keys
+	float scroll = 0.0f, most = 0.0f;   // how far its rows are scrolled up, and can be: one with more rows than the screen has room for
 	bool leaving = false;
 	double goneAt = 0.0;            // when one that is leaving is out of sight
 };
@@ -5101,7 +5102,7 @@ class Menu {
 	}
 	Box RowBox(const MenuPanel& panel, int row) const {
 		const MenuItems& items = ItemsOf(panel.path);
-		float y = panel.box.top + kPadY * scale_;
+		float y = panel.box.top + kPadY * scale_ - panel.scroll;
 		for (int i = 0; i < row; ++i) y += HeightOf(items[static_cast<size_t>(i)]);
 		return {panel.box.left, y, panel.box.right, y + HeightOf(items[static_cast<size_t>(row)])};
 	}
@@ -5125,6 +5126,7 @@ class Menu {
 			const MenuPanel& panel = panels_[static_cast<size_t>(level)];
 			if (panel.leaving || !Inside(panel.box, p)) continue;
 			const MenuItems& items = ItemsOf(panel.path);
+			if (!Inside(RowsIn(panel), p)) return {level, -1};
 			for (int i = 0; i < static_cast<int>(items.size()); ++i) {
 				if (items[static_cast<size_t>(i)].Usable() && Inside(RowBox(panel, i), p)) return {level, i};
 			}
@@ -5159,6 +5161,17 @@ class Menu {
 		const bool aiming = openRow >= 0 && dx * panels_[static_cast<size_t>(spot.level) + 1].dir > 0.0f && std::fabs(dx) * 2.0f >= std::fabs(dy);
 		pending_ = {spot.level, spot.row, now + (aiming ? kAimDelay : kOpenDelay)};
 	}
+	// `by`: in turns of the wheel, up is more than 0. Only a panel that is too long moves, and what was open beside it goes.
+	void Wheel(D2D1_POINT_2F p, float by, double now) {
+		constexpr float kRowsEach = 2.0f;
+		const Spot spot = At(p);
+		if (spot.level < 0) return;
+		MenuPanel& panel = panels_[static_cast<size_t>(spot.level)];
+		const float to = std::clamp(panel.scroll - by * kRowsEach * kRowH * scale_, 0.0f, panel.most);
+		if (std::exchange(panel.scroll, to) == to) return;
+		CloseBelow(spot.level);
+		PointerMoved(p, now);   // another row may be under it
+	}
 	void PointerLeft() { PointerMoved({-1e6f, -1e6f}, 0.0); }
 
 	// An item to run, or the end of the menu.
@@ -5175,6 +5188,7 @@ class Menu {
 		auto at = std::ranges::find_if(items_, [](const MenuItem& i) { return i.Usable() && i.checked; });
 		if (at == items_.end()) at = std::ranges::find_if(items_, &MenuItem::Usable);
 		panel.hot = at == items_.end() ? -1 : static_cast<int>(at - items_.begin());
+		ShowHot(panel);
 	}
 	// `back`: with Shift, for Tab.
 	Result Key(WPARAM key, bool back = false) {
@@ -5189,6 +5203,7 @@ class Menu {
 				if (items[static_cast<size_t>(row)].Usable()) {
 					if (row != panel.hot) CloseBelow(level_);
 					panel.hot = row;
+					ShowHot(panel);
 					return;
 				}
 			}
@@ -5262,18 +5277,32 @@ class Menu {
 		}
 		return std::min(w, kMaxDetailW * scale_);
 	}
+	// Where a panel's rows are to be seen.
+	Box RowsIn(const MenuPanel& panel) const { return panel.box.Inset(0.0f, kPadY * scale_); }
+	// Scrolls as little as it takes to have the highlighted row there as a whole.
+	void ShowHot(MenuPanel& panel) const {
+		if (panel.hot < 0) return;
+		const Box row = RowBox(panel, panel.hot), seen = RowsIn(panel);
+		const float by = row.top < seen.top ? row.top - seen.top : std::max(0.0f, row.bottom - seen.bottom);
+		panel.scroll = std::clamp(panel.scroll + by, 0.0f, panel.most);
+	}
 	float HeightOf(const MenuItem& item) const { return (item.line ? kLineH : kRowH) * scale_; }
+	float LengthOf(const MenuItems& items) const {
+		float h = 2.0f * kPadY * scale_;
+		for (const MenuItem& item : items) h += HeightOf(item);
+		return std::ceil(h);
+	}
+	// No taller than the screen: the rest is scrolled to.
 	D2D1_SIZE_F SizeOf(const MenuItems& items) const {
-		float w = kMinW * scale_, h = 2.0f * kPadY * scale_;
+		float w = kMinW * scale_;
 		for (const MenuItem& item : items) {
-			h += HeightOf(item);
 			if (item.line) continue;
 			float row = (kTextL + IconRoom(items) + TickRoom(item) + kTextR) * scale_ + measure_(item.label);
 			if (!item.detail.empty()) row += kDetailGap * scale_ + DetailWidth(item);
 			if (!item.sub.empty()) row += kChevronW * scale_;
 			w = std::max(w, row);
 		}
-		return {std::ceil(std::min(w, kMaxW * scale_)), std::ceil(h)};
+		return {std::ceil(std::min(w, kMaxW * scale_)), std::min(LengthOf(items), std::floor(work_.H()))};
 	}
 	// Moved, if need be, to lie on the screen.
 	Box Within(const Box& b) const {
@@ -5302,6 +5331,7 @@ class Menu {
 		panel.path = parent.path;
 		panel.path.push_back(row);
 		panel.box = Within(Box{x, y, x + size.width, y + size.height});
+		panel.most = LengthOf(items) - size.height;
 		panel.dir = goRight ? 1.0f : -1.0f;
 		return panel;
 	}
@@ -5312,6 +5342,7 @@ class Menu {
 			const MenuPanel child = Beside(panel, i, sub);
 			all = {std::min(all.left, child.box.left), std::min(all.top, child.box.top),
 				   std::max(all.right, child.box.right), std::max(all.bottom, child.box.bottom)};
+			if (panel.most > 0.0f) all.top = work_.top, all.bottom = work_.bottom;   // its rows move, and submenus with them
 			AddReach(sub, child, all);
 		}
 	}
@@ -5320,6 +5351,7 @@ class Menu {
 		panel.id = nextId_++;
 		panel.path = std::move(path);
 		panel.box = box;
+		panel.most = LengthOf(items_) - box.H();
 		panel.dir = dir;
 		panels_.push_back(std::move(panel));
 	}
@@ -5346,7 +5378,7 @@ class Menu {
 		panel.id = nextId_++;
 		// Coming back before it had gone: it carries on from where it was.
 		for (size_t l = static_cast<size_t>(level) + 1; l < panels_.size(); ++l) {
-			if (panels_[l].path == panel.path) {
+			if (panels_[l].path == panel.path && panels_[l].box.top == panel.box.top) {
 				panel = std::move(panels_[l]);
 				panel.leaving = false;
 				panel.goneAt = 0.0;
@@ -5367,6 +5399,7 @@ class Menu {
 			MenuPanel& panel = panels_[static_cast<size_t>(level_)];
 			const auto first = std::ranges::find_if(item.sub, &MenuItem::Usable);
 			panel.hot = first == item.sub.end() ? -1 : static_cast<int>(first - item.sub.begin());
+			ShowHot(panel);
 		}
 		return {};
 	}
@@ -25800,6 +25833,9 @@ class MenuWindow {
 				if (self->Open()) self->menu_.PointerMoved(p, NowSeconds());
 				return 0;
 			}
+			case WM_MOUSEWHEEL:   // the only message with the pointer's place on the screen
+				if (self->Open()) self->menu_.Wheel({static_cast<float>(GET_X_LPARAM(lParam)), static_cast<float>(GET_Y_LPARAM(lParam))}, static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA, NowSeconds());
+				return 0;
 			case WM_MOUSELEAVE:
 				if (self->Open()) self->menu_.PointerLeft();
 				return 0;
@@ -25864,6 +25900,8 @@ class MenuWindow {
 		Box box;                                        // on the island menu's window
 		float dir = 1.0f;
 		Compose::ContainerVisual group{nullptr};        // what moves
+		Compose::ContainerVisual inside{nullptr};       // the rows in it, which scroll
+		float scroll = 0.0f;
 		std::vector<RowView> rows;
 		bool leaving = false;
 	};
@@ -25908,6 +25946,7 @@ class MenuWindow {
 					view.leaving = panel.leaving;
 					if (view.leaving) Go(view); else Come(view);
 				}
+				if (std::exchange(view.scroll, panel.scroll) != panel.scroll) Scroll(view);
 				for (size_t i = 0; i < view.rows.size(); ++i) {
 					RowView& row = view.rows[i];
 					if (!row.glow) continue;
@@ -25925,6 +25964,12 @@ class MenuWindow {
 		}
 	}
 
+	void Scroll(const PanelView& view) {
+		const float to = -std::round(view.scroll);
+		if (!ReduceMotion()) return Compose::Spring(view.inside, L"Offset.Y", to, Springs::kSlide.response, 1.0f);
+		view.inside.StopAnimation(L"Offset.Y");
+		view.inside.Offset({0.0f, to, 0.0f});
+	}
 	// The menu swells a little out of where the pointer was; a submenu slides out from its row.
 	void Come(const PanelView& view) {
 		Compose::Spring(view.group, L"Scale", Sized(1.0f), Springs::kMenu.response, Springs::kMenu.damping);
@@ -25966,10 +26011,24 @@ class MenuWindow {
 			context->FillRoundedRectangle(D2D1::RoundedRect(here, radius, radius), brush.Get());
 			brush->SetColor(IslandUI::White(Fill::kBorder));
 			context->DrawRoundedRectangle(D2D1::RoundedRect(here.Inset(0.5f, 0.5f), radius - 0.5f, radius - 0.5f), brush.Get(), 1.0f);
-			for (int i = 0; i < static_cast<int>(items.size()); ++i) {
-				if (items[static_cast<size_t>(i)].line) context->FillRectangle(RowIn(panel, i).Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));
-			}
+			if (panel.most <= 0.0f) DrawLines(context, panel, items, {});
 		}));
+		// The rows are cut off where a panel that is too long ends.
+		auto window = make.CreateContainerVisual();
+		window.Size({size.Width, size.Height});
+		const float cut = pad + Menu::kPadY * s;
+		if (panel.most > 0.0f) window.Clip(make.CreateInsetClip(0.0f, cut, 0.0f, cut));
+		view.group.Children().InsertAtTop(window);
+		view.scroll = panel.scroll;
+		view.inside = make.CreateContainerVisual();
+		view.inside.Size({size.Width, size.Height + panel.most});
+		view.inside.Offset({0.0f, -std::round(panel.scroll), 0.0f});
+		window.Children().InsertAtTop(view.inside);
+		if (panel.most > 0.0f) {
+			view.inside.Children().InsertAtTop(Picture({here.left, here.top, here.right, here.bottom + panel.most}, [&](ID2D1DeviceContext* context, const Box& all) {
+				DrawLines(context, panel, items, {all.left - here.left, all.top - here.top});
+			}));
+		}
 		const auto white = make.CreateColorBrush(winrt::Windows::UI::Color{33, 255, 255, 255});
 		view.rows.resize(items.size());
 		for (int i = 0; i < static_cast<int>(items.size()); ++i) {
@@ -25986,20 +26045,20 @@ class MenuWindow {
 			glow.Offset({row.left, row.top, 0.0f});
 			glow.Shapes().Append(fill);
 			glow.Opacity(0.0f);
-			view.group.Children().InsertAtTop(glow);
+			view.inside.Children().InsertAtTop(glow);
 			RowView& parts = view.rows[static_cast<size_t>(i)];
 			parts.glow = glow;
 			const Box all = RowIn(panel, i);
 			parts.label = {item.label, LabelOf(all, item, Menu::IconRoom(items) * s)};
-			view.group.Children().InsertAtTop(parts.label.picture);
+			view.inside.Children().InsertAtTop(parts.label.picture);
 			parts.label.picture.Opacity(item.enabled ? 1.0f : kFaint);
 			if (!item.detail.empty()) {
 				parts.detail = {item.detail, DetailOf(all, item, Menu::IconRoom(items) * s)};
-				view.group.Children().InsertAtTop(parts.detail.picture);
+				view.inside.Children().InsertAtTop(parts.detail.picture);
 			}
 			if (Menu::TickRoom(item) > 0.0f) {
 				parts.tick = TickOf(all);
-				view.group.Children().InsertAtTop(parts.tick);
+				view.inside.Children().InsertAtTop(parts.tick);
 				parts.tick.Opacity(TickInk(item));
 			}
 			parts.checked = item.checked, parts.enabled = item.enabled;
@@ -26019,7 +26078,14 @@ class MenuWindow {
 		}
 		return view;
 	}
-	Box RowIn(const MenuPanel& panel, int row) const { return menu_.RowBox(panel, row).Moved(Pad() - panel.box.left, Pad() - panel.box.top); }
+	// Before it is scrolled.
+	Box RowIn(const MenuPanel& panel, int row) const { return menu_.RowBox(panel, row).Moved(Pad() - panel.box.left, Pad() - panel.box.top + panel.scroll); }
+	void DrawLines(ID2D1DeviceContext* context, const MenuPanel& panel, const MenuItems& items, D2D1_POINT_2F by) {
+		const float s = menu_.Scale();
+		for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+			if (items[static_cast<size_t>(i)].line) context->FillRectangle(RowIn(panel, i).Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))).Moved(by.x, by.y), ui_.Color(IslandUI::White(Fill::kLine)));
+		}
+	}
 
 	// After a pick: a tick and a disabled row fade, and a text rolls to the next.
 	void Update(PanelView& view) {
@@ -26048,11 +26114,11 @@ class MenuWindow {
 		if (words.picture) {
 			Compose::Fade(words.picture, 0.0f, Fades::kOut, SpeedSet());
 			glide(words.picture, y + reach);
-			gone_.push_back({view.group, words.picture, NowSeconds() + TextTurn::kSec / SpeedSet()});
+			gone_.push_back({view.inside, words.picture, NowSeconds() + TextTurn::kSec / SpeedSet()});
 		}
 		words = {text, picture};
 		if (!picture) return;
-		view.group.Children().InsertAtTop(picture);
+		view.inside.Children().InsertAtTop(picture);
 		picture.Opacity(0.0f);
 		Compose::Fade(picture, ink, Fades::kFollow, SpeedSet());
 		const Compose::float3 rest = picture.Offset();

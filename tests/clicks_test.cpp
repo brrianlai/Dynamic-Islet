@@ -116,6 +116,7 @@ void TheMenusAndTheWindow() {
     AnAlertIsFlickedAway();
     TheMenuStaysInFrontOfTheIsland();
     AMenuDrawsWithNewGraphics();
+    TheWheelScrollsALongMenu();
     TheMenuShowsWhatWasPicked();
     AMenuIsFromOneCopyOfTheSettings();
     APickDuringAReloadStays();

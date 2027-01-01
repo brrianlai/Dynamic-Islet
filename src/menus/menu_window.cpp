@@ -162,6 +162,9 @@ class MenuWindow {
 				if (self->Open()) self->menu_.PointerMoved(p, NowSeconds());
 				return 0;
 			}
+			case WM_MOUSEWHEEL:   // the only message with the pointer's place on the screen
+				if (self->Open()) self->menu_.Wheel({static_cast<float>(GET_X_LPARAM(lParam)), static_cast<float>(GET_Y_LPARAM(lParam))}, static_cast<float>(GET_WHEEL_DELTA_WPARAM(wParam)) / WHEEL_DELTA, NowSeconds());
+				return 0;
 			case WM_MOUSELEAVE:
 				if (self->Open()) self->menu_.PointerLeft();
 				return 0;
@@ -226,6 +229,8 @@ class MenuWindow {
 		Box box;                                        // on the island menu's window
 		float dir = 1.0f;
 		Compose::ContainerVisual group{nullptr};        // what moves
+		Compose::ContainerVisual inside{nullptr};       // the rows in it, which scroll
+		float scroll = 0.0f;
 		std::vector<RowView> rows;
 		bool leaving = false;
 	};
@@ -270,6 +275,7 @@ class MenuWindow {
 					view.leaving = panel.leaving;
 					if (view.leaving) Go(view); else Come(view);
 				}
+				if (std::exchange(view.scroll, panel.scroll) != panel.scroll) Scroll(view);
 				for (size_t i = 0; i < view.rows.size(); ++i) {
 					RowView& row = view.rows[i];
 					if (!row.glow) continue;
@@ -287,6 +293,12 @@ class MenuWindow {
 		}
 	}
 
+	void Scroll(const PanelView& view) {
+		const float to = -std::round(view.scroll);
+		if (!ReduceMotion()) return Compose::Spring(view.inside, L"Offset.Y", to, Springs::kSlide.response, 1.0f);
+		view.inside.StopAnimation(L"Offset.Y");
+		view.inside.Offset({0.0f, to, 0.0f});
+	}
 	// The menu swells a little out of where the pointer was; a submenu slides out from its row.
 	void Come(const PanelView& view) {
 		Compose::Spring(view.group, L"Scale", Sized(1.0f), Springs::kMenu.response, Springs::kMenu.damping);
@@ -328,10 +340,24 @@ class MenuWindow {
 			context->FillRoundedRectangle(D2D1::RoundedRect(here, radius, radius), brush.Get());
 			brush->SetColor(IslandUI::White(Fill::kBorder));
 			context->DrawRoundedRectangle(D2D1::RoundedRect(here.Inset(0.5f, 0.5f), radius - 0.5f, radius - 0.5f), brush.Get(), 1.0f);
-			for (int i = 0; i < static_cast<int>(items.size()); ++i) {
-				if (items[static_cast<size_t>(i)].line) context->FillRectangle(RowIn(panel, i).Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))), ui_.Color(IslandUI::White(Fill::kLine)));
-			}
+			if (panel.most <= 0.0f) DrawLines(context, panel, items, {});
 		}));
+		// The rows are cut off where a panel that is too long ends.
+		auto window = make.CreateContainerVisual();
+		window.Size({size.Width, size.Height});
+		const float cut = pad + Menu::kPadY * s;
+		if (panel.most > 0.0f) window.Clip(make.CreateInsetClip(0.0f, cut, 0.0f, cut));
+		view.group.Children().InsertAtTop(window);
+		view.scroll = panel.scroll;
+		view.inside = make.CreateContainerVisual();
+		view.inside.Size({size.Width, size.Height + panel.most});
+		view.inside.Offset({0.0f, -std::round(panel.scroll), 0.0f});
+		window.Children().InsertAtTop(view.inside);
+		if (panel.most > 0.0f) {
+			view.inside.Children().InsertAtTop(Picture({here.left, here.top, here.right, here.bottom + panel.most}, [&](ID2D1DeviceContext* context, const Box& all) {
+				DrawLines(context, panel, items, {all.left - here.left, all.top - here.top});
+			}));
+		}
 		const auto white = make.CreateColorBrush(winrt::Windows::UI::Color{33, 255, 255, 255});
 		view.rows.resize(items.size());
 		for (int i = 0; i < static_cast<int>(items.size()); ++i) {
@@ -348,20 +374,20 @@ class MenuWindow {
 			glow.Offset({row.left, row.top, 0.0f});
 			glow.Shapes().Append(fill);
 			glow.Opacity(0.0f);
-			view.group.Children().InsertAtTop(glow);
+			view.inside.Children().InsertAtTop(glow);
 			RowView& parts = view.rows[static_cast<size_t>(i)];
 			parts.glow = glow;
 			const Box all = RowIn(panel, i);
 			parts.label = {item.label, LabelOf(all, item, Menu::IconRoom(items) * s)};
-			view.group.Children().InsertAtTop(parts.label.picture);
+			view.inside.Children().InsertAtTop(parts.label.picture);
 			parts.label.picture.Opacity(item.enabled ? 1.0f : kFaint);
 			if (!item.detail.empty()) {
 				parts.detail = {item.detail, DetailOf(all, item, Menu::IconRoom(items) * s)};
-				view.group.Children().InsertAtTop(parts.detail.picture);
+				view.inside.Children().InsertAtTop(parts.detail.picture);
 			}
 			if (Menu::TickRoom(item) > 0.0f) {
 				parts.tick = TickOf(all);
-				view.group.Children().InsertAtTop(parts.tick);
+				view.inside.Children().InsertAtTop(parts.tick);
 				parts.tick.Opacity(TickInk(item));
 			}
 			parts.checked = item.checked, parts.enabled = item.enabled;
@@ -381,7 +407,14 @@ class MenuWindow {
 		}
 		return view;
 	}
-	Box RowIn(const MenuPanel& panel, int row) const { return menu_.RowBox(panel, row).Moved(Pad() - panel.box.left, Pad() - panel.box.top); }
+	// Before it is scrolled.
+	Box RowIn(const MenuPanel& panel, int row) const { return menu_.RowBox(panel, row).Moved(Pad() - panel.box.left, Pad() - panel.box.top + panel.scroll); }
+	void DrawLines(ID2D1DeviceContext* context, const MenuPanel& panel, const MenuItems& items, D2D1_POINT_2F by) {
+		const float s = menu_.Scale();
+		for (int i = 0; i < static_cast<int>(items.size()); ++i) {
+			if (items[static_cast<size_t>(i)].line) context->FillRectangle(RowIn(panel, i).Inset(Menu::kTextL * s, 0.0f).MiddleRow(std::max(1.0f, std::round(s * 0.8f))).Moved(by.x, by.y), ui_.Color(IslandUI::White(Fill::kLine)));
+		}
+	}
 
 	// After a pick: a tick and a disabled row fade, and a text rolls to the next.
 	void Update(PanelView& view) {
@@ -410,11 +443,11 @@ class MenuWindow {
 		if (words.picture) {
 			Compose::Fade(words.picture, 0.0f, Fades::kOut, SpeedSet());
 			glide(words.picture, y + reach);
-			gone_.push_back({view.group, words.picture, NowSeconds() + TextTurn::kSec / SpeedSet()});
+			gone_.push_back({view.inside, words.picture, NowSeconds() + TextTurn::kSec / SpeedSet()});
 		}
 		words = {text, picture};
 		if (!picture) return;
-		view.group.Children().InsertAtTop(picture);
+		view.inside.Children().InsertAtTop(picture);
 		picture.Opacity(0.0f);
 		Compose::Fade(picture, ink, Fades::kFollow, SpeedSet());
 		const Compose::float3 rest = picture.Offset();

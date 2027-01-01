@@ -41,6 +41,7 @@ struct MenuPanel {
 	Box box;
 	float dir = 1.0f;               // which way it came out: 1 to the right, -1 to the left
 	int hot = -1;                   // the row under the pointer or picked with the keys
+	float scroll = 0.0f, most = 0.0f;   // how far its rows are scrolled up, and can be: one with more rows than the screen has room for
 	bool leaving = false;
 	double goneAt = 0.0;            // when one that is leaving is out of sight
 };
@@ -87,7 +88,7 @@ class Menu {
 	}
 	Box RowBox(const MenuPanel& panel, int row) const {
 		const MenuItems& items = ItemsOf(panel.path);
-		float y = panel.box.top + kPadY * scale_;
+		float y = panel.box.top + kPadY * scale_ - panel.scroll;
 		for (int i = 0; i < row; ++i) y += HeightOf(items[static_cast<size_t>(i)]);
 		return {panel.box.left, y, panel.box.right, y + HeightOf(items[static_cast<size_t>(row)])};
 	}
@@ -111,6 +112,7 @@ class Menu {
 			const MenuPanel& panel = panels_[static_cast<size_t>(level)];
 			if (panel.leaving || !Inside(panel.box, p)) continue;
 			const MenuItems& items = ItemsOf(panel.path);
+			if (!Inside(RowsIn(panel), p)) return {level, -1};
 			for (int i = 0; i < static_cast<int>(items.size()); ++i) {
 				if (items[static_cast<size_t>(i)].Usable() && Inside(RowBox(panel, i), p)) return {level, i};
 			}
@@ -145,6 +147,17 @@ class Menu {
 		const bool aiming = openRow >= 0 && dx * panels_[static_cast<size_t>(spot.level) + 1].dir > 0.0f && std::fabs(dx) * 2.0f >= std::fabs(dy);
 		pending_ = {spot.level, spot.row, now + (aiming ? kAimDelay : kOpenDelay)};
 	}
+	// `by`: in turns of the wheel, up is more than 0. Only a panel that is too long moves, and what was open beside it goes.
+	void Wheel(D2D1_POINT_2F p, float by, double now) {
+		constexpr float kRowsEach = 2.0f;
+		const Spot spot = At(p);
+		if (spot.level < 0) return;
+		MenuPanel& panel = panels_[static_cast<size_t>(spot.level)];
+		const float to = std::clamp(panel.scroll - by * kRowsEach * kRowH * scale_, 0.0f, panel.most);
+		if (std::exchange(panel.scroll, to) == to) return;
+		CloseBelow(spot.level);
+		PointerMoved(p, now);   // another row may be under it
+	}
 	void PointerLeft() { PointerMoved({-1e6f, -1e6f}, 0.0); }
 
 	// An item to run, or the end of the menu.
@@ -161,6 +174,7 @@ class Menu {
 		auto at = std::ranges::find_if(items_, [](const MenuItem& i) { return i.Usable() && i.checked; });
 		if (at == items_.end()) at = std::ranges::find_if(items_, &MenuItem::Usable);
 		panel.hot = at == items_.end() ? -1 : static_cast<int>(at - items_.begin());
+		ShowHot(panel);
 	}
 	// `back`: with Shift, for Tab.
 	Result Key(WPARAM key, bool back = false) {
@@ -175,6 +189,7 @@ class Menu {
 				if (items[static_cast<size_t>(row)].Usable()) {
 					if (row != panel.hot) CloseBelow(level_);
 					panel.hot = row;
+					ShowHot(panel);
 					return;
 				}
 			}
@@ -248,18 +263,32 @@ class Menu {
 		}
 		return std::min(w, kMaxDetailW * scale_);
 	}
+	// Where a panel's rows are to be seen.
+	Box RowsIn(const MenuPanel& panel) const { return panel.box.Inset(0.0f, kPadY * scale_); }
+	// Scrolls as little as it takes to have the highlighted row there as a whole.
+	void ShowHot(MenuPanel& panel) const {
+		if (panel.hot < 0) return;
+		const Box row = RowBox(panel, panel.hot), seen = RowsIn(panel);
+		const float by = row.top < seen.top ? row.top - seen.top : std::max(0.0f, row.bottom - seen.bottom);
+		panel.scroll = std::clamp(panel.scroll + by, 0.0f, panel.most);
+	}
 	float HeightOf(const MenuItem& item) const { return (item.line ? kLineH : kRowH) * scale_; }
+	float LengthOf(const MenuItems& items) const {
+		float h = 2.0f * kPadY * scale_;
+		for (const MenuItem& item : items) h += HeightOf(item);
+		return std::ceil(h);
+	}
+	// No taller than the screen: the rest is scrolled to.
 	D2D1_SIZE_F SizeOf(const MenuItems& items) const {
-		float w = kMinW * scale_, h = 2.0f * kPadY * scale_;
+		float w = kMinW * scale_;
 		for (const MenuItem& item : items) {
-			h += HeightOf(item);
 			if (item.line) continue;
 			float row = (kTextL + IconRoom(items) + TickRoom(item) + kTextR) * scale_ + measure_(item.label);
 			if (!item.detail.empty()) row += kDetailGap * scale_ + DetailWidth(item);
 			if (!item.sub.empty()) row += kChevronW * scale_;
 			w = std::max(w, row);
 		}
-		return {std::ceil(std::min(w, kMaxW * scale_)), std::ceil(h)};
+		return {std::ceil(std::min(w, kMaxW * scale_)), std::min(LengthOf(items), std::floor(work_.H()))};
 	}
 	// Moved, if need be, to lie on the screen.
 	Box Within(const Box& b) const {
@@ -288,6 +317,7 @@ class Menu {
 		panel.path = parent.path;
 		panel.path.push_back(row);
 		panel.box = Within(Box{x, y, x + size.width, y + size.height});
+		panel.most = LengthOf(items) - size.height;
 		panel.dir = goRight ? 1.0f : -1.0f;
 		return panel;
 	}
@@ -298,6 +328,7 @@ class Menu {
 			const MenuPanel child = Beside(panel, i, sub);
 			all = {std::min(all.left, child.box.left), std::min(all.top, child.box.top),
 				   std::max(all.right, child.box.right), std::max(all.bottom, child.box.bottom)};
+			if (panel.most > 0.0f) all.top = work_.top, all.bottom = work_.bottom;   // its rows move, and submenus with them
 			AddReach(sub, child, all);
 		}
 	}
@@ -306,6 +337,7 @@ class Menu {
 		panel.id = nextId_++;
 		panel.path = std::move(path);
 		panel.box = box;
+		panel.most = LengthOf(items_) - box.H();
 		panel.dir = dir;
 		panels_.push_back(std::move(panel));
 	}
@@ -332,7 +364,7 @@ class Menu {
 		panel.id = nextId_++;
 		// Coming back before it had gone: it carries on from where it was.
 		for (size_t l = static_cast<size_t>(level) + 1; l < panels_.size(); ++l) {
-			if (panels_[l].path == panel.path) {
+			if (panels_[l].path == panel.path && panels_[l].box.top == panel.box.top) {
 				panel = std::move(panels_[l]);
 				panel.leaving = false;
 				panel.goneAt = 0.0;
@@ -353,6 +385,7 @@ class Menu {
 			MenuPanel& panel = panels_[static_cast<size_t>(level_)];
 			const auto first = std::ranges::find_if(item.sub, &MenuItem::Usable);
 			panel.hot = first == item.sub.end() ? -1 : static_cast<int>(first - item.sub.begin());
+			ShowHot(panel);
 		}
 		return {};
 	}

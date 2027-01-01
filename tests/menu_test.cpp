@@ -218,6 +218,44 @@ void SubmenusLookAhead() {
     CHECK(opened(100.0f, 1).Panels()[2].dir == 1.0f);
 }
 
+// At 150%, 40 rows are taller than the screen: the rest is scrolled to, with the wheel or the keys.
+void ALongMenuScrolls() {
+    MenuItems many;
+    for (int i = 0; i < 40; ++i) many.push_back({.label = std::format(L"Row {}", i), .sub = i % 20 == 19 ? MenuItems{{.label = L"One"}, {.label = L"Two"}} : MenuItems()});
+    Menu menu;
+    menu.Open({{.label = L"Short"}, {.label = L"Long", .sub = many}}, {100, 400}, kScreen, 1.5f, Wide);
+    menu.Key(VK_END), menu.Key(VK_RETURN);
+    const auto list = [&]() -> const MenuPanel& { return menu.Panels()[1]; };
+    const auto whole = [&](int row) { const Box b = menu.RowBox(list(), row); return b.top >= list().box.top && b.bottom <= list().box.bottom; };
+    CHECK(On(list().box) && On(menu.Reach()) && list().most > 800.0f && menu.Panels()[0].most == 0.0f);
+    CHECK(list().hot == 0 && whole(0) && !whole(39));
+    for (int i = 1; i < 40; ++i) {
+        menu.Key(VK_DOWN);
+        CHECK(list().hot == i && whole(i));
+    }
+    menu.Key(VK_RIGHT);
+    CHECK(Open(menu) == 3 && On(menu.Panels()[2].box) && menu.Panels()[2].box.bottom <= menu.Reach().bottom);
+    menu.Key(VK_LEFT), menu.Key(VK_DOWN);
+    CHECK(list().hot == 0 && whole(0) && list().scroll == 0.0f);
+    menu.Key(VK_UP);
+    CHECK(list().hot == 39 && whole(39) && list().scroll == list().most);
+    // The wheel lights what comes under the pointer, and ends at the ends.
+    const D2D1_POINT_2F middle = list().box.Center();
+    menu.Wheel(middle, 100.0f, 1.0);
+    const int top = list().hot;
+    CHECK(list().scroll == 0.0f && top > 0);
+    menu.Wheel(middle, -1.0f, 1.1);
+    CHECK(list().hot == top + 2);
+    menu.Wheel(middle, -100.0f, 1.2);
+    CHECK(list().scroll == list().most && menu.Click(middle).chosen == &menu.ItemsOf(list().path)[static_cast<size_t>(list().hot)]);
+    // Nothing is clicked past the edge, where rows are cut off.
+    CHECK(menu.At({middle.x, list().box.top + 2.0f}).row == -1);
+    // A short one stays as it is.
+    const float before = menu.Panels()[0].scroll;
+    menu.Wheel(Row(menu, 0, 0), -3.0f, 1.3);
+    CHECK(menu.Panels()[0].scroll == before);
+}
+
 int main() {
     PanelsStayOnTheScreen();
     TheMenuIsCompact();
@@ -231,6 +269,7 @@ int main() {
     NewLabelsKeepItOpen();
     WhatIsPickedFits();
     SubmenusLookAhead();
+    ALongMenuScrolls();
     if (!g_failures) std::printf("all menu tests passed\n");
     return g_failures ? 1 : 0;
 }
