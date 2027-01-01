@@ -694,6 +694,7 @@ Dynamic Islet is available under the [MIT license](https://github.com/brrianlai/
 #include <d2d1_1.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
+#include <appmodel.h>
 #include <dispatcherqueue.h>
 #include <dwrite.h>
 #include <dwrite_1.h>
@@ -4231,7 +4232,7 @@ struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
 struct RemoveFromWindows { std::vector<WindowsId> ids; };
-// Effect: opens the app one came from. Only once that has worked does it leave Windows as well.
+// Effect: opens the app one came from. Only once that has surely worked does it leave Windows as well.
 struct OpenSender { std::wstring aumid, app; std::vector<WindowsId> ids; };
 using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, NotificationOpened, AppsChosen, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, BatteryAlertRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 
@@ -10564,8 +10565,8 @@ Task<> NotificationsTask(bool hasToastPublicationEvents) {
 
 }
 // @source src/alerts/open_app.cpp
-// Opens the app a notification came from: its window if one is open (matched by app id or exe name), otherwise it is
-// started by app id.
+// Opens the app a notification came from: its window if one is open, otherwise it is started by app id. Two apps can
+// have the same name, so a window that was only found by its name isn't sure to be the right one.
 namespace Alerts {
 
 std::wstring AppIdOf(HWND hwnd) {
@@ -10576,23 +10577,40 @@ std::wstring AppIdOf(HWND hwnd) {
 	return id.vt == VT_LPWSTR && id.pwszVal ? id.pwszVal : L"";
 }
 
-// By the app id, or else by a program with the app's name.
-HWND FindNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
+// Of an app that came as a package, such as those from the Store. Empty for any other.
+std::wstring PackagedIdOf(HWND hwnd) {
+	const wil::unique_process_handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, ProcessOf(hwnd)));
+	wchar_t id[130] = {};   // the longest there is
+	UINT32 size = ARRAYSIZE(id);
+	return process && GetApplicationUserModelId(process.get(), &size, id) == ERROR_SUCCESS ? id : L"";
+}
+
+enum class Fit { No, ByName, ById };
+// `its`: the ids a window has, which may be empty. An app that came as a package always has its id, so there the name alone
+// means another app.
+Fit FitOf(const std::wstring& aumid, const std::wstring& appName, std::initializer_list<std::wstring> its, const std::wstring& program) {
+	if (!aumid.empty() && std::ranges::any_of(its, [&](const std::wstring& id) { return EqualsNoCase(id, aumid); })) return Fit::ById;
 	const std::wstring name = AppKey(appName);
+	return !aumid.contains(L'!') && name.size() >= 3 && AppKey(program) == name ? Fit::ByName : Fit::No;
+}
+
+struct SenderWindow { HWND hwnd = nullptr; Fit fit = Fit::No; };
+SenderWindow FindNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
 	HWND named = nullptr;
 	const HWND found = FindWindowThat([&](HWND hwnd) {
 		if (GetWindow(hwnd, GW_OWNER) || (GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) return false;
-		if (!aumid.empty() && EqualsNoCase(AppIdOf(hwnd), aumid)) return true;
-		if (!named && name.size() >= 3 && AppKey(ProgramName(ProgramPath(hwnd))) == name) named = hwnd;
-		return false;
+		const Fit fit = FitOf(aumid, appName, {AppIdOf(hwnd), PackagedIdOf(hwnd)}, ProgramName(ProgramPath(hwnd)));
+		if (fit == Fit::ByName && !named) named = hwnd;
+		return fit == Fit::ById;
 	});
-	return found ? found : named;
+	if (found) return {found, Fit::ById};
+	return {named, named ? Fit::ByName : Fit::No};
 }
 
-// In the background: it looks at every window, and starting an app can take a while. False when there is none to open, or
-// when it stays behind the others.
+// In the background: it looks at every window, and starting an app can take a while. False when there is none to open,
+// when it stays behind the others, or when it may be another app of that name.
 bool OpenNotificationApp(const std::wstring& aumid, const std::wstring& appName) {
-	if (const HWND target = FindNotificationApp(aumid, appName)) return BringToFront(target);
+	if (const SenderWindow target = FindNotificationApp(aumid, appName); target.hwnd) return BringToFront(target.hwnd) && target.fit == Fit::ById;
 	if (aumid.empty()) return false;
 	// Not running: Store apps (and others with a registered app id) start by id.
 	static const CLSID kClsidActivationManager = {0x45BA127D, 0x10A8, 0x46EA, {0x8A, 0xB7, 0x56, 0xEA, 0x90, 0x78, 0x94, 0x3C}};

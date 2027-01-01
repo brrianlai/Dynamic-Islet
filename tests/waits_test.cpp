@@ -235,6 +235,15 @@ void AnotherVersionIsLookedUp() {
     CHECK(s_done);
     TakePosted();
 }
+// A click on a notification opens its app. One that only has the same name doesn't take the notification out of Windows.
+void AnotherAppOfThatNameIsNotTheSender() {
+    using namespace Alerts;
+    const std::wstring packaged = L"Maker.Notes_8wekyb3d8bbwe!App", other = L"Somebody.Notes_1a2b3c4d5e6f7!App";
+    CHECK(FitOf(packaged, L"Notes", {L"", packaged}, L"ApplicationFrameHost") == Fit::ById && FitOf(L"maker.notes", L"Notes", {L"Maker.Notes", L""}, L"Notes") == Fit::ById);
+    CHECK(FitOf(packaged, L"Notes", {L"", other}, L"Notes") == Fit::No && FitOf(packaged, L"Notes", {L"", L""}, L"Notes") == Fit::No);   // it is started by its id
+    CHECK(FitOf(L"Maker.Notes", L"Notes", {L"", L""}, L"Notes") == Fit::ByName && FitOf(L"", L"Notes", {L"", L""}, L"Notes") == Fit::ByName);
+    CHECK(FitOf(L"Maker.Notes", L"Notes", {L"", L""}, L"Chat") == Fit::No && FitOf(L"", L"", {L"", L""}, L"") == Fit::No);
+}
 // The next song waits for this, so it stops when nobody wants to know any more.
 void ASkippedSongIsNotAskedFor() {
     using namespace Lyrics;
@@ -302,6 +311,7 @@ int main() {
     NotificationsAreReadWhenOneArrives();
     NotificationSubscriptionsReleasePartialSetup();
     ANotificationHasTwoLines();
+    AnotherAppOfThatNameIsNotTheSender();
     LyricsAreLookedUpWhenTheyShow();
     Tasks::Stop(3000);
     if (!g_failures) std::printf("all wait tests passed\n");

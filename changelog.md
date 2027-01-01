@@ -95,6 +95,7 @@
 - The brightness slider changes the screen the island is on, follows the brightness keys, and says when a screen can't be changed
 - Turning lyrics off also ends a search that is under way
 - A network's sign-in page is no longer taken for a song without lyrics
+- A clicked notification opens its own app and not another one of the same name, and stays in Windows if that isn't sure
 - An open menu no longer keeps the island busy
 
 ### Performance

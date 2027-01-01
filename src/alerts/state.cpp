@@ -157,7 +157,7 @@ struct BatteryRead { Battery battery; };
 
 // Effect: what was dismissed on the island leaves Windows' notification center as well.
 struct RemoveFromWindows { std::vector<WindowsId> ids; };
-// Effect: opens the app one came from. Only once that has worked does it leave Windows as well.
+// Effect: opens the app one came from. Only once that has surely worked does it leave Windows as well.
 struct OpenSender { std::wstring aumid, app; std::vector<WindowsId> ids; };
 using Event = std::variant<NotificationsArrived, NotificationIconFound, AlertDismissed, NotificationOpened, AppsChosen, QuickPassed, AlertsHeld, AlertPointed, NotificationsCleared, AlertsDismissed, AlertsPaused, LockKeyPressed, OutputChanged, StatusRaised, BatteryAlertRaised, DoNotDisturbBlocked, AlertTimesSet, BatteryRead>;
 

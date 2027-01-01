@@ -577,7 +577,7 @@ void OpeningAnAppIsLeftToTheBackground() {
     const HWND app = CreateWindowExW(0, L"IslandTest", L"App", WS_OVERLAPPEDWINDOW, 0, 0, 200, 100, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     ShowWindow(app, SW_SHOWMINNOACTIVE);
     const std::wstring name = ProgramName(ProgramPath(app));
-    CHECK(IsIconic(app) && Alerts::FindNotificationApp(L"", name) == app);
+    CHECK(IsIconic(app) && Alerts::FindNotificationApp(L"", name).hwnd == app);
     StateStore::app.alerts.Edit() = {};
     Send(Alerts::NotificationsArrived{{{.active = true, .app = name, .title = L"Hi"}}});
     StateStore::app.alerts.Edit().notification.shownAt -= 1.0;
