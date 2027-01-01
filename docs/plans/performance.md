@@ -2,7 +2,7 @@
 
 [Roadmap](../roadmap.md#performance)
 
-**On hold.**
+**For 0.9.1.**
 
 ## How to measure
 
