@@ -202,7 +202,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
 	LookAgain(kEverything);
 	RequestFrame();
 	PostEvent(Alerts::AlertTimesSet{{now.quickAlertSec, now.readingAlertSec}});
-	if (!now.notificationBanners) PostEvent(Alerts::NotificationsCleared{});
+	if (!now.notificationBanners || (now.notificationRespectDnD && g_isDnDActive)) PostEvent(Alerts::NotificationsCleared{});
 	if (changed(&Settings::notificationApps)) PostEvent(Alerts::AppsChosen{now.notificationApps});
 	// Turned off, the last reading stays, to fade out with.
 	if (now.weather && changed(&Settings::weather, &Settings::weatherCity)) Weather::SettingsChanged();

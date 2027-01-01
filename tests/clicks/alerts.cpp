@@ -687,3 +687,16 @@ void DismissAlertComesWithAnAlert() {
     ShowNow(g_testSettings);
     CHECK(!action());
 }
+// Following Do Not Disturb can be turned on while it is on: what shows and waits goes then as well.
+void QuietStartsWithTheSettingToo() {
+    const auto cleared = [](bool respects, bool dnd) {
+        Settings now = g_testSettings, before = now;
+        before.notificationRespectDnD = false, now.notificationRespectDnD = respects, now.notificationBanners = true;
+        g_isDnDActive = dnd;
+        TakePosted();
+        TellWhatChanged(before, now);
+        return std::ranges::any_of(TakePosted(), [](const StateEvent& event) { return std::holds_alternative<Alerts::NotificationsCleared>(event); });
+    };
+    CHECK(cleared(true, true) && !cleared(true, false) && !cleared(false, true));
+    g_isDnDActive = false;
+}

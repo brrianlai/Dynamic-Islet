@@ -110,6 +110,12 @@ void NotificationSubscriptionsReleasePartialSetup() {
         CHECK(!g_isDnDActive && !DoNotDisturbWatch::initialized);
     }
     CHECK(dnd.released == 1 && published.released == 2 && center.released == 1);
+    // The first news of it counts as well: what shows goes, but nothing tells that it came on.
+    TakePosted();
+    const int on = 1;
+    DoNotDisturbWatch::Changed(DoNotDisturbWatch::kActiveProfileChanged, 0, nullptr, nullptr, &on, sizeof(on));
+    const auto posted = TakePosted();
+    CHECK(posted.size() == 1 && std::holds_alternative<NotificationsCleared>(posted[0]) && g_isDnDActive);
     {
         const NotificationSubscriptions subscriptions({Subscribe, nullptr, Query});
         CHECK(!subscriptions.HasToastPublicationEvents() && !published.callback);

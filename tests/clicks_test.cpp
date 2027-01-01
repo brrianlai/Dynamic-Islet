@@ -104,6 +104,7 @@ void TheMenusAndTheWindow() {
     TheEndMovesWithTheRuler();
     DismissAlertComesWithAnAlert();
     AlertsArePausedFromTheMenu();
+    QuietStartsWithTheSettingToo();
     TheStopwatchHandGoesRoundInAMinute();
     TheHandsStayWhileTheirPillLeaves();
     TestAlertsShowUp();

@@ -17,9 +17,9 @@ Wnf::Status NTAPI Changed(ULONG64 stateName, ULONG, void*, void*, const void* bu
 	std::memcpy(&val, buffer, sizeof(val));
 	const bool active = val != 0;
 	const bool prev = g_isDnDActive.exchange(active);
-	if (!initialized.exchange(true) || prev == active) return 0;
-
-	if (active && g_respectDnd.load()) PostEvent(NotificationsCleared{});
+	const bool first = !initialized.exchange(true);
+	if (active && !prev && g_respectDnd.load()) PostEvent(NotificationsCleared{});
+	if (first || prev == active) return 0;
 	ShowMode(StatusKind::DoNotDisturb, active);
 	return 0;
 }

@@ -9050,7 +9050,7 @@ void TellWhatChanged(const Settings& before, const Settings& now) {
 	LookAgain(kEverything);
 	RequestFrame();
 	PostEvent(Alerts::AlertTimesSet{{now.quickAlertSec, now.readingAlertSec}});
-	if (!now.notificationBanners) PostEvent(Alerts::NotificationsCleared{});
+	if (!now.notificationBanners || (now.notificationRespectDnD && g_isDnDActive)) PostEvent(Alerts::NotificationsCleared{});
 	if (changed(&Settings::notificationApps)) PostEvent(Alerts::AppsChosen{now.notificationApps});
 	// Turned off, the last reading stays, to fade out with.
 	if (now.weather && changed(&Settings::weather, &Settings::weatherCity)) Weather::SettingsChanged();
@@ -10287,9 +10287,9 @@ Wnf::Status NTAPI Changed(ULONG64 stateName, ULONG, void*, void*, const void* bu
 	std::memcpy(&val, buffer, sizeof(val));
 	const bool active = val != 0;
 	const bool prev = g_isDnDActive.exchange(active);
-	if (!initialized.exchange(true) || prev == active) return 0;
-
-	if (active && g_respectDnd.load()) PostEvent(NotificationsCleared{});
+	const bool first = !initialized.exchange(true);
+	if (active && !prev && g_respectDnd.load()) PostEvent(NotificationsCleared{});
+	if (first || prev == active) return 0;
 	ShowMode(StatusKind::DoNotDisturb, active);
 	return 0;
 }
