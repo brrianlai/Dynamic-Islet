@@ -36,10 +36,12 @@ Picture Capture() {
     Picture all = CaptureWindow();
     UINT left = all.width, top = all.height, right = 0, bottom = 0;
     for (UINT y = 0; y < all.height; ++y) {
-        for (UINT x = 0; x < all.width; ++x) {
-            if (all.At(x, y)[3] == 0) continue;
-            left = std::min(left, x), right = std::max(right, x + 1), top = std::min(top, y), bottom = std::max(bottom, y + 1);
-        }
+		const uint8_t* row = all.At(0, y);
+		UINT from = 0, to = all.width;
+		while (from < to && row[from * 4 + 3] == 0) ++from;
+		if (from == to) continue;
+		while (row[(to - 1) * 4 + 3] == 0) --to;
+		left = std::min(left, from), right = std::max(right, to), top = std::min(top, y), bottom = y + 1;
     }
     Picture p;
     if (right <= left) return p;

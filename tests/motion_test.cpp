@@ -7,7 +7,7 @@ struct Transition {
     IslandKind kind = IslandKind::Idle;
     bool closed = false;
     int frames = 70;
-    bool counts = false;  // its numbers go step by step, and only where it ends is looked at
+    bool counts = false;  // its numbers go step by step: only how it looks before the last act and at the end is looked at
     bool lands = false;   // its letters may hop by a quarter of a pixel once the closed pill has its size: that can lie right between two places for them
     bool tool = false;    // with the timer or stopwatch beside it
 };
@@ -40,7 +40,7 @@ std::vector<float> Play(const Transition& t, Picture& last) {
     for (int i = 0; i < t.frames; ++i) {
         for (const auto& [at, act] : t.acts) if (at == i) act();
         step();
-		if (ReduceMotion()) continue;
+		if (ReduceMotion() || (t.counts && !keep && i + 1 != t.acts.back().first && i + 1 != t.frames)) continue;
         Picture now = whole();
         int64_t changed = 0;
         for (size_t k = 0; k < now.bgra.size(); ++k) changed += std::abs(int(now.bgra[k]) - int(before.bgra[k]));
@@ -82,30 +82,37 @@ void FillTheGraphsOnTheQuarter() {
     g_now = std::ceil(g_now / 15.0) * 15.0;
     FillTheGraphs(63);
 }
+// What makes a figure of the system tab the one that is open, and what starts with one open.
+std::function<void()> Opens(int which) { return [which] { System::shown = which; }; }
+std::function<void()> FromFigure(int which) { return [which] { System::shown = which, g_store.pointer.hovered = Spot{}, FillTheGraphsOnTheQuarter(); }; }
 void TheSystemMovesEvenly() {
     g_now = 1997.0;
     ALaptop();
     GoToTab(Tab::System);
-    const auto stat = [](int which) { return [which] { System::shown = which; }; };
-    const auto system = [&](int from) { return [from] { System::shown = from, g_store.pointer.hovered = Spot{}, FillTheGraphsOnTheQuarter(); }; };
-    MovesEvenly({"system_opens", {{0, stat(2)}}}, system(0));
+    MovesEvenly({"system_opens", {{0, Opens(2)}}}, FromFigure(0));
     MovesEvenly({"system_opens_hovered", {{0, [] { System::shown = 2, g_store.pointer.hovered = Spot{}; }}}}, [] { System::shown = 0, FillTheGraphsOnTheQuarter(), g_store.pointer.hovered = Spot{HitKind::Stat, System::kCells + 1}; });
-    MovesEvenly({"system_closes", {{0, stat(0)}}}, system(2));
-    MovesEvenly({"system_closes_battery", {{0, stat(0)}}}, system(6));
-    MovesEvenly({"system_opens_and_closes", {{0, stat(2)}, {9, stat(0)}}}, system(0));
-    MovesEvenly({"system_closes_and_opens", {{0, stat(0)}, {9, stat(2)}}}, system(2));
-    MovesEvenly({"system_closes_and_opens_another", {{0, stat(0)}, {9, stat(4)}}}, system(2));
-    MovesEvenly({"system_goes_on", {{0, stat(3)}}}, system(2));
-    MovesEvenly({"system_goes_on_twice", {{0, stat(3)}, {6, stat(4)}}}, system(2));
-    MovesEvenly({"system_goes_on_thrice", {{0, stat(3)}, {12, stat(4)}, {18, stat(6)}}}, system(2));
-    MovesEvenly({"system_goes_on_and_back", {{0, stat(3)}, {8, stat(2)}}}, system(2));
+    MovesEvenly({"system_closes", {{0, Opens(0)}}}, FromFigure(2));
+    MovesEvenly({"system_closes_battery", {{0, Opens(0)}}}, FromFigure(6));
+    MovesEvenly({"system_opens_and_closes", {{0, Opens(2)}, {9, Opens(0)}}}, FromFigure(0));
+    MovesEvenly({"system_closes_and_opens", {{0, Opens(0)}, {9, Opens(2)}}}, FromFigure(2));
+    MovesEvenly({"system_closes_and_opens_another", {{0, Opens(0)}, {9, Opens(4)}}}, FromFigure(2));
+    System::shown = 0;
+}
+void TheNextFigureMovesEvenly() {
+	g_now = 1997.0;
+	ALaptop();
+	GoToTab(Tab::System);
+    MovesEvenly({"system_goes_on", {{0, Opens(3)}}}, FromFigure(2));
+    MovesEvenly({"system_goes_on_twice", {{0, Opens(3)}, {6, Opens(4)}}}, FromFigure(2));
+    MovesEvenly({"system_goes_on_thrice", {{0, Opens(3)}, {12, Opens(4)}, {18, Opens(6)}}}, FromFigure(2));
+    MovesEvenly({"system_goes_on_and_back", {{0, Opens(3)}, {8, Opens(2)}}}, FromFigure(2));
     const auto charging = [](bool on) {
         return [on] {
             auto& readings = g_state.system.Edit();
             readings.plugged = readings.charging = on;
         };
     };
-    const auto battery = [&](bool on) { return [&, on] { ALaptop(); system(6)(); charging(on)(); }; };
+    const auto battery = [&](bool on) { return [&, on] { ALaptop(); FromFigure(6)(); charging(on)(); }; };
     MovesEvenly({"battery_starts_charging", {{0, charging(true)}}}, battery(false));
     MovesEvenly({"battery_stops_charging", {{0, charging(false)}}}, battery(true));
     MovesEvenly({"battery_charge_reverses", {{0, charging(true)}, {10, charging(false)}}}, battery(false));
@@ -196,7 +203,7 @@ void SomeReminders(size_t count) {
     ToolsNow().reminders.clear();
     for (size_t i = 0; i < count; ++i) ToolsNow().reminders.push_back({static_cast<int64_t>(i) + 1, UnixNowSeconds() + 86400 * (static_cast<int64_t>(i) + 1), std::format(L"Reminder {}", i + 1)});
 }
-void TheTimerAndPickerMoveEvenly() {
+void TheTimerMovesEvenly() {
     g_now = 1997.0;
     GoToTab(Tab::Control);
     using namespace Tools;
@@ -213,6 +220,13 @@ void TheTimerAndPickerMoveEvenly() {
     const auto card = [=] { timer(), g_ui.page = ToolPage::kGrid, start(); };
     MovesEvenly({"card_timer_pauses", {{0, [] { ToggleTimer(); }}}}, card);
     MovesEvenly({"card_timer_pauses_and_resumes", {{0, [] { ToggleTimer(); }}, {8, start}}}, card);
+	g_eachFrame = nullptr;
+	timer();
+}
+void TheLapsAndPickerMoveEvenly() {
+	g_now = 1997.0;
+	GoToTab(Tab::Control);
+	using namespace Tools;
     // A new lap moves into place also while its page leaves, and when it comes back halfway.
     const auto laps = [] { ResetTimer(), g_ui.page = ToolPage::kStopwatch, g_ui.lapScroll = {}, ToolsNow().stopwatch = {.running = true, .laps = {ToolMs(20000), ToolMs(45000)}}; };
     const auto lap = [] { ToolsNow().stopwatch.laps.push_back(ToolMs(70000)); };
@@ -229,7 +243,6 @@ void TheTimerAndPickerMoveEvenly() {
     if (const float left = g_ui.lapScroll.at.value; left < 10.0f) ++g_failures, std::printf("  FAILED: a lap in the frame that its page leaves is there at once (%.1f)\n", left);
     ToolsNow().stopwatch = {};
     g_eachFrame = nullptr;
-    timer();
     const auto month = [](int by) { return [by] { MovePickerMonth(by); }; };
     const auto picker = [] { g_ui.page = ToolPage::kDatePicker, g_form.day = {2026, 4, 0, 14, 0, 0, 0, 0}, g_form.picking = {2026, 4, 0, 14, 0, 0, 0, 0}, g_form.pickingByKeys = false; };
     MovesEvenly({"month_five_to_six_weeks", {{0, month(1)}}}, picker);
@@ -508,15 +521,15 @@ void TheOutlineStays(const char* name, const std::function<void()>& act) {
         const Activity open = Open(IslandKind::Media);
         g_now += 1.0 / 60.0;
         g_renderer->Render(g_state, g_shown, open, std::nullopt, 0.0f, open.width, open.height, false, false, g_now);
-        return Capture();
     };
-    for (int i = 0; i < 90; ++i) step();
-    const Picture rest = step();
+	for (int i = 0; i < 91; ++i) step();
+	const Picture rest = Capture();
 	if (rest.bgra.empty()) ++g_failures, std::printf("  FAILED %s: nothing is drawn\n", name);
     act();
     size_t most = 0;
     for (int i = 0; i < 40; ++i) {
-        const Picture now = step();
+		step();
+		const Picture now = Capture();
 		const bool sameSize = now.width == rest.width && now.height == rest.height;
 		size_t out = sameSize ? 0 : rest.bgra.size() / 4;
         for (size_t k = 3; sameSize && k < now.bgra.size(); k += 4) out += std::abs(int(now.bgra[k]) - int(rest.bgra[k])) > 2;
@@ -640,7 +653,7 @@ int main() {
     Renderer renderer;
     if (!SetTheScene(renderer)) return 2;
     // Each group has a run of its own, so they can be checked at the same time (see PARTS in build.py).
-    constexpr void (*kParts[])() = {TheSystemMovesEvenly, TheWeatherMovesEvenly, TheTimerAndPickerMoveEvenly, TheFormMovesEvenly, TheRemindersMoveEvenly,
+    constexpr void (*kParts[])() = {TheSystemMovesEvenly, TheNextFigureMovesEvenly, TheWeatherMovesEvenly, TheTimerMovesEvenly, TheLapsAndPickerMoveEvenly, TheFormMovesEvenly, TheRemindersMoveEvenly,
                                     TheClockMovesEvenly, TheVolumeMovesEvenly, TheLyricsMoveEvenly, TheClosedIslandKeepsUp, TheSystemKeepsUp, NothingIsPaintedBlack,
                                     TheCountPopsIn, TheMusicKeepsUp, TheWeatherPagesKeepUp, TheUnitsKeepUp, TheToolsKeepUp, TheTypingKeepsUp, TheStatsKeepUp};
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");

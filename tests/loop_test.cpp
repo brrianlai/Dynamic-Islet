@@ -1429,7 +1429,7 @@ void PositionsChangeWhateverItShows() {
     CHECK(astray < 8.0f && RestsAt(to));
 }
 // The Snipping Tool's bar is at the top, in the middle, while it records. There the island glides to below it, and back when it is gone.
-// Both tests of it start from this: the island at home, and the bar's window somewhere in front.
+// The tests of it start from this: the island at home, and the bar's window somewhere in front.
 struct RecordingBar {
     Spot3 home{2, Position::TopCenter};
     float rest = 0.0f;   // the pill's width
@@ -1495,18 +1495,15 @@ void ItMakesWayForTheRecordingBar() {
     ShowWindow(beside.bar->window, SW_SHOWNOACTIVATE);
     CHECK(beside.Glides(below));
 }
-// And only there.
-void ElsewhereItStaysBehindTheRecordingBar() {
-    const RecordingBar beside;
-    const auto& [homeThere, rest, work, there, below, bar] = beside;
-    Spot3 home = homeThere;
-    beside.Put(there.left, there.top);
-    CHECK(beside.Glides(below));
-    // In any other place, it stays where it is, and behind the bar.
-    for (const Position position : kPositions) {
-        if (position == Position::TopCenter) continue;
+// And only there: in any other place, it stays where it is, and behind the bar.
+void StaysBehindTheRecordingBar(std::initializer_list<Position> positions) {
+	const RecordingBar beside;
+	beside.Put(beside.there.left, beside.there.top);
+	CHECK(beside.Glides(beside.below));
+	Spot3 from = beside.below;
+	for (const Position position : positions) {
         const Spot3 to{2, position};
-        CHECK(ShrinksAndGrows(position == Position::TopLeft ? below : home, to));
+		CHECK(ShrinksAndGrows(from, to));
         const D2D1_RECT_F pill = LookAtPill().at;
         beside.Put(static_cast<LONG>((pill.left + pill.right) * 0.5f) - 166, static_cast<LONG>(pill.top) - 20);
         Sleep(2300);
@@ -1516,12 +1513,23 @@ void ElsewhereItStaysBehindTheRecordingBar() {
         s_pill = {static_cast<LONG>(pill.left), static_cast<LONG>(pill.top), static_cast<LONG>(pill.right), static_cast<LONG>(pill.bottom)};
         OnWindow([] { RaiseIsland(g_hwnd, s_pill); });
         CHECK(InFrontOfTheIsland(beside.bar->window) && (GetWindowLongW(g_hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST));
-        home = to;
+		from = to;
     }
+	PutAt(beside.home);
+}
+void AtTheTopItStaysBehindTheRecordingBar() { StaysBehindTheRecordingBar({Position::TopLeft, Position::TopRight}); }
+void AtTheBottomItStaysBehindTheRecordingBar() { StaysBehindTheRecordingBar({Position::BottomCenter, Position::BottomLeft, Position::BottomRight}); }
+void BackInTheMiddleItGrowsBelowTheRecordingBar() {
+	const RecordingBar beside;
+	const auto& [home, rest, work, there, below, bar] = beside;
+	beside.Put(there.left, there.top);
+	CHECK(beside.Glides(below));
+	const Spot3 corner{2, Position::BottomRight};
+	CHECK(ShrinksAndGrows(below, corner));
     // Back in the middle while the bar is there, it grows right below it. An offset counts too: below the bar there is nothing to make way for.
     beside.Put(there.left, there.top);
     const Spot3 center{2, Position::TopCenter};
-    CHECK(ShrinksAndGrows(home, below, center));
+    CHECK(ShrinksAndGrows(corner, below, center));
     CHECK(RestsAt(below));
     Spot3 low = center;
     low.y = 160;
@@ -2202,7 +2210,7 @@ int main() {
                                     WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,
                                     TheFirstPositionsOnScreen<1>, TheLastPositionOnScreen<1>, TheFirstPositionsOnScreen<2>, TheLastPositionOnScreen<2>, TheFirstPositionsOnScreen<3>, TheLastPositionOnScreen<3>, PositionsAcrossScreens,
                                     AnOffsetGlides<Position::TopCenter>, AnOffsetGlides<Position::TopLeft>, AnOffsetGlides<Position::TopRight>, AnOffsetGlides<Position::BottomCenter>, AnOffsetGlides<Position::BottomLeft>, AnOffsetGlides<Position::BottomRight>,
-                                    APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, ElsewhereItStaysBehindTheRecordingBar, PositionsChangeWhateverItShows,
+                                    APositionCanBeTakenBack, ItMakesWayForTheRecordingBar, AtTheTopItStaysBehindTheRecordingBar, AtTheBottomItStaysBehindTheRecordingBar, BackInTheMiddleItGrowsBelowTheRecordingBar, PositionsChangeWhateverItShows,
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
                                     [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel,
