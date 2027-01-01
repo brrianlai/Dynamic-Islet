@@ -94,7 +94,7 @@ Task<> ReadAll() {
 	PostEvent(std::move(read));
 }
 
-Task<> SetRadio(RadioKind kind, bool on) {
+Task<> SetRadio(RadioKind kind, bool on, int request) {
 	bool refused = false;
 	try {
 		const auto radios = co_await Answered(Radio::GetRadiosAsync());
@@ -109,7 +109,7 @@ Task<> SetRadio(RadioKind kind, bool on) {
 	}
 	if (refused) {
 		Wh_Log(L"Couldn't switch a radio");
-		PostEvent(ToggleRefused{kind == RadioKind::Bluetooth ? Toggle::Bluetooth : Toggle::Wifi});
+		PostEvent(ToggleRefused{kind == RadioKind::Bluetooth ? Toggle::Bluetooth : Toggle::Wifi, request});
 	}
 }
 }
@@ -124,23 +124,23 @@ void RefreshQuickToggles() {
 }
 
 // Both say so when Windows refuses, and read everything back.
-void SwitchRadio(bool bluetooth, bool on) {
+void SwitchRadio(bool bluetooth, bool on, int request) {
 	using winrt::Windows::Devices::Radios::RadioKind;
-	g_toggleWork.Post([bluetooth, on]() -> Task<> {
-		co_await QuickTogglesImpl::SetRadio(bluetooth ? RadioKind::Bluetooth : RadioKind::WiFi, on);
+	g_toggleWork.Post([bluetooth, on, request]() -> Task<> {
+		co_await QuickTogglesImpl::SetRadio(bluetooth ? RadioKind::Bluetooth : RadioKind::WiFi, on, request);
 		co_await QuickTogglesImpl::ReadAll();
 	});
 }
-void SwitchMicMute(bool muted) {
-	g_toggleWork.Post([muted]() -> Task<> {
+void SwitchMicMute(bool muted, int request) {
+	g_toggleWork.Post([muted, request]() -> Task<> {
 		const ComPtr<IAudioEndpointVolume> v = MicrophoneVolume();
-		if (!v || FAILED(v->SetMute(muted ? TRUE : FALSE, nullptr))) PostEvent(ToggleRefused{Toggle::Microphone});
+		if (!v || FAILED(v->SetMute(muted ? TRUE : FALSE, nullptr))) PostEvent(ToggleRefused{Toggle::Microphone, request});
 		co_await QuickTogglesImpl::ReadAll();
 	});
 }
-void SwitchSoundDevice(bool input, const std::wstring& id) {
-	g_toggleWork.Post([input, id]() -> Task<> {
-		if (!SetDefaultSoundDevice(id)) PostEvent(ToggleRefused{input ? Toggle::Input : Toggle::Output});
+void SwitchSoundDevice(bool input, const std::wstring& id, int request) {
+	g_toggleWork.Post([input, id, request]() -> Task<> {
+		if (!SetDefaultSoundDevice(id)) PostEvent(ToggleRefused{input ? Toggle::Input : Toggle::Output, request});
 		co_await QuickTogglesImpl::ReadAll();
 	});
 }

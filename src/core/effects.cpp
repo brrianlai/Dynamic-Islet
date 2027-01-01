@@ -3,9 +3,9 @@ void RunEffect(const Effect& effect) {
 	struct {
 		void operator()(const SetVolume& e) const { SetOutputVolume(e.output, e.level); }
 		void operator()(const SetMute& e) const { SetOutputMute(e.output, e.muted); }
-		void operator()(const SetMicMute& e) const { Devices::SwitchMicMute(e.muted); }
-		void operator()(const Devices::SetRadio& e) const { Devices::SwitchRadio(e.bluetooth, e.on); }
-		void operator()(const Devices::SetSoundDevice& e) const { Devices::SwitchSoundDevice(e.input, e.id); }
+		void operator()(const SetMicMute& e) const { Devices::SwitchMicMute(e.muted, e.request); }
+		void operator()(const Devices::SetRadio& e) const { Devices::SwitchRadio(e.bluetooth, e.on, e.request); }
+		void operator()(const Devices::SetSoundDevice& e) const { Devices::SwitchSoundDevice(e.input, e.id, e.request); }
 		void operator()(const Devices::SetBrightness& e) const { Devices::Brightness::Set(e.level); }
 		void operator()(const Media::Transport& e) const { Media::SendTransport(e.player, e.button); }
 		void operator()(const Media::SetShuffle& e) const { Media::SwitchShuffle(e.player, e.on); }

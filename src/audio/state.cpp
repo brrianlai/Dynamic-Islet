@@ -53,4 +53,4 @@ using AudioEvent = std::variant<VolumeReported, OutputsListed, VolumeDragged, Mu
 
 struct SetVolume { std::wstring output; float level = 0.0f; };
 struct SetMute { std::wstring output; bool muted = false; };
-struct SetMicMute { bool muted = false; };
+struct SetMicMute { bool muted = false; int request = 0; };

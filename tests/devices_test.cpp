@@ -66,10 +66,10 @@ void ARefusalGoesBackAtOnce() {
     AppState app;
     Send(app, Devices::DevicesRead{.wifi = 1, .bluetooth = 1, .micMuted = 0}, 3.0);
     for (const auto which : {Devices::Toggle::Wifi, Devices::Toggle::Bluetooth, Devices::Toggle::Microphone}) Send(app, Devices::ToggleClicked{which}, 3.1);
-    CHECK(Send(app, Devices::ToggleRefused{Devices::Toggle::Wifi}, 3.2).changed);
+    CHECK(Send(app, Devices::ToggleRefused{Devices::Toggle::Wifi, app.devices->wifi.request}, 3.2).changed);
     CHECK(app.devices->wifi.Shown() == 1 && app.devices->bluetooth.Shown() == 0 && app.audio->micMuted.Shown() == 1);
-    Send(app, Devices::ToggleRefused{Devices::Toggle::Bluetooth}, 3.2);
-    Send(app, Devices::ToggleRefused{Devices::Toggle::Microphone}, 3.2);
+    Send(app, Devices::ToggleRefused{Devices::Toggle::Bluetooth, app.devices->bluetooth.request}, 3.2);
+    Send(app, Devices::ToggleRefused{Devices::Toggle::Microphone, app.audio->micMuted.request}, 3.2);
     CHECK(app.devices->bluetooth.Shown() == 1 && app.audio->micMuted.Shown() == 0);
 }
 // Without an answer, the page has to look again when the patience ends, or the tile would stay wrong.
@@ -115,7 +115,7 @@ void APickedDeviceShowsAtOnce() {
     CHECK(Asked<Devices::SetSoundDevice>(out) && Asked<Devices::SetSoundDevice>(out)->id == L"b" && app.audio->outputs.Name() == L"Headset");
     Send(app, Devices::DevicesRead(read), 2.1);                      // read before the change
     CHECK(app.audio->outputs.Name() == L"Headset" && Devices::LookAgainAt(app) > 5.0);
-    CHECK(Send(app, Devices::ToggleRefused{Devices::Toggle::Output}, 2.2).changed && app.audio->outputs.Name() == L"Desk");
+    CHECK(Send(app, Devices::ToggleRefused{Devices::Toggle::Output, app.audio->outputs.inUse.request}, 2.2).changed && app.audio->outputs.Name() == L"Desk");
     CHECK(Send(app, Devices::SoundDevicePicked{false, L"a"}, 3.0).effects.empty());      // already in use
     CHECK(Send(app, Devices::SoundDevicePicked{true, L"gone"}, 3.0).effects.empty());
 }
@@ -171,7 +171,7 @@ void EachOutputKeepsItsVolume() {
     // Refused: back to the one that was in use, whose reports still count.
     Send(app, Devices::SoundDevicePicked{false, L"a"}, 4.0);
     Send(app, VolumeReported{L"c", 0.7f, true}, 4.1);
-    Send(app, Devices::ToggleRefused{Devices::Toggle::Output}, 4.2);
+    Send(app, Devices::ToggleRefused{Devices::Toggle::Output, app.audio->outputs.inUse.request}, 4.2);
     CHECK(app.audio->level.Shown() == 0.7f && drag(0.8f, 4.3) == L"c");
 }
 // Loud speakers, and headphones that are turned down: what was asked of the one never reaches the other. The switch may
@@ -202,6 +202,20 @@ void TwoDevicesOfOneNameKeepTheirRole() {
     CHECK((names == std::vector<std::wstring>{L"Speakers (Sound Card)", L"Headphones (Sound Card)", L"Wireless"}));
     const AudioDevices same{.list = {{L"a", L"Speakers (Card)"}, {L"b", L"Headphones (Card)"}}, .inUse = {.reported = L"b"}};
     CHECK(same.Name() == L"Headphones (Card)");   // wherever its name shows, as in the menu
+}
+// Clicked again while Windows was still at it, the answer to the first click says nothing about the second.
+void ALateRefusalIsOfItsOwnClick() {
+    AppState app;
+    using enum Devices::Toggle;
+    Send(app, Devices::DevicesRead{.wifi = 1, .bluetooth = 1, .micMuted = 0, .outputs = {{L"a", L"Desk", true}, {L"b", L"Headset"}, {L"c", L"TV"}}}, 1.0);
+    const int first = Asked<Devices::SetRadio>(Send(app, Devices::ToggleClicked{Wifi}, 2.0))->request;
+    Send(app, Devices::ToggleClicked{Wifi}, 2.1);
+    const int third = Asked<Devices::SetRadio>(Send(app, Devices::ToggleClicked{Wifi}, 2.2))->request;
+    CHECK(!Send(app, Devices::ToggleRefused{Wifi, first}, 2.3).changed && app.devices->wifi.Shown() == 0);
+    CHECK(Send(app, Devices::ToggleRefused{Wifi, third}, 2.4).changed && app.devices->wifi.Shown() == 1);
+    const int toB = Asked<Devices::SetSoundDevice>(Send(app, Devices::SoundDevicePicked{false, L"b"}, 3.0))->request;
+    Send(app, Devices::SoundDevicePicked{false, L"c"}, 3.1);
+    CHECK(!Send(app, Devices::ToggleRefused{Output, toB}, 3.2).changed && app.audio->outputs.Name() == L"TV");
 }
 void BrightnessFollowsTheDrag() {
     AppState app;
@@ -304,6 +318,7 @@ int main() {
     EachOutputKeepsItsVolume();
     ASwitchNeverPassesTheVolumeOn();
     TwoDevicesOfOneNameKeepTheirRole();
+    ALateRefusalIsOfItsOwnClick();
     BrightnessFollowsTheDrag();
     AScreenCanHaveNoBrightness();
     OnlyTheOutputInUseIsFollowed();

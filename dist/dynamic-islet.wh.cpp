@@ -3719,6 +3719,7 @@ struct Pending {
 	T reported{};
 	std::optional<T> wanted;
 	double wantedAt = 0.0;
+	int request = 0;      // counts what was asked for, so that a late refusal isn't taken for one of the newest
 	bool again = false;   // asked before the last answer came: the next report may still be about that one
 
 	T Shown() const { return wanted.value_or(reported); }
@@ -3726,6 +3727,7 @@ struct Pending {
 		again = wanted.has_value() && !std::is_floating_point_v<T>;   // a slider asks all the time
 		wanted = value;
 		wantedAt = now;
+		++request;
 	}
 	// True when what is shown changed.
 	bool Report(T value, double now, double patience) {
@@ -3740,6 +3742,7 @@ struct Pending {
 	bool Over(double now, double patience) const { return now > Until(patience); }
 	// Goes back to what Windows says. True when that changes what is shown.
 	bool GiveUp() { return wanted && *std::exchange(wanted, std::nullopt) != reported; }
+	bool Refused(int which) { return which == request && GiveUp(); }
 	bool operator==(const Pending&) const = default;
 
    private:
@@ -3805,7 +3808,7 @@ using AudioEvent = std::variant<VolumeReported, OutputsListed, VolumeDragged, Mu
 
 struct SetVolume { std::wstring output; float level = 0.0f; };
 struct SetMute { std::wstring output; bool muted = false; };
-struct SetMicMute { bool muted = false; };
+struct SetMicMute { bool muted = false; int request = 0; };
 // @source src/lyrics/state.cpp
 namespace Lyrics {
 
@@ -3884,14 +3887,14 @@ struct DevicesRead {
 enum class Toggle { Wifi, Bluetooth, Microphone, Output, Input };
 struct ToggleClicked { Toggle which{}; };        // one of the first three
 struct SoundDevicePicked { bool input = false; std::wstring id; };
-struct ToggleRefused { Toggle which{}; };        // Windows said no
+struct ToggleRefused { Toggle which{}; int request = 0; };   // Windows said no. `request`: to which one (Pending::request)
 struct BrightnessReported { int level = 0; };    // -1: nothing can change it
 struct BrightnessDragged { int level = 0; bool done = false; };
 using Event = std::variant<DevicesRead, ToggleClicked, SoundDevicePicked, ToggleRefused, BrightnessReported, BrightnessDragged>;
 
-struct SetRadio { bool bluetooth = false, on = false; };
+struct SetRadio { bool bluetooth = false, on = false; int request = 0; };
 struct SetBrightness { int level = 0; };
-struct SetSoundDevice { bool input = false; std::wstring id; };
+struct SetSoundDevice { bool input = false; std::wstring id; int request = 0; };
 
 }
 // @source src/core/pixels.cpp
@@ -5672,12 +5675,16 @@ Outcome Apply(AppState& app, Devices::ToggleClicked&& e, double now) {
 	};
 	if (e.which == Devices::Toggle::Microphone) {
 		if (app.audio->micMuted.Shown() < 0) return {};
-		return {.changed = true, .effects = {SetMicMute{flip(app.audio.Edit().micMuted)}}};
+		Pending<int>& muted = app.audio.Edit().micMuted;
+		const bool on = flip(muted);
+		return {.changed = true, .effects = {SetMicMute{on, muted.request}}};
 	}
 	const bool bluetooth = e.which == Devices::Toggle::Bluetooth;
 	if ((bluetooth ? app.devices->bluetooth : app.devices->wifi).Shown() < 0) return {};
 	Devices::State& devices = app.devices.Edit();
-	return {.changed = true, .effects = {Devices::SetRadio{bluetooth, flip(bluetooth ? devices.bluetooth : devices.wifi)}}};
+	Pending<int>& radio = bluetooth ? devices.bluetooth : devices.wifi;
+	const bool on = flip(radio);
+	return {.changed = true, .effects = {Devices::SetRadio{bluetooth, on, radio.request}}};
 }
 
 Outcome Apply(AppState& app, Devices::SoundDevicePicked&& e, double now) {
@@ -5685,18 +5692,19 @@ Outcome Apply(AppState& app, Devices::SoundDevicePicked&& e, double now) {
 	const bool known = std::ranges::contains(before.list, e.id, &AudioOutput::id);
 	if (!known || before.inUse.Shown() == e.id) return {};
 	AudioState& audio = app.audio.Edit();
-	(e.input ? audio.inputs : audio.outputs).inUse.Want(e.id, now);
-	return {.changed = true, .effects = {Devices::SetSoundDevice{e.input, std::move(e.id)}}};
+	Pending<std::wstring>& inUse = (e.input ? audio.inputs : audio.outputs).inUse;
+	inUse.Want(e.id, now);
+	return {.changed = true, .effects = {Devices::SetSoundDevice{e.input, std::move(e.id), inUse.request}}};
 }
 
 Outcome Apply(AppState& app, Devices::ToggleRefused&& e, double) {
 	using enum Devices::Toggle;
 	switch (e.which) {
-		case Wifi: return {.changed = app.devices.Edit().wifi.GiveUp()};
-		case Bluetooth: return {.changed = app.devices.Edit().bluetooth.GiveUp()};
-		case Microphone: return {.changed = app.audio.Edit().micMuted.GiveUp()};
-		case Output: return {.changed = app.audio.Edit().outputs.inUse.GiveUp()};
-		case Input: return {.changed = app.audio.Edit().inputs.inUse.GiveUp()};
+		case Wifi: return {.changed = app.devices.Edit().wifi.Refused(e.request)};
+		case Bluetooth: return {.changed = app.devices.Edit().bluetooth.Refused(e.request)};
+		case Microphone: return {.changed = app.audio.Edit().micMuted.Refused(e.request)};
+		case Output: return {.changed = app.audio.Edit().outputs.inUse.Refused(e.request)};
+		case Input: return {.changed = app.audio.Edit().inputs.inUse.Refused(e.request)};
 	}
 	return {};
 }
@@ -12611,7 +12619,7 @@ Task<> ReadAll() {
 	PostEvent(std::move(read));
 }
 
-Task<> SetRadio(RadioKind kind, bool on) {
+Task<> SetRadio(RadioKind kind, bool on, int request) {
 	bool refused = false;
 	try {
 		const auto radios = co_await Answered(Radio::GetRadiosAsync());
@@ -12626,7 +12634,7 @@ Task<> SetRadio(RadioKind kind, bool on) {
 	}
 	if (refused) {
 		Wh_Log(L"Couldn't switch a radio");
-		PostEvent(ToggleRefused{kind == RadioKind::Bluetooth ? Toggle::Bluetooth : Toggle::Wifi});
+		PostEvent(ToggleRefused{kind == RadioKind::Bluetooth ? Toggle::Bluetooth : Toggle::Wifi, request});
 	}
 }
 }
@@ -12641,23 +12649,23 @@ void RefreshQuickToggles() {
 }
 
 // Both say so when Windows refuses, and read everything back.
-void SwitchRadio(bool bluetooth, bool on) {
+void SwitchRadio(bool bluetooth, bool on, int request) {
 	using winrt::Windows::Devices::Radios::RadioKind;
-	g_toggleWork.Post([bluetooth, on]() -> Task<> {
-		co_await QuickTogglesImpl::SetRadio(bluetooth ? RadioKind::Bluetooth : RadioKind::WiFi, on);
+	g_toggleWork.Post([bluetooth, on, request]() -> Task<> {
+		co_await QuickTogglesImpl::SetRadio(bluetooth ? RadioKind::Bluetooth : RadioKind::WiFi, on, request);
 		co_await QuickTogglesImpl::ReadAll();
 	});
 }
-void SwitchMicMute(bool muted) {
-	g_toggleWork.Post([muted]() -> Task<> {
+void SwitchMicMute(bool muted, int request) {
+	g_toggleWork.Post([muted, request]() -> Task<> {
 		const ComPtr<IAudioEndpointVolume> v = MicrophoneVolume();
-		if (!v || FAILED(v->SetMute(muted ? TRUE : FALSE, nullptr))) PostEvent(ToggleRefused{Toggle::Microphone});
+		if (!v || FAILED(v->SetMute(muted ? TRUE : FALSE, nullptr))) PostEvent(ToggleRefused{Toggle::Microphone, request});
 		co_await QuickTogglesImpl::ReadAll();
 	});
 }
-void SwitchSoundDevice(bool input, const std::wstring& id) {
-	g_toggleWork.Post([input, id]() -> Task<> {
-		if (!SetDefaultSoundDevice(id)) PostEvent(ToggleRefused{input ? Toggle::Input : Toggle::Output});
+void SwitchSoundDevice(bool input, const std::wstring& id, int request) {
+	g_toggleWork.Post([input, id, request]() -> Task<> {
+		if (!SetDefaultSoundDevice(id)) PostEvent(ToggleRefused{input ? Toggle::Input : Toggle::Output, request});
 		co_await QuickTogglesImpl::ReadAll();
 	});
 }
@@ -20528,9 +20536,9 @@ void RunEffect(const Effect& effect) {
 	struct {
 		void operator()(const SetVolume& e) const { SetOutputVolume(e.output, e.level); }
 		void operator()(const SetMute& e) const { SetOutputMute(e.output, e.muted); }
-		void operator()(const SetMicMute& e) const { Devices::SwitchMicMute(e.muted); }
-		void operator()(const Devices::SetRadio& e) const { Devices::SwitchRadio(e.bluetooth, e.on); }
-		void operator()(const Devices::SetSoundDevice& e) const { Devices::SwitchSoundDevice(e.input, e.id); }
+		void operator()(const SetMicMute& e) const { Devices::SwitchMicMute(e.muted, e.request); }
+		void operator()(const Devices::SetRadio& e) const { Devices::SwitchRadio(e.bluetooth, e.on, e.request); }
+		void operator()(const Devices::SetSoundDevice& e) const { Devices::SwitchSoundDevice(e.input, e.id, e.request); }
 		void operator()(const Devices::SetBrightness& e) const { Devices::Brightness::Set(e.level); }
 		void operator()(const Media::Transport& e) const { Media::SendTransport(e.player, e.button); }
 		void operator()(const Media::SetShuffle& e) const { Media::SwitchShuffle(e.player, e.on); }

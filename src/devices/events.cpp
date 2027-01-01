@@ -50,12 +50,16 @@ Outcome Apply(AppState& app, Devices::ToggleClicked&& e, double now) {
 	};
 	if (e.which == Devices::Toggle::Microphone) {
 		if (app.audio->micMuted.Shown() < 0) return {};
-		return {.changed = true, .effects = {SetMicMute{flip(app.audio.Edit().micMuted)}}};
+		Pending<int>& muted = app.audio.Edit().micMuted;
+		const bool on = flip(muted);
+		return {.changed = true, .effects = {SetMicMute{on, muted.request}}};
 	}
 	const bool bluetooth = e.which == Devices::Toggle::Bluetooth;
 	if ((bluetooth ? app.devices->bluetooth : app.devices->wifi).Shown() < 0) return {};
 	Devices::State& devices = app.devices.Edit();
-	return {.changed = true, .effects = {Devices::SetRadio{bluetooth, flip(bluetooth ? devices.bluetooth : devices.wifi)}}};
+	Pending<int>& radio = bluetooth ? devices.bluetooth : devices.wifi;
+	const bool on = flip(radio);
+	return {.changed = true, .effects = {Devices::SetRadio{bluetooth, on, radio.request}}};
 }
 
 Outcome Apply(AppState& app, Devices::SoundDevicePicked&& e, double now) {
@@ -63,18 +67,19 @@ Outcome Apply(AppState& app, Devices::SoundDevicePicked&& e, double now) {
 	const bool known = std::ranges::contains(before.list, e.id, &AudioOutput::id);
 	if (!known || before.inUse.Shown() == e.id) return {};
 	AudioState& audio = app.audio.Edit();
-	(e.input ? audio.inputs : audio.outputs).inUse.Want(e.id, now);
-	return {.changed = true, .effects = {Devices::SetSoundDevice{e.input, std::move(e.id)}}};
+	Pending<std::wstring>& inUse = (e.input ? audio.inputs : audio.outputs).inUse;
+	inUse.Want(e.id, now);
+	return {.changed = true, .effects = {Devices::SetSoundDevice{e.input, std::move(e.id), inUse.request}}};
 }
 
 Outcome Apply(AppState& app, Devices::ToggleRefused&& e, double) {
 	using enum Devices::Toggle;
 	switch (e.which) {
-		case Wifi: return {.changed = app.devices.Edit().wifi.GiveUp()};
-		case Bluetooth: return {.changed = app.devices.Edit().bluetooth.GiveUp()};
-		case Microphone: return {.changed = app.audio.Edit().micMuted.GiveUp()};
-		case Output: return {.changed = app.audio.Edit().outputs.inUse.GiveUp()};
-		case Input: return {.changed = app.audio.Edit().inputs.inUse.GiveUp()};
+		case Wifi: return {.changed = app.devices.Edit().wifi.Refused(e.request)};
+		case Bluetooth: return {.changed = app.devices.Edit().bluetooth.Refused(e.request)};
+		case Microphone: return {.changed = app.audio.Edit().micMuted.Refused(e.request)};
+		case Output: return {.changed = app.audio.Edit().outputs.inUse.Refused(e.request)};
+		case Input: return {.changed = app.audio.Edit().inputs.inUse.Refused(e.request)};
 	}
 	return {};
 }

@@ -21,13 +21,13 @@ struct DevicesRead {
 enum class Toggle { Wifi, Bluetooth, Microphone, Output, Input };
 struct ToggleClicked { Toggle which{}; };        // one of the first three
 struct SoundDevicePicked { bool input = false; std::wstring id; };
-struct ToggleRefused { Toggle which{}; };        // Windows said no
+struct ToggleRefused { Toggle which{}; int request = 0; };   // Windows said no. `request`: to which one (Pending::request)
 struct BrightnessReported { int level = 0; };    // -1: nothing can change it
 struct BrightnessDragged { int level = 0; bool done = false; };
 using Event = std::variant<DevicesRead, ToggleClicked, SoundDevicePicked, ToggleRefused, BrightnessReported, BrightnessDragged>;
 
-struct SetRadio { bool bluetooth = false, on = false; };
+struct SetRadio { bool bluetooth = false, on = false; int request = 0; };
 struct SetBrightness { int level = 0; };
-struct SetSoundDevice { bool input = false; std::wstring id; };
+struct SetSoundDevice { bool input = false; std::wstring id; int request = 0; };
 
 }
