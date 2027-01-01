@@ -2,7 +2,7 @@
 
 [Roadmap](../roadmap.md#performance)
 
-**For 0.9.1.**
+**Done for 0.9.1.** What was measured is below, for when it comes up again.
 
 ## How to measure
 
@@ -12,45 +12,36 @@
 - Keep counters and timers between `// @testing` markers.
 - Change one thing at a time. Keep a change only if it helps by more than the usual variation and makes nothing else worse.
 
-## 1. Idle
+## Idle
 
-At rest, the loop still wakes about 22 times a second to see where the pointer is, since a click-through window isn't told. With the pointer on it, it is about 33. It asks for 33 and 16 ms, and Windows' timer makes them longer, so it can be up to 30 and 60 where that is finer. This goes on all day, so it matters more than the cost of a frame.
+A click-through window isn't told where the pointer is, so the loop looks. It used to do that about 22 times a second at rest. Now it waits for as long as a fast hand needs to reach the pill, up to 100 ms (`PointerWaitMs`), so it never notices the pointer much later than before. An open menu and an island that follows the pointer still look as often as they did.
 
-`python build/build.py --wakes` gave these on 30 December 2026. On the same PC, runs were about 1 wake a second apart at most.
+`python build/build.py --wakes`, on 1 January 2027, with the pointer far away:
 
-| | Frames a second | Wakes a second |
+| | Wakes a second before | After |
 | --- | --- | --- |
-| Clock | 0 | 22 |
-| Clock, open under the pointer | 0 | 33 |
-| Paused player, closed or open | 0 | 22 |
-| Running timer | 1 | 22 |
-| Open menu | 0 | 23 |
-| Hidden by hand | 0 | 0 |
-| Behind a full-screen app | 0 | 0.2 at most |
+| Clock | 22 | 9.5 |
+| Clock, open under the pointer | 33 | 33 |
+| Paused player, closed or open | 22 | 9.5 |
+| Running timer | 22 | 9 |
+| Open menu | 22 | 22 |
+| Hidden, or behind a full-screen app | 0 | 0 |
 
-1. Record processor time for the same moments as the wakes.
-2. Try waiting longer while the pointer is far away or hasn't moved, and mouse input from Windows (raw input) instead of looking. Raw input also wakes the thread for every movement anywhere, so compare both while the mouse is in use.
-3. Hovering must feel the same. Compare the time from reaching the pill to the first frame.
+Raw input from Windows wasn't tried. It would wake the thread for every movement anywhere.
 
-## 2. System descriptions
+## Measured and left as it is
 
-`Describe` runs one to three times per frame while the System tab is drawn, and makes many strings each time. The readings only change once a second.
+An optimized build on the tests' desktop, best of five runs. None of these would show.
 
-1. Measure frame time on the overview, on a page, and on the way between them.
-2. If it shows, keep the descriptions until the readings, the units, the layout, or the battery change.
-3. Check first readings, plugging in, a battery that goes away, and turning back halfway.
+| | Time | Share |
+| --- | --- | --- |
+| A frame of the System tab | 470 µs | |
+| `Describe`, each time | 6 µs | 1 to 4% of that frame |
+| `TextCache::Get` for a layout that is there | 0.3 µs | about 3% of that frame, with 38 labels |
+| Opening a menu with four lists of 25 rows | 0.6 ms | once |
+| Finding the row under the pointer, of 100 | 3 µs | once for each movement |
 
-## 3. Text lookups
-
-`TextCache::Get` copies the text and the font's name into a key for every label in every frame, also when the layout is already there. Measure it along with System descriptions, since it is part of every number there. If it shows, look up without copying.
-
-## 4. Menus
-
-Sizes are worked out when a menu or submenu opens, not in every frame, but the same rows are measured several times. Measure the time to the first picture with a long device list. If it shows, measure each list once per build.
-
-## Small enough to just do
-
-`MediaExpandBlocked` joins the titles before it looks at whether the list of ignored apps is empty. Look at the list first, when that file is changed anyway.
+The watchers for devices, notifications, and players wait for Windows to say something, so they cost nothing between two events.
 
 ## Left out
 

@@ -344,10 +344,12 @@ class IslandLoop {
 			   !g_menu.Here() && now_ < std::min(checks_.Next(), g_drawAgainAt);
 	}
 	// Events and input wake the thread at once. The timeout is for the pointer, which a click-through window has to go
-	// and look at: often while it moves, less while it rests.
+	// and look at: less often the further away it is. An open menu has to see a click elsewhere, and an island that follows the
+	// pointer where that goes.
 	void WaitForNews(double most) {
-		const bool closeBy = pointerOver_ || hover_.Meant() || pointerMoved_;
-		const double ms = std::clamp(std::ceil(most * 1000.0), 1.0, closeBy ? 16.0 : 33.0);
+		const bool closeBy = pointerOver_ || hover_.Meant(), always = g_menu.Here() || ShowOn::FollowsPointer(SettingsHere());
+		const double look = PointerWaitMs(pillRect_, cursor_, closeBy || (always && pointerMoved_), pointerMoved_, springs_.Scale().now);
+		const double ms = std::clamp(std::ceil(most * 1000.0), 1.0, always ? std::min(look, 33.0) : look);
 		MsgWaitForMultipleObjects(1, &g_stopEvent, FALSE, static_cast<DWORD>(ms), QS_ALLINPUT);
 		nextFrame_ = NowSeconds();
 	}

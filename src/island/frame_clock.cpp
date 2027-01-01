@@ -38,6 +38,16 @@ Pace DecidePace(bool changed, Motion motion, double nextDeadline, int monitorHz,
 	return {true, 1.0 / std::clamp(static_cast<double>(most) / skip, 30.0, 1000.0), skip == 1};
 }
 
+// How long the loop may go without looking where the pointer is, in ms: no longer than a fast hand takes to bring it to the
+// pill, so that the island never notices later. `closeBy`: it is on the pill or was a moment ago.
+double PointerWaitMs(const RECT& pill, POINT pointer, bool closeBy, bool moved, float scale) {
+	constexpr double kOften = 16.0, kResting = 33.0, kMost = 100.0;
+	constexpr double kFastest = 12.0;   // px a ms, at 100%
+	if (closeBy) return kOften;
+	const double x = std::max({pill.left - pointer.x, pointer.x - pill.right, 0L}), y = std::max({pill.top - pointer.y, pointer.y - pill.bottom, 0L});
+	return std::clamp(std::hypot(x, y) / (kFastest * scale), moved ? kOften : kResting, kMost);
+}
+
 // Seconds until a clock shows something else.
 double ToNextTick(const SYSTEMTIME& t, bool showsSeconds) {
 	return (showsSeconds ? 0.0 : 59.0 - t.wSecond) + (1000 - t.wMilliseconds) / 1000.0 + 0.002;   // just past it

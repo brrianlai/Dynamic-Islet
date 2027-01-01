@@ -1762,13 +1762,13 @@ void InFront(HWND app) {
     PostMessageW(g_hwnd, WM_NULL, 0, 0);
 }
 const Quiet kQuiet[] = {
-    {"Clock", Nothing, ShowsTheClock, Nothing, 0, 0.5, 40},
+    {"Clock", Nothing, ShowsTheClock, Nothing, 0, 0.5, 15},
     {"Clock, open under the pointer", PointAtTheIsland, [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Clock; }, PointAway, 0, 0.5, 75},
-    {"Paused player", [] { PlaySong(L"A Song", false); }, [] { return ShowsOnly(IslandKind::Media); }, NoSong, 0, 0.5, 40},
+    {"Paused player", [] { PlaySong(L"A Song", false); }, [] { return ShowsOnly(IslandKind::Media); }, NoSong, 0, 0.5, 15},
     {"Paused player, open", [] { PlaySong(L"A Song", false), OnWindow([] { GoToTab(Tab::Media); }), Pin(true); },
-     [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Media; }, [] { Pin(false), OnWindow([] { GoToTab(Tab::Clock); }), NoSong(); }, 0, 0.5, 40},
+     [] { return g_store.view.open && CurrentTab(*CurrentSettings()) == Tab::Media; }, [] { Pin(false), OnWindow([] { GoToTab(Tab::Clock); }), NoSong(); }, 0, 0.5, 15},
     {"Running timer", [] { OnWindow([] { Tools::StartTimer(Tools::ToolMs(600000), L""); }); },
-     [] { return ToolsNow().timer.phase == Tools::TimerState::Phase::Running && g_onIsland.kinds == std::vector{IslandKind::Idle, IslandKind::ToolLive}; }, [] { OnWindow([] { Tools::ResetTimer(); }); }, 0.7, 2.5, 40},
+     [] { return ToolsNow().timer.phase == Tools::TimerState::Phase::Running && g_onIsland.kinds == std::vector{IslandKind::Idle, IslandKind::ToolLive}; }, [] { OnWindow([] { Tools::ResetTimer(); }); }, 0.7, 2.5, 15},
     {"Open menu", [] { OnWindow([] { OpenMenu({200, 200}, *CurrentSettings(), [](const Settings& s) { return ContextMenuItems(s, {}); }); }); }, [] { return g_menu.Open(); },
      [] { OnWindow([] { g_menu.CloseNow(MenuWindow::Keyboard::GiveBack); }); }, 0, 0.5, 40},
     {"Hidden by hand", [] { OnWindow([] { g_store.view.manuallyHidden = true; }); }, [] { return !Shows() && g_store.view.manuallyHidden; }, [] { OnWindow([] { g_store.view.manuallyHidden = false; }); }, 0, 0, 1},

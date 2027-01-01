@@ -482,6 +482,14 @@ void ItDrawsOnlyWhenSomethingIsDue() {
         CHECK(Near(DecidePace(false, Motion::Slow, 60.0, hz, 0, 10.0).waitSec, static_cast<double>(every) / hz));
     }
 }
+// Far away, the pointer is looked at less often, but never so seldom that it could have come all the way unseen.
+void TheFarPointerCanWait() {
+    const RECT pill{900, 10, 1020, 46};
+    CHECK(PointerWaitMs(pill, {960, 30}, true, false, 1.0f) == 16.0);
+    CHECK(PointerWaitMs(pill, {960, 60}, false, false, 1.0f) == 33.0 && PointerWaitMs(pill, {960, 60}, false, true, 1.0f) == 16.0);
+    CHECK(PointerWaitMs(pill, {0, 1079}, false, false, 1.0f) == 100.0 && PointerWaitMs(pill, {0, 1079}, false, true, 1.0f) == 100.0);
+    CHECK(PointerWaitMs(pill, {960, 46 + 600}, false, true, 1.0f) == 50.0 && PointerWaitMs(pill, {960, 46 + 600}, false, true, 2.0f) == 25.0);
+}
 void DeadlinesComeDueOnce() {
     Deadlines<3> d;
     CHECK(d.Next() == kForever && !d.Due(1, 1e6));
@@ -558,6 +566,7 @@ void AtRestItIsInItsPlace() {
 int main() {
     ItDrawsOnlyWhenSomethingIsDue();
     DeadlinesComeDueOnce();
+    TheFarPointerCanWait();
     TheClockKnowsWhenItNextTicks();
     WhatIsDrawnSaysWhenItChanges();
     ThePositionDoesNotJumpAfterARest();

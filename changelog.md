@@ -109,6 +109,7 @@
 
 ### Performance
 
+- At rest, the island looks for the pointer less than half as often while that is far away
 - The system graph is cheaper to draw by reusing its gradient and finding points on its curve in fewer steps
 - Each label looks up its text layout once, and the date picker asks for the first day of the week once, instead of over and over
 - Grouped banners keep the latest 64 notification IDs, leaving older messages in Windows

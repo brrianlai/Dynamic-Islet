@@ -99,6 +99,7 @@ bool Ignored(const std::wstring& name, const std::wstring& id, const std::wstrin
 	const std::wstring all = ToLowerCopy(name + L"\n" + id + L"\n" + title);
 	return std::ranges::any_of(settings->mediaExpandBlocklist, [&](const std::wstring& ignored) { return all.contains(ignored); });
 }
-bool MediaExpandBlocked(const State& media) { return Ignored(media.sourceName, media.sourceAppUserModelId, media.title + L"\n" + media.sourceTitle); }
+// Most have no such list, so the titles aren't even put together for them.
+bool MediaExpandBlocked(const State& media) { return !CurrentSettings()->mediaExpandBlocklist.empty() && Ignored(media.sourceName, media.sourceAppUserModelId, media.title + L"\n" + media.sourceTitle); }
 
 }

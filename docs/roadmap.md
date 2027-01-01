@@ -19,7 +19,7 @@ Still to try in Windows.
 
 ### Performance
 
-*For 0.9.1.* The [performance plan](plans/performance.md) starts with the idle wakes, then System descriptions and text lookups. Measure before changing anything.
+Done for 0.9.1. The [performance plan](plans/performance.md) has what was measured.
 
 ## Code
 

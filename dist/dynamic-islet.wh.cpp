@@ -7744,6 +7744,16 @@ Pace DecidePace(bool changed, Motion motion, double nextDeadline, int monitorHz,
 	return {true, 1.0 / std::clamp(static_cast<double>(most) / skip, 30.0, 1000.0), skip == 1};
 }
 
+// How long the loop may go without looking where the pointer is, in ms: no longer than a fast hand takes to bring it to the
+// pill, so that the island never notices later. `closeBy`: it is on the pill or was a moment ago.
+double PointerWaitMs(const RECT& pill, POINT pointer, bool closeBy, bool moved, float scale) {
+	constexpr double kOften = 16.0, kResting = 33.0, kMost = 100.0;
+	constexpr double kFastest = 12.0;   // px a ms, at 100%
+	if (closeBy) return kOften;
+	const double x = std::max({pill.left - pointer.x, pointer.x - pill.right, 0L}), y = std::max({pill.top - pointer.y, pointer.y - pill.bottom, 0L});
+	return std::clamp(std::hypot(x, y) / (kFastest * scale), moved ? kOften : kResting, kMost);
+}
+
 // Seconds until a clock shows something else.
 double ToNextTick(const SYSTEMTIME& t, bool showsSeconds) {
 	return (showsSeconds ? 0.0 : 59.0 - t.wSecond) + (1000 - t.wMilliseconds) / 1000.0 + 0.002;   // just past it
@@ -9729,7 +9739,8 @@ bool Ignored(const std::wstring& name, const std::wstring& id, const std::wstrin
 	const std::wstring all = ToLowerCopy(name + L"\n" + id + L"\n" + title);
 	return std::ranges::any_of(settings->mediaExpandBlocklist, [&](const std::wstring& ignored) { return all.contains(ignored); });
 }
-bool MediaExpandBlocked(const State& media) { return Ignored(media.sourceName, media.sourceAppUserModelId, media.title + L"\n" + media.sourceTitle); }
+// Most have no such list, so the titles aren't even put together for them.
+bool MediaExpandBlocked(const State& media) { return !CurrentSettings()->mediaExpandBlocklist.empty() && Ignored(media.sourceName, media.sourceAppUserModelId, media.title + L"\n" + media.sourceTitle); }
 
 }
 // @source src/media/media_windows.cpp
@@ -27475,10 +27486,12 @@ class IslandLoop {
 			   !g_menu.Here() && now_ < std::min(checks_.Next(), g_drawAgainAt);
 	}
 	// Events and input wake the thread at once. The timeout is for the pointer, which a click-through window has to go
-	// and look at: often while it moves, less while it rests.
+	// and look at: less often the further away it is. An open menu has to see a click elsewhere, and an island that follows the
+	// pointer where that goes.
 	void WaitForNews(double most) {
-		const bool closeBy = pointerOver_ || hover_.Meant() || pointerMoved_;
-		const double ms = std::clamp(std::ceil(most * 1000.0), 1.0, closeBy ? 16.0 : 33.0);
+		const bool closeBy = pointerOver_ || hover_.Meant(), always = g_menu.Here() || ShowOn::FollowsPointer(SettingsHere());
+		const double look = PointerWaitMs(pillRect_, cursor_, closeBy || (always && pointerMoved_), pointerMoved_, springs_.Scale().now);
+		const double ms = std::clamp(std::ceil(most * 1000.0), 1.0, always ? std::min(look, 33.0) : look);
 		MsgWaitForMultipleObjects(1, &g_stopEvent, FALSE, static_cast<DWORD>(ms), QS_ALLINPUT);
 		nextFrame_ = NowSeconds();
 	}
