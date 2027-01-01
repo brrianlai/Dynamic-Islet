@@ -271,7 +271,7 @@ TESTS = {
     "tests/devices_test.cpp": "src/audio/output_device.cpp",
     "tests/state_store_test.cpp": "src/core/state_store.cpp",
     "tests/source_picker_test.cpp": "src/media/source_picker.cpp",
-    "tests/players_test.cpp": "src/media/session_task.cpp",
+    "tests/players_test.cpp": "src/media/commands.cpp",
     "tests/window_choice_test.cpp": "src/media/window_choice.cpp",
     "tests/covers_test.cpp": "src/media/covers.cpp",
     "tests/cover_stack_test.cpp": "src/render/cover_stack.cpp",

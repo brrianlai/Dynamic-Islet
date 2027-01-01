@@ -12611,7 +12611,9 @@ Task<std::vector<Session>> AllSessions() {
 void PausePlayers(const std::vector<std::wstring>& players) {
 	g_playerWork.Post([players]() -> Task<> {
 		const auto look = wil::scope_exit([] { g_mediaWake.Set(); });
-		for (const Session& session : co_await AllSessions()) {
+		// Not in the loop's own line: compiled ahead, as for the tests, Windhawk's compiler makes something of that which crashes.
+		const std::vector<Session> sessions = co_await AllSessions();
+		for (const Session& session : sessions) {
 			if (!std::ranges::contains(players, IdOf(session))) continue;
 			try {
 				co_await Answered(session.TryPauseAsync());

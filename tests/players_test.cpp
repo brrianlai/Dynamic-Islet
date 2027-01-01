@@ -79,12 +79,13 @@ struct GoneSession : winrt::implements<GoneSession, winrt::Windows::Media::Contr
     template <class E> using Handler = winrt::Windows::Foundation::TypedEventHandler<Session, E>;
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo playback{nullptr};
     winrt::hstring id = L"Clock";
+    int pauses = 0;
     winrt::hstring SourceAppUserModelId() { return id; }
     Asked<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties> TryGetMediaPropertiesAsync() { return nullptr; }
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionTimelineProperties GetTimelineProperties() { return nullptr; }
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo GetPlaybackInfo() { return playback; }
     Asked<bool> TryPlayAsync() { return nullptr; }
-    Asked<bool> TryPauseAsync() { return nullptr; }
+    Asked<bool> TryPauseAsync() { return ++pauses, nullptr; }
     Asked<bool> TryStopAsync() { return nullptr; }
     Asked<bool> TryRecordAsync() { return nullptr; }
     Asked<bool> TryFastForwardAsync() { return nullptr; }
@@ -175,6 +176,35 @@ void AnIgnoredAppTakesNothingOver() {
     g_publishedSettings = kept;
 }
 
+// What Windows gives when it is asked for the players.
+struct PretendManager : winrt::implements<PretendManager, winrt::Windows::Media::Control::IGlobalSystemMediaTransportControlsSessionManager> {
+    template <class E> using Handler = winrt::Windows::Foundation::TypedEventHandler<SessionManager, E>;
+    std::vector<Session> sessions;
+    Session GetCurrentSession() { return sessions.front(); }
+    winrt::Windows::Foundation::Collections::IVectorView<Session> GetSessions() { return winrt::single_threaded_vector(std::vector(sessions)).GetView(); }
+    winrt::event_token CurrentSessionChanged(const Handler<winrt::Windows::Media::Control::CurrentSessionChangedEventArgs>&) { return {}; }
+    void CurrentSessionChanged(const winrt::event_token&) noexcept {}
+    winrt::event_token SessionsChanged(const Handler<winrt::Windows::Media::Control::SessionsChangedEventArgs>&) { return {}; }
+    void SessionsChanged(const winrt::event_token&) noexcept {}
+};
+// As the sleep timer does it: all that an app has, and nothing of any other.
+void OnlyTheNamedPlayersArePaused() {
+    const auto manager = winrt::make_self<PretendManager>();
+    std::vector<winrt::com_ptr<GoneSession>> made;
+    for (const wchar_t* id : {L"Spotify.exe", L"Chrome", L"Chrome", L"Ignored"}) {
+        made.push_back(winrt::make_self<GoneSession>());
+        made.back()->id = id;
+        manager->sessions.push_back(made.back().as<Session>());
+    }
+    g_mediaCmdManager = manager.as<SessionManager>();
+    PausePlayers({L"Spotify.exe", L"Chrome"});
+    CHECK(WaitForSingleObject(Tasks::idle.get(), 5000) == WAIT_OBJECT_0);
+    CHECK(made[0]->pauses == 1 && made[1]->pauses == 1 && made[2]->pauses == 1 && made[3]->pauses == 0);
+    PausePlayers({});
+    CHECK(WaitForSingleObject(Tasks::idle.get(), 5000) == WAIT_OBJECT_0 && made[0]->pauses == 1);
+    g_mediaCmdManager = nullptr;
+}
+
 int main() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     PlayersHaveTheirNames();
@@ -188,6 +218,7 @@ int main() {
     APlayerThatIsClosingIsNoPlayer();
     SnippingToolIsNoPlayer();
     AnIgnoredAppTakesNothingOver();
+    OnlyTheNamedPlayersArePaused();
     std::printf(g_failures ? "%d check(s) failed\n" : "all player tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }
