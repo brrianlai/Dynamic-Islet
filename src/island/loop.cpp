@@ -157,7 +157,10 @@ class IslandLoop {
 		if (std::exchange(rangUnseen_, false)) TriggerNudge(true);   // over a full-screen app too
 		if (HiddenWhileParked()) return true;
 		if (away_ == Away::No) return false;
-		if (away_ == Away::Idle && PollTimers()) TriggerNudge(true);
+		if (away_ == Away::Idle) {
+			LookAtBattery();
+			if (PollTimers()) TriggerNudge(true);
+		}
 		// Which activity comes first depends on full screen. Waking considers the saved pin, which the scene only
 		// applies when the user is present.
 		const auto look = [this] {
@@ -221,6 +224,7 @@ class IslandLoop {
 
 	bool HiddenWhileParked() {
 		if (!g_store.view.autoHiddenParked || away_ != Away::FullScreen) return false;
+		LookAtBattery();   // its warnings show over the full-screen app
 		// Windows says when it is over; looks now and then anyway. A display that changed meanwhile is looked at
 		// when the island is back.
 		Sleep(look_ & kFrontWindow ? kSettleSec : ShowOn::FollowsPointer(SettingsHere()) ? 1.0 : 5.0);   // the pointer may go to another screen
@@ -386,9 +390,20 @@ class IslandLoop {
 	// doesn't.
 	static constexpr double kSettleSec = 0.5;   // a window on its way to full screen is looked at again once it is there
 
+	void LookAtBattery() {
+		if (look_ & kPower) checks_.At(kBattery, now_);
+		look_ &= ~static_cast<uint32_t>(kPower);
+		if (!checks_.Due(kBattery, now_)) return;
+		Alerts::BatteryWatch::Check(SettingsHere());
+		if (Alerts::BatteryWatch::PluggedIn()) checks_.At(kBattery, now_ + 20.0);
+		// @testing
+		if (g_pretendBattery.Now(now_).on) checks_.At(kBattery, now_ + 0.5);
+		// @end testing
+	}
+
 	void LookAround() {
+		LookAtBattery();
 		const uint32_t look = std::exchange(look_, 0);
-		if (look & kPower) checks_.At(kBattery, now_);
 		if (look & kFrontWindow) {
 			checks_.At(kFullscreen, std::max(now_, frontSeenAt_ + 0.1));   // Windows says so for every step of a drag
 			checks_.At(kTopmost, now_);
@@ -396,13 +411,6 @@ class IslandLoop {
 		}
 		NotePlacement(placement_.LookAtMonitor((look & kMonitors) != 0));
 
-		if (checks_.Due(kBattery, now_)) {
-			Alerts::BatteryWatch::Check(SettingsHere());
-			if (Alerts::BatteryWatch::PluggedIn()) checks_.At(kBattery, now_ + 20.0);
-			// @testing
-			if (g_pretendBattery.Now(now_).on) checks_.At(kBattery, now_ + 0.5);
-			// @end testing
-		}
 		// An open menu is itself in front, so this waits until it has closed.
 		const bool menuOpen = g_menu.Open();
 		if (std::exchange(menuWasOpen_, menuOpen) && !menuOpen) checks_.At(kFullscreen, now_);

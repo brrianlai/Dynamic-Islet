@@ -356,6 +356,8 @@ void ALowBatteryWarningGoesOnceItIsOver() {
     Send(app, BatteryAlertRaised{BatteryAlertKind::Charging, L"Charging", L"50%", 50}, 1);
     Send(app, BatteryRead{{50, true, false}}, 2);
     CHECK(app.alerts->batteryAlert.active);
+    Send(app, BatteryRead{{50, false, false}}, 2.5);   // unplugged again: it no longer charges
+    CHECK(!app.alerts->batteryAlert.active);
 }
 // A music player tells Windows of every song. The island shows the song already.
 void ThePlayersOwnNotificationsAreLeftOut() {

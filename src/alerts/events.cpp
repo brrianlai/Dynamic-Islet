@@ -401,9 +401,10 @@ Outcome Apply(AppState& app, Alerts::BatteryRead&& e, double now) {
 		if (over(*low)) low.reset();
 		else update(*low);
 	}
-	if (Alerts::BatteryAlertSnapshot& up = alerts.batteryAlert; up.active && Alerts::IsLow(up.kind)) {
-		if (over(up)) PutAway(alerts, Alerts::AlertKind::Battery, now);
-		else update(up);
+	if (Alerts::BatteryAlertSnapshot& up = alerts.batteryAlert; up.active) {
+		const bool low = Alerts::IsLow(up.kind), unplugged = before.plugged && !e.battery.plugged;
+		if (low ? over(up) : unplugged) PutAway(alerts, Alerts::AlertKind::Battery, now);
+		else if (low) update(up);
 	}
 	return {.changed = true};
 }

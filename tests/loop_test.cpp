@@ -804,6 +804,31 @@ void AnAlertComesUpOverAFullScreenApp() {
     g_pretendFront = nullptr;
 }
 
+// The battery is looked at with the island out of sight too, or its warning would only come after the game.
+void TheBatteryRunsLowOutOfSight() {
+    const auto battery = [](int percent) {
+        g_pretendBattery.Set({.on = true, .percent = percent}, NowSeconds());
+        LookAgain(kPower);
+        RequestFrame();
+    };
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    CHECK(game.window);
+    Change([](Settings& s) { s.batteryAlerts = true; });
+    battery(64);
+    CHECK(Within(3.0, [] { return CurrentState()->alerts->battery.percent == 64; }));
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));
+    battery(20);
+    CHECK(Within(7.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
+    CHECK(CurrentState()->alerts->batteryAlert.active);
+    Change([](Settings& s) { s.batteryAlerts = false; });
+    g_pretendBattery.Set({}, NowSeconds());
+    OnWindow([] { Alerts::BatteryWatch::known = {}; });
+    PostEvent(Alerts::AlertsDismissed{});
+    g_pretendFront = nullptr;
+}
+
 // Pinned open, the island shows over a full-screen app, and the wheel turns its pages there as elsewhere.
 void PinnedOverAFullScreenAppItTakesTheWheel() {
     const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
@@ -2241,7 +2266,7 @@ int main() {
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
                                     [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel,
-                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp, DoNotDisturbIsNoNewsAfterAnotherAlert, ASlowFrameKeepsTheMinute, CapsLockStaysBesideATimerAlert};
+                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp, DoNotDisturbIsNoNewsAfterAnotherAlert, ASlowFrameKeepsTheMinute, TheBatteryRunsLowOutOfSight, CapsLockStaysBesideATimerAlert};
     static_assert(std::size(kQuiet) == 8);   // all of them are above
     for (int i = 0; wakes && i < static_cast<int>(std::size(kQuiet)); ++i) StaysQuiet(i, true);
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {

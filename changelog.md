@@ -73,7 +73,9 @@
 - Snooze and dismiss only answer the alert they were pressed on
 - Clicking a reminder reaches the one that was showing, also if the list has just changed
 - Timers and reminders ring while the graphics driver restarts
+- Battery alerts also show while a full-screen app is in front or nobody is at the PC
 - Caps Lock and other small alerts beside a finished timer or due reminder stay while pointed at
+- A charging alert goes once the PC is unplugged
 - An open menu no longer keeps the island busy
 
 ### Performance
