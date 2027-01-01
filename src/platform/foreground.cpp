@@ -54,7 +54,7 @@ bool IsWindowFullscreen(HWND front, HWND island) {
 
 // For the "Hide while these apps are focused" setting.
 struct FrontApp {
-	std::wstring path;    // empty when Windows won't say
+	std::wstring path;    // empty when Windows won't say, or only names the program that hosts the app
 	std::wstring title;
 };
 // "rainbowsix" of "Rainbow Six.exe".
@@ -83,7 +83,10 @@ bool IsAppHidden(HWND front, HWND island, const Settings& settings) {
 	if (settings.hiddenApps.empty()) return false;
 	const DWORD process = ProcessOf(front);
 	if (front == island || !process || process == GetCurrentProcessId()) return false;
-	if (std::exchange(last, front) != front || std::exchange(lastProcess, process) != process) path = ProgramPath(process);
+	if (std::exchange(last, front) != front || std::exchange(lastProcess, process) != process) {
+		path = ProgramPath(process);
+		if (ProgramName(path) == L"applicationframehost") path.clear();   // many apps from the Store
+	}
 	return HidesFor(settings.hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
 }
 

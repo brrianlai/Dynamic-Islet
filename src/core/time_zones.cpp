@@ -83,7 +83,7 @@ bool SameName(const std::wstring& a, const wchar_t* b) {
 	return CompareStringEx(LOCALE_NAME_INVARIANT, NORM_IGNORECASE | NORM_IGNORENONSPACE, a.c_str(), -1, b, -1, nullptr, nullptr, 0) == CSTR_EQUAL;
 }
 
-// The first zone with `words` in its name, or in what Windows shows: "(UTC+09:00) Osaka, Sapporo, Tokyo".
+// The first zone with these whole words in its name, or in what Windows shows: "(UTC+09:00) Osaka, Sapporo, Tokyo".
 std::wstring ZoneWith(const std::wstring& words) {
 	const std::wstring lower = ToLowerCopy(words);
 	wil::unique_hkey zones;
@@ -94,7 +94,7 @@ std::wstring ZoneWith(const std::wstring& words) {
 		wchar_t shown[256] = {};
 		DWORD size = sizeof(shown);
 		RegGetValueW(zones.get(), zone, L"Display", RRF_RT_REG_SZ, nullptr, shown, &size);
-		if (ToLowerCopy(std::wstring(zone) + L"\n" + shown).contains(lower)) return zone;
+		if (HasWords(ToLowerCopy(std::wstring(zone) + L"\n" + shown), lower)) return zone;
 	}
 	return {};
 }

@@ -38,6 +38,17 @@ void AnEmojiIsOneCharacter() {
     f.Insert(L"\xD83D");   // the keyboard sends the halves one by one
     f.Insert(L"\xDE00");
     CHECK(f.text == L"\xD83D\xDE00");
+    for (const bool pasted : {false, true}) {   // room for only one half: neither goes in
+        f.Set(std::wstring(f.maxLength - 1, L'a'));
+        if (pasted) f.Insert(L"\xD83D\xDE00");
+        else f.Insert(L"\xD83D"), f.Insert(L"\xDE00");
+        CHECK(f.text == std::wstring(f.maxLength - 1, L'a'));
+        f.Insert(L"b");
+        CHECK(f.text.size() == f.maxLength);
+    }
+    f.Set(std::wstring(f.maxLength - 2, L'a'));
+    f.Insert(L"\xD83D"), f.Insert(L"\xDE00");
+    CHECK(f.text.size() == f.maxLength && f.text.ends_with(L"\xD83D\xDE00"));
 }
 void PastedLinesBecomeOne() {
     TextField f;

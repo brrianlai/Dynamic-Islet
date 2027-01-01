@@ -81,8 +81,11 @@
 - Apple Music always has previous and next buttons instead of 10-second skips
 - Lyrics no longer show as not available before they are looked up
 - Notifications whose text arrives late are no longer lost
+- Apps from the Microsoft Store can be hidden for by name
+- Other time zones only match whole words, so EST is no longer Budapest
 - The forecast shows day and night correctly where the sun stays up, stays down, or sets after midnight
 - Fahrenheit highs, lows, and hourly temperatures match the current temperature's rounding
+- A reminder's name no longer ends in half an emoji at the length limit
 - An open menu no longer keeps the island busy
 
 ### Performance

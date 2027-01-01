@@ -95,6 +95,7 @@ void PlacesHaveTheirZone() {
     CHECK(is(L" tokyo ", L"Tokyo Standard Time", L"Tokyo") && is(L"New York", L"Eastern Standard Time", L"New York"));
     CHECK(is(L"sao paulo", L"E. South America Standard Time", L"S\u00E3o Paulo") && is(L"BOGOTA", L"SA Pacific Standard Time", L"Bogot\u00E1"));
     CHECK(is(L"GMT Standard Time", L"GMT Standard Time", L"London"));              // from the old list
+    CHECK(FindZone(L"EST").id.empty());                                            // not Budapest
     CHECK(is(L"osaka", L"Tokyo Standard Time", L"osaka"));                         // Windows knows it
     CHECK(is(L"", L"", L"") && is(L"none", L"", L"") && is(L"Atlantis", L"", L""));
 }

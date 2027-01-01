@@ -38,9 +38,11 @@ struct TextField {
 		if (clean.empty()) return;
 		EraseSelection();
 		const size_t room = maxLength > text.size() ? maxLength - text.size() : 0;
-		if (clean.size() > room) {
+		// Never half an emoji: the keyboard sends the halves one by one, and the second needs room too.
+		if (IsLowHalf(clean.front()) && (caret == 0 || !IsHighHalf(text[caret - 1]))) clean.erase(0, 1);
+		if (clean.size() >= room) {
 			clean.resize(room);
-			if (!clean.empty() && IsHighHalf(clean.back()) && typed.size() > 1) clean.pop_back();   // never half an emoji
+			if (!clean.empty() && IsHighHalf(clean.back())) clean.pop_back();
 		}
 		text.insert(caret, clean);
 		caret = anchor = caret + clean.size();

@@ -2857,9 +2857,11 @@ struct TextField {
 		if (clean.empty()) return;
 		EraseSelection();
 		const size_t room = maxLength > text.size() ? maxLength - text.size() : 0;
-		if (clean.size() > room) {
+		// Never half an emoji: the keyboard sends the halves one by one, and the second needs room too.
+		if (IsLowHalf(clean.front()) && (caret == 0 || !IsHighHalf(text[caret - 1]))) clean.erase(0, 1);
+		if (clean.size() >= room) {
 			clean.resize(room);
-			if (!clean.empty() && IsHighHalf(clean.back()) && typed.size() > 1) clean.pop_back();   // never half an emoji
+			if (!clean.empty() && IsHighHalf(clean.back())) clean.pop_back();
 		}
 		text.insert(caret, clean);
 		caret = anchor = caret + clean.size();
@@ -8396,7 +8398,7 @@ bool IsWindowFullscreen(HWND front, HWND island) {
 
 // For the "Hide while these apps are focused" setting.
 struct FrontApp {
-	std::wstring path;    // empty when Windows won't say
+	std::wstring path;    // empty when Windows won't say, or only names the program that hosts the app
 	std::wstring title;
 };
 // "rainbowsix" of "Rainbow Six.exe".
@@ -8425,7 +8427,10 @@ bool IsAppHidden(HWND front, HWND island, const Settings& settings) {
 	if (settings.hiddenApps.empty()) return false;
 	const DWORD process = ProcessOf(front);
 	if (front == island || !process || process == GetCurrentProcessId()) return false;
-	if (std::exchange(last, front) != front || std::exchange(lastProcess, process) != process) path = ProgramPath(process);
+	if (std::exchange(last, front) != front || std::exchange(lastProcess, process) != process) {
+		path = ProgramPath(process);
+		if (ProgramName(path) == L"applicationframehost") path.clear();   // many apps from the Store
+	}
 	return HidesFor(settings.hiddenApps, {path, path.empty() ? WindowTitle(front) : std::wstring()});
 }
 
@@ -8626,7 +8631,7 @@ bool SameName(const std::wstring& a, const wchar_t* b) {
 	return CompareStringEx(LOCALE_NAME_INVARIANT, NORM_IGNORECASE | NORM_IGNORENONSPACE, a.c_str(), -1, b, -1, nullptr, nullptr, 0) == CSTR_EQUAL;
 }
 
-// The first zone with `words` in its name, or in what Windows shows: "(UTC+09:00) Osaka, Sapporo, Tokyo".
+// The first zone with these whole words in its name, or in what Windows shows: "(UTC+09:00) Osaka, Sapporo, Tokyo".
 std::wstring ZoneWith(const std::wstring& words) {
 	const std::wstring lower = ToLowerCopy(words);
 	wil::unique_hkey zones;
@@ -8637,7 +8642,7 @@ std::wstring ZoneWith(const std::wstring& words) {
 		wchar_t shown[256] = {};
 		DWORD size = sizeof(shown);
 		RegGetValueW(zones.get(), zone, L"Display", RRF_RT_REG_SZ, nullptr, shown, &size);
-		if (ToLowerCopy(std::wstring(zone) + L"\n" + shown).contains(lower)) return zone;
+		if (HasWords(ToLowerCopy(std::wstring(zone) + L"\n" + shown), lower)) return zone;
 	}
 	return {};
 }
