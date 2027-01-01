@@ -60,7 +60,9 @@ void AQueueKeepsItsOrder() {
         else if (i % 3 == 1) queue.Post([i] { done.push_back(i); ++count; });
         else queue.Post([i]() -> Task<> { done.push_back(i); ++count; co_await Throws(); });   // the next one runs anyway
     }
-    CHECK(Within(30000, [] { return count == 200; }));
+	const bool finished = Within(30000, [] { return count == 200; });
+	CHECK(finished);
+	if (!finished) return;   // the queue may still be writing to it
 	CHECK(std::ranges::equal(done, std::views::iota(0, 200)));
 }
 // One that never answers is waited for only so long, and what comes after it goes on.

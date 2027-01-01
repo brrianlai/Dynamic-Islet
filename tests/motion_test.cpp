@@ -58,6 +58,7 @@ void MovesEvenly(const Transition& t, const std::function<void()>& reset) {
     const std::vector<float> c = Play(t, moved);
     const float all = std::ranges::fold_left(c, 0.0f, std::plus());
 	if (all < 50.0f) ++g_failures, std::printf("  FAILED %s: nothing moves\n", t.name);
+	// A picture shows the frame before the last one, as the window has two buffers. So the first is from before anything changes.
     for (size_t i = 1; i + 1 < c.size(); ++i) {
         const float beside = std::max(c[i - 1], c[i + 1]);
         if (t.counts || c[i] <= 0.08f * all || c[i] < 3.0f * beside) continue;

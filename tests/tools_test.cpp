@@ -517,6 +517,7 @@ void TabReachesTheMonthsButtons() {
     Settings s;
     ToolsNow().reminders.clear();
     Tools::OpenReminderForm(0, s);
+	Tools::g_form.day = Tools::Today(), Tools::g_form.dayPicked = true;   // what it offers can be next month already
     Tools::OpenDatePicker();
     const auto press = [](WPARAM key, bool shift = false) { Tools::FormKeyDown(key, false, shift); return Tools::g_form.KeysOn(); };
     CHECK(Tools::g_form.KeysOn() == kDayFirst);
