@@ -492,7 +492,22 @@ def keep_shots(patterns):
     return True
 
 
-def run_tests(names=None, args=(), x86=False):
+def part_name(test, i):
+    """What that part of a test is called: the function it runs, where the test lists them."""
+    name = os.path.basename(test).removesuffix(".cpp")
+    if listed := re.search(r"kParts\[\].*? = \{(.*?)\};", read(test), re.DOTALL):
+        return f"{name}, " + listed[1].split(",")[i].strip("[]{}; \n")
+    return f"{name}, part {i}" if test in PARTS else name
+
+
+def seconds_run(process):
+    """How long a program that has ended ran. Windows keeps the times, so nothing has to watch for the end."""
+    made, ended, kernel, user = (ctypes.c_uint64() for _ in range(4))
+    ctypes.windll.kernel32.GetProcessTimes(ctypes.c_void_p(int(process._handle)), *map(ctypes.byref, (made, ended, kernel, user)))
+    return (ended.value - made.value) / 1e7
+
+
+def run_tests(names=None, args=(), x86=False, times=False):
     tools = toolchain()
     if not tools:
         return False
@@ -532,6 +547,7 @@ def run_tests(names=None, args=(), x86=False):
         return compile_ahead(f"stage{STAGES.index(stage)}", ("namespace {\n" if before else "") + text + "}  // namespace\n", under)
 
     others = []   # those that aren't TIMED, as futures
+    ran = []   # how long each part took, and its name
     stages = {}   # the .pch of each, as a future. None: only the headers, "checked": those with CHECKS
 
     def ends(dll):
@@ -588,7 +604,9 @@ def run_tests(names=None, args=(), x86=False):
             concurrent.futures.wait(others)
         parts = [subprocess.Popen([program, *args, f"--part={i}"], cwd=ROOT) for i in range(PARTS.get(test, 1))]
         until = time.monotonic() + PATIENCE   # for all of them, since they run at the same time
-        return all([went_well(test, i, part, until) for i, part in enumerate(parts)])
+        well = all([went_well(test, i, part, until) for i, part in enumerate(parts)])
+        ran.extend((seconds_run(part), part_name(test, i)) for i, part in enumerate(parts))
+        return well
 
     # With the display off, the island sleeps, and what counts frames would fail.
     awake = ctypes.windll.kernel32.SetThreadExecutionState
@@ -609,7 +627,10 @@ def run_tests(names=None, args=(), x86=False):
             wanted = sorted(names or TESTS, key=lambda test: test not in PARTS)
             others += [pool.submit(run, test) for test in wanted if test not in TIMED]
             timed = [pool.submit(run, test) for test in wanted if test in TIMED]
-            return all([test.result() for test in [*others, *timed]])
+            well = all([test.result() for test in [*others, *timed]])
+        if times:
+            print("\nThe slowest parts, in seconds:", *(f"{seconds:6.1f}  {name}" for seconds, name in sorted(ran, reverse=True)[:12]), "", sep="\n")
+        return well
     finally:
         awake(0x80000000)
 
@@ -694,6 +715,7 @@ def main():
     ap.add_argument("--verify", action="store_true", help="fail if dist/ doesn't match the sources")
     ap.add_argument("--test", nargs="*", metavar="NAME", help="build and run the unit tests: those named, or all")
     ap.add_argument("--quick", action="store_true", help="with --test: only the tests that need no screen")
+    ap.add_argument("--times", action="store_true", help="with --test: list the parts that took longest")
     ap.add_argument("--x86", action="store_true", help="with --test: as 32-bit programs")
     ap.add_argument("--shots", nargs="*", metavar="NAME", help="list the pictures that look different, or keep those named")
     ap.add_argument("--wakes", action="store_true", help="count how often the loop wakes and draws while nothing happens")
@@ -705,8 +727,8 @@ def main():
              "--install": args.install, "--verify": args.verify, "--check or --testing": args.check or (args.testing and not args.install)}
     if len(asked := [name for name, on in modes.items() if on]) > 1:
         ap.error(f"one at a time: {', '.join(asked)}")
-    if (args.quick or args.x86) and args.test is None:
-        ap.error("--quick and --x86 go with --test")
+    if (args.quick or args.x86 or args.times) and args.test is None:
+        ap.error("--quick, --x86, and --times go with --test")
     if args.quick and args.test:
         ap.error("--quick chooses the tests itself: leave out the names")
     if args.fuzz is not None and args.fuzz < 1:
@@ -719,7 +741,7 @@ def main():
             return 1
         began = time.time()
         sources_ok = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "build_test.py")]).returncode == 0 and keeps_rules()
-        passed = run_tests(names or (quick_tests() if args.quick else None), x86=args.x86) and sources_ok
+        passed = run_tests(names or (quick_tests() if args.quick else None), x86=args.x86, times=args.times) and sources_ok
         print(f"{'Everything passed' if passed else 'SOMETHING FAILED'}, in {time.time() - began:.0f} seconds.")
         return 0 if passed else 1
     if args.shots is not None:

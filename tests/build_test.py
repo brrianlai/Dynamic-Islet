@@ -134,6 +134,10 @@ class Parts(unittest.TestCase):
             build.draw_readmes()
             self.assertEqual(build.PARTS["tests/shots_test.cpp"], every.count("}"))
 
+    def test_a_part_has_the_name_of_what_it_runs(self):
+        names = [build.part_name(f"tests/{test}_test.cpp", i) for test, i in (("shots", 1), ("loop", 5), ("clicks", 3), ("tools", 0))]
+        self.assertEqual(names, ["shots_test, TheAlerts", "loop_test, ShowLyricsKeepsItOpenForAWhile(true)", "clicks_test, part 3", "tools_test"])
+
 
 class Flags(unittest.TestCase):
     def test_the_mod_is_built_with_all_that_its_header_asks_for(self):

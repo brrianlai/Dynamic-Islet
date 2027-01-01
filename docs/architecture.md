@@ -11,7 +11,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 | `python build/build.py` | writes `dist/` |
 | `python build/build.py --check` | compiles and links it for x86, x64, and ARM64, and checks the rules below |
 | `python build/build.py --install` | installs it in Windhawk over the version there, without optimization: much quicker to compile, but slower to run. With `--testing`, it installs the test build |
-| `python build/build.py --test` | runs the tests in `tests/`. With `--quick`, only those that need no screen, with `--x86` as 32-bit programs, and with names after it (`--test clicks loop`) only those |
+| `python build/build.py --test` | runs the tests in `tests/`. With `--quick`, only those that need no screen, with `--x86` as 32-bit programs, with `--times` a list of the slowest parts at the end, and with names after it (`--test clicks loop`) only those |
 | `python build/build.py --shots` | draws the pictures in `tests/shots`: once on a new PC, before changing anything. After that, it lists the ones that look different, with before and after, and keeps none; `--shots NAME` keeps those named, `"alert_*"` too |
 | `python build/build.py --readmes` | draws the pictures in `docs/images` again, for the readmes. The animations need ffmpeg. With names, such as `--readmes tabs weather-pages`, only those |
 | `python build/build.py --fuzz 60` | feeds the lyrics and weather parsers made-up input, 60 seconds each |
