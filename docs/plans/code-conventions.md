@@ -47,6 +47,10 @@ The [architecture guide](../architecture.md) describes the implemented boundarie
 - Pair handles and subscriptions with an owner as soon as setup succeeds. Document borrowed handles and ensure callbacks cannot outlive captured data.
 - Register a drain before accepting its first item. Release cancelled captures outside queue locks before signalling idle. Stop accepting work before releasing dependencies. Verify partial setup, late callbacks and repeated shutdown. Retain the bounded wait for unresponsive drivers.
 
+### Tests
+
+- Extend an existing test when the new check belongs to the same behavior and setup. Give distinct behaviors their own tests. Test a regression at the lowest level that reliably reproduces it.
+
 ### Moving text
 
 A label is recognized from one frame to the next by its words and font, so it stays the same one when its room changes or another page draws it. In a list that can show the same words twice, give each row a stable key, such as a reminder ID or a lyric index within its song, and use the same key wherever that row is drawn. Keep separate alignment histories for incoming and outgoing content.
