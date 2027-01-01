@@ -12334,7 +12334,7 @@ class WatchedOutput {
 	WatchedOutput& operator=(const WatchedOutput&) = delete;
 	~WatchedOutput() { Stop(); }
 
-	// Instead of the one before. False if Windows won't say when it changes: worth another try.
+	// Instead of the one before. False if Windows won't say what its volume is, or when it changes: worth another try.
 	bool Follow(const std::wstring& output, ComPtr<IAudioEndpointVolume> volume) {
 		Stop();
 		if (!volume) return false;
@@ -12343,10 +12343,9 @@ class WatchedOutput {
 		if (registered) volume_ = volume, callback_ = std::move(callback);
 		BOOL muted = FALSE;
 		float level = 0.0f;
-		if (SUCCEEDED(volume->GetMute(&muted)) && SUCCEEDED(volume->GetMasterVolumeLevelScalar(&level))) {
-			PostEvent(VolumeReported{output, level, muted != FALSE});
-		}
-		return registered;
+		const bool known = SUCCEEDED(volume->GetMute(&muted)) && SUCCEEDED(volume->GetMasterVolumeLevelScalar(&level));
+		if (known) PostEvent(VolumeReported{output, level, muted != FALSE});
+		return registered && known;
 	}
 	void Stop() {
 		if (volume_) volume_->UnregisterControlChangeNotify(callback_.get());

@@ -244,7 +244,7 @@ void AScreenCanHaveNoBrightness() {
 
 // An output that Windows can refuse to report about.
 struct PretendOutput : winrt::implements<PretendOutput, IAudioEndpointVolume> {
-    bool refuses = false;
+    bool refuses = false, silent = false;           // to report, and to say what its volume is
     IAudioEndpointVolumeCallback* told = nullptr;   // who is registered
     int wrong = 0;                                  // let go of one that wasn't
     HRESULT STDMETHODCALLTYPE RegisterControlChangeNotify(IAudioEndpointVolumeCallback* callback) override {
@@ -258,7 +258,7 @@ struct PretendOutput : winrt::implements<PretendOutput, IAudioEndpointVolume> {
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE GetMasterVolumeLevelScalar(float* level) override { return *level = 0.4f, S_OK; }
-    HRESULT STDMETHODCALLTYPE GetMute(BOOL* muted) override { return *muted = FALSE, S_OK; }
+    HRESULT STDMETHODCALLTYPE GetMute(BOOL* muted) override { return *muted = FALSE, silent ? E_FAIL : S_OK; }
     HRESULT STDMETHODCALLTYPE GetChannelCount(UINT*) override { return E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE SetMasterVolumeLevel(float, LPCGUID) override { return E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE SetMasterVolumeLevelScalar(float, LPCGUID) override { return E_NOTIMPL; }
@@ -297,6 +297,11 @@ void OnlyTheOutputInUseIsFollowed() {
         CHECK(watched.Follow(L"b", volume(second)) && second->told);   // it was gone and is back
         CHECK(!watched.Follow(L"none", nullptr) && !second->told);
         CHECK(watched.Follow(L"a", volume(first)) && first->told);
+        reported();
+        first->silent = true;
+        CHECK(!watched.Follow(L"a", volume(first)) && first->told && reported().empty());   // it reports, but the level isn't known yet
+        first->silent = false;
+        CHECK(watched.Follow(L"a", volume(first)) && first->told && reported() == L"a");
     }
     CHECK(!first->told && first->wrong == 0 && second->wrong == 0);
     StateStore::events.clear();
