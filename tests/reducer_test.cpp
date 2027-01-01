@@ -73,6 +73,22 @@ void EachRunOfASongCounts() {
     album.media.albumTitle = L"Studio", album.stamp = 11, album.tick = 76500;
     CHECK(run(album, 76.5) == again + 1 && run(Poll(L"B", true, 3, 77000, 12), 77) == again + 2);
 }
+// Right after it began again, that is only suspected: one report doesn't say it for sure.
+void ASongMayHaveBegunAgain() {
+    AppState app;
+    const auto may = [&](int64_t tick) { return Reducer::MayHaveBegunAgain(app, tick); };
+    Send(app, Poll(L"A", true, 190, 1000, 1), 1);
+    CHECK(!may(2000) && !may(30000));   // the clock alone may be wrong
+    const int run = app.media->run;
+    Send(app, Poll(L"A", true, 1, 12000, 2), 12);
+    CHECK(app.media->run == run && may(12100) && may(14000));
+    Send(app, Poll(L"A", true, 2, 13000, 3), 13);
+    CHECK(app.media->run == run + 1 && !may(13100));
+    // In the middle, it is a player that is behind with its position, or a seek.
+    Send(app, Poll(L"B", true, 100, 20000, 4), 20);
+    Send(app, Poll(L"B", true, 0, 30000, 5), 30);
+    CHECK(app.report.pendingSeek >= 0 && !may(30100));
+}
 void NewTrackOnlyWhenOneStarts() {
     AppState app;
     CHECK(!Send(app, Poll(L"A", false, 0, 1000, 1), 1).newTrack);
@@ -1035,6 +1051,7 @@ int main() {
     ALowBatteryBeatsAndThenRests();
     AnIdenticalPollChangesNothing();
     EachRunOfASongCounts();
+    ASongMayHaveBegunAgain();
     NewTrackOnlyWhenOneStarts();
     ASongStartsOnce();
     PickingASourceIsNotANewTrack();

@@ -414,6 +414,13 @@ void TheTimelineCanBeMoved() {
     ++app.media.Edit().run, app.media.Edit().positionTicks = 0, PublishState();   // it begins while the timeline is in hand
     OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at(0.25f));
     CHECK(seconds() == 0.0);
+    // The same with only one report of it so far, which still has to be confirmed.
+    app.media.Edit().positionTicks = 1995000000, PublishState();
+    OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at(0.25f));
+    app.report.pendingSeek = 0, PublishState();
+    OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at(0.25f));
+    CHECK(std::fabs(seconds() - 199.5) < 0.01);
+    app.report.pendingSeek = -1;
     app.media.Edit().positionTicks = 1500000000, PublishState();
     draw();
     // Space plays and pauses, also with the keys on the timeline. On a button, it clicks that.

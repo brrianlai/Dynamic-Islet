@@ -6298,6 +6298,13 @@ bool BeganAnew(const Media::State& before, const Media::State& now, int64_t tick
 	return at < kStart && PositionAt(before, tick) - at > kBack;
 }
 
+// Whether this song seems to be over and on again, which the next report will tell. Until then, `run` is still the one before.
+bool MayHaveBegunAgain(const AppState& app, int64_t tick) {
+	constexpr int64_t kStart = 10 * kTicksPerSecond, kEnd = 3 * kTicksPerSecond;
+	const int64_t seen = app.report.pendingSeek;
+	return seen >= 0 && seen < kStart && PositionAt(*app.media, tick) >= app.media->endTicks - kEnd;
+}
+
 // Some players (notably the Spotify desktop app) refresh their timestamp without moving the position, which looks like
 // a jump backwards. Hold off until a second poll confirms a real seek. When the report agrees with the running clock,
 // its anchor stays, so an uneventful poll changes nothing. False when the position is now the player's.
@@ -26545,7 +26552,8 @@ class PointerInput {
 			const float to = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
 			const auto state = CurrentState();
 			// The next song may have begun meanwhile, or this one again.
-			if (state->media->CanSeek() && press.run == state->media->run) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
+			const bool over = press.run != state->media->run || Reducer::MayHaveBegunAgain(*state, static_cast<int64_t>(GetTickCount64()));
+			if (state->media->CanSeek() && !over) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
 		} else {
 			EndSlider(press);
 		}
