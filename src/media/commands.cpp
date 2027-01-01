@@ -58,9 +58,32 @@ void SendTransport(const std::wstring& player, Button button) {
 		if (!ok) Wh_Log(L"Media transport command %d was refused by the session.", static_cast<int>(button));
 	});
 }
-// For the sleep timer: the one that shows by then.
-void PausePlayer() {
-	AskPlayer({}, [](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); }, true);
+// On g_playerWork only.
+Task<std::vector<Session>> PlayingSessions() {
+	for (const bool again : {false, true}) {
+		if (!g_mediaCmdManager) g_mediaCmdManager = co_await Answered(SessionManager::RequestAsync());
+		if (!g_mediaCmdManager) break;
+		if (auto sessions = SessionsOf(g_mediaCmdManager)) {
+			std::erase_if(*sessions, [](const Session& session) { return !IsPlaying(session); });
+			co_return std::move(*sessions);
+		}
+		g_mediaCmdManager = nullptr;   // the kept one no longer answers
+		if (again) break;
+	}
+	co_return std::vector<Session>();
+}
+// For the sleep timer: all that play, or the one that shows by then.
+void PausePlayers(bool all) {
+	const auto pause = [](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); };
+	if (!all) return AskPlayer({}, pause, true);
+	g_playerWork.Post([pause]() -> Task<> {
+		const auto look = wil::scope_exit([] { g_mediaWake.Set(); });
+		for (const Session& session : co_await PlayingSessions()) {
+			try {
+				co_await pause(session);
+			} catch (...) {}   // gone meanwhile
+		}
+	});
 }
 
 // Window thread. Shows the new position at once.

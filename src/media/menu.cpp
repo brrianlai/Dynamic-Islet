@@ -44,7 +44,7 @@ MenuItem CollapsedLyricsItem(const Settings& settings) {
 // `open`: the player is there to see, not just the pill.
 MenuItems MediaMenuItems(const Settings& settings, bool open) {
 	const auto state = CurrentState();
-	CheckSleepTimer(*state->media, NowSeconds());   // it may be over by now
+	CheckSleepTimer(*state, NowSeconds());   // it may be over by now
 	MenuItems items;
 	if (settings.lyricsButton && state->media->FromMusicPlayer()) {   // as for the button in the player
 		if (open && g_ui.lyricsOpen) items = {{.label = L"Hide lyrics", .icon = FluentGlyphs::kLyrics, .run = [] { g_ui.lyricsOpen = false; }}};

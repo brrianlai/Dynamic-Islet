@@ -1,6 +1,6 @@
 // Sleep timer
 //
-// Pauses the music after a set time, or when the current song ends. Checked by the loop (same thread as the menu), also
+// Pauses everything that plays after a set time, or the player when its current song ends. Checked by the loop (same thread as the menu), also
 // while the island is hidden.
 namespace Media {
 
@@ -81,23 +81,28 @@ class SongEnd {
 };
 SongEnd g_songEnd;
 
-// Asks the player to pause, and again if it plays on: between two songs one may not listen. Not if the user has pressed play.
+bool AnythingPlays(const AppState& app) { return app.media->playing.reported || std::ranges::any_of(*app.mediaSources, &SourceInfo::playing); }
+
+// Asks the player to pause, or all of them, and again if one plays on: between two songs it may not listen. Not if the user has
+// pressed play.
 class PauseForSleep {
    public:
-	void Start(double now) {
+	void Start(double now, bool all) {
+		all_ = all;
 		tries_ = 0;
 		Ask(now);
 	}
 	// True: ask now.
-	bool Step(const State& media, double now) {
+	bool Step(const AppState& app, double now) {
 		if (tries_ == 0) return false;
-		if (!media.playing.reported) heard_ = true;
-		if (heard_ || media.playing.wantedAt > startedAt_) return tries_ = 0, false;
+		if (all_ ? !AnythingPlays(app) : !app.media->playing.reported) heard_ = true;
+		if (heard_ || app.media->playing.wantedAt > startedAt_) return tries_ = 0, false;
 		if (now < askedAt_ + kWait) return false;
 		if (tries_ >= kTries) return tries_ = 0, false;
 		Ask(now);
 		return true;
 	}
+	bool All() const { return all_; }
 	double NextLook(double now) const { return tries_ ? std::max(0.0, askedAt_ + kWait - now) : kForever; }
 
    private:
@@ -107,29 +112,30 @@ class PauseForSleep {
 		if (tries_++ == 0) startedAt_ = now, heard_ = false;
 		askedAt_ = now;
 	}
+	bool all_ = false;
 	int tries_ = 0;
 	double startedAt_ = 0.0, askedAt_ = 0.0;
 	bool heard_ = false;
 };
 PauseForSleep g_sleepPause;
 
-void PauseForSleepTimer() {
+void PauseForSleepTimer(bool all) {
 	Wh_Log(L"Sleep timer: pausing");
-	g_sleepPause.Start(NowSeconds());
-	PausePlayer();
+	g_sleepPause.Start(NowSeconds(), all);
+	PausePlayers(all);
 }
 double SecondsToSleep(const State& media, double now) {
 	return std::min({g_sleepAt > 0.0 ? std::max(0.0, g_sleepAt - now) : kForever, g_songEnd.NextLook(media, static_cast<int64_t>(GetTickCount64())),
 					 g_sleepPause.NextLook(now)});
 }
 
-void CheckSleepTimer(const State& media, double now) {
-	if (g_sleepPause.Step(media, now)) PausePlayer();
+void CheckSleepTimer(const AppState& app, double now) {
+	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.All());
 	if (g_sleepAt > 0.0 && now >= g_sleepAt) {
 		g_sleepAt = 0.0;
-		if (media.playing.reported) PauseForSleepTimer();
+		if (AnythingPlays(app)) PauseForSleepTimer(true);
 	}
-	if (g_songEnd.Step(media, static_cast<int64_t>(GetTickCount64()))) PauseForSleepTimer();
+	if (g_songEnd.Step(*app.media, static_cast<int64_t>(GetTickCount64()))) PauseForSleepTimer(false);
 }
 
 }

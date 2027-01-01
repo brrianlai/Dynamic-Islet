@@ -12513,9 +12513,32 @@ void SendTransport(const std::wstring& player, Button button) {
 		if (!ok) Wh_Log(L"Media transport command %d was refused by the session.", static_cast<int>(button));
 	});
 }
-// For the sleep timer: the one that shows by then.
-void PausePlayer() {
-	AskPlayer({}, [](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); }, true);
+// On g_playerWork only.
+Task<std::vector<Session>> PlayingSessions() {
+	for (const bool again : {false, true}) {
+		if (!g_mediaCmdManager) g_mediaCmdManager = co_await Answered(SessionManager::RequestAsync());
+		if (!g_mediaCmdManager) break;
+		if (auto sessions = SessionsOf(g_mediaCmdManager)) {
+			std::erase_if(*sessions, [](const Session& session) { return !IsPlaying(session); });
+			co_return std::move(*sessions);
+		}
+		g_mediaCmdManager = nullptr;   // the kept one no longer answers
+		if (again) break;
+	}
+	co_return std::vector<Session>();
+}
+// For the sleep timer: all that play, or the one that shows by then.
+void PausePlayers(bool all) {
+	const auto pause = [](Session session) -> Task<> { co_await Answered(session.TryPauseAsync()); };
+	if (!all) return AskPlayer({}, pause, true);
+	g_playerWork.Post([pause]() -> Task<> {
+		const auto look = wil::scope_exit([] { g_mediaWake.Set(); });
+		for (const Session& session : co_await PlayingSessions()) {
+			try {
+				co_await pause(session);
+			} catch (...) {}   // gone meanwhile
+		}
+	});
 }
 
 // Window thread. Shows the new position at once.
@@ -12740,7 +12763,7 @@ void RunToggleHit(int id) {
 // @source src/media/sleep_timer.cpp
 // Sleep timer
 //
-// Pauses the music after a set time, or when the current song ends. Checked by the loop (same thread as the menu), also
+// Pauses everything that plays after a set time, or the player when its current song ends. Checked by the loop (same thread as the menu), also
 // while the island is hidden.
 namespace Media {
 
@@ -12821,23 +12844,28 @@ class SongEnd {
 };
 SongEnd g_songEnd;
 
-// Asks the player to pause, and again if it plays on: between two songs one may not listen. Not if the user has pressed play.
+bool AnythingPlays(const AppState& app) { return app.media->playing.reported || std::ranges::any_of(*app.mediaSources, &SourceInfo::playing); }
+
+// Asks the player to pause, or all of them, and again if one plays on: between two songs it may not listen. Not if the user has
+// pressed play.
 class PauseForSleep {
    public:
-	void Start(double now) {
+	void Start(double now, bool all) {
+		all_ = all;
 		tries_ = 0;
 		Ask(now);
 	}
 	// True: ask now.
-	bool Step(const State& media, double now) {
+	bool Step(const AppState& app, double now) {
 		if (tries_ == 0) return false;
-		if (!media.playing.reported) heard_ = true;
-		if (heard_ || media.playing.wantedAt > startedAt_) return tries_ = 0, false;
+		if (all_ ? !AnythingPlays(app) : !app.media->playing.reported) heard_ = true;
+		if (heard_ || app.media->playing.wantedAt > startedAt_) return tries_ = 0, false;
 		if (now < askedAt_ + kWait) return false;
 		if (tries_ >= kTries) return tries_ = 0, false;
 		Ask(now);
 		return true;
 	}
+	bool All() const { return all_; }
 	double NextLook(double now) const { return tries_ ? std::max(0.0, askedAt_ + kWait - now) : kForever; }
 
    private:
@@ -12847,29 +12875,30 @@ class PauseForSleep {
 		if (tries_++ == 0) startedAt_ = now, heard_ = false;
 		askedAt_ = now;
 	}
+	bool all_ = false;
 	int tries_ = 0;
 	double startedAt_ = 0.0, askedAt_ = 0.0;
 	bool heard_ = false;
 };
 PauseForSleep g_sleepPause;
 
-void PauseForSleepTimer() {
+void PauseForSleepTimer(bool all) {
 	Wh_Log(L"Sleep timer: pausing");
-	g_sleepPause.Start(NowSeconds());
-	PausePlayer();
+	g_sleepPause.Start(NowSeconds(), all);
+	PausePlayers(all);
 }
 double SecondsToSleep(const State& media, double now) {
 	return std::min({g_sleepAt > 0.0 ? std::max(0.0, g_sleepAt - now) : kForever, g_songEnd.NextLook(media, static_cast<int64_t>(GetTickCount64())),
 					 g_sleepPause.NextLook(now)});
 }
 
-void CheckSleepTimer(const State& media, double now) {
-	if (g_sleepPause.Step(media, now)) PausePlayer();
+void CheckSleepTimer(const AppState& app, double now) {
+	if (g_sleepPause.Step(app, now)) PausePlayers(g_sleepPause.All());
 	if (g_sleepAt > 0.0 && now >= g_sleepAt) {
 		g_sleepAt = 0.0;
-		if (media.playing.reported) PauseForSleepTimer();
+		if (AnythingPlays(app)) PauseForSleepTimer(true);
 	}
-	if (g_songEnd.Step(media, static_cast<int64_t>(GetTickCount64()))) PauseForSleepTimer();
+	if (g_songEnd.Step(*app.media, static_cast<int64_t>(GetTickCount64()))) PauseForSleepTimer(false);
 }
 
 }
@@ -12961,7 +12990,7 @@ MenuItem CollapsedLyricsItem(const Settings& settings) {
 // `open`: the player is there to see, not just the pill.
 MenuItems MediaMenuItems(const Settings& settings, bool open) {
 	const auto state = CurrentState();
-	CheckSleepTimer(*state->media, NowSeconds());   // it may be over by now
+	CheckSleepTimer(*state, NowSeconds());   // it may be over by now
 	MenuItems items;
 	if (settings.lyricsButton && state->media->FromMusicPlayer()) {   // as for the button in the player
 		if (open && g_ui.lyricsOpen) items = {{.label = L"Hide lyrics", .icon = FluentGlyphs::kLyrics, .run = [] { g_ui.lyricsOpen = false; }}};
@@ -27354,7 +27383,7 @@ class IslandLoop {
 	// Timers that must go off even while the island is hidden: the music's sleep timer, the timer tool, and the
 	// reminders. True when an alert is new.
 	bool PollTimers() {
-		CheckSleepTimer(*state_->media, now_);
+		Media::CheckSleepTimer(*state_, now_);
 		const bool rang = Tools::PollTools(SettingsHere());
 		state_ = CurrentState();   // with what just rang
 		return rang;

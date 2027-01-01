@@ -792,15 +792,16 @@ void TheMusicStopsWithTheSong() {
 }
 // A player that plays on is asked again, a few times. Not one that has paused, nor when the user presses play.
 void ASleepyPlayerIsAskedAgain() {
-    Media::State m;
+    AppState app;
+    Media::State& m = app.media.Edit();
     m.playing.reported = true;
-    const auto asks = [&](double until, auto&& change) {
+    const auto asks = [&](double until, auto&& change, bool all = false) {
         Media::PauseForSleep pause;
-        pause.Start(100.0);
+        pause.Start(100.0, all);
         int count = 0;
         for (double now = 100.0; now < until; now += 0.1) {
             change(now);
-            count += pause.Step(m, now);
+            count += pause.Step(app, now);
         }
         CHECK(pause.NextLook(until) == kForever);
         return count;
@@ -808,6 +809,11 @@ void ASleepyPlayerIsAskedAgain() {
     CHECK(asks(120.0, [](double) {}) == 3);
     CHECK(asks(120.0, [&](double now) { m.playing.reported = now < 101.0 || now > 105.0; }) == 0);   // and on again later
     CHECK(asks(120.0, [&](double now) { m.playing.reported = true; if (now > 101.0) m.playing.wantedAt = 101.0; }) == 0);
+    // Another player may be the one that plays.
+    m.playing = {};
+    app.mediaSources.Edit() = {{.aumid = L"shown"}, {.aumid = L"other", .playing = true}};
+    CHECK(Media::AnythingPlays(app) && asks(120.0, [](double) {}) == 0 && asks(120.0, [](double) {}, true) == 3);
+    CHECK(asks(120.0, [&](double now) { app.mediaSources.Edit()[1].playing = now < 101.0; }, true) == 0 && !Media::AnythingPlays(app));
 }
 void SlidersGlide() {
     SliderGlide s;

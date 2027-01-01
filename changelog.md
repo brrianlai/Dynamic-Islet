@@ -103,6 +103,7 @@
 - Reminders are saved again later when they couldn't be at first
 - Letting go of the timeline no longer jumps in a song that has just begun again
 - Sunrise and sunset in the forecast are those of each day
+- The sleep timer pauses everything that plays, also players that aren't showing
 - An open menu no longer keeps the island busy
 
 ### Performance

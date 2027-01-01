@@ -315,7 +315,7 @@ class IslandLoop {
 	// Timers that must go off even while the island is hidden: the music's sleep timer, the timer tool, and the
 	// reminders. True when an alert is new.
 	bool PollTimers() {
-		CheckSleepTimer(*state_->media, now_);
+		Media::CheckSleepTimer(*state_, now_);
 		const bool rang = Tools::PollTools(SettingsHere());
 		state_ = CurrentState();   // with what just rang
 		return rang;
