@@ -34,10 +34,11 @@ void StopThreads() {
 	if (g_inputThreadId != 0) PostThreadMessageW(g_inputThreadId, WM_QUIT, 0, 0);
 	if (g_stopEvent) SetEvent(g_stopEvent);
 	g_notificationSubscriptions.reset();
-	Tools::StopToolSound();
 
 	// Something may hang (a player, a driver). The process ends right after this, so what is still in use is left.
-	if (!Tasks::Stop(3000, HttpRequest::CancelAll)) {
+	const bool idle = Tasks::Stop(3000, HttpRequest::CancelAll);
+	Tools::StopToolSound();   // only now, as an alarm plays its sound again
+	if (!idle) {
 		Wh_Log(L"Background work still busy on shutdown, leaving cleanup to the tool process");
 		return;
 	}

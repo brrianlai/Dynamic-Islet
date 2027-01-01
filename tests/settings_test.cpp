@@ -45,6 +45,7 @@ void NothingChosenIsTheDefault() {
     CHECK(Read({}).idleOpacity == 0.5f && Read({{L"Behavior.DimOpacity", L"0.35"}}).idleOpacity == 0.35f && Read({{L"Behavior.DimOpacity", L"0"}}).idleOpacity == 0.2f);
     CHECK(Read({{L"Behavior.DimWhenIdle", L"15"}}).idleDimSec == 15 && Read({{L"Behavior.HideWhenIdle", L"1800"}}).idleHideSec == 1800);
     CHECK(Read({{L"Alerts.QuickTime", L"2.5"}}).quickAlertSec == 2.5f && Read({{L"Alerts.ReadingTime", L"10"}}).readingAlertSec == 10.0f);
+    CHECK(Read({}).alarmSec == 60 && Read({{L"Timers.AlarmLength", L"once"}}).alarmSec == 0 && Read({{L"Timers.AlarmLength", L"30"}}).alarmSec == 30 && Read({{L"Timers.AlarmLength", L"always"}}).alarmSec == -1);
     CHECK(Read({}).quickAlertSec == 3.5f && Read({{L"Alerts.ReadingTime", L"gone"}}).readingAlertSec == 6.0f);
     const SettingValues s = Read({});
     CHECK(s.expandOnHover && s.clockFollowSystem && s.amPmCollapsed && !s.amPmExpanded && !s.secondsCollapsed && s.hideShowModifiers == 0);

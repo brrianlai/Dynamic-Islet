@@ -864,7 +864,7 @@ std::vector<uint8_t> Wav(uint16_t format, uint16_t bits, const std::vector<uint8
     auto tag = [&](const char* t) { w.insert(w.end(), t, t + 4); };
     tag("RIFF"); put(0, 4); tag("WAVE");
     tag("LIST"); put(3, 4); put(0, 4);   // an odd chunk before the ones that matter
-    tag("fmt "); put(16, 4); put(format, 2); put(1, 2); put(44100, 4); put(0, 4); put(bits / 8, 2); put(bits, 2);
+    tag("fmt "); put(16, 4); put(format, 2); put(1, 2); put(44100, 4); put(44100 * bits / 8, 4); put(bits / 8, 2); put(bits, 2);
     tag("data"); put(uint32_t(data.size()), 4);
     w.insert(w.end(), data.begin(), data.end());
     return w;
@@ -885,6 +885,55 @@ void SoundsGetQuieter() {
     CHECK(!Tools::ScaleWav(odd, 0.5f));
     std::vector<uint8_t> cut = {'R', 'I', 'F', 'F'};
     CHECK(!Tools::ScaleWav(cut, 0.5f));
+}
+void ASoundSaysHowLongItIs() {
+    CHECK(Tools::FindAudio(Wav(1, 16, std::vector<uint8_t>(44100)))->LengthMs() == 500);
+    auto cut = Wav(1, 16, std::vector<uint8_t>(44100));
+    cut.resize(cut.size() - 22050);   // what is there counts
+    CHECK(Tools::FindAudio(cut)->LengthMs() == 250);
+    CHECK(!Tools::FindAudio({'R', 'I', 'F', 'F'}));
+}
+// The timer's alarm goes on for as long as the setting says, and ends at once when it is answered.
+std::atomic<int> g_alarmsHeard{0}, g_remindersHeard{0};
+void TheAlarmPlaysAgain() {
+    const auto before = CurrentSettings();
+    Tools::g_pretendSound = [](bool timer) { ++(timer ? g_alarmsHeard : g_remindersHeard); return 50; };
+    const auto lasts = [&](int seconds) {
+        auto settings = std::make_shared<Settings>(*before);
+        settings->alarmSec = seconds;
+        g_publishedSettings = settings;
+    };
+    const auto heard = [] { return g_alarmsHeard.exchange(0); };
+    const auto ring = [](bool timer) { RunEffect(Tools::Ring{.timer = timer}); };
+    lasts(0);
+    ring(true);
+    Sleep(700);
+    CHECK(heard() == 1);
+    ring(false);
+    Sleep(100);
+    CHECK(g_remindersHeard == 1);
+    lasts(1);
+    ring(true);
+    Sleep(300);
+    ring(false);   // not over the alarm
+    Sleep(1500);
+    const int inASecond = heard();
+    CHECK(inASecond >= 3 && inASecond <= 6 && g_remindersHeard == 1);
+    lasts(-1);
+    ring(true);
+    Sleep(1400);
+    CHECK(heard() >= 4);
+    ring(true);   // another timer, while this one rings: still only one of them
+    Sleep(700);
+    const int both = heard();
+    CHECK(both >= 2 && both <= 5);
+    RunEffect(Tools::Hush{});
+    Sleep(100);
+    heard();
+    Sleep(500);
+    CHECK(heard() == 0);
+    Tools::g_pretendSound = nullptr;
+    g_publishedSettings = before;
 }
 // The sounds Windows has picked on this PC can be read and made quieter.
 void WindowsOwnSoundsWork() {
@@ -1243,6 +1292,8 @@ int main() {
     ListsScroll();
     TheSmallPillComesOutFromBehind();
     SoundsGetQuieter();
+    ASoundSaysHowLongItIs();
+    TheAlarmPlaysAgain();
     WindowsOwnSoundsWork();
     TheForecastSurvivesMidnight();
     TheCardsTickOncePerSecond();

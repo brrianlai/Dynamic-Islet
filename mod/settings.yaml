@@ -332,6 +332,13 @@
       - Ring08: Melody
       - Ring09: Drift
       - Ring10: Hop
+  - AlarmLength: '60'             #> alarmSec once=0 always=-1
+    $name: Timer alarm length
+    $options:
+      - once: Play once
+      - '30': 30 seconds
+      - '60': 1 minute
+      - always: Until dismissed
   - ReminderSound: windows        #> reminderSound text
     $name: Reminder sound
     $description: The Windows one is the reminder sound picked in Windows' sound settings.

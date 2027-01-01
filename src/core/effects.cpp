@@ -11,10 +11,8 @@ void RunEffect(const Effect& effect) {
 		void operator()(const Media::SetShuffle& e) const { Media::SwitchShuffle(e.player, e.on); }
 		void operator()(const Media::SetRepeat& e) const { Media::SwitchRepeat(e.player, e.mode); }
 		void operator()(const Media::SeekTo& e) const { Media::MovePlayer(e); }
-		void operator()(const Tools::Ring& e) const {
-			Tools::g_soundWork.Post([settings = CurrentSettings(), timer = e.timer] { Tools::PlayToolSound(*settings, timer); });
-		}
-		void operator()(const Tools::Hush&) const { Tools::g_soundWork.Post(Tools::StopToolSound); }
+		void operator()(const Tools::Ring& e) const { Tools::g_soundWork.Post([timer = e.timer] { Tools::StartSound(timer); }); }
+		void operator()(const Tools::Hush&) const { Tools::g_soundWork.Post(Tools::Silence); }
 		void operator()(const Alerts::RemoveFromWindows& e) const { Alerts::RemoveNotifications(e.ids); }
 		void operator()(const Alerts::OpenSender& e) const { Alerts::OpenNotification(e); }
 		void operator()(const Tools::SaveReminders& e) const { Wh_SetStringValue(L"Reminders", Tools::TextOf(e.list).c_str()); }

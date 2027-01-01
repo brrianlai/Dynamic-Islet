@@ -11,6 +11,7 @@
 - Snooze, dismiss, and add time in the right-click menu of a finished timer and a due reminder
 - Option to show notifications from chosen apps only
 - Keyboard shortcut to expand and collapse the island
+- Option for how long a timer's alarm plays, 1 minute by default
 
 ### Changed
 
