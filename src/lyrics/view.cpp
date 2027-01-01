@@ -384,7 +384,7 @@ class View {
 							 state.lyrics->matchedArtist == state.media->artist;
 		const D2D1_RECT_F msg = D2D1::RectF(zone.left + LyricsPaneLayout::kArtLeft, zone.top,
 											zone.right - LyricsPaneLayout::kArtLeft, zone.bottom);
-		const bool loading = state.lyrics->fetching || (state.lyrics->hasData && !matched);
+		const bool loading = state.lyrics->fetching || !matched;   // a new song is only looked up after a moment
 		const bool none = !loading && (!state.lyrics->hasData || state.lyrics->lines.empty());
 		const std::wstring swapKey = loading ? std::wstring(L"loading") : none ? std::wstring(state.lyrics->instrumental ? L"instrumental" : L"none")
 			: std::format(L"L|{}|{}", lyricsPane_.EditionOf(*state.lyrics), state.lyrics->Song());
@@ -398,7 +398,7 @@ class View {
 			lyricsPaneSwap_.spinnerRect = msg;
 			lyricsPaneSwap_.spinner = swapIn;
 		} else if (loading || none) {   // a spinner that stands still would look stuck, so then it is said in words
-			const std::wstring text = loading ? L"Loading lyrics" : state.lyrics->instrumental && matched ? L"Instrumental" : L"Lyrics not available";
+			const std::wstring text = loading ? L"Loading lyrics" : state.lyrics->instrumental ? L"Instrumental" : L"Lyrics not available";
 			IslandUI::Text(ui, text, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, msg, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
 			lyricsPaneSwap_.cur = {.what = LyricsShows::Message, .message = text, .messageColor = SystemColor::kSecondaryLabel, .messageRect = msg};
 		} else {

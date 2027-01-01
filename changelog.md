@@ -79,6 +79,7 @@
 - Dragging the timeline as the next song begins no longer jumps ahead in that song
 - Pausing or resuming no longer moves the position in players that rarely report it
 - Apple Music always has previous and next buttons instead of 10-second skips
+- Lyrics no longer show as not available before they are looked up
 - An open menu no longer keeps the island busy
 
 ### Performance

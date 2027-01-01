@@ -289,6 +289,13 @@ void NobodyIsLeftWithoutLyrics() {
     play(L"Two", Looking);                                 // it doesn't come and go with every song
     wait(1.0);
     CHECK(button());
+    Media::g_ui.lyricsOpen = true;                         // a new song waits a moment before it is looked up
+    wait(1.0);
+    state.media.Edit().title = L"Two and a half";
+    wait(1.0);
+    CHECK(g_testRenderer->media_.lyricsPaneSwap_.cur.what == (ReduceMotion() ? Lyrics::LyricsShows::Message : Lyrics::LyricsShows::Spinner));
+    Media::g_ui.lyricsOpen = false;
+    wait(1.0);
     play(L"Two", No);
     wait(1.0);
     CHECK(!button());

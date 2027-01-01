@@ -574,26 +574,25 @@ void LyricsLoading() {
     const auto steps = [](const char* name, int count) {
         for (int k = 1; k <= count; ++k) Shot(std::format("{}_{}", name, k).c_str(), Open(IslandKind::Media), std::nullopt, 4);
     };
-    const Lyrics::State none;   // nothing was looked up yet: one that has none closes them
     Lyrics::State found = {.hasData = true, .synced = true, .matchedTitle = L"A Song", .matchedArtist = L"Someone"};
     found.lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{0, L"The first line of the song"}, {40000, L"And then the second one"}, {90000, L"The last line"}});
+    const Lyrics::State looking = {.fetching = true, .matchedTitle = L"A Song", .matchedArtist = L"Someone"};
+    g_state.lyrics.Edit() = found;
     Shot(nullptr, Open(IslandKind::Media));
-    g_state.lyrics.Edit().fetching = true;
+    g_state.lyrics.Edit() = looking;
     steps("lyrics_loading_comes", 5);
     Shot(nullptr, Open(IslandKind::Media));
     for (int k = 1; k <= 5; ++k) Shot(std::format("lyrics_loading_turns_{}", k).c_str(), Open(IslandKind::Media), std::nullopt, 20);
     g_state.lyrics.Edit() = found;
     steps("lyrics_loading_goes", 5);
-    g_state.lyrics.Edit() = none;
     Shot(nullptr, Open(IslandKind::Media));
-    g_state.lyrics.Edit().fetching = true;
+    g_state.lyrics.Edit() = looking;
     Shot("lyrics_loading_cut_short_1", Open(IslandKind::Media), std::nullopt, 9);
     g_state.lyrics.Edit() = found;
     Shot("lyrics_loading_cut_short_2", Open(IslandKind::Media), std::nullopt, 2);
     Shot("lyrics_loading_cut_short_3", Open(IslandKind::Media), std::nullopt, 5);
     g_reduceMotion = true;                                 // it is said in words where nothing may move
-    g_state.lyrics.Edit() = none;
-    g_state.lyrics.Edit().fetching = true;
+    g_state.lyrics.Edit() = looking;
     Shot("lyrics_loading_still", Open(IslandKind::Media));
     g_reduceMotion = false;
     Media::g_ui.lyricsOpen = false;
@@ -629,7 +628,7 @@ void Music() {
     Shot("volume_closes_2", Open(IslandKind::Media), std::nullopt, 4);
     g_state.audio.Edit() = loud;
     Shot(nullptr, Open(IslandKind::Media));
-    // Lyrics: beside the player, under way, missing, and on the pill.
+    // Lyrics: beside the player, under way, and on the pill.
     const Media::State plain = g_state.media.Edit();
     g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = g_state.media.Edit().shuffle.reported = true;
     g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = false;
@@ -640,8 +639,7 @@ void Music() {
     g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = g_state.media.Edit().shuffle.reported = true;
     Shot(nullptr, Open(IslandKind::Media));
     Media::g_ui.lyricsOpen = true;
-    g_state.lyrics.Edit().fetching = false;
-    Shot("tab_media_no_lyrics", Open(IslandKind::Media));
+    Shot(nullptr, Open(IslandKind::Media));
     std::vector<Lyrics::LyricsLine> lines;
     for (const wchar_t* text : {L"The first line of the song", L"And then the second one", L"A third to sing along", L"The last line"}) {
         lines.push_back({.timeMs = 40000 + 6000 * static_cast<int64_t>(lines.size()), .text = text});
