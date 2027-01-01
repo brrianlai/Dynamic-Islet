@@ -38,6 +38,8 @@ void AScreenWithoutBrightnessSaysSo() {
     using namespace Devices::Brightness;
     CHECK(WaysTo(true, false).front() == Way::Panel && WaysTo(false, false) == std::vector{Way::Monitor});
     CHECK(WaysTo(false, true) == (std::vector{Way::Monitor, Way::Panel}));
+    // Windows may not answer, or know only one of two: that is no reason to dim the laptop instead.
+    CHECK(IsOnlyScreen(1, 1) && !IsOnlyScreen(0, 1) && !IsOnlyScreen(0, 0) && !IsOnlyScreen(1, 2) && !IsOnlyScreen(2, 1));
     for (const Steps steps : {Steps{0, 100}, Steps{0, 255}, Steps{20, 1000}}) {
         for (int i = 0; i <= 100; ++i) CHECK(steps.Percent(steps.Raw(i)) == i);   // else the slider moves by itself after a drag
         CHECK(steps.Raw(0) == steps.low && steps.Raw(100) == steps.high);

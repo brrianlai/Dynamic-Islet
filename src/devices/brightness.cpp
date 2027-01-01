@@ -170,6 +170,10 @@ std::vector<Way> WaysTo(bool builtIn, bool onlyOne) {
 	return onlyOne ? std::vector{Way::Monitor, Way::Panel} : std::vector{Way::Monitor};
 }
 
+// `known`: how many screens Windows gave details of. `listed`: how many it has, where two that show the same are one. Either can
+// fail, and then it isn't sure.
+bool IsOnlyScreen(size_t known, size_t listed) { return known == 1 && listed == 1; }
+
 // The brightness of one screen at a time.
 class Dimmer {
    public:
@@ -183,7 +187,7 @@ class Dimmer {
 		const auto screens = ScreensByTheirId();
 		const auto facts = screens.find(ToLowerCopy(ScreenId(screen)));
 		way_.reset();
-		for (const Way way : WaysTo(facts != screens.end() && facts->second.builtIn, screens.size() <= 1)) {
+		for (const Way way : WaysTo(facts != screens.end() && facts->second.builtIn, IsOnlyScreen(screens.size(), Screens().size()))) {
 			if (const auto level = way == Way::Panel ? panel_.Read() : ddc_.Read(screen)) {
 				way_ = way, worked_ = true;
 				return level;
