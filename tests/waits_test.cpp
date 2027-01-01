@@ -34,9 +34,10 @@ void BehindMeansNobodySeesIt() {
     g_store.view.front = FrontFacts{};
 }
 void NotificationsAreReadWhenOneArrives() {
-    CHECK(Alerts::NotificationsWaitMs(false, true) == 30000);
-    CHECK(Alerts::NotificationsWaitMs(true, true) == 200);     // the event may come before the notification
-    CHECK(Alerts::NotificationsWaitMs(false, false) == 1500);  // no event, or one that has let us down
+    CHECK(Alerts::NotificationsWaitMs(false, true, false) == 30000);
+    CHECK(Alerts::NotificationsWaitMs(false, true, true) == 1500);    // its words may still come
+    CHECK(Alerts::NotificationsWaitMs(true, true, false) == 200);     // the event may come before the notification
+    CHECK(Alerts::NotificationsWaitMs(false, false, false) == 1500);  // no event, or one that has let us down
     using std::chrono::seconds;
     CHECK(Alerts::CameUnannounced(false, false, seconds(9)) && !Alerts::CameUnannounced(true, false, seconds(9)) && !Alerts::CameUnannounced(false, false, seconds(1)));
     CHECK(!Alerts::CameUnannounced(false, true, seconds(9)));   // one that stays without words says nothing about the events

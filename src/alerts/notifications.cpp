@@ -43,8 +43,8 @@ void RemoveNotifications(std::vector<WindowsId> ids) {
 }
 
 // How long until the notifications are read again when nothing says there is a new one. `followUp`: the event may come
-// before the notification can be read, so look again shortly after.
-int NotificationsWaitMs(bool followUp, bool eventsWork) { return followUp ? 200 : eventsWork ? 30000 : 1500; }
+// before the notification can be read, so look again shortly after. `wordless`: one is there, and its words may still come.
+int NotificationsWaitMs(bool followUp, bool eventsWork, bool wordless) { return followUp ? 200 : eventsWork && !wordless ? 30000 : 1500; }
 
 // Whether one came without Windows saying so. `waited`: it was there the last time too, still without its words.
 bool CameUnannounced(bool woken, bool waited, winrt::Windows::Foundation::TimeSpan age) { return !woken && !waited && age > std::chrono::seconds(3); }
@@ -128,7 +128,7 @@ class NotificationWatch {
 			missed |= co_await ReadNew(listener, woken);
 			if (!g_bannersEnabled.load()) StartFromNow();
 			const bool again = followUp;
-			followUp = co_await g_notificationsWake.Wait(NotificationsWaitMs(followUp, hasArrivalEvents && !missed));
+			followUp = co_await g_notificationsWake.Wait(NotificationsWaitMs(followUp, hasArrivalEvents && !missed, !wordless_.empty()));
 			woken = followUp || again;
 		}
 	}

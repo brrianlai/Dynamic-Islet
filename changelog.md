@@ -80,6 +80,7 @@
 - Pausing or resuming no longer moves the position in players that rarely report it
 - Apple Music always has previous and next buttons instead of 10-second skips
 - Lyrics no longer show as not available before they are looked up
+- Notifications whose text arrives late are no longer lost
 - An open menu no longer keeps the island busy
 
 ### Performance
