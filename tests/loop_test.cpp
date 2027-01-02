@@ -1738,6 +1738,47 @@ void PointAtTheIsland() {
     });
 }
 void PointAway() { OnWindow([] { g_pretendPointer = POINT{-5000, -5000}; }); }
+// Open until just before, the island has alerts waiting for it to close. They don't wait for the app to end.
+void ABatteryAlertDoesNotWaitForTheFullScreenApp() {
+    PointAway();
+    Change([](Settings& s) { s.batteryAlerts = true; });
+    CHECK(Settles());
+    PointAtTheIsland();
+    CHECK(Within(3.0, [] { return CurrentState()->alerts->held; }));
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    g_pretendFront = game.window;
+    PointAway();
+    LookAgain(kFrontWindow);
+    CHECK(Within(5.0, [] { return !IsWindowVisible(g_hwnd); }) && !CurrentState()->alerts->held);
+    PostEvent(Alerts::BatteryAlertRaised{Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
+    CHECK(Within(0.6, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
+    Change([](Settings& s) { s.batteryAlerts = false; });
+    PostEvent(Alerts::AlertsDismissed{});
+    g_pretendFront = nullptr;
+}
+
+// An app goes full screen while the keys go through the island: it hides all the same, and gives the keyboard back.
+void AFullScreenAppTakesTheKeyboardBack() {
+    PointAway();
+    Change([](Settings& s) { s.batteryAlerts = true; });
+    OnWindow([] { IslandKeys::pretend = IslandKeys::active = g_store.keys.browsing = true; });
+    CHECK(Within(3.0, [] { return CurrentState()->alerts->held; }));
+    const AnotherAppsWindow game({0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)});
+    g_pretendFront = game.window;
+    LookAgain(kFrontWindow);
+    PostMessageW(g_hwnd, WM_NULL, 0, 0);
+    CHECK(Within(5.0, [] { return !IsWindowVisible(g_hwnd); }));
+    static bool s_keys;
+    OnWindowQuietly([] { s_keys = IslandKeys::active || g_store.keys.browsing; });
+    CHECK(!s_keys);
+    PostEvent(Alerts::BatteryAlertRaised{Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20});
+    CHECK(Within(0.6, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
+    OnWindow([] { IslandKeys::pretend = false; });
+    Change([](Settings& s) { s.batteryAlerts = false; });
+    PostEvent(Alerts::AlertsDismissed{});
+    g_pretendFront = nullptr;
+}
+
 // What the loop does while nothing happens
 //
 // Each on its own in the tests, with the most it may take. With `--wakes`, one after the other, and it says how much it was.
@@ -2266,7 +2307,7 @@ int main() {
                                     WithNobodyThereItDimsThenHides, AlertsComeUpWithNobodyThere, MusicPlaysOnWithNobodyThere, ThePointerWasLeftOnIt, KeptOpenItHidesAndComesBackOpen, IdleAndAFullScreenApp, IdleAndTheOtherWaysToHide, HiddenByHandItShrinksAway,
                                     [] { TheClocksMenuOpensThePages(true); }, [] { TheClocksMenuOpensThePages(false); }, PausedAlertsStayAway, TheTogglesLookAgain, ATimerRingsWithoutTheGraphics,
                                     [] { AnOpenMenuLetsTheLoopSleep(59); }, [] { AnOpenMenuLetsTheLoopSleep(60); }, PinnedOverAFullScreenAppItTakesTheWheel,
-                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp, DoNotDisturbIsNoNewsAfterAnotherAlert, ASlowFrameKeepsTheMinute, TheBatteryRunsLowOutOfSight, CapsLockStaysBesideATimerAlert};
+                                    [] { StaysQuiet(0); }, [] { StaysQuiet(1); }, [] { StaysQuiet(2); }, [] { StaysQuiet(3); }, [] { StaysQuiet(4); }, [] { StaysQuiet(5); }, [] { StaysQuiet(6); }, [] { StaysQuiet(7); }, DoNotDisturbIsNoNewsWithAutoHideOff, TheShortcutHidesAPinnedIslandOverAFullScreenApp, DoNotDisturbIsNoNewsAfterAnotherAlert, ASlowFrameKeepsTheMinute, TheBatteryRunsLowOutOfSight, ABatteryAlertDoesNotWaitForTheFullScreenApp, AFullScreenAppTakesTheKeyboardBack, CapsLockStaysBesideATimerAlert};
     static_assert(std::size(kQuiet) == 8);   // all of them are above
     for (int i = 0; wakes && i < static_cast<int>(std::size(kQuiet)); ++i) StaysQuiet(i, true);
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {

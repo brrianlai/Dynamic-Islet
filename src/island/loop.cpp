@@ -549,10 +549,11 @@ class IslandLoop {
 		return !alert && over && !menuOpen;
 	}
 
-	// The keyboard goes back as soon as the island isn't open on the form any more. An alert only covers the form:
-	// given back meanwhile, the next letters would end up in another app.
+	// The keyboard goes back as soon as the island isn't open on the form any more, or makes way for the app in front. An
+	// alert only covers the form: given back meanwhile, the next letters would end up in another app.
 	void StepKeyboard() {
-		if (IslandKeys::active && !g_store.keys.browsing && !Tools::FormInSight(SettingsHere())) IslandKeys::Release();
+		const bool used = g_store.keys.browsing || Tools::FormInSight(SettingsHere());
+		if (IslandKeys::active && (!used || OutOfSight())) IslandKeys::Release();
 	}
 
 	// Everything the pointer sets off follows the decided hover, so it all starts together. Sets clickExpanded and what

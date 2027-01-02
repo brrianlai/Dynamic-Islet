@@ -3392,12 +3392,13 @@ Away AwayAfterWake(Away before, const ScreenFacts& facts) {
 	return Away::No;
 }
 
-// The visible window shrinks before it parks. An alert that waited for it to close gets its turn first.
-Away AwayAfterShrink(const ScreenFacts& facts, bool open, bool gone, bool heldAlert) {
+// The visible window shrinks before it parks. While alerts wait for it to have closed, it isn't away yet: parked, nothing
+// would let them up.
+Away AwayAfterShrink(const ScreenFacts& facts, bool open, bool gone, bool held) {
 	if (!gone || open || DecideShowing(facts) == Showing::Yes) return Away::No;
 	if (facts.byHand) return Away::ByHand;
-	if (!facts.idle) return Away::FullScreen;
-	return heldAlert ? Away::No : Away::Idle;
+	if (held) return Away::No;
+	return facts.idle ? Away::Idle : Away::FullScreen;
 }
 // @source src/core/store.cpp
 // Hit regions
@@ -27764,10 +27765,11 @@ class IslandLoop {
 		return !alert && over && !menuOpen;
 	}
 
-	// The keyboard goes back as soon as the island isn't open on the form any more. An alert only covers the form:
-	// given back meanwhile, the next letters would end up in another app.
+	// The keyboard goes back as soon as the island isn't open on the form any more, or makes way for the app in front. An
+	// alert only covers the form: given back meanwhile, the next letters would end up in another app.
 	void StepKeyboard() {
-		if (IslandKeys::active && !g_store.keys.browsing && !Tools::FormInSight(SettingsHere())) IslandKeys::Release();
+		const bool used = g_store.keys.browsing || Tools::FormInSight(SettingsHere());
+		if (IslandKeys::active && (!used || OutOfSight())) IslandKeys::Release();
 	}
 
 	// Everything the pointer sets off follows the decided hover, so it all starts together. Sets clickExpanded and what

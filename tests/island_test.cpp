@@ -154,6 +154,7 @@ void AHiddenIslandWakesForWhatCanShow() {
     CHECK(AwayAfterShrink({.byHand = true}, false, true, true) == Away::ByHand);
     CHECK(AwayAfterShrink({.front = kCovers}, true, true, false) == Away::No);
     CHECK(AwayAfterShrink({.front = kCovers}, false, true, false) == Away::FullScreen);
+    CHECK(AwayAfterShrink({.front = kCovers}, false, true, true) == Away::No);
     CHECK(AwayAfterShrink({.idle = true}, false, true, true) == Away::No);
     CHECK(AwayAfterShrink({.idle = true}, false, true, false) == Away::Idle);
 }

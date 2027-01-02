@@ -86,7 +86,10 @@ MenuItems PretendBatteryItems() {
 	items.push_back(MenuLine());
 	add(L"Low power mode", now.on && now.saver, now.on, [](Wish& w) { w.saver = !w.saver; });
 	items.push_back(MenuLine());
-	for (const int percent : {98, 64, 22, 12}) add(std::format(L"Set to {}%", percent), false, now.on, [percent](Wish& w) { w.percent = percent; });
+	for (const int percent : {98, 64, 22, 12}) add(std::format(L"Set to {}%", percent), false, now.on, [percent](Wish& w) {
+		w.percent = percent;
+		Alerts::BatteryWatch::known.lowShown = Alerts::BatteryWatch::known.criticalShown = false;   // it warns each time it is picked
+	});
 	return items;
 }
 
