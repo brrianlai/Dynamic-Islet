@@ -42,11 +42,11 @@ void RemindersClearFromTheirMenu() {
         if (r.kind == HitKind::Tool && r.index >= Tools::ToolHit::kReminderTick) CHECK(r.r - r.l < 50.0f && r.b - r.t < 50.0f);
     }
     std::erase_if(ToolsNow().reminders, [](const Tools::Reminder& r) { return r.removed; });   // some time later
-    // Changing one opens its form, wherever the menu was.
+    // Changing one opens it in the list, wherever the menu was.
     GoToTab(Tab::Calendar);
     clear(Tools::ToolHit::kUpcoming, L"Edit reminder");
-    CHECK(CurrentTab(settings) == Tab::Control && Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.reminderId == 3);
-    Tools::CloseForm();
+    CHECK(CurrentTab(settings) == Tab::Control && Tools::OnEditor() && Tools::g_editor.id == 3);
+    Tools::CancelEditor();
     g_store.view.clickExpanded = false, g_store.view.openUntil = 0.0;
     GoToTab(Tab::Calendar);
     clear(Tools::ToolHit::kUpcoming + 1, L"Clear reminder");

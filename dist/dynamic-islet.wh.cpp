@@ -1996,18 +1996,16 @@ inline constexpr const char* kReminder =
 	"-16.785 21.002 -16.917 21.002 -17.052 C 21.002 -17.576 20.576 -18.002 20.052 -18.002 L 3.952 -18.002 C 3.818 "
 	"-18.002 3.686 -17.973 3.564 -17.919 C 3.085 -17.704 2.871 -17.142 3.085 -16.663 L 4.5 -13.503 L 4.5 -9.491 L "
 	"4.505 -9.241 C 4.644 -5.21 7.956 -2.004 12 -2.004 Z";
-// calendar_24_filled
-inline constexpr const char* kCalendar =
+// calendar_24_filled without its dots: the day's number goes there
+inline constexpr const char* kCalendarDay =
 	"M 21 -8.5 L 21 -17.75 C 21 -19.545 19.545 -21 17.75 -21 L 6.25 -21 C 4.455 -21 3 -19.545 3 -17.75 L 3 -8.5 L "
-	"21 -8.5 Z M 7.25 -15 C 6.56 -15 6 -15.56 6 -16.25 C 6 -16.94 6.56 -17.5 7.25 -17.5 C 7.94 -17.5 8.5 -16.94 "
-	"8.5 -16.25 C 8.5 -15.56 7.94 -15 7.25 -15 Z M 12 -15 C 11.31 -15 10.75 -15.56 10.75 -16.25 C 10.75 -16.94 "
-	"11.31 -17.5 12 -17.5 C 12.69 -17.5 13.25 -16.94 13.25 -16.25 C 13.25 -15.56 12.69 -15 12 -15 Z M 7.25 -10.5 "
-	"C 6.56 -10.5 6 -11.06 6 -11.75 C 6 -12.44 6.56 -13 7.25 -13 C 7.94 -13 8.5 -12.44 8.5 -11.75 C 8.5 -11.06 "
-	"7.94 -10.5 7.25 -10.5 Z M 12 -10.5 C 11.31 -10.5 10.75 -11.06 10.75 -11.75 C 10.75 -12.44 11.31 -13 12 -13 C "
-	"12.69 -13 13.25 -12.44 13.25 -11.75 C 13.25 -11.06 12.69 -10.5 12 -10.5 Z M 16.75 -10.5 C 16.06 -10.5 15.5 "
-	"-11.06 15.5 -11.75 C 15.5 -12.44 16.06 -13 16.75 -13 C 17.44 -13 18 -12.44 18 -11.75 C 18 -11.06 17.44 -10.5 "
-	"16.75 -10.5 Z M 17.75 -3 C 19.545 -3 21 -4.455 21 -6.25 L 21 -7 L 3 -7 L 3 -6.25 C 3 -4.455 4.455 -3 6.25 -3 "
-	"L 17.75 -3 Z";
+	"21 -8.5 Z M 17.75 -3 C 19.545 -3 21 -4.455 21 -6.25 L 21 -7 L 3 -7 L 3 -6.25 C 3 -4.455 4.455 -3 6.25 -3 L "
+	"17.75 -3 Z";
+// more_horizontal_20_filled, on this grid
+inline constexpr const char* kMore =
+	"M 6.6 -10.2 C 7.594 -10.2 8.4 -11.006 8.4 -12 C 8.4 -12.994 7.594 -13.8 6.6 -13.8 C 5.606 -13.8 4.8 -12.994 4.8 -12 C 4.8 -11.006 5.606 -10.2 6.6 -10.2 Z "
+	"M 12.0 -10.2 C 12.994 -10.2 13.8 -11.006 13.8 -12 C 13.8 -12.994 12.994 -13.8 12.0 -13.8 C 11.006 -13.8 10.2 -12.994 10.2 -12 C 10.2 -11.006 11.006 -10.2 12.0 -10.2 Z "
+	"M 17.4 -10.2 C 18.394 -10.2 19.2 -11.006 19.2 -12 C 19.2 -12.994 18.394 -13.8 17.4 -13.8 C 16.406 -13.8 15.6 -12.994 15.6 -12 C 15.6 -11.006 16.406 -10.2 17.4 -10.2 Z";
 // clock_24_filled
 inline constexpr const char* kTimer =
 	"M 15.25 -13.5 L 11.25 -13.5 C 10.836 -13.5 10.5 -13.164 10.5 -12.75 L 10.5 -6.75 C 10.5 -6.336 10.836 -6 "
@@ -2371,6 +2369,9 @@ inline Fit FitOf(const char* icon) {
 inline constexpr const char* kBluetooth = "M 26.818 68.393 C 27.843 68.818 29.023 68.583 29.808 67.799 L 43.527 54.079 C 44.079 53.528 44.369 52.767 44.326 51.988 C 44.283 51.208 43.91 50.484 43.301 49.997 L 32.26 41.164 L 43.301 32.331 C 43.91 31.844 44.283 31.12 44.326 30.341 C 44.369 29.561 44.079 28.8 43.527 28.249 L 29.808 14.53 C 29.023 13.745 27.843 13.51 26.818 13.935 C 25.793 14.359 25.124 15.36 25.124 16.47 L 25.124 35.455 L 15.863 28.046 C 14.679 27.1 12.953 27.291 12.006 28.475 C 11.06 29.658 11.251 31.385 12.435 32.331 L 23.476 41.164 L 12.435 49.997 C 11.251 50.943 11.06 52.67 12.006 53.853 C 12.953 55.037 14.679 55.229 15.863 54.282 L 25.124 46.873 L 25.124 65.858 C 25.124 66.968 25.793 67.969 26.818 68.393 Z M 30.611 35.455 L 30.611 23.094 L 37.479 29.961 L 30.611 35.455 Z M 30.611 46.873 L 37.479 52.367 L 30.611 59.234 L 30.611 46.873 Z";
 }
 
+// The number on kCalendarDay, as shares of the icon's size.
+namespace CalendarDay { constexpr float kPx = 0.5f, kDrop = 2.75f / 24.0f, kInk = 0.85f; }
+
 // In units of their own.
 namespace SharedGlyphs {
 inline constexpr const char* kPlay =
@@ -2481,6 +2482,7 @@ namespace SystemColor {
 // One per reading with a graph: the system's and the weather's.
 namespace Accent {
 	const D2D1_COLOR_F kCpu = D2D1::ColorF(0x60AFFF);
+	const D2D1_COLOR_F kReminder = kCpu;
 	const D2D1_COLOR_F kGpu = D2D1::ColorF(0xBF92FF);
 	const D2D1_COLOR_F kMemory = D2D1::ColorF(0xFFD35A);
 	const D2D1_COLOR_F kDisk = D2D1::ColorF(0xFF983F);
@@ -3318,6 +3320,7 @@ struct Box : D2D1_RECT_F {
 	}
 	constexpr Box Scaled(float by) const { return Middle(W() * by, H() * by); }
 	constexpr Box MiddleRow(float h) const { return Middle(W(), h); }
+	constexpr Box Overlap(const Box& o) const { return {std::max(left, o.left), std::max(top, o.top), std::min(right, o.right), std::min(bottom, o.bottom)}; }
 };
 constexpr Box Around(D2D1_POINT_2F c, float halfW, float halfH) { return {c.x - halfW, c.y - halfH, c.x + halfW, c.y + halfH}; }
 constexpr Box Between(const Box& a, const Box& b, float t) {
@@ -4380,16 +4383,20 @@ struct StopwatchState {
 	bool Active() const { return running || banked.count() > 0; }
 };
 
+constexpr int kAllDayHour = 9;
 constexpr size_t kMaxReminders = 50, kMaxMessage = 200;   // so that they fit where they are saved (events.cpp)
 struct Reminder {
 	int64_t id = 0;
-	int64_t dueUnix = 0;         // UTC seconds
+	int64_t dueUnix = 0;         // UTC seconds. 0: no date, so it never alerts
 	std::wstring message;
+	bool allDay = false;         // no time of its own: its alert comes at kAllDayHour
 	bool firing = false;         // on the island now, or waiting its turn; not saved
-	bool seen = false;           // its alert was opened: it stays in the list until it is ticked off. Not saved either
+	bool seen = false;           // its alert was opened: it stays in the list until it is ticked off, and is no longer coming up
 	double tickedAt = 0.0;       // ticked off in the list just now: it goes in a moment, unless it is unticked
 	bool removed = false;        // ... and it was cleared, not done
 	int clearing = 0;            // with which others (State::clearings)
+	bool Dated() const { return dueUnix > 0; }
+	bool Waits() const { return Dated() && !firing && !seen && tickedAt <= 0.0; }   // for its time to come
 };
 
 // Waits for a tap on the island.
@@ -4456,7 +4463,7 @@ struct StopwatchPaused {};
 struct StopwatchResumed {};             // or started
 struct StopwatchLapped {};              // only while it runs
 struct StopwatchCleared {};
-struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; };   // id 0: a new one, if there is room
+struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; bool allDay = false; };   // id 0: a new one, if there is room
 struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
 struct RemindersBroughtBack {};         // what was cleared last, while it is still there
@@ -5078,7 +5085,13 @@ struct ScrollList {
 struct MenuIcon {
 	const char* path = nullptr;
 	float across = 0.0f;            // 0: the Fluent icons' grid
+	int day = 0;                    // on a calendar: its number
 	MenuIcon() = default;
+	static MenuIcon Day(int day) {
+		MenuIcon icon(FluentGlyphs::kCalendarDay);
+		icon.day = day;
+		return icon;
+	}
 	MenuIcon(const char* path, float across = 0.0f) : path(path), across(across) {}
 };
 
@@ -6642,14 +6655,19 @@ SaveReminders ToSave(const State& s) {
 	return {std::move(list)};
 }
 
-Outcome Apply(State& s, ReminderSaved&& e, const ToolTime&) {
+Outcome Apply(State& s, ReminderSaved&& e, const ToolTime& now) {
 	auto it = std::ranges::find(s.reminders, e.id, &Reminder::id);
 	if (it == s.reminders.end()) {
 		if (s.Full()) return {};
 		it = s.reminders.insert(it, {.id = s.nextId++});
 	}
 	it->message = std::move(e.message);
-	if (!it->firing) it->dueUnix = e.dueUnix, it->seen = false;   // on the island right now: it stays there
+	// On the island right now, it stays there. One that is only renamed stays as it was.
+	if (!it->firing && (it->dueUnix != e.dueUnix || it->allDay != e.allDay)) {
+		it->dueUnix = e.dueUnix;
+		it->allDay = e.allDay;
+		it->seen = e.allDay && e.dueUnix <= now.unix;   // for today, and the hour of its alert is over
+	}
 	return {.changed = true, .effects = {ToSave(s)}};
 }
 
@@ -6730,7 +6748,7 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
 	if (it != s.reminders.end()) {
 		switch (e.answer) {
 			case Answer::Done: s.reminders.erase(it); break;
-			case Answer::Again: it->dueUnix = now.unix + e.snoozeMin * 60, it->firing = false; break;
+			case Answer::Again: it->dueUnix = now.unix + e.snoozeMin * 60, it->firing = it->allDay = false; break;
 			case Answer::Open: it->firing = false, it->seen = true; break;
 		}
 	}
@@ -6755,7 +6773,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 		if (done) std::erase_if(s.reminders, [](const Reminder& r) { return r.tickedAt > 0.0; });
 		bool due = false;
 		for (Reminder& r : s.reminders) {
-			if (r.firing || r.seen || r.tickedAt > 0.0 || r.dueUnix > now.unix) continue;
+			if (!r.Waits() || r.dueUnix > now.unix) continue;
 			r.firing = true;
 			QueueAlert(s, {.reminderId = r.id, .title = L"Reminder", .message = r.message.empty() ? L"Reminder" : r.message}, now);
 			due = true;
@@ -6776,11 +6794,13 @@ Outcome Apply(State& s, RemindersLoaded&& e, const ToolTime&) {
 
 // Reminder storage
 //
-// A record per reminder: id, due time and message, with tabs in between. Portable Windhawk keeps them in an INI file, which
-// can't hold line breaks, may trim the tabs and separators at the end, and reads no value longer than kMaxStored.
-constexpr wchar_t kRecordEnd = L'\x1e';
+// A record per reminder: id, due time and message, with tabs in between. The time of one whose alert was opened, or that
+// is only for a day, has marks behind it, which earlier versions read past. Those drop one without a date, whose time is 0.
+// Portable Windhawk keeps them in an INI file, which can't hold line breaks, may trim the tabs and separators at the end,
+// and reads no value longer than kMaxStored.
+constexpr wchar_t kRecordEnd = L'\x1e', kSeenMark = L's', kAllDayMark = L'd';
 constexpr size_t kMaxStored = 32766;
-constexpr size_t kMaxRecord = 20 + 1 + 20 + 1 + 2 * kMaxMessage + 1;   // two numbers, and a message that is all backslashes
+constexpr size_t kMaxRecord = 20 + 1 + 20 + 2 + 1 + 2 * kMaxMessage + 1;   // two numbers, the marks, and a message that is all backslashes
 static_assert(kMaxReminders * kMaxRecord <= kMaxStored);
 std::wstring Escape(const std::wstring& s) {
 	std::wstring out;
@@ -6820,9 +6840,12 @@ std::vector<Reminder> RemindersFrom(const std::wstring& text) {
 		const size_t b = std::min(record.find(L'\t', a + 1), record.size());   // trimmed off when the last one has no message
 		Reminder r;
 		r.id = _wtoi64(record.substr(0, a).c_str());
-		r.dueUnix = _wtoi64(record.substr(a + 1, b - a - 1).c_str());
+		const std::wstring due = record.substr(a + 1, b - a - 1);
+		r.dueUnix = _wtoi64(due.c_str());
+		r.seen = due.contains(kSeenMark);
+		r.allDay = due.contains(kAllDayMark);
 		if (b < record.size()) r.message = Unescape(record.substr(b + 1));
-		if (r.id <= 0 || r.dueUnix <= 0 || r.dueUnix > kYear3000) continue;
+		if (r.id <= 0 || r.dueUnix < 0 || r.dueUnix > kYear3000) continue;
 		list.push_back(std::move(r));
 	}
 	return list;
@@ -6830,7 +6853,10 @@ std::vector<Reminder> RemindersFrom(const std::wstring& text) {
 std::wstring TextOf(const std::vector<Reminder>& reminders) {
 	std::wstring text;
 	for (const Reminder& r : reminders) {
-		text += std::to_wstring(r.id) + L"\t" + std::to_wstring(r.dueUnix) + L"\t" + Escape(r.message);
+		text += std::to_wstring(r.id) + L"\t" + std::to_wstring(r.dueUnix);
+		if (r.seen) text += kSeenMark;
+		if (r.allDay) text += kAllDayMark;
+		text += L"\t" + Escape(r.message);
 		text += kRecordEnd;
 	}
 	return text;
@@ -20769,7 +20795,7 @@ void Silence() {
 // Control center
 //
 // The pages, their buttons, and what each does. Window thread only. The state is in state.cpp, what changes it in
-// events.cpp, and the forms are in forms.cpp.
+// events.cpp, and what is typed in is in forms.cpp.
 namespace Tools {
 
 // Hit ids for HitKind::Tool.
@@ -20781,22 +20807,21 @@ namespace ToolHit {
 	constexpr int kSwStart = 40, kSwLap = 41;
 	constexpr int kAlertSnooze = 50, kAlertDismiss = 51;
 	// The forms' text fields, then their buttons.
-	constexpr int kFieldHours = 60, kFieldMinutes = 61, kFieldSeconds = 62, kFieldMessage = 63;
-	constexpr bool IsTextField(int id) { return id >= kFieldHours && id <= kFieldMessage; }
+	constexpr int kFieldHours = 60, kFieldMinutes = 61, kFieldSeconds = 62, kFieldMessage = 63, kFieldName = 64;   // the last two: of a timer, and of a reminder
+	constexpr bool IsTextField(int id) { return id >= kFieldHours && id <= kFieldName; }
 	// The number that `id` is or changes, as its field. 0: none.
 	constexpr int NumberOf(int id) {
 		for (const int first : {kFieldHours, kMoreFirst, kLessFirst}) if (id >= first && id < first + 3) return kFieldHours + id - first;
 		return 0;
 	}
 	constexpr int kSubmit = 70, kDelete = 71, kAmPm = 74;
-	constexpr int kSoonFirst = 75, kSoonCount = 2;     // in 15 minutes, in an hour
-	constexpr int kDayRow = 150, kDayCount = 5;        // today and the days after it
-	constexpr int kDayLabel = 79;                      // another day: opens the date picker. The keys move the day from here
+	constexpr int kChipDate = 75, kChipTime = 76;      // of the reminder being written: the pull-downs
+	constexpr int kDateSwitch = 77, kTimeSwitch = 78;  // on the Date & time page
 	constexpr int kReminderNew = 80;
 	constexpr int kAddFirst = 85;                      // 85..87: more time for a running timer, in kAddMin order
-	constexpr int kMonthBack = 90, kMonthNext = 91, kMonthToday = 92;
-	constexpr int kDayFirst = 100;                     // 101..131: the days in the date picker
-	constexpr int kLapList = 140, kReminderList = 141; // where the wheel scrolls; nothing to click
+	constexpr int kMonthBack = 90, kMonthNext = 91;
+	constexpr int kDayFirst = 100;                     // 101..131: the days of the month. The keys are on all of them
+	constexpr int kLapList = 140, kReminderList = 141; // where the wheel scrolls. A click there only ends writing
 	constexpr int kUpcoming = 142, kUpcomingCount = 3; // the reminders beside the calendar
 	constexpr int kReminderFirst = 1000;               // the reminder list: 1000 on opens one, 2000 on ticks it off
 	constexpr int kReminderTick = 2000;
@@ -20804,15 +20829,16 @@ namespace ToolHit {
 	// The same for every row: a reminder can change rows between a press and its release.
 	constexpr int WithoutRow(int id) { return id >= kReminderTick ? kReminderTick : id >= kReminderFirst ? kReminderFirst : IsReminder(id) ? kUpcoming : id; }
 	constexpr bool IsPlainArea(int id) { return id == kLapList || id == kReminderList; }
+	constexpr bool OnReminderList(int id) { return id == kReminderList || id >= kReminderFirst || id == kFieldName || id == kDelete || id == kChipDate || id == kChipTime; }
 }
 constexpr int kTimerPresetsMin[] = {5, 15, 30};   // in the menu
 constexpr int kAddMin[3] = {1, 5, 10};
 
 namespace ToolPage {
-	constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kReminders = 3, kReminderForm = 4, kDatePicker = 5;
+	constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kReminders = 3, kWhen = 4;   // kWhen: the date and time of a reminder
 	// Steps in from the grid, so going deeper slides one way and coming back the other.
-	constexpr bool IsSheet(int page) { return page != kGrid && page != kDatePicker; }   // comes up from below
-	constexpr int Depth(int page) { return page == kGrid ? 0 : page == kDatePicker ? 3 : page == kReminderForm ? 2 : 1; }
+	constexpr bool IsSheet(int page) { return page != kGrid; }   // comes up from below
+	constexpr int Depth(int page) { return page == kGrid ? 0 : page == kWhen ? 2 : 1; }
 }
 
 // A number of a new timer in hand. The larger ones are below: pulled up, one of them comes to the middle. Let go of in a
@@ -20854,7 +20880,7 @@ struct Ui {
 	Drawn<int> page{ToolPage::kGrid};
 	ScrollList lapScroll, reminderScroll;
 	struct Found { int64_t id = 0; double since = -1.0; };   // since: when its row was first drawn
-	Found found;               // the reminder that was clicked beside the calendar
+	Found found;               // the reminder that was clicked beside the calendar, or just saved
 	bool holdClosed = false;   // an alert was answered: stay small until the pointer has left
 	int visitPage = 0, pageBehind = -1;   // the page that pointing at the timer led to, and the one it replaced, or -1
 	int entryPage = 0;         // the page that another tab led to: see g_store.tabs.backTo
@@ -20917,7 +20943,7 @@ double SecondsToNextTool(const Settings& settings) {
 	if (const double ticked = Latest().LastTick(); ticked > 0.0) best = std::min(best, kTickSec - (NowSeconds() - ticked));
 	const int64_t nowUnix = UnixNowSeconds();
 	for (const Reminder& r : Latest().reminders) {
-		if (r.tickedAt <= 0.0 && !r.firing && !r.seen) best = std::min(best, static_cast<double>(r.dueUnix - nowUnix));
+		if (r.Waits()) best = std::min(best, static_cast<double>(r.dueUnix - nowUnix));
 	}
 	return std::max(0.0, best);
 }
@@ -20972,7 +20998,7 @@ LiveTool LiveToolNow(const State& tools) {
 ScrollList* ListUnder(int id) {
 	if (CurrentTab(*CurrentSettings()) != Tab::Control) return nullptr;   // the calendar has reminders too, but no list
 	ScrollList* list = id == ToolHit::kLapList ? &g_ui.lapScroll
-					   : id == ToolHit::kReminderList || id >= ToolHit::kReminderFirst ? &g_ui.reminderScroll : nullptr;
+					   : ToolHit::OnReminderList(id) ? &g_ui.reminderScroll : nullptr;
 	return list && list->Max() > 0.0f ? list : nullptr;
 }
 // The keys are on a reminder, or on its circle: the list scrolls to it.
@@ -21585,9 +21611,8 @@ Task<> Follow(HKEY root = HKEY_LOCAL_MACHINE, std::wstring path = kRadios) {
 	}
 }
 }
-// @source src/tools/forms.cpp
-// The length and the name of a new timer, and the reminder editor. Window thread only. It all starts from a key, a click,
-// or the wheel, and the window procedure asks for a new frame after each of those.
+// @source src/tools/reminder_times.cpp
+// When reminders are due, in words and in order.
 namespace Tools {
 
 SYSTEMTIME Today() { return LocalFromUnix(UnixNowSeconds()); }
@@ -21597,6 +21622,7 @@ std::wstring DescribeDay(const SYSTEMTIME& day) {
 	if (SameDay(day, AddDays(today, 1))) return L"Tomorrow";
 	return FormatIslandDate(day, L"", day.wYear == today.wYear ? L"ddd, MMM d" : L"MMM d, yyyy");
 }
+std::wstring DescribeTime(const SYSTEMTIME& time, const Settings& settings) { return FormatIslandTime(time, settings.clockFollowSystem, settings.use24HourClock, false); }
 // "In 12 min", once that is within the hour. Before that, nothing.
 std::wstring DescribeWait(int64_t unix) {
 	const int64_t wait = unix - UnixNowSeconds();
@@ -21604,18 +21630,59 @@ std::wstring DescribeWait(int64_t unix) {
 	if (wait >= 3600) return {};
 	return wait > 59 * 60 ? std::wstring(L"In 1 hour") : std::format(L"In {} min", (wait + 59) / 60);
 }
-// "Today, 5:44 PM", "Tomorrow, 1:11 PM".
-std::wstring DescribeDue(int64_t unix, const Settings& settings) {
-	const SYSTEMTIME due = LocalFromUnix(unix);
-	return DescribeDay(due) + L", " + FormatIslandTime(due, settings.clockFollowSystem, settings.use24HourClock, false);
+// Nothing either for one without a time, or once its alert was opened: it is no longer "Now", and its list shows when it
+// was due.
+std::wstring DescribeWait(const Reminder& r) { return r.seen || r.allDay || !r.Dated() ? std::wstring() : DescribeWait(r.dueUnix); }
+// "Today, 5:44 PM", "Tomorrow, 1:11 PM". Without a time, only the day, and without a date, nothing.
+std::wstring DescribeDue(const Reminder& r, const Settings& settings) {
+	if (!r.Dated()) return {};
+	const SYSTEMTIME due = LocalFromUnix(r.dueUnix);
+	return r.allDay ? DescribeDay(due) : DescribeDay(due) + L", " + DescribeTime(due, settings);
 }
 // Where there is less room: how long until then once it is soon, and another day than tomorrow goes without the time,
 // and today without the day.
-std::wstring DescribeDueShort(int64_t unix, const Settings& settings) {
-	if (std::wstring wait = DescribeWait(unix); !wait.empty()) return wait;
-	if (SameDay(LocalFromUnix(unix), Today())) return FormatIslandTime(LocalFromUnix(unix), settings.clockFollowSystem, settings.use24HourClock, false);
-	return EarlierDay(AddDays(Today(), 1), LocalFromUnix(unix)) ? DescribeDay(LocalFromUnix(unix)) : DescribeDue(unix, settings);
+std::wstring DescribeDueShort(const Reminder& r, const Settings& settings) {
+	if (std::wstring wait = DescribeWait(r); !wait.empty() || r.allDay || !r.Dated()) return wait.empty() ? DescribeDue(r, settings) : wait;
+	const SYSTEMTIME due = LocalFromUnix(r.dueUnix);
+	if (SameDay(due, Today())) return DescribeTime(due, settings);
+	return EarlierDay(AddDays(Today(), 1), due) ? DescribeDay(due) : DescribeDue(r, settings);
 }
+
+// Soonest first, and those without a date after them, as they were written.
+std::vector<Reminder> RemindersInOrder(const State& tools) {
+	std::vector<Reminder> list = tools.reminders;
+	std::ranges::stable_sort(list, {}, [](const Reminder& r) { return r.Dated() ? r.dueUnix : std::numeric_limits<int64_t>::max(); });
+	return list;
+}
+// Those with a date. One whose alert was opened waits in the full list, and would be in front of the next ones here. Without
+// a time, it is still for the whole day.
+std::vector<Reminder> UpcomingReminders(const State& tools) {
+	std::vector<Reminder> list = RemindersInOrder(tools);
+	std::erase_if(list, [today = Today()](const Reminder& r) {
+		return !r.Dated() || (r.seen && !(r.allDay && !EarlierDay(LocalFromUnix(r.dueUnix), today)));
+	});
+	return list;
+}
+
+// A day at so many minutes after midnight.
+int64_t UnixAt(SYSTEMTIME day, int minute) {
+	day.wHour = static_cast<WORD>(minute / 60);
+	day.wMinute = static_cast<WORD>(minute % 60);
+	day.wSecond = day.wMilliseconds = 0;
+	return UnixFromLocal(day);
+}
+int MinuteOf(const SYSTEMTIME& time) { return time.wHour * 60 + time.wMinute; }
+// The next day on which that time is still to come.
+SYSTEMTIME NextDayAt(int minute) { return UnixAt(Today(), minute) > UnixNowSeconds() ? Today() : AddDays(Today(), 1); }
+// A quarter hour, 15 to 30 minutes from now.
+SYSTEMTIME SoonTime() { return LocalFromUnix((UnixNowSeconds() / 900 + 2) * 900); }
+
+}
+// @source src/tools/forms.cpp
+// What is typed in: the length and the name of a new timer, the reminder being written, and its date and time. Window thread
+// only. It all starts from a key, a click, or the wheel, and the window procedure asks for a new frame after each of those.
+// The keys are in form_keys.cpp.
+namespace Tools {
 
 // A number of one or two digits. While it is typed into, the next key either fills a place or shows that the number is
 // complete.
@@ -21653,152 +21720,127 @@ struct NumberField {
 	}
 };
 
+// When a reminder is due, as it is picked: to the minute.
+struct When {
+	std::optional<SYSTEMTIME> day;
+	std::optional<int> minute;   // after midnight; never without a day
+	bool operator==(const When& other) const {
+		return minute == other.minute && day.has_value() == other.day.has_value() && (!day || SameDay(*day, *other.day));
+	}
+};
+
+// The reminder that is being written in the list: a new one, or one from there. It stays as it is while another page shows.
+struct ReminderEditor {
+	bool open = false;
+	int64_t id = 0;              // 0: a new one
+	TextField name{.maxLength = kMaxMessage};
+	std::optional<SYSTEMTIME> day;
+	std::optional<int> minute;   // after midnight; never without a day
+	bool moved = false;          // another day or time was picked. Until then, they are as they were saved
+
+	bool Named() const { return !Trimmed(name.text).empty(); }
+	bool Begun() const { return Named() || day; }
+	When Picked() const { return {day, minute}; }
+	int64_t Due() const { return day ? UnixAt(*day, minute.value_or(kAllDayHour * 60)) : 0; }
+	void SetWhen(std::optional<SYSTEMTIME> on, std::optional<int> at) {
+		day = on;
+		minute = at;
+		moved = true;
+		Settle();
+	}
+	// A time needs a day, and one that is over goes on to the next day.
+	void Settle() {
+		if (!moved) return;
+		if (minute && (!day || Due() <= UnixNowSeconds())) day = NextDayAt(*minute);
+		else if (day && EarlierDay(*day, Today())) day = Today();
+	}
+};
+ReminderEditor g_editor;
+
 // Forms
 //
-// Hours and minutes serve both: how long the timer runs, or the time of day of the reminder.
+// Hours and minutes serve both: how long the timer runs, or the time of day on the Date & time page.
 struct ToolForm {
 	NumberField hours, minutes, seconds;
 	TextField message{.maxLength = kMaxMessage};
 	bool forTimer = false;       // it has the timer's length and name (FollowTimer)
 	int focus = 0;               // the field being typed in, or the button Tab has reached, as a ToolHit id; 0 = none
-	bool tabbed = false;         // Tab brought the keys there, and no click
+	bool tabbed = false;         // the keys brought it there, and no click
 	double caretAt = 0.0;        // the caret blinks from there
 	float clickFraction = -1.0f; // a click in a line of text, 0..1 across it, for the drawing code to place the caret
-	int64_t reminderId = 0;      // 0 = a new one
-	SYSTEMTIME day{};
 	bool carried = false;        // the keys came here by themselves, when the number before was complete
-	bool unsent = false;         // a new reminder that is neither saved nor given up
-	int offered = -1;            // the time of day it came with, in minutes, or -1
-	bool dayPicked = false;      // by hand. Until then, it is the next one on which the time is still to come
-	bool use12 = false, pm = false;
-	std::optional<bool> half;    // the half that was picked, loaded, or follows from a 24-hour time: true is PM
-	bool timeTyped = false;      // without one, it is still to be found for what was typed
 	double refusedAt = -10.0;    // Enter was pressed with nothing to start or save: the fields shake
-	SYSTEMTIME picking{};        // the day the date picker is on; its month is the one shown
-	bool pickingByKeys = false;  // the keys are on the days, so the light shows which one Enter picks
-	int pickerFocus = ToolHit::kDayFirst;   // kDayFirst: the days, which the arrows go through
 
-	bool ForReminder() const { return g_ui.page == ToolPage::kReminderForm || g_ui.page == ToolPage::kDatePicker; }
-	int KeysOn() const { return g_ui.page == ToolPage::kDatePicker ? pickerFocus : focus; }
+	bool ofDay = false;          // it has a date and a time
+	std::optional<SYSTEMTIME> day;
+	bool timed = false;
+	When opened;                 // what the page began with, which isn't always what the reminder has
+	bool use12 = false, pm = false;
+	MonthOfYear month;           // the one that shows
+
 	NumberField* Number(int id) { return id == ToolHit::kFieldHours ? &hours : id == ToolHit::kFieldMinutes ? &minutes : id == ToolHit::kFieldSeconds ? &seconds : nullptr; }
-	TextField* Text(int id) { return id == ToolHit::kFieldMessage ? &message : nullptr; }
-	double typedAt = -10.0;      // the last change to the time
-	static constexpr double kTypingSec = 0.7;
-	bool Typing() const { return ForReminder() && NowSeconds() - typedAt < kTypingSec; }
-	// Halfway through a number, or through the time: 12:45 may be over until the P comes.
-	bool Waiting() const { return hours.Waiting() || minutes.Waiting() || seconds.Waiting() || Typing(); }
+	TextField* Text(int id) { return id == ToolHit::kFieldMessage ? &message : id == ToolHit::kFieldName ? &g_editor.name : nullptr; }
+	// 0 and 13 to 23 say themselves which half of the day they are in.
 	int HourOfDay() const {
 		const int h = std::min(hours.Value(), 23);
-		return use12 && h <= 12 ? h % 12 + (pm ? 12 : 0) : h;
+		return use12 && h >= 1 && h <= 12 ? h % 12 + (pm ? 12 : 0) : h;
 	}
+	int MinuteOfDay() const { return HourOfDay() * 60 + std::min(minutes.Value(), 59); }
+	When Picked() const { return {day, timed ? std::optional(MinuteOfDay()) : std::nullopt}; }
 	ToolMs Length() const {
 		return ToolMs((hours.Value() * 3600LL + minutes.Value() * 60LL + seconds.Value()) * 1000LL);
 	}
-	int64_t Due() const {
-		SYSTEMTIME t = day;
-		t.wHour = static_cast<WORD>(HourOfDay());
-		t.wMinute = static_cast<WORD>(std::min(minutes.Value(), 59));
-		t.wSecond = t.wMilliseconds = 0;
-		return UnixFromLocal(t);
-	}
-	void SetTimeOfDay(int h, int m) {
+	void SetTimeOfDay(int minute) {
+		const int h = minute / 60;
 		pm = h >= 12;
 		hours.most = use12 ? 12 : 23;
 		hours.Set(use12 ? std::to_wstring(h % 12 == 0 ? 12 : h % 12) : std::format(L"{:02}", h));
-		minutes.Set(std::format(L"{:02}", m));
-	}
-	void SetSoon() {   // a quarter hour, 15 to 30 minutes from now
-		SetDue((UnixNowSeconds() / 900 + 2) * 900);
-		offered = MinuteOfDay();
-	}
-	// A time that was typed or pasted. What it says itself goes first (`said`: AM or PM), then a 24-hour time, then `half`.
-	// With none of these, Settle finds the half that comes sooner.
-	void TakeTime(int hour, int minute, std::optional<bool> said = {}) {
-		if (said && hour <= 12) half = said;
-		else if (!use12 || hour == 0 || hour > 12) half = hour >= 12;
-		SetTimeOfDay(hour % 12 + (half.value_or(pm) ? 12 : 0), minute);
-		timeTyped = true;
-	}
-	int MinuteOfDay() const { return HourOfDay() * 60 + std::min(minutes.Value(), 59); }
-	bool AsOffered() const { return !dayPicked && MinuteOfDay() == offered; }
-	bool Begun() const { return !message.text.empty() || !AsOffered(); }
-	void SetDue(int64_t unix) {
-		day = LocalFromUnix(unix);
-		dayPicked = false;
-		half.reset();
-		timeTyped = false;
-		SetTimeOfDay(day.wHour, day.wMinute);
-	}
-	// The next day on which that time is still to come.
-	static SYSTEMTIME DayFor(int hour, int minute, int64_t now) {
-		SYSTEMTIME at = LocalFromUnix(now);
-		at.wHour = static_cast<WORD>(hour);
-		at.wMinute = static_cast<WORD>(minute);
-		at.wSecond = at.wMilliseconds = 0;
-		return UnixFromLocal(at) > now ? at : AddDays(at, 1);
-	}
-	// Until a day is picked by hand, it goes along with the time. Halfway through a number that isn't known yet.
-	void Settle() {
-		if (!ForReminder() || dayPicked || Waiting()) return;
-		if (std::exchange(timeTyped, false) && use12 && !half) pm = SoonerHalf();
-		day = DayFor(HourOfDay(), std::min(minutes.Value(), 59), UnixNowSeconds());
-	}
-	// Whether the typed time comes round first after noon.
-	bool SoonerHalf() const {
-		const int hour = HourOfDay() % 12, minute = std::min(minutes.Value(), 59);
-		const int64_t now = UnixNowSeconds();
-		return UnixFromLocal(DayFor(hour + 12, minute, now)) < UnixFromLocal(DayFor(hour, minute, now));
+		minutes.Set(std::format(L"{:02}", minute % 60));
 	}
 	// The clock was changed to 12 or 24 hours: the same time, the other way.
 	void UseClock(bool twelve) {
 		if (twelve == use12) return;
-		Tidy();
-		const int h = HourOfDay(), m = std::min(minutes.Value(), 59);
+		const int minute = MinuteOfDay();
 		use12 = twelve;
-		SetTimeOfDay(h, m);
+		SetTimeOfDay(minute);
 		if (!use12 && focus == ToolHit::kAmPm) focus = ToolHit::kFieldMinutes;
 	}
-	// Start or Save can be pressed: there is a length, or a time that is still to come.
-	bool Ready() const { return ForReminder() ? Due() > UnixNowSeconds() : Length().count() > 0; }
-	bool Passed() const { return ForReminder() && !Waiting() && !Ready(); }
-	bool CanFinish() const { return Waiting() || Ready(); }   // as the check mark shows it: half a number is no mistake
+	bool Ready() const { return Length().count() > 0; }   // Start can be pressed
 
 	// After typing: 07 -> 7 (in a time of day 7 -> 07), and what was taken out is back.
 	void Tidy() {
-		if (ForReminder() && timeTyped) TakeTime(std::min(hours.Value(), 23), std::min(minutes.Value(), 59));
-		else if (ForReminder()) SetTimeOfDay(HourOfDay(), std::min(minutes.Value(), 59));
-		else for (NumberField* f : {&hours, &minutes, &seconds}) f->Set(std::to_wstring(std::min(f->Value(), f->most)));
-		Settle();
+		if (ofDay) return SetTimeOfDay(MinuteOfDay());
+		for (NumberField* f : {&hours, &minutes, &seconds}) f->Set(std::to_wstring(std::min(f->Value(), f->most)));
 	}
 	// A timer's hours end at the most there can be. All the others go round.
 	int Within(const NumberField& f, int to) const {
 		const int count = f.most + 1;
-		return &f == &hours && !ForReminder() ? std::clamp(to, 0, f.most) : (to % count + count) % count;
+		return &f == &hours && !ofDay ? std::clamp(to, 0, f.most) : (to % count + count) % count;
 	}
 	// Up, Down, and the wheel.
 	void Nudge(int by, int id) {
 		NumberField* f = Number(id);
 		if (!f) return;
 		carried = false;
-		typedAt = NowSeconds();
-		if (f == &hours && ForReminder()) {
-			SetTimeOfDay((HourOfDay() + by + 24) % 24, std::min(minutes.Value(), 59));
-			half = pm;   // it goes round the whole day
-		} else {
-			const int to = Within(*f, std::min(f->Value(), f->most) + by);
-			f->Set(ForReminder() ? std::format(L"{:02}", to) : std::to_wstring(to));
-		}
-		Settle();
+		if (f == &hours && ofDay) return SetTimeOfDay((MinuteOfDay() + by * 60 + kDayMin) % kDayMin);   // round the whole day
+		const int to = Within(*f, std::min(f->Value(), f->most) + by);
+		f->Set(ofDay ? std::format(L"{:02}", to) : std::to_wstring(to));
 	}
 	void Nudge(int by) { Nudge(by, focus); }
 };
 ToolForm g_form;
-std::optional<ToolForm> g_draft;   // a new reminder that something else came in front of
 
 // On the timer's page while none is going: it has the numbers to set.
 bool OnNewTimer() { return g_ui.page == ToolPage::kTimer && Latest().timer.phase == TimerState::Phase::Idle; }
-// On a page that is typed in, or the date picker one of them opened.
-bool OnToolForm() { return ToolPage::Depth(g_ui.page) >= 2 || OnNewTimer(); }
+// A reminder is being written, or can be: an empty list has the row for it from the start.
+bool Writing() {
+	if (Latest().reminders.empty()) return true;
+	const Reminder* from = Latest().Find(g_editor.id);
+	return g_editor.open && (g_editor.id == 0 || (from && from->tickedAt <= 0.0));
+}
+bool OnEditor() { return g_ui.page == ToolPage::kReminders && Writing(); }
+// On a page that is typed in.
+bool OnToolForm() { return g_ui.page == ToolPage::kWhen || OnNewTimer() || OnEditor(); }
 // And its tab is the one that shows.
 bool FormInSight(const Settings& settings) { return OnToolForm() && CurrentTab(settings) == Tab::Control; }
 
@@ -21814,34 +21856,14 @@ void FocusField(int id) {
 	if (TextField* text = g_form.Text(id); text && g_form.clickFraction < 0.0f) text->MoveTo(text->text.size(), false);
 	IslandKeys::Take();
 }
-// Tab and Shift+Tab: the fields and the buttons as they are read, from the cross at the top left on.
-int NextInOrder(const std::vector<int>& order, int now, int by) {
-	const int count = static_cast<int>(order.size());
-	const int at = static_cast<int>(std::ranges::find(order, now) - order.begin()) % count;
-	return order[(at + by + count) % count];
-}
-void FocusNextField(int by) {
-	using namespace ToolHit;
-	std::vector<int> order = {kBack, kFieldMessage};
-	if (g_form.reminderId != 0) order.push_back(kDelete);
-	if (g_form.Ready()) order.push_back(g_form.ForReminder() ? kSubmit : kTimerStart);
-	order.insert(order.end(), {kFieldHours, kFieldMinutes});
-	if (g_form.ForReminder()) {
-		if (g_form.use12) order.push_back(kAmPm);
-		for (int k = 0; k < kSoonCount; ++k) order.push_back(kSoonFirst + k);
-		for (int k = 0; k < kDayCount; ++k) order.push_back(kDayRow + k);
-		order.push_back(kDayLabel);
-	} else {
-		order.push_back(kFieldSeconds);
-	}
-	FocusField(NextInOrder(order, g_form.focus, by));
-	g_form.tabbed = true;
-	g_store.pointer.hovered = Spot{};   // what the pointer rests on doesn't light up as the keys leave it
+// The keyboard goes back, unless it goes on through the page.
+void LeaveFields() {
+	g_form.focus = 0;
+	if (!g_store.keys.browsing) IslandKeys::Release();
 }
 
 void ResetForm() {
-	if (g_form.unsent && g_form.Begun()) g_draft = std::move(g_form);
-	if (ToolPage::Depth(g_ui.pageBehind) >= 2) g_ui.pageBehind = ToolPage::kReminders;   // what was typed there is gone from the form
+	if (g_ui.pageBehind == ToolPage::kWhen) g_ui.pageBehind = ToolPage::kReminders;   // what was picked there is gone from the form
 	g_form = ToolForm{};
 	g_form.minutes.most = g_form.seconds.most = 59;
 }
@@ -21904,30 +21926,6 @@ bool LetNumberGo(double now) {
 	if (g_ui.wheel.dragged) TurnNumber(g_ui.wheel.Rest(now));
 	return std::exchange(g_ui.wheel, {}).dragged;
 }
-void OpenReminderForm(int64_t id, const Settings& settings) {
-	ResetForm();
-	g_ui.pageBehind = -1;
-	g_ui.page = ToolPage::kReminderForm;
-	if (id == 0 && g_draft) {   // on from where it was left
-		g_form = *std::exchange(g_draft, std::nullopt);
-		g_form.UseClock(Uses12Hours(settings));
-		if (g_form.AsOffered()) g_form.SetSoon();
-		return FocusField(ToolHit::kFieldMessage);
-	}
-	g_form.unsent = id == 0;
-	g_form.use12 = Uses12Hours(settings);
-	g_form.SetSoon();
-	LoadReminders();
-	for (const Reminder& r : Latest().reminders) {
-		if (r.id != id) continue;
-		g_form.reminderId = id;
-		g_form.message.Set(r.message);
-		g_form.SetDue(r.dueUnix);
-		g_form.half = g_form.pm;
-		g_form.dayPicked = !SameDay(g_form.day, Today());   // its day was picked, once
-	}
-	FocusField(ToolHit::kFieldMessage);
-}
 // Goes to what `open` shows on this tab. From another one, Back returns there. Already here, it goes on returning to the
 // one that led here.
 template <class Open>
@@ -21953,115 +21951,216 @@ bool ReturnFrom(int page) {
 void SettleLeftPage() {
 	if (std::exchange(g_ui.left, false) && g_store.tabs.current != static_cast<int>(Tab::Control)) g_ui.page = ToolPage::kGrid;
 }
-void CloseForm() {
-	const bool returned = ReturnFrom(g_ui.page);
-	if (!returned) g_ui.page = g_form.ForReminder() ? ToolPage::kReminders : ToolPage::kGrid;
+
+}
+// @source src/tools/reminder_editor.cpp
+// Writing a reminder: its row in the list, the pull-downs for its date and time, and the page that has both in full.
+namespace Tools {
+
+// What was written goes to the list, which shows where it went.
+void KeepWritten() {
+	g_editor.Settle();
+	const int64_t id = g_editor.id;
+	const Reminder* kept = g_editor.moved ? nullptr : Latest().Find(id);   // to the second, as it is now
+	Do(ReminderSaved{id, kept ? kept->dueUnix : g_editor.Due(), std::wstring(Trimmed(g_editor.name.text)), kept ? kept->allDay : g_editor.day && !g_editor.minute});
+	g_ui.found = {Latest().Find(id) ? id : Latest().nextId - 1};
+	g_editor = {};
+}
+void TakeWhen(const Reminder& r) {
+	g_editor.day = r.Dated() ? std::optional(LocalFromUnix(r.dueUnix)) : std::nullopt;
+	g_editor.minute = r.Dated() && !r.allDay ? std::optional(MinuteOf(*g_editor.day)) : std::nullopt;
+}
+// What the Date & time page begins with. `time`: it is there to pick one.
+void ShowWhen(bool time) {
+	const ReminderEditor& from = g_editor;
+	const SYSTEMTIME soon = SoonTime();
+	g_form.day = from.day && !EarlierDay(*from.day, Today()) ? *from.day : time && !from.minute ? soon : Today();
+	g_form.timed = time || from.minute;
+	g_form.SetTimeOfDay(from.minute.value_or(MinuteOf(soon)));
+	g_form.month = MonthOfYear::Of(*g_form.day);
+	g_form.opened = g_form.Picked();
+}
+// The one being changed may be snoozed from its alert meanwhile, and its Date & time page shows that unless something else
+// was picked there. Or it may go: cleared from a menu, or done. Then there is nothing left to write.
+void FollowReminder() {
+	if (g_editor.id == 0) return;
+	if (const Reminder* r = Latest().Find(g_editor.id)) {
+		if (g_editor.moved) return;
+		const When before = g_editor.Picked();
+		TakeWhen(*r);
+		if (g_form.ofDay && g_form.Picked() == g_form.opened && g_editor.Picked() != before) ShowWhen(false);
+		return;
+	}
+	g_editor = {};
+	if (g_ui.page == ToolPage::kWhen) g_ui.page = ToolPage::kReminders;
+	if (g_ui.pageBehind == ToolPage::kWhen) g_ui.pageBehind = ToolPage::kReminders;
+	if (g_ui.page != ToolPage::kReminders || !g_form.focus) return;
+	if (OnEditor()) g_form.focus = ToolHit::kFieldName;
+	else LeaveFields();
+}
+void OpenEditor(int64_t id) {
+	LoadReminders();
+	FollowReminder();
+	g_ui.pageBehind = -1;
+	g_ui.page = ToolPage::kReminders;
+	const bool begun = g_editor.id == 0 && g_editor.Begun();
+	if (id != 0 || !begun) {   // else on from where it was left
+		if (Writing() && g_editor.Named() && g_editor.id != id) KeepWritten();
+		g_editor = {};
+		if (const Reminder* r = Latest().Find(id)) {
+			g_editor.id = id;
+			g_editor.name.Set(r->message);
+			TakeWhen(*r);
+		}
+	}
+	g_editor.open = true;
+	FocusField(ToolHit::kFieldName);
+}
+void OpenReminders() {
+	LoadReminders();
+	g_ui.page = ToolPage::kReminders;
 	g_form.focus = 0;
-	g_form.unsent = false;
-	if (!g_store.keys.browsing) IslandKeys::Release();   // else the keys go on through the page
+	if (IslandKeys::active && OnEditor()) FocusField(ToolHit::kFieldName);
 }
-// Esc, and the arrow at the top.
-void GoBack() {
-	if (g_ui.page == ToolPage::kDatePicker) g_ui.page = ToolPage::kReminderForm;
-	else if (OnToolForm()) CloseForm();
-	else if (!ReturnFrom(g_ui.page)) g_ui.page = ToolPage::kGrid;
-}
-void SubmitForm() {
-	g_form.typedAt = -10.0;
-	g_form.Tidy();
-	if (!g_form.Ready()) {
+void SaveReminder() {
+	FollowReminder();
+	if (!g_editor.Named()) {
 		g_form.refusedAt = NowSeconds();
 		return;
 	}
-	if (g_form.ForReminder()) {
-		Do(ReminderSaved{g_form.reminderId, g_form.Due(), g_form.message.text});
-		return CloseForm();
-	}
-	StartTimer(g_form.Length(), g_form.message.text);   // the page stays
-	g_form.focus = 0;
-	if (g_store.keys.browsing) g_store.keys.on = Spot{HitKind::Tool, ToolHit::kTimerStart};   // which pauses it now
-	else IslandKeys::Release();
+	KeepWritten();
+	LeaveFields();
 }
-void DeleteFormReminder() {
-	Do(ReminderDeleted{g_form.reminderId});
-	CloseForm();
+// False if there was nothing to give up.
+bool CancelEditor() {
+	const bool any = (g_editor.open && !Latest().reminders.empty()) || g_editor.Begun() || !g_editor.name.text.empty();
+	g_editor = {};
+	if (!any) return false;
+	if (g_store.keys.browsing) g_store.keys.on = Spot{HitKind::Tool, ToolHit::kReminderNew};
+	LeaveFields();
+	return true;
 }
-// Day
+// A click beside it: done.
+void FinishEditor() {
+	if (g_editor.Named()) SaveReminder();
+	else CancelEditor();
+}
+// Another page comes up. A new one that was begun is still there afterward.
+void LeaveEditor() {
+	if (g_editor.id != 0 || !g_editor.Begun()) g_editor = {};
+}
+void DeleteWritten() {
+	Do(ReminderDeleted{std::exchange(g_editor, {}).id});
+	LeaveFields();
+}
+
+// Date & time
 //
-// At the time the reminder has. If that has gone by today, the form says so.
-void PickDay(const SYSTEMTIME& day) {
-	if (EarlierDay(day, Today())) return;
+// It starts from what the reminder has, and only its check mark changes that.
+void OpenWhen(bool time) {
+	ResetForm();
+	g_form.ofDay = true;
+	g_form.use12 = Uses12Hours(*CurrentSettings());
+	ShowWhen(time);
+	g_ui.page = ToolPage::kWhen;
+	FocusField(time ? ToolHit::kFieldHours : ToolHit::kDayFirst);
+}
+void CloseWhen(bool keep) {
 	g_form.Tidy();
-	g_form.day = day;
-	g_form.dayPicked = true;
+	FollowReminder();
+	if (g_ui.page != ToolPage::kWhen) return;   // the reminder is gone
+	const When picked = g_form.Picked();
+	if (keep && picked != g_editor.Picked()) g_editor.SetWhen(picked.day, picked.minute);   // else it stays to the second
+	g_ui.page = ToolPage::kReminders;
+	FocusField(ToolHit::kFieldName);
 }
-// In 15 minutes, in an hour.
-void PickSoon(int which) {
-	g_form.SetDue(UnixNowSeconds() + (which == 0 ? 15 : 60) * 60);   // the minute that the clock will show then
-}
-// The arrow keys on the row of days: they pick the one beside it. Past the last one that is in the calendar's place.
-bool OnDays(int id) { return id == ToolHit::kDayLabel || (id >= ToolHit::kDayRow && id < ToolHit::kDayRow + ToolHit::kDayCount); }
-void StepDay(int by) {
-	using namespace ToolHit;
-	const SYSTEMTIME today = Today(), last = AddDays(today, kDayCount - 1);
-	const bool further = g_form.focus == kDayLabel, there = EarlierDay(last, g_form.day);   // a day from the calendar
-	SYSTEMTIME to = AddDays(today, g_form.focus - kDayRow + by);
-	if (further) to = by > 0 ? AddDays(there ? g_form.day : last, 1) : there ? AddDays(g_form.day, -1) : last;
-	if (EarlierDay(to, today)) return;
-	PickDay(to);
-	int k = 0;
-	while (k < kDayCount && !SameDay(to, AddDays(today, k))) ++k;
-	FocusField(k < kDayCount ? kDayRow + k : kDayLabel);
-}
-void OpenDatePicker() {
-	g_form.Tidy();
-	g_form.picking = EarlierDay(g_form.day, Today()) ? Today() : g_form.day;
-	g_ui.page = ToolPage::kDatePicker;
-	g_form.focus = ToolHit::kDayLabel;   // where the keys go again afterward
-	g_form.pickerFocus = ToolHit::kDayFirst;
-	g_form.pickingByKeys = false;
-	IslandKeys::Take();
-}
+MonthOfYear ThisMonth() { return MonthOfYear::Of(Today()); }
 // Never into the past.
-void MovePicker(int days) {
-	const SYSTEMTIME to = AddDays(g_form.picking, days);
-	g_form.picking = EarlierDay(to, Today()) ? Today() : to;
+void MoveMonth(int by) { g_form.month.count = std::max(g_form.month.count + by, ThisMonth().count); }
+void PickDay(const SYSTEMTIME& day) {
+	g_form.day = EarlierDay(day, Today()) ? Today() : day;
+	g_form.month = MonthOfYear::Of(*g_form.day);
 }
-void MovePickerMonth(int by) {
-	SYSTEMTIME to = g_form.picking;
-	const int month = to.wYear * 12 + to.wMonth - 1 + by;
-	to.wYear = static_cast<WORD>(month / 12);
-	to.wMonth = static_cast<WORD>(month % 12 + 1);
-	to.wDay = static_cast<WORD>(std::min<int>(to.wDay, GetDaysInMonth(to.wYear, to.wMonth)));
-	g_form.picking = EarlierDay(to, Today()) ? Today() : to;
+void StepDay(int days) {
+	PickDay(g_form.day ? AddDays(*g_form.day, days) : Today());
+	g_form.tabbed = true;
 }
-bool PickerAtFirstMonth() {
+// The same day of another month, or its last one.
+void StepMonth(int by) {
+	const SYSTEMTIME from = g_form.day.value_or(Today());
+	const MonthOfYear to{MonthOfYear::Of(from).count + by};
+	PickDay(to.Day(std::min<int>(from.wDay, to.Days())));
+	g_form.tabbed = true;
+}
+void SwitchDate() {
+	if (g_form.day) g_form.day.reset(), g_form.timed = false;
+	else PickDay(Today());
+}
+void SwitchTime() {
+	g_form.Tidy();
+	g_form.timed = !g_form.timed;
+	if (g_form.timed && !g_form.day) PickDay(NextDayAt(g_form.MinuteOfDay()));
+}
+void SwapHalf() { g_form.pm = !g_form.pm; }
+
+// The pull-downs
+
+// The next one after today. 0 = Sunday.
+SYSTEMTIME NextWeekday(int weekday) {
 	const SYSTEMTIME today = Today();
-	return g_form.picking.wYear == today.wYear && g_form.picking.wMonth == today.wMonth;
+	return AddDays(today, (weekday - today.wDayOfWeek + 6) % 7 + 1);
 }
-// The month stays, to see the day in it: the arrow or Esc goes back to the reminder.
-void PickFromPicker(const SYSTEMTIME& day) {
-	PickDay(day);
-	g_form.picking = g_form.day;
+// One to choose: it closes the menu, unlike a setting.
+MenuItem WhenChoice(const wchar_t* label, bool on, MenuIcon icon, std::function<void()> run, std::wstring detail = {}) {
+	return {.label = label, .detail = std::move(detail), .icon = icon, .run = std::move(run), .checked = on, .choice = true};
 }
-// Its buttons, and then the days.
-std::vector<int> PickerOrder() {
-	using namespace ToolHit;
-	std::vector<int> order = {kBack, kMonthBack, kMonthNext, kMonthToday, kDayFirst};
-	if (PickerAtFirstMonth()) std::erase(order, kMonthBack);
-	return order;
+MenuItems DateItems() {
+	const SYSTEMTIME today = Today(), saturday = NextWeekday(6);
+	// From Friday on, that is the one after this weekend.
+	const bool weekendIsHere = today.wDayOfWeek == 5 || IsWeekend(today.wDayOfWeek);
+	MenuItems items = {WhenChoice(L"None", !g_editor.day, {}, [] { g_editor.SetWhen({}, {}); }), MenuLine()};
+	bool found = !g_editor.day;
+	const std::pair<const wchar_t*, SYSTEMTIME> days[] = {{L"Today", today}, {L"Tomorrow", AddDays(today, 1)},
+														  {weekendIsHere ? L"Next weekend" : L"This weekend", today.wDayOfWeek == 5 ? AddDays(saturday, 7) : saturday},
+														  {L"Next week", NextWeekday(1)}};
+	for (const auto& [label, day] : days) {
+		const bool on = !found && SameDay(*g_editor.day, day);
+		found |= on;
+		items.push_back(WhenChoice(label, on, MenuIcon::Day(day.wDay), [day] { g_editor.SetWhen(day, g_editor.minute); }, FormatIslandDate(day, L"", L"ddd")));
+	}
+	items.push_back(WhenChoice(L"Custom", !found, FluentGlyphs::kMore, [] { OpenWhen(false); }));
+	return items;
 }
-void FocusNextInPicker(int by) {
-	g_form.pickerFocus = NextInOrder(PickerOrder(), g_form.pickerFocus, by);
-	g_form.pickingByKeys |= g_form.pickerFocus == ToolHit::kDayFirst;
+MenuItems TimeItems(const Settings& settings) {
+	MenuItems items = {WhenChoice(L"None", !g_editor.minute, {}, [] { g_editor.SetWhen(g_editor.day, {}); }), MenuLine()};
+	bool found = !g_editor.minute;
+	const auto written = [&](int minute) { return DescribeTime(LocalFromUnix(UnixAt(Today(), minute)), settings); };
+	for (const auto& [label, hour] : {std::pair{L"Morning", 9}, {L"Afternoon", 15}, {L"Evening", 18}}) {
+		const int minute = hour * 60;
+		const bool on = g_editor.minute == minute;
+		found |= on;
+		items.push_back(WhenChoice(label, on, FluentGlyphs::kTimer, [minute] { g_editor.SetWhen(g_editor.day, minute); }, written(minute)));
+	}
+	const SYSTEMTIME hour = LocalFromUnix(UnixNowSeconds() + kHourSec);
+	items.push_back(WhenChoice(L"In 1 hour", false, FluentGlyphs::kTimer, [hour] { g_editor.SetWhen(hour, MinuteOf(hour)); }, written(MinuteOf(hour))));
+	items.push_back(WhenChoice(L"Custom", !found, FluentGlyphs::kMore, [] { OpenWhen(true); }));
+	return items;
 }
-void StepPickerButton(int by) {   // not past the ends of the row
-	std::vector<int> row = PickerOrder();
-	row.pop_back();
-	if (g_form.pickerFocus == (by > 0 ? ToolHit::kMonthNext : ToolHit::kMonthToday)) return;   // Today is not beside it
-	const auto at = std::ranges::find(row, g_form.pickerFocus);
-	if (at != row.end() && (by < 0 ? at != row.begin() : at + 1 != row.end())) g_form.pickerFocus = *(at + by);
+// Under its chip. Afterward, the name is typed on.
+void OpenPullDown(int id) {
+	if (g_form.focus != id) FocusField(ToolHit::kFieldName);
+	POINT at = MenuPlace();
+	if (const HitRegion* chip = RegionOf(g_store.hits.regions, {HitKind::Tool, id})) {
+		at = {static_cast<LONG>(chip->l), static_cast<LONG>(chip->b)};
+		ClientToScreen(g_hwnd, &at);
+	}
+	OpenMenu(at, *CurrentSettings(), [date = id == ToolHit::kChipDate](const Settings& settings) { return date ? DateItems() : TimeItems(settings); });
 }
+
+}
+// @source src/tools/form_keys.cpp
+// The keys on a page that is typed in, and the clipboard.
+namespace Tools {
 
 std::wstring ReadClipboardText() {
 	const auto clipboard = wil::open_clipboard(g_hwnd);
@@ -22086,11 +22185,6 @@ bool WriteClipboardText(const std::wstring& text) {
 	return true;
 }
 
-void SwapHalf() {
-	g_form.half = g_form.pm = !g_form.pm;
-	g_form.typedAt = NowSeconds();
-}
-
 void RunToolHit(int id, const Settings& settings, int64_t item = 0);
 
 // A whole time at once: "3:30 PM", "17:05". For the timer, "4:05" is minutes and seconds. Anything else changes nothing.
@@ -22104,7 +22198,7 @@ void PasteTime(const std::wstring& pasted) {
 		numbers.push_back(_wtoi(pasted.substr(i, end - i).c_str()));
 		i = end;
 	}
-	if (g_form.ForReminder()) {
+	if (g_form.ofDay) {
 		if (numbers.size() < 2 || numbers[0] > 23 || numbers[1] > 59) return;
 		const auto plain = [](std::wstring s) {   // "p.m." is pm too
 			std::erase_if(s, [](wchar_t c) { return c == L'.' || c == L' ' || c == 0xA0 || c == 0x202F; });
@@ -22119,8 +22213,10 @@ void PasteTime(const std::wstring& pasted) {
 		std::optional<bool> said;
 		if (says(L"pm", LOCALE_S2359)) said = true;
 		else if (says(L"am", LOCALE_S1159)) said = false;
-		g_form.TakeTime(numbers[0], numbers[1], said);
-		g_form.Settle();
+		// "3:30" alone stays in the half that shows.
+		const bool pm = said.value_or(g_form.pm);
+		const int hour = numbers[0];
+		g_form.SetTimeOfDay((hour >= 1 && hour <= 12 && (said || g_form.use12) ? hour % 12 + (pm ? 12 : 0) : hour) * 60 + numbers[1]);
 	} else {
 		if (numbers.size() < 2 || numbers.size() > 3) return;
 		if (numbers.size() == 2) numbers.insert(numbers.begin(), 0);
@@ -22133,7 +22229,7 @@ void PasteTime(const std::wstring& pasted) {
 // To the number before or after, or to AM and PM behind the last one of a time of day. False at the end.
 bool StepNumber(int by) {
 	using namespace ToolHit;
-	const std::vector<int> order = !g_form.ForReminder() ? std::vector{kFieldHours, kFieldMinutes, kFieldSeconds}
+	const std::vector<int> order = !g_form.ofDay ? std::vector{kFieldHours, kFieldMinutes, kFieldSeconds}
 								   : g_form.use12        ? std::vector{kFieldHours, kFieldMinutes, kAmPm}
 														 : std::vector{kFieldHours, kFieldMinutes};
 	const auto at = std::ranges::find(order, g_form.focus);
@@ -22151,9 +22247,7 @@ void TypeDigit(wchar_t digit) {
 	NumberField* number = g_form.Number(g_form.focus);
 	if (!number) return;
 	const NumberField::Took took = number->Type(digit);
-	g_form.typedAt = NowSeconds();
 	g_form.carried = false;
-	g_form.timeTyped = true;
 	if (took == NumberField::Took::More) return;
 	NumberDone();
 	if (took == NumberField::Took::NotMine) TypeDigit(digit);
@@ -22185,34 +22279,6 @@ bool NumberKey(WPARAM key, bool ctrl) {
 	return false;
 }
 
-void PickerKeyDown(WPARAM key, bool shift) {
-	if (key == VK_TAB) return KeysMoveNow() ? FocusNextInPicker(shift ? -1 : 1) : void();
-	if (g_form.pickerFocus != ToolHit::kDayFirst && (key == VK_RETURN || key == VK_SPACE)) {
-		RunToolHit(g_form.pickerFocus, *CurrentSettings());
-		if (g_form.pickerFocus == ToolHit::kMonthBack && PickerAtFirstMonth()) g_form.pickerFocus = ToolHit::kMonthNext;
-		return;
-	}
-	// On a button, left and right go to the one beside it, and down to the days, where they were left.
-	if (g_form.pickerFocus != ToolHit::kDayFirst && key >= VK_LEFT && key <= VK_DOWN) {
-		const bool today = g_form.pickerFocus == ToolHit::kMonthToday;   // that is under the others, beside the days
-		if (key == VK_DOWN || (today && key == VK_RIGHT)) g_form.pickerFocus = ToolHit::kDayFirst, g_form.pickingByKeys = true;
-		else if (today && key == VK_UP) g_form.pickerFocus = ToolHit::kBack;
-		else if (key != VK_UP && KeysMoveNow()) StepPickerButton(key == VK_RIGHT ? 1 : -1);
-		return;
-	}
-	if (key == VK_RETURN || key == VK_SPACE) return PickFromPicker(g_form.picking);
-	if ((key < VK_PRIOR || key > VK_DOWN) || key == VK_END) return;
-	g_form.pickingByKeys = true;
-	switch (key) {
-		case VK_LEFT: MovePicker(-1); break;
-		case VK_RIGHT: MovePicker(1); break;
-		case VK_UP: MovePicker(-7); break;
-		case VK_DOWN: MovePicker(7); break;
-		case VK_PRIOR: MovePickerMonth(-1); break;
-		case VK_NEXT: MovePickerMonth(1); break;
-		case VK_HOME: g_form.picking = Today(); break;
-	}
-}
 void TextKeyDown(TextField& text, WPARAM key, bool ctrl, bool shift) {
 	switch (key) {
 		case VK_BACK: text.Backspace(ctrl); break;
@@ -22229,28 +22295,98 @@ void TextKeyDown(TextField& text, WPARAM key, bool ctrl, bool shift) {
 		case 'V': if (ctrl) text.Insert(ReadClipboardText()); break;
 	}
 }
+// Everything that Tab stops at, as it is read.
+std::vector<int> TabOrder() {
+	using namespace ToolHit;
+	std::vector<int> order = {kBack};
+	if (g_ui.page == ToolPage::kWhen) {
+		if (g_form.month.count > ThisMonth().count) order.push_back(kMonthBack);
+		order.insert(order.end(), {kMonthNext, kSubmit, kDateSwitch, kTimeSwitch});
+		if (g_form.timed) order.insert(order.end(), {kFieldHours, kFieldMinutes});
+		if (g_form.timed && g_form.use12) order.push_back(kAmPm);
+		order.push_back(kDayFirst);
+	} else if (OnEditor()) {
+		if (g_editor.Named()) order.push_back(kSubmit);
+		else if (!Latest().reminders.empty()) order.push_back(kReminderNew);
+		order.push_back(kFieldName);
+		if (g_editor.id != 0) order.push_back(kDelete);
+		order.insert(order.end(), {kChipDate, kChipTime});
+	} else {
+		order.push_back(kFieldMessage);
+		if (g_form.Ready()) order.push_back(kTimerStart);
+		order.insert(order.end(), {kFieldHours, kFieldMinutes, kFieldSeconds});
+	}
+	return order;
+}
+void FocusNextField(int by) {
+	const std::vector<int> order = TabOrder();
+	const int count = static_cast<int>(order.size()), at = static_cast<int>(std::ranges::find(order, g_form.focus) - order.begin()) % count;
+	FocusField(order[static_cast<size_t>((at + by + count) % count)]);
+	g_form.tabbed = true;
+	g_store.pointer.hovered = Spot{};   // what the pointer rests on doesn't light up as the keys leave it
+}
+// The keys begin where there is the most to type.
+void FindFocus() {
+	if (std::ranges::contains(TabOrder(), g_form.focus)) return;
+	FocusField(g_ui.page == ToolPage::kWhen ? ToolHit::kDayFirst : OnEditor() ? ToolHit::kFieldName : ToolHit::kFieldMinutes);
+}
+
+// The arrow at the top, and the mouse's back button.
+void GoBack() {
+	if (g_ui.page == ToolPage::kWhen) return CloseWhen(false);
+	const bool form = OnToolForm();
+	if (g_ui.page == ToolPage::kReminders) LeaveEditor();
+	if (!ReturnFrom(g_ui.page)) g_ui.page = ToolPage::kGrid;
+	if (form) LeaveFields();
+}
+// Esc first gives up the reminder that is being written.
+void EscapeForm() {
+	if (!OnEditor() || !CancelEditor()) GoBack();
+}
+void StartTyped() {
+	g_form.Tidy();
+	if (!g_form.Ready()) {
+		g_form.refusedAt = NowSeconds();
+		return;
+	}
+	StartTimer(g_form.Length(), g_form.message.text);   // the page stays
+	g_form.focus = 0;
+	if (g_store.keys.browsing) g_store.keys.on = Spot{HitKind::Tool, ToolHit::kTimerStart};   // which pauses it now
+	else IslandKeys::Release();
+}
+void SubmitForm() {
+	if (g_ui.page == ToolPage::kWhen) CloseWhen(true);
+	else if (OnEditor()) SaveReminder();
+	else StartTyped();
+}
+
 void FormKey(WPARAM key, bool ctrl, bool shift) {
-	if (OnNewTimer() && g_form.focus == 0 && key != VK_ESCAPE) FocusField(ToolHit::kFieldMinutes);   // where the keys begin
+	if (key == VK_ESCAPE) return EscapeForm();
+	FindFocus();
 	TextField* f = g_form.Text(g_form.focus);
-	const bool number = g_form.Number(g_form.focus) != nullptr, half = g_form.focus == ToolHit::kAmPm;
+	const bool number = g_form.Number(g_form.focus) != nullptr, half = g_form.focus == ToolHit::kAmPm, days = g_form.focus == ToolHit::kDayFirst;
 	g_form.caretAt = NowSeconds();
 	if (key != VK_BACK) g_form.carried = false;
-	if (key == VK_ESCAPE) return GoBack();
-	if (g_ui.page == ToolPage::kDatePicker) return PickerKeyDown(key, shift);
 	if (key == VK_TAB) return KeysMoveNow() ? FocusNextField(shift ? -1 : 1) : void();
-	if (key == VK_RETURN && (f || number || half)) return SubmitForm();
+	if (key == VK_RETURN && (f || number || half || days)) return SubmitForm();
 	if (number && NumberKey(key, ctrl)) return;
 	if (half && key == VK_BACK) return TakeBack();
 	if (half && key == VK_LEFT) return void(StepNumber(-1));
-	if (!f && !number && (key == VK_RETURN || key == VK_SPACE)) return RunToolHit(g_form.focus, *CurrentSettings());
-	if (key == VK_UP || key == VK_DOWN || (!f && !half && (key == VK_LEFT || key == VK_RIGHT))) {
-		const int by = key == VK_UP || key == VK_RIGHT ? 1 : -1;
-		if (OnDays(g_form.focus)) StepDay(by);
-		else if (half) SwapHalf();
-		else g_form.Nudge(by);
-		return;
+	if (!f && !number && !days && (key == VK_RETURN || key == VK_SPACE)) return RunToolHit(g_form.focus, *CurrentSettings());
+	if (f) return TextKeyDown(*f, key, ctrl, shift);
+	switch (key) {
+		case VK_LEFT: if (days) StepDay(-1); break;
+		case VK_RIGHT: if (days) StepDay(1); break;
+		case VK_UP:
+		case VK_DOWN:
+			if (days) StepDay(key == VK_UP ? -7 : 7);
+			else if (half) SwapHalf();
+			else g_form.Nudge(key == VK_UP ? 1 : -1);
+			break;
+		case VK_PRIOR: if (days) StepMonth(-1); break;
+		case VK_NEXT: if (days) StepMonth(1); break;
+		case VK_HOME: if (days) PickDay(Today()); break;
 	}
-	if (f) TextKeyDown(*f, key, ctrl, shift);
 }
 void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
 	FormKey(key, ctrl, shift);
@@ -22266,10 +22402,9 @@ void TypeChar(wchar_t c) {
 	if (!number && g_form.focus != ToolHit::kAmPm) return;
 	if (c >= L'0' && c <= L'9') return TypeDigit(c);
 	if (number && number->Waiting() && wcschr(L":.,", c)) return NumberDone();
-	if (g_form.ForReminder() && g_form.use12 && c && wcschr(L"aApP", c)) {
+	if (g_form.ofDay && g_form.use12 && c && wcschr(L"aApP", c)) {
 		FocusField(ToolHit::kAmPm);
-		g_form.half = g_form.pm = c == L'p' || c == L'P';
-		g_form.typedAt = NowSeconds();
+		g_form.pm = c == L'p' || c == L'P';
 	}
 }
 void FormChar(wchar_t c) {
@@ -22324,11 +22459,6 @@ ToolHere ToolAt(const HitRegion& hit, int x) {
 // @source src/tools/clicks.cpp
 namespace Tools {
 
-std::vector<Reminder> UpcomingReminders(const State& tools) {   // soonest first
-	std::vector<Reminder> list = tools.reminders;
-	std::ranges::stable_sort(list, {}, &Reminder::dueUnix);
-	return list;
-}
 // Pointing at the timer or stopwatch beside the island: open on its page, this once.
 void VisitTool(const ToolHere& tool, const Settings& settings) {
 	const bool timer = tool.what == ToolHere::What::Timer;
@@ -22363,7 +22493,7 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	using namespace ToolHit;
 	auto in = [id](int first, int count) { return id >= first && id < first + count; };
 	if (id == kScreenshot || id == kCalculator) LaunchToolApp(id);
-	else if (id == kReminders) LoadReminders(), g_ui.page = ToolPage::kReminders;
+	else if (id == kReminders) OpenReminders();
 	else if (id == kTimer) OpenTimer();
 	else if (id == kStopwatch) g_ui.page = ToolPage::kStopwatch;
 	else if (id == kBack) GoBack();
@@ -22371,19 +22501,18 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	else if (in(kMoreFirst, 3) || in(kLessFirst, 3)) NudgeNumber(NumberOf(id), id < kLessFirst ? 1 : -1);
 	else if (IsTextField(id)) FocusField(id);
 	else if (id == kSubmit) SubmitForm();
-	else if (id == kDelete) DeleteFormReminder();
-	else if (in(kDayRow, kDayCount)) PickDay(AddDays(Today(), id - kDayRow));
-	else if (id == kDayLabel) OpenDatePicker();
-	else if (id == kMonthBack || id == kMonthNext) MovePickerMonth(id == kMonthNext ? 1 : -1);
-	else if (id == kMonthToday) PickFromPicker(Today());
-	else if (in(kDayFirst + 1, 31)) {
-		SYSTEMTIME day = g_form.picking;
-		day.wDay = static_cast<WORD>(id - kDayFirst);
-		PickFromPicker(day);
-	}
+	else if (id == kDelete) DeleteWritten();
+	else if (id == kMonthBack || id == kMonthNext) MoveMonth(id == kMonthNext ? 1 : -1);
+	else if (in(kDayFirst + 1, 31)) PickDay(g_form.month.Day(id - kDayFirst));
+	else if (id == kDateSwitch) SwitchDate();
+	else if (id == kTimeSwitch) SwitchTime();
+	else if (id == kChipDate || id == kChipTime) OpenPullDown(id);
 	else if (id == kAmPm) SwapHalf();
-	else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
-	else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
+	else if (id == kReminderNew) {
+		if (OnEditor()) CancelEditor();   // the plus has turned into a cross
+		else if (!Latest().Full()) OpenEditor(0);
+	}
+	else if (id == kReminderList && OnEditor()) FinishEditor();
 	else if (in(kUpcoming, kUpcomingCount)) {
 		g_ui.found = {item};
 		LeadTo([] {
@@ -22394,7 +22523,7 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	else if (id >= kReminderTick) Do(ReminderTicked{item});
 	else if (id >= kReminderFirst) {
 		const Reminder* reminder = Latest().Find(item);
-		if (reminder && reminder->tickedAt <= 0.0) OpenReminderForm(item, settings);
+		if (reminder && reminder->tickedAt <= 0.0) OpenEditor(item);
 	}
 	else if (id == kTimerStart) OnNewTimer() ? SubmitForm() : ToggleTimer();
 	else if (id == kTimerReset) ResetTimer(), OpenTimer();
@@ -22448,7 +22577,7 @@ MenuItems AlertItems(int64_t id, const Settings& settings) {
 MenuItem StartTimerItem() {
 	MenuItems lengths;
 	for (const int minutes : kTimerPresetsMin) lengths.push_back({.label = std::format(L"{} min", minutes), .run = [minutes] { StartTimer(std::chrono::minutes(minutes), L""); }});
-	lengths.push_back({.label = L"Custom\u2026", .run = [] {
+	lengths.push_back({.label = L"Custom", .run = [] {
 		LeadTo([] {
 			OpenOnTab(Tab::Control);
 			OpenTimer(true);
@@ -22461,10 +22590,9 @@ MenuItem StartStopwatchItem() { return {.label = L"Start stopwatch", .icon = Flu
 // All of the reminders.
 MenuItems RemindersItems() {
 	MenuItems items = {{.label = L"New reminder", .icon = FluentGlyphs::kAdd, .run = [] {
-		LoadReminders();
 		LeadTo([] {
 			OpenOnTab(Tab::Control);
-			OpenReminderForm(0, *CurrentSettings());
+			OpenEditor(0);
 		});
 	}, .enabled = !Latest().Full()}};
 	if (std::ranges::any_of(Latest().reminders, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
@@ -22480,7 +22608,7 @@ MenuItems ReminderItems(int64_t id, const Settings& settings) {
 	return {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [id] {
 				LeadTo([id] {
 					OpenOnTab(Tab::Control);
-					OpenReminderForm(id, *CurrentSettings());
+					OpenEditor(id);
 				});
 			}},
 			{.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [id] { Do(ReminderDeleted{id}); }}};
@@ -22957,9 +23085,9 @@ constexpr Box kPage{IslandSpacing::kEdge, 23.0f, kRight, 162.0f};
 constexpr float kRound = 22.0f;
 constexpr Box kHeader = kPage.Top(26.0f);
 // Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below, all of them less than 0.
-enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps, kMixRoom };
+enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixLaps, kMixRoom };
 // Places for text that changes; buttons use their own id.
-enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapNextUp = -20, kSwapNextDue = -21, kSwapWeekday = -30, kSwapDay = -31 };
+enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapNextUp = -20, kSwapNextDue = -21, kSwapMonth = -30 };
 // The same on the timer and the stopwatch.
 constexpr float kTimeY = 78.0f, kLapsLeft = 212.0f;
 constexpr D2D1_POINT_2F kMain{kRight - kRound, kTimeY}, kOther{kRight - 3.0f * kRound - 8.0f, kTimeY};
@@ -23222,7 +23350,29 @@ class ToolKit {
 
 	// Where a form's button is, for the light on the one that the keys have reached.
 	void KeysHere(int id, const Box& box, float radius, bool live) {
-		if (live && IslandKeys::active && g_form.KeysOn() == id) core_.KeysAreOn({box, radius});
+		if (live && IslandKeys::active && g_form.focus == id) core_.KeysAreOn({box, radius});
+	}
+
+	// A row's click area, as far as it shows. The keys get to the others too: those wait at the end of the list that
+	// they will come in from.
+	HitRegion* ListHit(const Box& view, int id, const Box& box, RenderCore::Outline outline) {
+		const auto inside = [&](const Box& b) { return b.Moved(0.0f, std::max(0.0f, view.top - b.top) - std::max(0.0f, b.bottom - view.bottom)); };
+		const Box seen{box.left, std::max(box.top, view.top), box.right, std::min(box.bottom, view.bottom)};
+		outline.box = inside(outline.box);
+		constexpr float kLeast = 6.0f;
+		const bool there = seen.H() > kLeast;
+		// No taller than what may still show of the row at that end, so that it never comes before that one.
+		const Box waiting = box.top < view.top ? Box{box.left, view.top, box.right, view.top + kLeast} : Box{box.left, view.bottom - kLeast, box.right, view.bottom};
+		HitRegion* hit = core_.AddHit(HitKind::Tool, id, there ? seen : waiting, 0, outline);
+		if (hit) hit->outOfSight = !there;
+		return hit;
+	}
+
+	// A calendar with the number of a day on it.
+	void DayIcon(IslandUI::Ui& ui, D2D1_POINT_2F c, float size, int day, const D2D1_COLOR_F& ink) {
+		Icon(FluentGlyphs::kCalendarDay, c, size, ink);
+		IslandUI::Text(ui, std::to_wstring(day), CalendarDay::kPx * size, DWRITE_FONT_WEIGHT_BOLD, Around({c.x, c.y + CalendarDay::kDrop * size}, size),
+					   IslandUI::Black(CalendarDay::kInk * ink.a), DWRITE_TEXT_ALIGNMENT_CENTER);
 	}
 
 	// The running time is on its way between the small pill and its page (LiveView), so neither of the two draws it. The
@@ -23345,7 +23495,7 @@ class LiveView : ToolPart {
 		const float appear = FadeIn(age, Fades::kIn);
 		const float cy = (rect.top + rect.bottom) * 0.5f;
 
-		const D2D1_COLOR_F tint = SystemColor::kOrange;
+		const D2D1_COLOR_F tint = a.timer ? SystemColor::kOrange : Accent::kReminder;
 		const D2D1_POINT_2F ic = D2D1::Point2F(rect.left + 34.0f, cy);
 		core_.FillCircle(ic, 18.0f, SystemColor::A(tint, 0.22f * appear));
 		kit_.Icon(a.timer ? FluentGlyphs::kTimer : FluentGlyphs::kReminder, ic,
@@ -23357,7 +23507,7 @@ class LiveView : ToolPart {
 			kit_.Icon(icon, c, size * p.size, main ? IslandUI::Black(Ink::kOnTint * appear * p.alpha) : IslandUI::White(Ink::kPrimary * appear * p.alpha));
 			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, Around(c, kAlertButton + 4.0f), 0, RenderCore::Round(c, kAlertButton))) hit->item = a.id;
 		};
-		// The orange one is at the right.
+		// The colored one is at the right.
 		constexpr float kFirst = 35.0f, kSecond = kFirst + 2.0f * kAlertButton + 8.0f;
 		float right = rect.right - kSecond - kAlertButton - 12.0f;
 		if (a.timer) {
@@ -23440,7 +23590,7 @@ class LiveView : ToolPart {
 
 }
 // @source src/tools/field_view.cpp
-// A line of text that is typed in, such as the name of a timer or a reminder. What is typed is in forms.cpp.
+// A line of text that is typed in, such as the name of a timer or a reminder. What is typed is in form_keys.cpp.
 namespace Tools {
 
 class FieldView : ToolPart {
@@ -23456,13 +23606,18 @@ class FieldView : ToolPart {
 	}
 
 	// It scrolls to keep the caret in view: at once for what is typed, and gliding when the keys come, go, or leap to an end.
-	// `title`: the hint is the page's title until something is typed.
-	void Draw(IslandUI::Ui& ui, int id, D2D1_RECT_F box, float px, const wchar_t* hint, double now, bool live, bool title = false) {
+	struct Look {
+		D2D1_COLOR_F tint;               // of the caret and what is selected
+		bool title = false;              // the hint is the page's title until something is typed
+		std::optional<Box> within = {};  // the list it is in: it takes no clicks outside of that
+	};
+	void Draw(IslandUI::Ui& ui, int id, const Box& box, float px, const wchar_t* hint, double now, bool live, const Look& look) {
 		TextField& field = *g_form.Text(id);
 		const bool typing = live && IslandKeys::active && g_form.focus == id;
 		const float round = 9.0f;
-		core_.FillRound(box, round, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
-		if (live) core_.AddHit(HitKind::Tool, id, box);
+		if (!look.within) core_.FillRound(box, round, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));   // a row of a list has a card already
+		const Box area = look.within ? box.Overlap(*look.within) : box;
+		if (live && area.H() > 0.0f) core_.AddHit(HitKind::Tool, id, area);
 		kit_.KeysHere(id, box, round, live && g_form.tabbed);
 
 		const float inner = box.right - box.left - 2.0f * kLinePad;
@@ -23508,7 +23663,7 @@ class FieldView : ToolPart {
 										   D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 		const float caretSeen = SmoothStep01(caretSeen_.Ramp(typing ? 1.0f : 0.0f, Fades::kGone.sec));   // the selection's too
 		if (field.HasSelection() && caretSeen > 0.003f) {
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, 0.42f * caretSeen))) {
+			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(look.tint, 0.42f * caretSeen))) {
 				core_.target_->FillRoundedRectangle(
 					D2D1::RoundedRect(D2D1::RectF(left + xOf(field.SelStart()) - 1.0f, cy - half, left + xOf(field.SelEnd()) + 1.0f, cy + half),
 									  3.0f, 3.0f), b);
@@ -23529,15 +23684,15 @@ class FieldView : ToolPart {
 		const float blink = static_cast<float>(std::fmod(std::max(0.0, now - g_form.caretAt), 1.06));
 		const float caretA = caretSeen * (1.0f - SmoothStep01((blink - 0.46f) / 0.12f) + SmoothStep01((blink - 0.94f) / 0.12f));
 		if (!field.HasSelection() && caretA > 0.01f) {
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, caretA))) {
+			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(look.tint, caretA))) {
 				const float x = left + xOf(field.caret);
 				core_.target_->FillRectangle(D2D1::RectF(x - 0.8f, cy - half, x + 0.8f, cy + half), b);
 			}
 		}
 		core_.target_->PopAxisAlignedClip();
 		if (field.text.empty() && hint) {
-			const D2D1_COLOR_F ink = title ? IslandUI::Mix(IslandUI::White(1.0f), SystemColor::kFaintLabel, caretSeen) : SystemColor::kFaintLabel;
-			kit_.Label(ui, hint, px, title ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(box.left + kLinePad, box.top, box.right - kLinePad, box.bottom), ink);
+			const D2D1_COLOR_F ink = look.title ? IslandUI::Mix(IslandUI::White(1.0f), SystemColor::kFaintLabel, caretSeen) : SystemColor::kFaintLabel;
+			kit_.Label(ui, hint, px, look.title ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(box.left + kLinePad, box.top, box.right - kLinePad, box.bottom), ink);
 		}
 		if (typing) KeepAnimatingGently();
 	}
@@ -23689,7 +23844,7 @@ class TimerPage : ToolPart {
 		kit_.BackButton(ui, idle ? L"" : t.message.empty() ? L"Timer" : t.message.c_str(), live, 0, note + 12.0f);
 		const float going = kit_.Mix(kMixTimer, !idle);
 		DrawFaded(core_, 1.0f - going, 0.0f, [&] {
-			name_.Draw(ui, ToolHit::kFieldMessage, Box{kHeader.left + kBackIndent - FieldView::kLinePad, kHeader.top, kHeader.right - 2.0f * kSmallRound - 10.0f, kHeader.bottom}, 15.0f, L"New timer", now, live && idle, true);
+			name_.Draw(ui, ToolHit::kFieldMessage, Box{kHeader.left + kBackIndent - FieldView::kLinePad, kHeader.top, kHeader.right - 2.0f * kSmallRound - 10.0f, kHeader.bottom}, 15.0f, L"New timer", now, live && idle, {SystemColor::kOrange, true});
 		});
 		DrawFaded(core_, 1.0f - SmoothStep01(2.0f * going), 0.0f, [&] { wheels_.Draw(ui, name_.Shake(now), live && idle); });
 		if (idle) fresh_ = true;
@@ -23902,6 +24057,140 @@ class StopwatchPage : ToolPart {
 };
 
 }
+// @source src/tools/editor_card.cpp
+// The row of the list that a reminder is written in: its name, and the pull-downs for its date and time under it.
+namespace Tools {
+
+class EditorCard : ToolPart {
+   public:
+	using ToolPart::ToolPart;
+	static constexpr float kRoom = 76.0f;   // that it takes in the list
+	FieldView field_{kit_};
+
+	// Once a frame. `id`: the reminder being changed, or 0. `place`: how far down the list. True as it opens.
+	bool Step(bool writing, int64_t id, float place, const Settings& settings) {
+		const bool here = seen_.Here();
+		if (!here) cards_.clear();
+		const bool opens = writing && (cards_.empty() || cards_.back().leaves || cards_.back().id != id);
+		if (opens || (!writing && !cards_.empty())) for (Card& card : cards_) card.leaves = true;
+		if (opens) {
+			Card& card = cards_.emplace_back();
+			card.id = id;
+			if (here) card.shown = 0.0f;
+		}
+		for (Card& card : cards_) {
+			card.shown.To(card.leaves ? 0.0f : 1.0f, Springs::kChange);
+			if (!card.leaves) card.Read(settings), card.place.To(place, Springs::kSlide, 0.05f);
+			for (size_t i = 0; i < card.chips.size(); ++i) card.chips[i].wide.To(WidthOf(card.chips[i]), Springs::kSlide, 0.05f);
+		}
+		std::erase_if(cards_, [](const Card& card) { return card.leaves && card.shown <= 0.003f; });
+		return opens;
+	}
+	// How much of that reminder's own row it covers.
+	float Over(int64_t id) const {
+		float most = 0.0f;
+		for (const Card& card : cards_) if (card.id == id) most = std::max<float>(most, card.shown);
+		return std::clamp(most, 0.0f, 1.0f);
+	}
+	// `circle(c)`: the one in front of every reminder.
+	template <class Circle>
+	void Draw(IslandUI::Ui& ui, const Box& view, float scrolled, double now, bool live, const Circle& circle) {
+		ui_ = &ui;
+		for (Card& card : cards_) {
+			const float shown = std::clamp<float>(card.shown, 0.0f, 1.0f);
+			DrawFaded(core_, shown, 0.0f, [&] { DrawCard(ui, card, view, view.top + card.place - scrolled + 1.0f, now, live && !card.leaves, shown, circle); });
+		}
+	}
+
+   private:
+	static constexpr float kTall = 72.0f, kLine = 36.0f, kRoundCard = 14.0f, kChip = 26.0f;
+	static constexpr float kText = kPage.left + kBackIndent;
+	struct Chip {
+		std::wstring text;    // stays as it goes
+		bool set = false;
+		Animated wide{kChip};
+	};
+	// As it was last, for one that makes way.
+	struct Card {
+		int64_t id = 0;
+		std::wstring name;
+		int day = 1;          // on the calendar's icon
+		std::array<Chip, 2> chips;
+		Animated place, shown;
+		bool leaves = false;
+		void Read(const Settings& settings) {
+			name = g_editor.name.text;
+			day = g_editor.day.value_or(Today()).wDay;
+			if ((chips[0].set = g_editor.day.has_value())) chips[0].text = DescribeDay(*g_editor.day);
+			if ((chips[1].set = g_editor.minute.has_value())) chips[1].text = DescribeTime(LocalFromUnix(UnixAt(Today(), *g_editor.minute)), settings);
+		}
+	};
+	float WidthOf(const Chip& chip) const {
+		return chip.set && ui_ ? std::ceil(IslandUI::WidthOf(*ui_, chip.text, 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 39.0f : kChip;
+	}
+
+	// It grows out of a row, and its chips come with the second half.
+	template <class Circle>
+	void DrawCard(IslandUI::Ui& ui, Card& card, const Box& view, float top, double now, bool live, float shown, const Circle& circle) {
+		const Box all{view.left, top, view.right, top + std::lerp(kLine, kTall, ReduceMotion() ? 1.0f : shown)};
+		core_.FillRound(all, kRoundCard, IslandUI::White(Fill::kCard));
+		const float middle = top + 0.5f * kLine;
+		circle(D2D1_POINT_2F{kPage.left + 8.0f, middle});
+		const bool saved = card.id != 0;
+		const Box line{kText - FieldView::kLinePad, middle - 14.0f, all.right - (saved ? 40.0f : 10.0f), middle + 14.0f};
+		const wchar_t* const hint = saved ? L"Name" : L"New reminder";
+		if (!card.leaves) {
+			field_.Draw(ui, ToolHit::kFieldName, line.Moved(live ? field_.Shake(now) : 0.0f, 0.0f), 13.0f, hint, now, live, {Accent::kReminder, false, view});
+		} else {
+			kit_.Label(ui, card.name.empty() ? hint : card.name, 13.0f, card.name.empty() ? DWRITE_FONT_WEIGHT_MEDIUM : DWRITE_FONT_WEIGHT_SEMI_BOLD, line.Inset(FieldView::kLinePad, 0.0f),
+					   card.name.empty() ? SystemColor::kFaintLabel : IslandUI::White(Ink::kPrimary));
+		}
+		if (saved) DrawBin({all.right - 21.0f, middle}, view, live);
+		DrawFaded(core_, SmoothStep01((shown - 0.4f) / 0.6f), 0.0f, [&] {
+			float left = kText;
+			for (size_t i = 0; i < card.chips.size(); ++i) {
+				const Box box{left, top + 38.0f, left + std::max<float>(kChip, card.chips[i].wide), top + 38.0f + kChip};
+				DrawChip(ui, card, i, box, view, live);
+				left = box.right + 6.0f;
+			}
+		});
+	}
+	// Turns red once the pointer or the keys are on it.
+	void DrawBin(D2D1_POINT_2F c, const Box& view, bool live) {
+		const float over = kit_.Hover(ToolHit::kDelete), warns = std::max(over, kit_.Focused(ToolHit::kDelete, live)), sunk = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kDelete);
+		if (over > 0.003f) core_.FillCircle(c, 13.0f * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
+		kit_.Icon(FluentGlyphs::kDelete, c, 16.0f * sunk, IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kSoftRed, warns));
+		kit_.KeysHere(ToolHit::kDelete, Around(c, 13.0f), 13.0f, live);
+		if (live) kit_.ListHit(view, ToolHit::kDelete, Around(c, 15.0f), RenderCore::Round(c, 13.0f));
+	}
+	// A round button with an icon. Once something is picked, it has that beside it, in blue.
+	void DrawChip(IslandUI::Ui& ui, const Card& card, size_t i, const Box& box, const Box& view, bool live) {
+		const Chip& chip = card.chips[i];
+		const int id = i == 0 ? ToolHit::kChipDate : ToolHit::kChipTime;
+		const float set = std::clamp((box.W() - kChip) / 30.0f, 0.0f, 1.0f), hover = live ? kit_.Hover(id) : 0.0f, press = live ? kit_.Press(id) : 0.0f;
+		const float lit = 1.0f + 0.35f * hover, dim = 1.0f - Ink::kPressed * press;
+		core_.FillRound(box.Inset(press, press), 0.5f * kChip - press, IslandUI::Mix(IslandUI::White(Fill::kButton * lit), SystemColor::A(Accent::kReminder, Tint::kTrack * lit), set));
+		const D2D1_COLOR_F ink = SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), Accent::kReminder, set), dim);
+		const D2D1_POINT_2F c{box.left + 0.5f * kChip, box.Center().y};
+		if (i == 0) kit_.DayIcon(ui, c, 16.0f, card.day, ink);
+		else kit_.Icon(FluentGlyphs::kTimer, c, 15.0f, ink);
+		if (set > 0.003f) {
+			core_.target_->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+			const Box words{box.left + kChip + 1.0f, box.top, box.left + 300.0f, box.bottom};
+			if (card.leaves) kit_.Label(ui, chip.text, 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, words, SystemColor::A(ink, set));
+			else kit_.SwapLabel(ui, id, chip.text, 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, words, SystemColor::A(ink, set));
+			core_.target_->PopAxisAlignedClip();
+		}
+		kit_.KeysHere(id, box, 0.5f * kChip, live);
+		if (live) kit_.ListHit(view, id, box, RenderCore::Pill(box));
+	}
+
+	std::vector<Card> cards_;   // the last one is the one being written, unless that leaves too
+	IslandUI::Ui* ui_ = nullptr;
+	Presence seen_;
+};
+
+}
 // @source src/tools/reminders_page.cpp
 // The reminders: their page, the card of the next one, and those beside the calendar.
 namespace Tools {
@@ -23909,9 +24198,10 @@ namespace Tools {
 class RemindersPage : ToolPart {
    public:
 	using ToolPart::ToolPart;
+	EditorCard card_{kit_};
 
-	// By id. Rows glide to where they belong when one goes, and a new one fades in.
-	struct Row { Animated place, shown, tick; RollingText when, wait; };
+	// By id. Rows glide to where they belong when one goes, and a new one fades in. `alone`: the name has no line under it.
+	struct Row { Animated place, shown, tick, alone; RollingText when, wait; };
 	struct RowSet {
 		std::unordered_map<int64_t, Row> now, next;
 		bool known = false;   // drawn before, so a row it doesn't know is new
@@ -23957,7 +24247,7 @@ class RemindersPage : ToolPart {
 			// Clear of the month beside it and of the other rows.
 			const Box all{line.left - kBeyond, line.top, line.right, line.bottom};
 			const D2D1_POINT_2F circle{line.left + kTick, line.Center().y};
-			DrawRow(ui, r, row, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
+			DrawRow(ui, r, row, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r, settings), settings);
 			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound))) hit->item = r.id;
 			if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
 		}
@@ -23973,9 +24263,9 @@ class RemindersPage : ToolPart {
 		const float lit = kit_.Mix(kMixNextUp, any), middle = card.Center().y, left = card.left + 48.0f, right = card.right - 58.0f;
 		const float solid = kit_.FillCard(ToolHit::kReminders, card, live, ToolHit::kReminderNew);
 		const auto colored = [&](const D2D1_COLOR_F& to) { return SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, to, lit), solid); };
-		kit_.Icon(FluentGlyphs::kReminder, {card.left + 25.0f, middle}, 20.0f, colored(SystemColor::kOrange));
+		kit_.Icon(FluentGlyphs::kReminder, {card.left + 25.0f, middle}, 20.0f, colored(Accent::kReminder));
 		if (any) {
-			nextWhen_ = DescribeDueShort(list.front().dueUnix, *CurrentSettings());
+			nextWhen_ = DescribeDueShort(list.front(), *CurrentSettings());
 			nextDue_.Step(nextWhen_, TimeStyle(*CurrentSettings()));
 		}
 		const auto line = [&](float y) { return Box{left, y - 10.0f, right, y + 10.0f}; };
@@ -23988,59 +24278,76 @@ class RemindersPage : ToolPart {
 		kit_.Icon(FluentGlyphs::kAdd, add, 16.0f * p.size, IslandUI::White(Ink::kPrimary * p.alpha));
 	}
 
-	// Soonest first. A click opens one for changing; its circle ticks it off.
+	// A click opens one for changing, in its place; its circle ticks it off. A new one is written above them all.
 	void DrawReminders(const State& tools, IslandUI::Ui& ui, double now, bool live) {
 		kit_.BackButton(ui, L"Reminders", live);
-		const D2D1_POINT_2F add{kHeader.right - 14.0f, kHeader.Center().y};
-		const std::vector<Reminder> list = UpcomingReminders(tools);
-		const float empty = kit_.Mix(kMixNoReminders, list.empty());   // the button is in the middle then, and not up here
-		const float room = kit_.Mix(kMixRoom, !tools.Full());          // without any, it is as dim as a form's check mark, and says why
-		const D2D1_COLOR_F fill = IslandUI::Mix(IslandUI::White(Fill::kCard), SystemColor::A(SystemColor::kOrange, 0.92f), room);
-		const Pushed plus = kit_.RoundButton(ToolHit::kReminderNew, add, 14.0f, SystemColor::A(fill, 1.0f - empty), live && !list.empty() && !tools.Full());
-		kit_.Icon(FluentGlyphs::kAdd, add, 15.0f * plus.size, SystemColor::A(IslandUI::Mix(IslandUI::White(0.35f), IslandUI::Black(Ink::kOnTint), room), plus.alpha * (1.0f - empty)));
-		if (room < 0.997f) {
-			const float y = kit_.OnLine(ui, add.y, 15.0f, 12.0f), right = add.x - 22.0f;
-			kit_.Label(ui, std::format(L"Maximum of {}", kMaxReminders), 12.0f, DWRITE_FONT_WEIGHT_NORMAL, Box{right - 120.0f, y - 10.0f, right, y + 10.0f},
-					   SystemColor::A(SystemColor::kSecondaryLabel, (1.0f - room) * (1.0f - empty)), DWRITE_TEXT_ALIGNMENT_TRAILING);
-		}
-		if (empty > 0.01f || list.empty()) {   // it takes clicks from the start
-			constexpr float kMiddle = 190.0f;
-			kit_.Icon(FluentGlyphs::kReminder, {kMiddle, 78.0f}, 30.0f, SystemColor::A(SystemColor::kOrange, empty));
-			kit_.Label(ui, L"No reminders", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(IslandSpacing::kEdge, 98.0f, kRight, 118.0f), IslandUI::White(empty), DWRITE_TEXT_ALIGNMENT_CENTER);
-			const wchar_t* const words = L"New reminder";
-			const float wide = std::ceil(IslandUI::WidthOf(ui, words, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
-			const Box button = Around({kMiddle, 142.0f}, (wide + 42.0f) * 0.5f, 14.0f);
-			kit_.FillPill(button, SystemColor::A(SystemColor::kOrange, 0.92f * plus.alpha * empty));
-			const D2D1_COLOR_F ink = IslandUI::Black(Ink::kOnTint * plus.alpha * empty);
-			kit_.Icon(FluentGlyphs::kAdd, {button.left + 18.0f, button.Center().y}, 13.0f, ink);
-			kit_.Label(ui, words, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{button.left + 28.0f, button.top, button.right, button.bottom}, ink);
-			if (live && list.empty()) core_.AddHit(HitKind::Tool, ToolHit::kReminderNew, button, 0, RenderCore::Pill(button));
-		}
+		const std::vector<Reminder> list = RemindersInOrder(tools);
+		const bool writing = Writing();
+		DrawNewAndDone(tools, ui, writing, live);
 
 		// The circles are in line with the arrow at the top, and the names with the page's.
 		const auto settings = CurrentSettings();
 		const Box view{kPage.left - kBeyond, 55.0f, kRight + kBeyond, 55.0f + 3.0f * kReminderRowH};
 		ScrollList& scroll = g_ui.reminderScroll;
-		if (live && !list.empty()) core_.AddHit(HitKind::Tool, ToolHit::kReminderList, view);   // empty, the button is there
-		const ListView shown(core_, scroll, view, kReminderRowH * static_cast<float>(list.size()));
+		if (live) core_.AddHit(HitKind::Tool, ToolHit::kReminderList, view);
+
+		// Rows make room for the one being written.
+		const auto changed = writing && g_editor.id != 0 ? std::ranges::find(list, g_editor.id, &Reminder::id) : list.end();
+		const size_t at = static_cast<size_t>(changed - list.begin());
+		const bool above = writing && changed == list.end();
+		const float more = above ? EditorCard::kRoom : EditorCard::kRoom - kReminderRowH;
+		const auto placeOf = [&](size_t i) { return static_cast<float>(i) * kReminderRowH + (writing && (above || i > at) ? more : 0.0f); };
+		const float place = above ? 0.0f : placeOf(at);
+
+		const ListView shown(core_, scroll, view, placeOf(list.size()));
+		if (card_.Step(writing, above ? 0 : g_editor.id, place, *settings)) scroll.Show(place, place + EditorCard::kRoom);
 		for (size_t i = 0; i < list.size(); ++i) {
 			const Reminder& r = list[i];
-			Row& row = rows_.Step(r.id, static_cast<float>(i) * kReminderRowH);
+			Row& row = rows_.Step(r.id, placeOf(i));
 			const float y = view.top + row.place - scroll.at;
 			const int id = ToolHit::kReminderFirst + static_cast<int>(i), tickId = ToolHit::kReminderTick + static_cast<int>(i);
 			const Box box = Box{view.left, y, view.right, y + kReminderRowH}.Inset(0.0f, 1.0f);
 			const auto [tick, words] = Columns(box.Inset(kBeyond, 0.0f), {Fixed(kBackIndent), Share()});
 			const D2D1_POINT_2F circle{tick.left + 8.0f, box.Center().y};
-			if (live) {
-				if (HitRegion* hit = ListHit(view, id, box, RenderCore::Whole(box, kRowRound))) hit->item = r.id;
-				if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
+			if (live && !(writing && i == at)) {
+				if (HitRegion* hit = kit_.ListHit(view, id, box, RenderCore::Whole(box, kRowRound))) hit->item = r.id;
+				if (HitRegion* part = kit_.ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
 			}
-			const float found = r.id == g_ui.found.id ? StepFound(scroll, static_cast<float>(i) * kReminderRowH) : 0.0f;
+			const float found = r.id == g_ui.found.id ? StepFound(scroll, placeOf(i)) : 0.0f;
 			if (y > view.bottom || y + kReminderRowH < view.top) continue;
 			const auto [ticked, a] = Ticking(tools, r, row, now);
-			DrawRow(ui, r, row, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings, found);
+			DrawRow(ui, r, row, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a * (1.0f - card_.Over(r.id)), DescribeDue(r, *settings), *settings, found);
 		}
 		rows_.Done();
+		card_.Draw(ui, view, scroll.at, now, live, [&](D2D1_POINT_2F c) { DrawTick(c, kTick, false, 0.0f, 0.0f, 1.0f); });
+	}
+
+	// The button at the top right: a plus, which turns into a cross while a reminder is being written, and makes way for the
+	// check mark once that has a name. An empty list has only the check mark.
+	void DrawNewAndDone(const State& tools, IslandUI::Ui& ui, bool writing, bool live) {
+		const D2D1_POINT_2F c{kHeader.right - 14.0f, kHeader.Center().y};
+		const bool any = !tools.reminders.empty(), named = writing && g_editor.Named(), full = tools.Full() && !writing;
+		const float done = kit_.Mix(kMixReady, named), there = kit_.Mix(kMixNoReminders, any) * (1.0f - done);
+		const float turn = turned_.To(writing ? 1.0f : 0.0f, Springs::kPick), gray = std::clamp(turn, 0.0f, 1.0f), room = kit_.Mix(kMixRoom, !full);
+		if (there > 0.003f) {
+			const D2D1_COLOR_F off = IslandUI::White(Fill::kCard), fill = IslandUI::Mix(IslandUI::Mix(off, Accent::kReminder, room), IslandUI::White(Fill::kButton), gray);
+			const D2D1_COLOR_F ink = IslandUI::Mix(IslandUI::Mix(IslandUI::White(0.35f), IslandUI::Black(Ink::kOnTint), room), IslandUI::White(Ink::kPrimary), gray);
+			const Pushed b = kit_.RoundButton(ToolHit::kReminderNew, c, 14.0f, SystemColor::A(fill, there), live && any && !named && !full);
+			const Transformed turned(core_.target_.Get(), D2D1::Matrix3x2F::Rotation(45.0f * turn, c));
+			kit_.Icon(FluentGlyphs::kAdd, c, 15.0f * b.size, SystemColor::A(ink, b.alpha * there));
+		}
+		if (done > 0.003f) {
+			const float size = ReduceMotion() ? 1.0f : 0.7f + 0.3f * done;
+			const Pushed b = kit_.RoundButton(ToolHit::kSubmit, c, 14.0f * size, SystemColor::A(Accent::kReminder, done), live && named);
+			kit_.Icon(FluentGlyphs::kCheck, c, 17.0f * b.size * size, IslandUI::Black(Ink::kOnTint * b.alpha * done));
+		}
+		if (any) kit_.KeysHere(named ? ToolHit::kSubmit : ToolHit::kReminderNew, Around(c, 14.0f), 14.0f, live);
+		else if (named) kit_.KeysHere(ToolHit::kSubmit, Around(c, 14.0f), 14.0f, live);
+		if (room < 0.997f) {
+			const float y = kit_.OnLine(ui, c.y, 15.0f, 12.0f), right = c.x - 22.0f;
+			kit_.Label(ui, std::format(L"Maximum of {}", kMaxReminders), 12.0f, DWRITE_FONT_WEIGHT_NORMAL, Box{right - 120.0f, y - 10.0f, right, y + 10.0f},
+					   SystemColor::A(SystemColor::kSecondaryLabel, 1.0f - room), DWRITE_TEXT_ALIGNMENT_TRAILING);
+		}
 	}
 
 	// The same on its page and beside the calendar: the circle, the name, and when it is due. Once that is soon, how
@@ -24052,9 +24359,9 @@ class RemindersPage : ToolPart {
 		if (lit > 0.003f || press > 0.003f) core_.FillRound(all, kRowRound, IslandUI::White((Fill::kCard * lit + 0.03f * press) * alpha));
 		DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);
 		const D2D1_COLOR_F gray = SystemColor::A(SystemColor::kSecondaryLabel, alpha);
-		kit_.Label(ui, r.message.empty() ? std::wstring(L"Reminder") : r.message, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Top(14.0f).Inset(0.0f, -1.5f),
+		kit_.Label(ui, r.message.empty() ? std::wstring(L"Reminder") : r.message, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Top(14.0f).Inset(0.0f, -1.5f).Moved(0.0f, 0.5f * (kWords - 14.0f) * row.alone.To(due.empty() ? 1.0f : 0.0f, Springs::kSlide)),
 				   IslandUI::Mix(IslandUI::White((Ink::kPrimary + (1.0f - Ink::kPrimary) * lit) * alpha), gray, ticked));
-		const std::wstring wait = DescribeWait(r.dueUnix);
+		const std::wstring wait = DescribeWait(r);
 		const std::wstring when = wait.empty() ? due : FormatIslandTime(LocalFromUnix(r.dueUnix), settings.clockFollowSystem, settings.use24HourClock, false);
 		row.when.Step(when, TimeStyle(settings));
 		kit_.RollLabel(ui, row.when, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
@@ -24063,11 +24370,11 @@ class RemindersPage : ToolPart {
 		const bool done = r.tickedAt > 0.0;
 		row.wait.Step(done ? std::wstring() : wait, done);
 		row.wait.Draw(10.5f, [&](const std::wstring& text, float seen, float dy) {
-			kit_.Label(ui, text, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f).Moved(0.0f, dy), SystemColor::A(SystemColor::kOrange, alpha * seen), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+			kit_.Label(ui, text, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f).Moved(0.0f, dy), SystemColor::A(Accent::kReminder, alpha * seen), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
 		});
 	}
 
-	// The row of the reminder that was clicked beside the calendar, `top` down the list: scrolled to, and lit for a
+	// The row of the reminder that was clicked beside the calendar or just saved, `top` down the list: scrolled to, and lit for a
 	// moment. Returns how lit.
 	float StepFound(ScrollList& scroll, float top) {
 		constexpr double kHold = 1.2;
@@ -24099,7 +24406,7 @@ class RemindersPage : ToolPart {
 	// The circle in front of a reminder. Done: a dot grows inside the ring, which takes its color. Undone: the dot is
 	// gone at once and the ring fades back. Pointing at it shows where the dot goes.
 	void DrawTick(D2D1_POINT_2F c, float r, bool done, float on, float hover, float alpha) {
-		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::Mix(IslandUI::White((0.35f + 0.15f * hover) * alpha), SystemColor::A(SystemColor::kOrange, alpha), on))) {
+		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::Mix(IslandUI::White((0.35f + 0.15f * hover) * alpha), SystemColor::A(Accent::kReminder, alpha), on))) {
 			core_.target_->DrawEllipse(D2D1::Ellipse(c, r, r), b, 1.4f);
 		}
 		constexpr float kDot = 0.64f, kFirst = 0.34f;   // of the ring
@@ -24107,27 +24414,13 @@ class RemindersPage : ToolPart {
 		if (hint > 0.004f) core_.FillCircle(c, r * kDot, IslandUI::White(hint));
 		if (!done) return;
 		const float grown = ReduceMotion() ? 1.0f : on;
-		core_.FillCircle(c, r * (kFirst + (kDot - kFirst) * grown), SystemColor::A(SystemColor::kOrange, (ReduceMotion() ? on : std::min(1.0f, on * 6.0f)) * alpha));
-	}
-
-	// A row's click area, as far as it shows. The keys get to the others too: those wait at the end of the list that
-	// they will come in from.
-	HitRegion* ListHit(const Box& view, int id, const Box& box, RenderCore::Outline outline) {
-		const auto inside = [&](const Box& b) { return b.Moved(0.0f, std::max(0.0f, view.top - b.top) - std::max(0.0f, b.bottom - view.bottom)); };
-		const Box seen{box.left, std::max(box.top, view.top), box.right, std::min(box.bottom, view.bottom)};
-		outline.box = inside(outline.box);
-		constexpr float kLeast = 6.0f;
-		const bool there = seen.H() > kLeast;
-		// No taller than what may still show of the row at that end, so that it never comes before that one.
-		const Box waiting = box.top < view.top ? Box{box.left, view.top, box.right, view.top + kLeast} : Box{box.left, view.bottom - kLeast, box.right, view.bottom};
-		HitRegion* hit = core_.AddHit(HitKind::Tool, id, there ? seen : waiting, 0, outline);
-		if (hit) hit->outOfSight = !there;
-		return hit;
+		core_.FillCircle(c, r * (kFirst + (kDot - kFirst) * grown), SystemColor::A(Accent::kReminder, (ReduceMotion() ? on : std::min(1.0f, on * 6.0f)) * alpha));
 	}
 
 
    private:
 	RowSet rows_;   // on their page
+	Animated turned_;   // the plus, into a cross
 	static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
 	RowSet upcoming_;   // beside the calendar
 	RollingText nextDue_;    // on the card
@@ -24136,267 +24429,131 @@ class RemindersPage : ToolPart {
 };
 
 }
-// @source src/tools/form_view.cpp
-// The reminder's form, and the month to pick its day from. What is typed is in forms.cpp.
+// @source src/tools/when_view.cpp
+// The date and time of a reminder: both with a switch at the left, and the month at the right. What is picked is in
+// reminder_editor.cpp.
 namespace Tools {
 
-class FormView : ToolPart {
+class WhenView : ToolPart {
    public:
 	using ToolPart::ToolPart;
 
-	static constexpr float kDayRadius = 14.0f;
-	FieldView field_{kit_};
+	void Draw(IslandUI::Ui& ui, const Settings& settings, bool live) {
+		if (live) g_form.UseClock(Uses12Hours(settings));
+		DrawHeader(ui, live);
+		core_.FillRound(kCard, kCardRound, IslandUI::White(Fill::kCard));
+		core_.FillRound(Box{kCard.left + 12.0f, kCard.Center().y - 0.5f, kCard.right, kCard.Center().y + 0.5f}, 0.0f, IslandUI::White(Fill::kLine));
+		DrawRow(ui, 0, L"Date", ToolHit::kDateSwitch, g_form.day.has_value(), live, [&](const Box& line, float alpha) {
+			if (g_form.day) day_ = DescribeDay(*g_form.day);
+			kit_.SwapLabel(ui, ToolHit::kDateSwitch, day_, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, line, SystemColor::A(Accent::kReminder, alpha));
+		});
+		DrawRow(ui, 1, L"Time", ToolHit::kTimeSwitch, g_form.timed, live, [&](const Box& line, float alpha) { DrawTime(ui, line, alpha, live && g_form.timed); });
+		DrawMonth(ui, settings, live);
+	}
 
-	// A cross to leave the form, its name to type where a page has its title, and a check mark that finishes it.
-	void FormHeader(IslandUI::Ui& ui, const wchar_t* hint, double now, bool live, bool changing = false) {
-		constexpr float kR = 14.0f;
-		// In the place of other pages' arrow: a circle only under the pointer.
-		const D2D1_POINT_2F leave{kHeader.left + 5.0f, kHeader.Center().y}, finish{kHeader.right - kR, leave.y};
+   private:
+	static constexpr Box kCard{kPage.left, 58.0f, kPage.left + 122.0f, 162.0f};
+	static constexpr float kValuePx = 11.5f, kRowTall = 52.0f;
+
+	// A cross to leave it as it was, the month with its arrows, and a check mark.
+	void DrawHeader(IslandUI::Ui& ui, bool live) {
+		const float y = kHeader.Center().y;
+		const D2D1_POINT_2F leave{kHeader.left + 5.0f, y}, finish{kHeader.right - StepArrows::kRadius, y};
 		const float hover = kit_.Hover(ToolHit::kBack), size = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kBack);
-		if (hover > 0.003f) core_.FillCircle(leave, kR * size, IslandUI::White(Fill::kButton * hover));
+		if (hover > 0.003f) core_.FillCircle(leave, 14.0f * size, IslandUI::White(Fill::kButton * hover));
 		kit_.KeysHere(ToolHit::kBack, Around(leave, 11.0f), 11.0f, live);
 		kit_.Icon(FluentGlyphs::kDismiss, leave, 15.5f * size, IslandUI::White(0.9f + 0.1f * hover));
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, Around(leave, 16.0f));
-		Box line{kHeader.left + kBackIndent - FieldView::kLinePad, kHeader.top, finish.x - kR - (changing ? 12.0f : 6.0f), kHeader.bottom};
-		if (changing) {
-			// Turns red once the pointer or the keys are on it.
-			const D2D1_POINT_2F bin = line.CutRight(2.0f * kR, 4.0f).Center();
-			const float over = kit_.Hover(ToolHit::kDelete), warns = std::max(over, kit_.Focused(ToolHit::kDelete, live)), sunk = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kDelete);
-			if (over > 0.003f) core_.FillCircle(bin, kR * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
-			kit_.KeysHere(ToolHit::kDelete, Around(bin, 11.0f), 11.0f, live);
-			kit_.Icon(FluentGlyphs::kDelete, bin, 17.0f * sunk, IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kSoftRed, warns));
-			if (live) core_.AddHit(HitKind::Tool, ToolHit::kDelete, Around(bin, 16.0f));
+		kit_.Label(ui, L"Date & time", 15.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{kHeader.left + kBackIndent, y - 12.0f, kMonth.left - 4.0f, y + 12.0f}, IslandUI::White(1.0f));
+
+		const float arrows = finish.x - StepArrows::kRadius - StepArrows::kGap;
+		const MonthOfYear month = g_form.month;
+		kit_.SwapLabel(ui, kSwapMonth, FormatIslandDate(month.Day(1), L"", month.Year() == ThisMonth().Year() ? L"MMMM" : L"MMM yyyy"), 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+					   Box{kMonth.left + 8.0f, y - 12.0f, arrows - StepArrows::kWidth - 4.0f, y + 12.0f}, IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_LEADING, month.count);
+		for (const int id : {ToolHit::kMonthBack, ToolHit::kMonthNext}) {
+			const bool next = id == ToolHit::kMonthNext, leads = next || month.count > ThisMonth().count;
+			const D2D1_POINT_2F c = StepArrows::Middle(arrows, y, next);
+			StepArrows::Draw(core_, c, next, kit_.Hover(id), 0.5f * kit_.Press(id), 1.0f, kit_.Mix(id * 4 + 1, leads));
+			kit_.KeysHere(id, Around(c, StepArrows::kRadius), StepArrows::kRadius, live);
+			if (live && leads) core_.AddHit(HitKind::Tool, id, Around(c, StepArrows::kRadius + 0.5f * StepArrows::kGap), 0, RenderCore::Round(c, StepArrows::kRadius));
 		}
-		field_.Draw(ui, ToolHit::kFieldMessage, line, 15.0f, hint, now, live);
-		const float ready = kit_.Mix(kMixReady, g_form.CanFinish());
-		const Pushed b = kit_.RoundButton(ToolHit::kSubmit, finish, kR, IslandUI::Mix(IslandUI::White(Fill::kCard), SystemColor::kOrange, ready), live);
-		kit_.KeysHere(ToolHit::kSubmit, Around(finish, kR), kR, live);
-		kit_.Icon(FluentGlyphs::kCheck, finish, 17.0f * b.size, SystemColor::A(IslandUI::Mix(IslandUI::White(0.35f), IslandUI::Black(Ink::kOnTint), ready), b.alpha));
+		const Pushed b = kit_.RoundButton(ToolHit::kSubmit, finish, 14.0f, Accent::kReminder, live);
+		kit_.KeysHere(ToolHit::kSubmit, Around(finish, 14.0f), 14.0f, live);
+		kit_.Icon(FluentGlyphs::kCheck, finish, 17.0f * b.size, IslandUI::Black(Ink::kOnTint * b.alpha));
 	}
 
-	// Large numbers
-	//
-	// Each has two places that stay where they are, whatever is typed. A digit fades into its place, and the orange behind the
-	// number that the keys go to glides from one to the next.
-	struct Place {
-		wchar_t shown = 0, before = 0;
-		double at = -10.0, changed = -10.0;
-		Presence seen;
-	};
-	static constexpr float kNumberPad = 4.0f, kNumberHalf = 25.0f, kUnset = 0.32f;   // how much of a zero that isn't typed shows
-	float DigitWidth(IslandUI::Ui& ui) { return std::round(kit_.WidthOfTime(ui, L"0", kFigurePx, true)); }
-	void DrawPlace(IslandUI::Ui& ui, Place& place, wchar_t digit, float x, float y, float width, const D2D1_COLOR_F& ink) {
-		const TextCache::Row textRow(&place, 0);
-		const bool here = place.seen.Here();
-		if (digit != place.shown) {
-			// One after another, as with the wheel, they are there at once: there is no time to fade.
-			const bool quick = MotionSince(std::exchange(place.changed, g_frame.now), g_frame.now) < 0.15f;
-			place.before = std::exchange(place.shown, digit);
-			place.at = here && !quick ? g_frame.now : -10.0;
-		}
-		const float since = MotionSince(place.at, g_frame.now);
-		const TextTurn turn = TextTurn::At(since, kFigurePx);
-		if (since < TextTurn::kSec) KeepAnimating();
-		const auto draw = [&](wchar_t c, float alpha, float dy) {
-			if (c && alpha > 0.003f) kit_.Label(ui, std::wstring(1, c), kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{x - 10.0f, y - 36.0f + dy, x + width + 10.0f, y + 36.0f + dy},
-												SystemColor::A(ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER, true);
+	// Off, its name is in the middle. On, that makes room for what is picked, which fades in under it.
+	template <class Value>
+	void DrawRow(IslandUI::Ui& ui, int row, const wchar_t* name, int id, bool on, bool live, const Value& value) {
+		const Box all = kCard.Top(kRowTall).Moved(12.0f, kRowTall * static_cast<float>(row));
+		const float way = on_[row].To(on ? 1.0f : 0.0f, Springs::kSlide), y = all.Center().y;
+		const float lift = ReduceMotion() ? (on ? 1.0f : 0.0f) : way, seen = ReduceMotion() ? kit_.Mix(id * 4 + 1, on) : SmoothStep01((way - 0.35f) / 0.65f);
+		kit_.Label(ui, name, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{all.left, y - 10.0f, all.right, y + 10.0f}.Moved(0.0f, -8.0f * lift), IslandUI::White(Ink::kPrimary));
+		if (seen > 0.003f) value(Box{all.left, y - 9.0f, kCard.right - 50.0f, y + 9.0f}.Moved(0.0f, 9.0f + Shift(6.0f * (1.0f - seen))), seen);
+
+		// The switch. Its knob gets longer while it is pressed.
+		const Box track = Box{kCard.right - 48.0f, y - 11.0f, kCard.right - 10.0f, y + 11.0f};
+		const float press = kit_.Press(id), at = std::clamp(way, 0.0f, 1.0f), wide = 18.0f + 4.0f * std::min(1.0f, press), lit = kit_.Hover(id);
+		core_.FillRound(track, 11.0f, IslandUI::Mix(IslandUI::White(Fill::kButton + 0.06f * lit), SystemColor::A(Accent::kReminder, 0.92f + 0.08f * lit), at));
+		const float left = std::lerp(track.left + 2.0f, track.right - 2.0f - wide, way);
+		core_.FillRound(Box{left, track.top + 2.0f, left + wide, track.bottom - 2.0f}, 9.0f, IslandUI::White(1.0f));
+		kit_.KeysHere(id, track, 11.0f, live);
+		if (live) core_.AddHit(HitKind::Tool, id, track.Inset(-8.0f, -8.0f), 0, RenderCore::Pill(track));
+	}
+
+	// The hour, the minutes, and AM or PM, each to type, turn with the wheel, or click.
+	void DrawTime(IslandUI::Ui& ui, const Box& line, float alpha, bool live) {
+		float left = line.left;
+		const auto part = [&](int id, const std::wstring& text, bool faint) {
+			const float width = std::ceil(kit_.WidthOfTime(ui, text, kValuePx, true));
+			const Box box{left - 3.0f, line.top, left + width + 3.0f, line.bottom};
+			const float on = kit_.Focused(id, live);
+			core_.FillRound(box, 5.0f, IslandUI::Mix(IslandUI::White(Fill::kButton * kit_.Hover(id) * alpha), SystemColor::A(Accent::kReminder, Tint::kSelected * alpha), on));
+			kit_.Label(ui, text, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left, line.top, left + width + 1.0f, line.bottom}, SystemColor::A(Accent::kReminder, alpha * (faint ? 0.4f : 1.0f)),
+					   DWRITE_TEXT_ALIGNMENT_LEADING, true);
+			if (live) core_.AddHit(HitKind::Tool, id, box);
+			left += width;
 		};
-		draw(place.before, turn.goneAlpha, turn.goneDy);
-		draw(place.shown, turn.alpha, turn.dy);
-	}
-	// Returns where it ends.
-	float BigNumber(IslandUI::Ui& ui, int id, float left, float y, bool live, const D2D1_COLOR_F& ink) {
-		const NumberField& number = *g_form.Number(id);
-		const bool out = number.text.empty();
-		const std::wstring& text = out ? number.before : number.text;
-		const bool one = text.size() < 2, bare = g_form.use12 && id == ToolHit::kFieldHours;   // "9", not "09"
-		const wchar_t first = !one ? text[0] : bare ? 0 : L'0', second = text.empty() ? L'0' : text.back();
-		const bool faintFirst = out || (first == L'0' && one);   // a leading zero that nobody typed, and a number that was taken out
-		const float width = DigitWidth(ui), end = left + 2.0f * width;
-		const Box box{left - kNumberPad, y - kNumberHalf, end + kNumberPad, y + kNumberHalf};
-		core_.FillRound(box, 9.0f, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
-		if (live) core_.AddHit(HitKind::Tool, id, box);
-		const size_t place = static_cast<size_t>(id - ToolHit::kFieldHours) * 2;
-		const auto shown = [&](int key, bool faint) { return SystemColor::A(ink, 1.0f - (1.0f - kUnset) * kit_.Mix(id * 4 + key, faint)); };
-		DrawPlace(ui, places_[place], first, left, y, width, shown(1, faintFirst));
-		DrawPlace(ui, places_[place + 1], second, left + width, y, width, shown(2, out));
-		return end;
-	}
-	// Behind the number, or AM and PM, that the keys go to. Coming from somewhere else, it fades in in place.
-	void NumberFocus(const std::optional<Box>& at, float aside) {
-		const float on = std::clamp(focusOn_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
-		if (at) {
-			const float to[] = {at->left, at->top, at->right, at->bottom};
-			for (size_t i = 0; i < focus_.size(); ++i) {
-				if (on < 0.15f || g_store.keys.held) focus_[i] = to[i];
-				else focus_[i].Travel(to[i], Springs::kFocus, 0.05f);
-			}
-		}
-		if (on > 0.01f) core_.FillRound(Box{focus_[0], focus_[1], focus_[2], focus_[3]}.Moved(aside, 0.0f), 9.0f, SystemColor::A(SystemColor::kOrange, Tint::kSelected * on));
-	}
-	// nullopt: the keys go elsewhere, or nowhere.
-	std::optional<Box> FocusOn(float width, float y, bool live, const std::function<float(int)>& leftOf, const std::optional<Box>& half) {
-		if (!live || !IslandKeys::active) return {};
-		if (g_form.Number(g_form.focus)) return Box{leftOf(g_form.focus) - kNumberPad, y - kNumberHalf, leftOf(g_form.focus) + 2.0f * width + kNumberPad, y + kNumberHalf};
-		return g_form.focus == ToolHit::kAmPm ? half : std::nullopt;
-	}
-	void ArrowButton(int id, D2D1_POINT_2F c, bool back, bool live, bool enabled) {
-		const float on = kit_.Mix(id * 4 + 1, enabled), hv = kit_.Hover(id) * on;
-		core_.FillCircle(c, 13.0f * (1.0f - 0.5f * PointerMotion::kSink * kit_.Press(id)), IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hv) * (0.4f + 0.6f * on)));
-		D2D1_MATRIX_3X2_F old;
-		core_.target_->GetTransform(&old);
-		if (!back) core_.target_->SetTransform(D2D1::Matrix3x2F::Scale(-1.0f, 1.0f, c) * old);
-		kit_.Icon(FluentGlyphs::kChevronLeft, c, 16.0f, IslandUI::White(0.25f + 0.68f * on));
-		core_.target_->SetTransform(old);
-		kit_.KeysHere(id, Around(c, 13.0f), 13.0f, live && enabled);
-		if (live && enabled) core_.AddHit(HitKind::Tool, id, Around(c, 16.0f));
-	}
-
-	// The time to type, and the days to click.
-	static constexpr float kSoonW = 84.0f;
-	static constexpr Box kDays = kPage.Bottom(44.0f);
-	void DrawReminderForm(IslandUI::Ui& ui, const Settings& settings, double now, bool live) {
-		FormHeader(ui, L"New reminder", now, live, g_form.reminderId != 0);
-
-		g_form.UseClock(Uses12Hours(settings));
-		g_form.Settle();
-		if (g_form.Typing()) DrawAgainAt(g_form.typedAt + ToolForm::kTypingSec + 0.01);   // then the day goes along
-		if (const int64_t left = g_form.Due() - UnixNowSeconds(); left > 0 && left < kDaySec) DrawAgainAt(now + static_cast<double>(left) + 0.5);   // then it has passed
-		DrawTimeOfDay(ui, now, live);
-		static constexpr const wchar_t* kSoon[ToolHit::kSoonCount] = {L"In 15 min", L"In 1 hour"};
-		for (int k = 0; k < ToolHit::kSoonCount; ++k) {
-			const Box soon = Cell(Box{kPage.right - kSoonW, kPageTop, kPage.right, kDays.top - kApart}, 1, ToolHit::kSoonCount, k, kApart);
-			kit_.PillButton(ui, ToolHit::kSoonFirst + k, soon, kSoon[k], IslandUI::White(Ink::kPrimary), live);
-		}
-		DrawDays(ui, live);
-	}
-	void DrawTimeOfDay(IslandUI::Ui& ui, double now, bool live) {
-		const float width = DigitWidth(ui), colon = std::round(kit_.WidthOfTime(ui, L":", kFigurePx, true)), aside = field_.Shake(now), left = kPage.left - 2.0f + aside;
-		const float minutes = left + 2.0f * width + colon, end = minutes + 2.0f * width, half = end + 6.0f;
-		const auto onLine = [&](float px) { return kit_.OnLine(ui, kTimeY, kFigurePx, px); };   // smaller words beside the digits
-		constexpr float kHalfPx = 22.0f;
-		const Box amPm{half, onLine(kHalfPx) - 15.0f, half + 46.0f, onLine(kHalfPx) + 15.0f};
-		NumberFocus(FocusOn(width, kTimeY, live, [&](int id) { return (id == ToolHit::kFieldHours ? left : minutes) - aside; }, g_form.use12 ? std::optional(amPm.Moved(-aside, 0.0f)) : std::nullopt), aside);
-		BigNumber(ui, ToolHit::kFieldHours, left, kTimeY, live, SystemColor::kOrange);
-		kit_.Label(ui, L":", kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left + 2.0f * width, kTimeY - 36.0f, minutes + 20.0f, kTimeY + 36.0f}, SystemColor::kOrange, DWRITE_TEXT_ALIGNMENT_LEADING, true);
-		BigNumber(ui, ToolHit::kFieldMinutes, minutes, kTimeY, live, SystemColor::kOrange);
-		if (const float there = kit_.Mix(kMixHalf, g_form.use12); there > 0.003f) {
-			const float hover = kit_.Hover(ToolHit::kAmPm), press = kit_.Press(ToolHit::kAmPm);
-			const D2D1_COLOR_F ink = IslandUI::Mix(IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(1.0f), 0.6f * hover), SystemColor::kOrange, kit_.Focused(ToolHit::kAmPm, live));
-			kit_.SwapLabel(ui, ToolHit::kAmPm, g_form.pm ? L"PM" : L"AM", kHalfPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, amPm, SystemColor::A(ink, there * (1.0f - Ink::kPressed * press)), DWRITE_TEXT_ALIGNMENT_CENTER);
-			if (live && g_form.use12) core_.AddHit(HitKind::Tool, ToolHit::kAmPm, amPm);
-		}
-		// Today was picked, and that time is over: it says so beside the time, and louder if it is to be saved anyway.
-		if (const float late = kit_.Mix(kMixLate, g_form.Passed()); late > 0.003f) {
-			const float since = MotionSince(g_form.refusedAt, now), loud = since < 0.0f || since > 1.4f ? 0.0f : FadeIn(since, Fades::kGone) * FadeOut(since, Fades::kHint), y = onLine(12.0f);
-			if (since >= 0.0f && since < 1.4f) KeepAnimating();
-			kit_.Label(ui, L"In the past", 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{(g_form.use12 ? half + 52.0f : end + 14.0f), y - 9.0f, kPage.right - kSoonW - 4.0f, y + 9.0f},
-					   SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), loud), late));
-		}
-	}
-	// Today and the four days after it, and then the calendar, which shows the day that was picked there.
-	void DrawDays(IslandUI::Ui& ui, bool live) {
-		const SYSTEMTIME today = Today();
-		int chosen = ToolHit::kDayCount;
-		for (int k = 0; k < ToolHit::kDayCount; ++k) if (SameDay(g_form.day, AddDays(today, k))) chosen = k;
-		constexpr int kTiles = ToolHit::kDayCount + 1;
-		const auto tile = [](int k) { return Cell(kDays, kTiles, 1, k, kApart); };
-		const float step = tile(1).left - tile(0).left;
-		std::wstring names[kTiles], numbers[kTiles];
-		const auto nameAt = [&](int k) { return tile(k).Top(16.0f).Moved(0.0f, 5.0f); };
-		const auto number = [&](int k, const D2D1_COLOR_F& color) {
-			kit_.Label(ui, numbers[k], 14.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, tile(k).Bottom(20.0f).Moved(0.0f, -4.0f), color, DWRITE_TEXT_ALIGNMENT_CENTER, true);
+		const auto number = [&](int id) {
+			const NumberField& field = *g_form.Number(id);
+			const std::wstring& text = field.text.empty() ? field.before : field.text;
+			const bool bare = g_form.use12 && id == ToolHit::kFieldHours;   // "9", not "09"
+			part(id, text.size() < 2 && !bare ? L"0" + text : text, field.text.empty());
 		};
-		const auto name = [&](int k, const D2D1_COLOR_F& color) {
-			kit_.SwapLabel(ui, k < ToolHit::kDayCount ? ToolHit::kDayRow + k : ToolHit::kDayLabel, names[k], 11.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, nameAt(k), color, DWRITE_TEXT_ALIGNMENT_CENTER);
-		};
-		// The last one is a calendar until a day has been picked there.
-		const auto calendar = [&](const D2D1_COLOR_F& color, float alpha) {
-			if (alpha > 0.003f) kit_.Icon(FluentGlyphs::kCalendar, tile(ToolHit::kDayCount).Bottom(20.0f).Moved(0.0f, -4.0f).Center(), 16.0f, SystemColor::A(color, alpha));
-		};
-		for (int k = 0; k < kTiles; ++k) {
-			const bool other = k == ToolHit::kDayCount, picked = k == chosen;
-			const int id = other ? ToolHit::kDayLabel : ToolHit::kDayRow + k;
-			const SYSTEMTIME day = other ? g_form.day : AddDays(today, k);
-			const float on = kit_.Mix(id * 4 + 2, picked), solid = 1.0f - Ink::kPressed * kit_.Press(id);
-			core_.FillRound(tile(k), kDayRadius, IslandUI::White(Fill::kCard + (Fill::kLit - Fill::kCard) * kit_.Hover(id) * (1.0f - on)));
-			names[k] = k == 0 ? L"Today" : other && !picked ? L"Date" : FormatIslandDate(day, L"", other ? L"MMM" : L"ddd");
-			name(k, SystemColor::A(SystemColor::kSecondaryLabel, solid));
-			if (!other || picked) numbers[k] = std::to_wstring(day.wDay);
-			if (other) otherDay_ = picked ? numbers[k] : otherDay_, numbers[k] = otherDay_;
-			const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary * solid);
-			number(k, other ? SystemColor::A(ink, on) : ink);
-			if (other) calendar(ink, 1.0f - on);
-			if (live) core_.AddHit(HitKind::Tool, id, tile(k).Inset(-0.5f * kApart, 0.0f), 0, RenderCore::Outline{tile(k), kDayRadius});
-		}
-		// What is on a tile is black where the orange is over it, also while that slides.
-		const float at = std::clamp(chosen_.Travel(static_cast<float>(chosen), Springs::kMark), 0.0f, static_cast<float>(ToolHit::kDayCount));
-		const Box pill = tile(0).Moved(step * at, 0.0f);
-		core_.FillRound(pill, kDayRadius, SystemColor::kOrange);
-		core_.target_->PushAxisAlignedClip(pill, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-		const float away = kit_.Mix(ToolHit::kDayLabel * 4 + 2, chosen == ToolHit::kDayCount);
-		for (int k = 0; k < kTiles; ++k) {
-			name(k, IslandUI::Black(Ink::kOnTint));
-			number(k, IslandUI::Black(k == ToolHit::kDayCount ? Ink::kOnTint * away : Ink::kOnTint));
-		}
-		calendar(IslandUI::Black(Ink::kOnTint), 1.0f - away);
-		core_.target_->PopAxisAlignedClip();
-		for (int k = 0; k < kTiles; ++k) kit_.KeysHere(k == ToolHit::kDayCount ? ToolHit::kDayLabel : ToolHit::kDayRow + k, tile(k), kDayRadius, live);
+		number(ToolHit::kFieldHours);
+		kit_.Label(ui, L":", kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left, line.top, left + 6.0f, line.bottom}, SystemColor::A(Accent::kReminder, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
+		left += 6.0f;
+		number(ToolHit::kFieldMinutes);
+		left += 5.0f;
+		if (g_form.use12) part(ToolHit::kAmPm, g_form.pm ? L"PM" : L"AM", false);
 	}
 
-	// The month and its arrows along the top, the day at the left, its month at the right. Days gone by are dim, today
-	// is orange, and the light is where the keys are.
-	static constexpr Box kMonth{kMonthLeft, 48.0f, kPage.right, 164.0f};
-	static constexpr float kFirstWeek = 73.0f, kLastWeek = 155.0f, kDayRound = 10.0f;   // the middles of a month's first and last row
-	int WeeksOf(const SYSTEMTIME& at) const {
-		return (DaysBeforeMonth(at.wYear, at.wMonth, monthFirstDay_) + GetDaysInMonth(at.wYear, at.wMonth) + 6) / 7;
-	}
-	void DrawDatePicker(IslandUI::Ui& ui, bool live) {
-		const SYSTEMTIME& at = g_form.picking;
-		kit_.BackButton(ui, FormatIslandDate(at, L"", at.wYear == Today().wYear ? L"MMMM" : L"MMMM yyyy").c_str(), live, at.wYear * 12 + at.wMonth, 80.0f);
-		const D2D1_POINT_2F next{kPage.right - 13.0f, kHeader.Center().y}, back{next.x - 26.0f - kApart, next.y};
-		ArrowButton(ToolHit::kMonthBack, back, true, live, !PickerAtFirstMonth());
-		ArrowButton(ToolHit::kMonthNext, next, false, live, true);
-
-		const SYSTEMTIME& day = g_form.pickingByKeys ? at : g_form.day;
-		const int64_t order = UnixFromLocal({day.wYear, day.wMonth, 0, day.wDay, 12, 0, 0, 0}) / kDaySec;
-		kit_.SwapLabel(ui, kSwapWeekday, Capitals(FormatIslandDate(day, L"", L"dddd")), 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{kPage.left, 60.0f, kMonth.left - 4.0f, 76.0f}, SystemColor::kOrange,
-					   DWRITE_TEXT_ALIGNMENT_LEADING, order);
-		kit_.SwapLabel(ui, kSwapDay, std::to_wstring(day.wDay), kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{kPage.left - 2.0f, 62.0f, kMonth.left - 4.0f, 134.0f}, IslandUI::White(1.0f),
-					   DWRITE_TEXT_ALIGNMENT_LEADING, order);
-		kit_.PillButton(ui, ToolHit::kMonthToday, kLastRow.Left(62.0f), L"Today", SystemColor::kOrange, live);
-
-		const int first = FirstWeekday(*CurrentSettings());
-		const bool starts = std::exchange(monthFirstDay_, first) != first;   // on another day of the week
+	// Days gone by are dim, today is blue, and the one that is picked has a circle behind it.
+	static constexpr Box kMonth{kPage.left + 134.0f, 50.0f, kPage.right, 166.0f};
+	static constexpr float kFirstWeek = 75.0f, kLastWeek = 155.0f, kDayRound = 10.0f;   // the middles of a month's first and last row
+	static constexpr float kColumn = kMonth.W() / 7.0f;
+	void DrawMonth(IslandUI::Ui& ui, const Settings& settings, bool live) {
+		const int first = FirstWeekday(settings);
+		StepPicked();
+		const bool starts = std::exchange(firstDay_, first) != first;   // on another day of the week
 		std::vector<GlidingText> weekdays;
 		for (int i = 0; i < 7; ++i) {
 			const int weekday = (first + i) % 7;
-			weekdays.push_back(InMonth(weekday, WeekdayInitial(weekday), Cell(kMonth.Top(16.0f), 7, 1, i).Center(), kWeekdayPx,
-									   IsWeekend(weekday) ? SystemColor::kSecondaryLabel : IslandUI::White(1.0f)));
+			weekdays.push_back(InMonth(weekday, WeekdayInitial(weekday), Cell(kMonth.Top(16.0f), 7, 1, i).Center(), kWeekdayPx, IsWeekend(weekday) ? SystemColor::kSecondaryLabel : IslandUI::White(1.0f)));
 		}
 		weekdays_.Step(std::move(weekdays), starts);
 		weekdays_.Draw(core_.target_.Get(), [&](const GlidingText& text, D2D1_POINT_2F at, float, float alpha) { DrawInMonth(ui, text, at, alpha); });
-		monthDays_.Step(DaysOf(at), starts);
-		// The next month comes in from the right, the previous one from the left.
-		const int month = at.wYear * 12 + at.wMonth;
-		const bool here = monthSeen_.Here();
-		if (month != monthShown_) {
-			const ToolKit::Swap::Look was = monthSwap_.In(g_frame.now);   // it may not have quite arrived itself
-			monthSwap_ = {.at = here ? g_frame.now : -10.0, .way = month > monthShown_ ? 1.0f : -1.0f, .beforeAlpha = was.alpha, .beforeDx = was.dx};
-			monthPrev_ = here ? monthPicked_ : at;
-			monthShown_ = month;
-		}
-		monthPicked_ = at;
-		if (MotionSince(monthSwap_.at, g_frame.now) >= 0.6f) return DrawMonth(ui, at, live);
-		KeepAnimating();
-		const SYSTEMTIME before = monthPrev_;
-		const ToolKit::Swap::Look out = monthSwap_.Out(g_frame.now), in = monthSwap_.In(g_frame.now);
-		DrawFaded(core_, out.alpha, Shift(out.dx), [&] {
-			for (const GlidingText& day : DaysOf(before)) DrawDay(ui, before, day, day.at, 1.0f, false);
+		days_.Step(DaysOf(g_form.month), starts);
+		turn_.Show(core_, g_form.month.count, [&](int count, bool stays) {
+			const MonthOfYear month{count};
+			if (stays) days_.Draw(core_.target_.Get(), [&](const GlidingText& day, D2D1_POINT_2F at, float, float alpha) { DrawDay(ui, month, day, at, alpha); });
+			else for (const GlidingText& day : DaysOf(month)) DrawDay(ui, month, day, day.at, 1.0f);
+			if (!stays || !live) return;
+			for (int d = 1; d <= month.Days(); ++d) if (!EarlierDay(month.Day(d), Today())) core_.AddHit(HitKind::Tool, ToolHit::kDayFirst + d, CellOf(month, d));
 		});
-		DrawFaded(core_, in.alpha, Shift(in.dx), [&] { DrawMonth(ui, at, live); });
+		const SYSTEMTIME on = g_form.day.value_or(Today());
+		if (g_form.tabbed && MonthOfYear::Of(on).count == g_form.month.count) kit_.KeysHere(ToolHit::kDayFirst, Around(CellOf(g_form.month, on.wDay).Center(), kDayRound), kDayRound, live);
 	}
-	static constexpr float kColumn = kMonth.W() / 7.0f;
 	// One that changes ends as the week starts on another day fades there.
 	static GlidingText InMonth(int key, std::wstring text, D2D1_POINT_2F at, float px, const D2D1_COLOR_F& ink, bool ticks = false) {
 		return {.key = key, .text = std::move(text), .at = at, .px = px, .ink = ink, .ticks = ticks, .longest = {3.0f * kColumn, kIslandHeight}, .aside = kColumn};
@@ -24406,61 +24563,54 @@ class FormView : ToolPart {
 		kit_.Label(ui, text.text, text.px, text.weight, Around(at, 0.5f * kColumn, kDayRound), SystemColor::A(text.ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER, text.ticks);
 	}
 	// The weeks take the same room, however many there are.
-	Box CellOf(const SYSTEMTIME& month, int day) const {
-		const int weeks = WeeksOf(month), lead = DaysBeforeMonth(month.wYear, month.wMonth, monthFirstDay_);
+	Box CellOf(MonthOfYear month, int day) const {
+		const int lead = DaysBeforeMonth(month.Year(), month.Month(), firstDay_), weeks = (lead + month.Days() + 6) / 7;
 		const float half = 0.5f * (kLastWeek - kFirstWeek) / static_cast<float>(weeks - 1);
 		return Cell(Box{kMonth.left, kFirstWeek - half, kMonth.right, kLastWeek + half}, 7, weeks, lead + day - 1);
 	}
+	// The day that is picked lights up as the last one goes out.
+	static int KeyOf(MonthOfYear month, int day) { return month.count * 32 + day; }
+	void StepPicked() {
+		const bool here = seen_.Here();
+		if (!here) picked_.clear();
+		const int key = g_form.day ? KeyOf(MonthOfYear::Of(*g_form.day), g_form.day->wDay) : -1;
+		if (key >= 0 && !picked_.contains(key)) picked_[key] = here ? 0.0f : 1.0f;
+		for (auto& [day, lit] : picked_) lit.To(day == key ? 1.0f : 0.0f, Springs::kQuick);
+		std::erase_if(picked_, [&](const auto& one) { return one.first != key && one.second <= 0.003f; });
+	}
+	float Picked(MonthOfYear month, int day) const {
+		const auto lit = picked_.find(KeyOf(month, day));
+		return lit == picked_.end() ? 0.0f : std::clamp<float>(lit->second, 0.0f, 1.0f);
+	}
 	// By their number.
-	std::vector<GlidingText> DaysOf(const SYSTEMTIME& at) const {
+	std::vector<GlidingText> DaysOf(MonthOfYear month) const {
 		const SYSTEMTIME today = Today();
-		const int lead = DaysBeforeMonth(at.wYear, at.wMonth, monthFirstDay_);
-		const int days = GetDaysInMonth(at.wYear, at.wMonth);
 		std::vector<GlidingText> out;
-		for (int d = 1; d <= days; ++d) {
-			const SYSTEMTIME day = DayOf(at, d);
-			const D2D1_COLOR_F ink = SameDay(day, g_form.day) ? IslandUI::Black(Ink::kOnTint)
-									 : EarlierDay(day, today) ? SystemColor::kFaintLabel
-									 : SameDay(day, today)    ? SystemColor::kOrange
-									 : IsWeekend((monthFirstDay_ + lead + d - 1) % 7) ? SystemColor::kSecondaryLabel
-															  : IslandUI::White(Ink::kPrimary);
-			out.push_back(InMonth(d, std::to_wstring(d), CellOf(at, d).Center(), kMonthDayPx, ink, true));
+		for (int d = 1; d <= month.Days(); ++d) {
+			const SYSTEMTIME day = month.Day(d);
+			const D2D1_COLOR_F ink = EarlierDay(day, today) ? SystemColor::kFaintLabel
+									 : SameDay(day, today)    ? Accent::kReminder
+									 : IsWeekend(day.wDayOfWeek) ? SystemColor::kSecondaryLabel
+																 : IslandUI::White(Ink::kPrimary);
+			out.push_back(InMonth(d, std::to_wstring(d), CellOf(month, d).Center(), kMonthDayPx, IslandUI::Mix(ink, IslandUI::Black(Ink::kOnTint), Picked(month, d)), true));
 		}
 		return out;
 	}
-	static SYSTEMTIME DayOf(SYSTEMTIME month, int day) {
-		month.wDay = static_cast<WORD>(day);
-		return month;
-	}
-	void DrawMonth(IslandUI::Ui& ui, const SYSTEMTIME& at, bool live) {
-		monthDays_.Draw(core_.target_.Get(), [&](const GlidingText& day, D2D1_POINT_2F place, float, float alpha) { DrawDay(ui, at, day, place, alpha, live); });
-		if (!live) return;
-		const SYSTEMTIME today = Today();
-		for (int d = 1; d <= GetDaysInMonth(at.wYear, at.wMonth); ++d) {
-			if (!EarlierDay(DayOf(at, d), today)) core_.AddHit(HitKind::Tool, ToolHit::kDayFirst + d, CellOf(at, d));
-		}
-	}
-	void DrawDay(IslandUI::Ui& ui, const SYSTEMTIME& month, const GlidingText& text, D2D1_POINT_2F at, float alpha, bool live) {
-		const SYSTEMTIME day = DayOf(month, text.key);
-		const float over = kit_.Hover(ToolHit::kDayFirst + text.key);
-		if (SameDay(day, g_form.day)) core_.FillCircle(at, kDayRound, SystemColor::A(SystemColor::kOrange, alpha));
-		else if (!EarlierDay(day, Today()) && over > 0.003f) core_.FillCircle(at, kDayRound, IslandUI::White(Fill::kLit * over * alpha));
-		if (text.key == month.wDay && g_form.pickingByKeys) kit_.KeysHere(ToolHit::kDayFirst, Around(at, kDayRound), kDayRound, live);
+	void DrawDay(IslandUI::Ui& ui, MonthOfYear month, const GlidingText& text, D2D1_POINT_2F at, float alpha) {
+		const SYSTEMTIME day = month.Day(text.key);
+		const float over = kit_.Hover(ToolHit::kDayFirst + text.key), picked = Picked(month, text.key);
+		if (picked > 0.003f) core_.FillCircle(at, kDayRound, SystemColor::A(Accent::kReminder, alpha * picked));
+		if (!EarlierDay(day, Today()) && over * (1.0f - picked) > 0.003f) core_.FillCircle(at, kDayRound, IslandUI::White(Fill::kLit * over * (1.0f - picked) * alpha));
 		DrawInMonth(ui, text, at, alpha);
 	}
 
-   private:
-	std::array<Place, 4> places_;   // of the hours and the minutes
-	std::array<Animated, 4> focus_;   // the orange behind the one the keys go to: left, top, right, and bottom
-	Animated focusOn_;
-	std::wstring otherDay_;   // the day picked in the calendar; it stays while it fades
-	Animated chosen_;   // where the orange behind the day is, in days from today
-	SYSTEMTIME monthPrev_{}, monthPicked_{};
-	int monthShown_ = 0;
-	ToolKit::Swap monthSwap_;
-	Presence monthSeen_;
-	int monthFirstDay_ = 0;
-	GlidingTexts weekdays_, monthDays_;
+	std::map<int, Animated> picked_;   // by day, those that are lit
+	Presence seen_;
+	std::array<Animated, 2> on_;   // the date's switch, and the time's
+	std::wstring day_;             // stays while it fades
+	int firstDay_ = 0;
+	GlidingTexts weekdays_, days_;
+	MonthTurn turn_;
 };
 
 }
@@ -24476,7 +24626,7 @@ class View {
 	TimerPage timer_{kit_};
 	StopwatchPage stopwatch_{kit_};
 	RemindersPage reminders_{kit_};
-	FormView forms_{kit_};
+	WhenView when_{kit_};
 
 	void DrawControlCenter(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
 		const float w = rect.right - rect.left, h = rect.bottom - rect.top;
@@ -24511,8 +24661,7 @@ class View {
 			case ToolPage::kTimer: timer_.DrawTimerPage(*state.tools, ui, now, live); break;
 			case ToolPage::kStopwatch: stopwatch_.DrawStopwatchPage(*state.tools, ui, live); break;
 			case ToolPage::kReminders: reminders_.DrawReminders(*state.tools, ui, now, live); break;
-			case ToolPage::kReminderForm: forms_.DrawReminderForm(ui, settings, now, live); break;
-			case ToolPage::kDatePicker: forms_.DrawDatePicker(ui, live); break;
+			case ToolPage::kWhen: when_.Draw(ui, settings, live); break;
 			default: DrawGrid(*state.tools, ui, live); break;
 		}
 	}
@@ -25165,7 +25314,7 @@ class Renderer : public RenderCore {
 			const HitRegion* region = RegionOf(frameHits_, g_store.keys.browsing ? g_store.keys.on.Value() : Spot{});
 			at = region ? std::optional(Outline{region->outline, region->radius, region->page}) : std::nullopt;
 		}
-		if (at) lightSpot_ = form ? Spot{HitKind::Tool, Tools::g_form.KeysOn()} : g_store.keys.on.Value();
+		if (at) lightSpot_ = form ? Spot{HitKind::Tool, Tools::g_form.focus} : g_store.keys.on.Value();
 		const HitRegion* button = RegionOf(frameHits_, lightSpot_);
 		if (!button) button = RegionOf(fadingHits_, lightSpot_);
 		// Without a button to go to, it stays on its own for as long as that is drawn, and with its page after that.
@@ -27008,6 +27157,11 @@ class MenuWindow {
 		if (!shape) return;
 		const Transformed placed(context, grid ? Glyphs::OnGrid(icon.path, c, size) : D2D1::Matrix3x2F::Translation(c.x, c.y));
 		context->FillGeometry(shape.Get(), ui_.Color(IslandUI::White(alpha)));
+		if (icon.day > 0) DrawDayNumber(c, size, icon.day);
+	}
+	void DrawDayNumber(D2D1_POINT_2F c, float size, int day) {
+		IslandUI::Text(ui_, std::to_wstring(day), CalendarDay::kPx * size / menu_.Scale(), DWRITE_FONT_WEIGHT_BOLD, Around({c.x, c.y + CalendarDay::kDrop * size}, size),
+					   IslandUI::Black(CalendarDay::kInk), DWRITE_TEXT_ALIGNMENT_CENTER);
 	}
 	void Stroke(ID2D1DeviceContext* context, std::initializer_list<D2D1_POINT_2F> points, float width, float alpha) {
 		ComPtr<ID2D1PathGeometry> path;
@@ -27321,7 +27475,6 @@ class PointerInput {
 		if (Tools::ToolHit::IsTextField(hit.index)) {
 			Tools::g_form.clickFraction = (static_cast<float>(x) - hit.l) / std::max(1.0f, hit.r - hit.l);
 		}
-		Tools::g_form.pickingByKeys = false;
 		Tools::RunToolHit(hit.index, settings, hit.item);
 	}
 
@@ -27511,10 +27664,10 @@ void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings)
 	if (g_onIsland.Covered()) return;
 	const bool form = Tools::FormInSight(settings);   // Tab through the buttons has the keyboard too
 	const int number = form ? Tools::ToolHit::NumberOf(tool) : 0;
-	if (tool >= 0 && CurrentTab(settings) == Tab::Control && Tools::g_ui.page == Tools::ToolPage::kDatePicker) {
-		Tools::MovePickerMonth(-step);
-	} else if (Tools::OnToolForm() && tool == Tools::ToolHit::kAmPm) {
+	if (form && tool == Tools::ToolHit::kAmPm) {
 		Tools::SwapHalf();
+	} else if (form && !number && Tools::g_ui.page == Tools::ToolPage::kWhen) {
+		Tools::MoveMonth(-step);
 	} else if ((IslandKeys::active && form) || number) {
 		const bool dial = Tools::OnNewTimer();   // the larger numbers are below, as in a list
 		Tools::NudgeNumber(number ? number : Tools::g_form.focus, dial ? -step : step);
@@ -27753,7 +27906,7 @@ bool SetIslandCursor(HWND hwnd, const Settings& settings) {
 bool KeyPressed(UINT msg, WPARAM key, bool again, const Settings& settings) {
 	if (msg == WM_SYSKEYDOWN) {
 		if (key != VK_F4) return false;
-		if (IslandKeys::active && !g_onIsland.Covered() && Tools::OnToolForm()) Tools::CloseForm();   // Alt+F4 closes the form, never the island's window
+		if (IslandKeys::active && !g_onIsland.Covered() && Tools::OnToolForm()) Tools::EscapeForm();   // Alt+F4 closes the form, never the island's window
 		return true;
 	}
 	if (!IslandKeys::active) return false;
@@ -28278,6 +28431,7 @@ class IslandLoop {
 	bool PollTimers() {
 		Media::CheckSleepTimer(*state_, now_);
 		const bool rang = Tools::PollTools(SettingsHere());
+		Tools::FollowReminder();
 		state_ = CurrentState();   // with what just rang
 		return rang;
 	}

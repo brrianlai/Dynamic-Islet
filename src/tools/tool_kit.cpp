@@ -7,9 +7,9 @@ constexpr Box kPage{IslandSpacing::kEdge, 23.0f, kRight, 162.0f};
 constexpr float kRound = 22.0f;
 constexpr Box kHeader = kPage.Top(26.0f);
 // Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below, all of them less than 0.
-enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps, kMixRoom };
+enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixLaps, kMixRoom };
 // Places for text that changes; buttons use their own id.
-enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapNextUp = -20, kSwapNextDue = -21, kSwapWeekday = -30, kSwapDay = -31 };
+enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapNextUp = -20, kSwapNextDue = -21, kSwapMonth = -30 };
 // The same on the timer and the stopwatch.
 constexpr float kTimeY = 78.0f, kLapsLeft = 212.0f;
 constexpr D2D1_POINT_2F kMain{kRight - kRound, kTimeY}, kOther{kRight - 3.0f * kRound - 8.0f, kTimeY};
@@ -272,7 +272,29 @@ class ToolKit {
 
 	// Where a form's button is, for the light on the one that the keys have reached.
 	void KeysHere(int id, const Box& box, float radius, bool live) {
-		if (live && IslandKeys::active && g_form.KeysOn() == id) core_.KeysAreOn({box, radius});
+		if (live && IslandKeys::active && g_form.focus == id) core_.KeysAreOn({box, radius});
+	}
+
+	// A row's click area, as far as it shows. The keys get to the others too: those wait at the end of the list that
+	// they will come in from.
+	HitRegion* ListHit(const Box& view, int id, const Box& box, RenderCore::Outline outline) {
+		const auto inside = [&](const Box& b) { return b.Moved(0.0f, std::max(0.0f, view.top - b.top) - std::max(0.0f, b.bottom - view.bottom)); };
+		const Box seen{box.left, std::max(box.top, view.top), box.right, std::min(box.bottom, view.bottom)};
+		outline.box = inside(outline.box);
+		constexpr float kLeast = 6.0f;
+		const bool there = seen.H() > kLeast;
+		// No taller than what may still show of the row at that end, so that it never comes before that one.
+		const Box waiting = box.top < view.top ? Box{box.left, view.top, box.right, view.top + kLeast} : Box{box.left, view.bottom - kLeast, box.right, view.bottom};
+		HitRegion* hit = core_.AddHit(HitKind::Tool, id, there ? seen : waiting, 0, outline);
+		if (hit) hit->outOfSight = !there;
+		return hit;
+	}
+
+	// A calendar with the number of a day on it.
+	void DayIcon(IslandUI::Ui& ui, D2D1_POINT_2F c, float size, int day, const D2D1_COLOR_F& ink) {
+		Icon(FluentGlyphs::kCalendarDay, c, size, ink);
+		IslandUI::Text(ui, std::to_wstring(day), CalendarDay::kPx * size, DWRITE_FONT_WEIGHT_BOLD, Around({c.x, c.y + CalendarDay::kDrop * size}, size),
+					   IslandUI::Black(CalendarDay::kInk * ink.a), DWRITE_TEXT_ALIGNMENT_CENTER);
 	}
 
 	// The running time is on its way between the small pill and its page (LiveView), so neither of the two draws it. The

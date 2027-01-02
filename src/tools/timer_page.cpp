@@ -24,7 +24,7 @@ class TimerPage : ToolPart {
 		kit_.BackButton(ui, idle ? L"" : t.message.empty() ? L"Timer" : t.message.c_str(), live, 0, note + 12.0f);
 		const float going = kit_.Mix(kMixTimer, !idle);
 		DrawFaded(core_, 1.0f - going, 0.0f, [&] {
-			name_.Draw(ui, ToolHit::kFieldMessage, Box{kHeader.left + kBackIndent - FieldView::kLinePad, kHeader.top, kHeader.right - 2.0f * kSmallRound - 10.0f, kHeader.bottom}, 15.0f, L"New timer", now, live && idle, true);
+			name_.Draw(ui, ToolHit::kFieldMessage, Box{kHeader.left + kBackIndent - FieldView::kLinePad, kHeader.top, kHeader.right - 2.0f * kSmallRound - 10.0f, kHeader.bottom}, 15.0f, L"New timer", now, live && idle, {SystemColor::kOrange, true});
 		});
 		DrawFaded(core_, 1.0f - SmoothStep01(2.0f * going), 0.0f, [&] { wheels_.Draw(ui, name_.Shake(now), live && idle); });
 		if (idle) fresh_ = true;

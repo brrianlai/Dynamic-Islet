@@ -19,7 +19,7 @@ Do these one at a time, alongside work on the same files, and compare motion and
 
 - **Lyrics and player.** Use one check for whether the lyrics belong to the song in the events, menu, sync and drawing. Move the buttons, cover, titles and volume out of `src/media/view.cpp`, as the timeline already is.
 - **Loop.** Move building the scene, scheduling and deciding what a hover or click does out of `src/island/loop.cpp`. It stays the one place that sets their order.
-- **Forms.** Split `src/tools/forms.cpp` into number fields, the new timer, the reminder form, the date picker and keys. Move the clipboard to `src/platform/`.
+- **Forms.** Split the number fields and the new timer in `src/tools/forms.cpp`. Move the clipboard out of `form_keys.cpp` to `src/platform/`.
 - **Requests.** Give requests to Windows and players the same handling of refusals, timeouts and newer requests.
 - **Menus.** Separate the commands, layout, navigation and drawing. Give rows that come and go stable IDs.
 - **Settings.** Read a setting's value, default and choices in one place, before starting the settings page.
@@ -44,7 +44,7 @@ Use the existing concept variants as a starting point. Review the following inte
 
 - **Weather.** Use Sun alternate A for the sun's graph.
 - **Graphs and readings.** Start a graph at its first reading instead of at 0. Show upload beside download, since the network percentage counts both. Name the busiest drive, which the total for all drives can hide.
-- **Reminders.** Show just “Nothing scheduled” and a top-right + button in the empty state. Use New reminder alternate A for creation. Try asking before a new reminder with text in it is closed and lost. Tell editing from creating, and confirm a save. Allow undoing a reminder that was ticked off. Give the three under the calendar date more room, and test times around daylight saving changes.
+- **Reminders.** Give the three under the calendar date more room, and test times around daylight saving changes.
 
 ### Appearance and controls
 

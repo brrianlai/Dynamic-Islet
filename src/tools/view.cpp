@@ -9,7 +9,7 @@ class View {
 	TimerPage timer_{kit_};
 	StopwatchPage stopwatch_{kit_};
 	RemindersPage reminders_{kit_};
-	FormView forms_{kit_};
+	WhenView when_{kit_};
 
 	void DrawControlCenter(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now) {
 		const float w = rect.right - rect.left, h = rect.bottom - rect.top;
@@ -44,8 +44,7 @@ class View {
 			case ToolPage::kTimer: timer_.DrawTimerPage(*state.tools, ui, now, live); break;
 			case ToolPage::kStopwatch: stopwatch_.DrawStopwatchPage(*state.tools, ui, live); break;
 			case ToolPage::kReminders: reminders_.DrawReminders(*state.tools, ui, now, live); break;
-			case ToolPage::kReminderForm: forms_.DrawReminderForm(ui, settings, now, live); break;
-			case ToolPage::kDatePicker: forms_.DrawDatePicker(ui, live); break;
+			case ToolPage::kWhen: when_.Draw(ui, settings, live); break;
 			default: DrawGrid(*state.tools, ui, live); break;
 		}
 	}

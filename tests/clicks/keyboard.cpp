@@ -242,13 +242,15 @@ void TabGoesThroughTheButtons() {
     CHECK(std::fabs(CurrentState()->audio->level.Shown() - 0.50f) < 0.001f);
     // A form has an order of its own, and gives the keys back to the page.
     GoToTab(Tab::Control);
-    Tools::OpenReminderForm(0, settings);
+    Tools::OpenEditor(0);
     key(VK_TAB);
-    CHECK(Tools::g_form.focus == kSubmit);
+    CHECK(Tools::g_form.focus == kChipDate);
     key(VK_TAB);
-    CHECK(Tools::g_form.focus == kFieldHours);
+    CHECK(Tools::g_form.focus == kChipTime);
+    Tools::OpenWhen(false);
     key(VK_ESCAPE);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders && IslandKeys::active && g_store.keys.browsing);
+    CHECK(Tools::OnEditor() && IslandKeys::active && g_store.keys.browsing);
+    if (!ToolsNow().reminders.empty()) key(VK_ESCAPE);   // the list stays
     key(VK_ESCAPE), key(VK_ESCAPE);
     CHECK(Tools::g_ui.page == Tools::ToolPage::kGrid && !IslandKeys::active && !g_store.keys.browsing);   // the last one hands them back
     // A click is the pointer's turn again.
@@ -386,7 +388,8 @@ void TabGoesThroughTheReminders() {
 // A timer goes off over a form that is being typed in. The letters still go there, but nothing that is out of sight is
 // saved or closed.
 void TypingGoesOnUnderAnAlert() {
-    Tools::OpenReminderForm(0, g_testSettings);
+    ToolsNow().reminders = {{.id = 1, .dueUnix = UnixNowSeconds() + 90000, .message = L"Old"}};
+    Tools::OpenEditor(0);
     IslandKeys::active = true;
     const auto key = [](UINT msg, WPARAM k) { OverlayWndProc(g_testWindow, msg, k, 0); };
     for (const wchar_t c : {L'C', L'a'}) key(WM_CHAR, c);
@@ -394,15 +397,18 @@ void TypingGoesOnUnderAnAlert() {
     const size_t reminders = ToolsNow().reminders.size();
     for (const wchar_t c : {L'l', L'l', L'x'}) key(WM_CHAR, c);
     for (const WPARAM k : {VK_BACK, VK_RETURN, VK_ESCAPE, VK_TAB}) key(WM_KEYDOWN, k);
-    CHECK(Tools::g_form.message.text == L"Call" && Tools::g_ui.page == Tools::ToolPage::kReminderForm && ToolsNow().reminders.size() == reminders);
-    CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldMessage);
+    CHECK(Tools::g_editor.name.text == L"Call" && Tools::OnEditor() && ToolsNow().reminders.size() == reminders);
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldName);
     key(WM_SYSKEYDOWN, VK_F4);
-    Tools::FocusField(Tools::ToolHit::kFieldHours);
-    const int64_t due = Tools::g_form.Due();
+    Tools::OpenWhen(true);
+    const int minute = Tools::g_form.MinuteOfDay();
     for (int i = 0; i < 3; ++i) OverlayWndProc(g_testWindow, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), 0);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.Due() == due);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kWhen && Tools::g_form.MinuteOfDay() == minute);
     g_onIsland.kinds = {IslandKind::Idle};
     key(WM_KEYDOWN, VK_ESCAPE);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
+    CHECK(Tools::OnEditor() && Tools::g_editor.name.text == L"Call");
+    key(WM_KEYDOWN, VK_ESCAPE);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders && !Tools::OnEditor());
     IslandKeys::active = false;
+    ToolsNow().reminders.clear();
 }

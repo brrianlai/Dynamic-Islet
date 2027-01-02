@@ -51,21 +51,25 @@ void ThePagesAnswerClicks() {
     CHECK(!ToolsNow().stopwatch.Active());
     tap(Tools::ToolHit::kBack);
     tap(Tools::ToolHit::kReminders);
-    tap(Tools::ToolHit::kReminderNew);
-    tap(Tools::ToolHit::kDayLabel);
+    tap(Tools::ToolHit::kFieldName);
+    CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldName);
+    Tools::FormChar(L'A');
+    Tools::OpenWhen(false);   // from the pull-down
     tap(Tools::ToolHit::kMonthNext);
     tap(Tools::ToolHit::kDayFirst + 15);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kDatePicker && Tools::g_form.day.wDay == 15);
-    tap(Tools::ToolHit::kBack);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.day.wDay == 15);
-    tap(Tools::ToolHit::kSoonFirst + 1);
-    CHECK(std::llabs(Tools::g_form.Due() - UnixNowSeconds() - 3600) <= 60);
-    tap(Tools::ToolHit::kDayRow + 3);
-    CHECK(SameDay(Tools::g_form.day, AddDays(Tools::Today(), 3)));
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kWhen && Tools::g_form.day->wDay == 15 && !Tools::g_form.timed);
+    tap(Tools::ToolHit::kTimeSwitch);
+    CHECK(Tools::g_form.timed);
     tap(Tools::ToolHit::kFieldHours);
     CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldHours);
     tap(Tools::ToolHit::kSubmit);
-    CHECK(ToolsNow().reminders.size() == 1);
+    CHECK(Tools::OnEditor() && Tools::g_editor.day && Tools::g_editor.day->wDay == 15 && Tools::g_editor.minute);
+    tap(Tools::ToolHit::kSubmit);
+    CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].message == L"A" && !Tools::OnEditor());
+    tap(Tools::ToolHit::kReminderFirst);
+    CHECK(Tools::OnEditor() && Tools::g_editor.id == ToolsNow().reminders[0].id);
+    tap(Tools::ToolHit::kSubmit);   // it has a name, so the cross has made way for the check mark
+    CHECK(!Tools::OnEditor());
     tap(Tools::ToolHit::kReminderTick);
     CHECK(ToolsNow().reminders[0].tickedAt > 0.0);
 }
@@ -364,15 +368,15 @@ void TheMousesBackButtonLeavesAPage() {
     g_store.view.open = true;
     g_onIsland.kinds = {IslandKind::Idle};
     GoToTab(Tab::Control);
-    Tools::OpenReminderForm(0, g_testSettings);
-    Tools::OpenDatePicker();
+    Tools::OpenEditor(0);
+    Tools::OpenWhen(false);
     back(XBUTTON2);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kDatePicker);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kWhen);
     g_onIsland.kinds = {IslandKind::ToolAlert};
     back();
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kDatePicker);
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kWhen);
     g_onIsland.kinds = {IslandKind::Idle};
-    for (const int page : {Tools::ToolPage::kReminderForm, Tools::ToolPage::kReminders, Tools::ToolPage::kGrid, Tools::ToolPage::kGrid}) {
+    for (const int page : {Tools::ToolPage::kReminders, Tools::ToolPage::kGrid, Tools::ToolPage::kGrid}) {
         back();
         CHECK(Tools::g_ui.page == page);
     }

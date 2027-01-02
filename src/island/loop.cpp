@@ -317,6 +317,7 @@ class IslandLoop {
 	bool PollTimers() {
 		Media::CheckSleepTimer(*state_, now_);
 		const bool rang = Tools::PollTools(SettingsHere());
+		Tools::FollowReminder();
 		state_ = CurrentState();   // with what just rang
 		return rang;
 	}

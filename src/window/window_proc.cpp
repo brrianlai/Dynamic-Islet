@@ -47,7 +47,7 @@ bool SetIslandCursor(HWND hwnd, const Settings& settings) {
 bool KeyPressed(UINT msg, WPARAM key, bool again, const Settings& settings) {
 	if (msg == WM_SYSKEYDOWN) {
 		if (key != VK_F4) return false;
-		if (IslandKeys::active && !g_onIsland.Covered() && Tools::OnToolForm()) Tools::CloseForm();   // Alt+F4 closes the form, never the island's window
+		if (IslandKeys::active && !g_onIsland.Covered() && Tools::OnToolForm()) Tools::EscapeForm();   // Alt+F4 closes the form, never the island's window
 		return true;
 	}
 	if (!IslandKeys::active) return false;

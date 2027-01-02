@@ -95,7 +95,7 @@ class LiveView : ToolPart {
 		const float appear = FadeIn(age, Fades::kIn);
 		const float cy = (rect.top + rect.bottom) * 0.5f;
 
-		const D2D1_COLOR_F tint = SystemColor::kOrange;
+		const D2D1_COLOR_F tint = a.timer ? SystemColor::kOrange : Accent::kReminder;
 		const D2D1_POINT_2F ic = D2D1::Point2F(rect.left + 34.0f, cy);
 		core_.FillCircle(ic, 18.0f, SystemColor::A(tint, 0.22f * appear));
 		kit_.Icon(a.timer ? FluentGlyphs::kTimer : FluentGlyphs::kReminder, ic,
@@ -107,7 +107,7 @@ class LiveView : ToolPart {
 			kit_.Icon(icon, c, size * p.size, main ? IslandUI::Black(Ink::kOnTint * appear * p.alpha) : IslandUI::White(Ink::kPrimary * appear * p.alpha));
 			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, Around(c, kAlertButton + 4.0f), 0, RenderCore::Round(c, kAlertButton))) hit->item = a.id;
 		};
-		// The orange one is at the right.
+		// The colored one is at the right.
 		constexpr float kFirst = 35.0f, kSecond = kFirst + 2.0f * kAlertButton + 8.0f;
 		float right = rect.right - kSecond - kAlertButton - 12.0f;
 		if (a.timer) {

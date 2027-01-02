@@ -36,16 +36,20 @@ struct StopwatchState {
 	bool Active() const { return running || banked.count() > 0; }
 };
 
+constexpr int kAllDayHour = 9;
 constexpr size_t kMaxReminders = 50, kMaxMessage = 200;   // so that they fit where they are saved (events.cpp)
 struct Reminder {
 	int64_t id = 0;
-	int64_t dueUnix = 0;         // UTC seconds
+	int64_t dueUnix = 0;         // UTC seconds. 0: no date, so it never alerts
 	std::wstring message;
+	bool allDay = false;         // no time of its own: its alert comes at kAllDayHour
 	bool firing = false;         // on the island now, or waiting its turn; not saved
-	bool seen = false;           // its alert was opened: it stays in the list until it is ticked off. Not saved either
+	bool seen = false;           // its alert was opened: it stays in the list until it is ticked off, and is no longer coming up
 	double tickedAt = 0.0;       // ticked off in the list just now: it goes in a moment, unless it is unticked
 	bool removed = false;        // ... and it was cleared, not done
 	int clearing = 0;            // with which others (State::clearings)
+	bool Dated() const { return dueUnix > 0; }
+	bool Waits() const { return Dated() && !firing && !seen && tickedAt <= 0.0; }   // for its time to come
 };
 
 // Waits for a tap on the island.
@@ -112,7 +116,7 @@ struct StopwatchPaused {};
 struct StopwatchResumed {};             // or started
 struct StopwatchLapped {};              // only while it runs
 struct StopwatchCleared {};
-struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; };   // id 0: a new one, if there is room
+struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; bool allDay = false; };   // id 0: a new one, if there is room
 struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
 struct RemindersBroughtBack {};         // what was cleared last, while it is still there

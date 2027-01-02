@@ -1,4 +1,4 @@
-// A line of text that is typed in, such as the name of a timer or a reminder. What is typed is in forms.cpp.
+// A line of text that is typed in, such as the name of a timer or a reminder. What is typed is in form_keys.cpp.
 namespace Tools {
 
 class FieldView : ToolPart {
@@ -14,13 +14,18 @@ class FieldView : ToolPart {
 	}
 
 	// It scrolls to keep the caret in view: at once for what is typed, and gliding when the keys come, go, or leap to an end.
-	// `title`: the hint is the page's title until something is typed.
-	void Draw(IslandUI::Ui& ui, int id, D2D1_RECT_F box, float px, const wchar_t* hint, double now, bool live, bool title = false) {
+	struct Look {
+		D2D1_COLOR_F tint;               // of the caret and what is selected
+		bool title = false;              // the hint is the page's title until something is typed
+		std::optional<Box> within = {};  // the list it is in: it takes no clicks outside of that
+	};
+	void Draw(IslandUI::Ui& ui, int id, const Box& box, float px, const wchar_t* hint, double now, bool live, const Look& look) {
 		TextField& field = *g_form.Text(id);
 		const bool typing = live && IslandKeys::active && g_form.focus == id;
 		const float round = 9.0f;
-		core_.FillRound(box, round, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
-		if (live) core_.AddHit(HitKind::Tool, id, box);
+		if (!look.within) core_.FillRound(box, round, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));   // a row of a list has a card already
+		const Box area = look.within ? box.Overlap(*look.within) : box;
+		if (live && area.H() > 0.0f) core_.AddHit(HitKind::Tool, id, area);
 		kit_.KeysHere(id, box, round, live && g_form.tabbed);
 
 		const float inner = box.right - box.left - 2.0f * kLinePad;
@@ -66,7 +71,7 @@ class FieldView : ToolPart {
 										   D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 		const float caretSeen = SmoothStep01(caretSeen_.Ramp(typing ? 1.0f : 0.0f, Fades::kGone.sec));   // the selection's too
 		if (field.HasSelection() && caretSeen > 0.003f) {
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, 0.42f * caretSeen))) {
+			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(look.tint, 0.42f * caretSeen))) {
 				core_.target_->FillRoundedRectangle(
 					D2D1::RoundedRect(D2D1::RectF(left + xOf(field.SelStart()) - 1.0f, cy - half, left + xOf(field.SelEnd()) + 1.0f, cy + half),
 									  3.0f, 3.0f), b);
@@ -87,15 +92,15 @@ class FieldView : ToolPart {
 		const float blink = static_cast<float>(std::fmod(std::max(0.0, now - g_form.caretAt), 1.06));
 		const float caretA = caretSeen * (1.0f - SmoothStep01((blink - 0.46f) / 0.12f) + SmoothStep01((blink - 0.94f) / 0.12f));
 		if (!field.HasSelection() && caretA > 0.01f) {
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, caretA))) {
+			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(look.tint, caretA))) {
 				const float x = left + xOf(field.caret);
 				core_.target_->FillRectangle(D2D1::RectF(x - 0.8f, cy - half, x + 0.8f, cy + half), b);
 			}
 		}
 		core_.target_->PopAxisAlignedClip();
 		if (field.text.empty() && hint) {
-			const D2D1_COLOR_F ink = title ? IslandUI::Mix(IslandUI::White(1.0f), SystemColor::kFaintLabel, caretSeen) : SystemColor::kFaintLabel;
-			kit_.Label(ui, hint, px, title ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(box.left + kLinePad, box.top, box.right - kLinePad, box.bottom), ink);
+			const D2D1_COLOR_F ink = look.title ? IslandUI::Mix(IslandUI::White(1.0f), SystemColor::kFaintLabel, caretSeen) : SystemColor::kFaintLabel;
+			kit_.Label(ui, hint, px, look.title ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(box.left + kLinePad, box.top, box.right - kLinePad, box.bottom), ink);
 		}
 		if (typing) KeepAnimatingGently();
 	}

@@ -1,7 +1,7 @@
 // Control center
 //
 // The pages, their buttons, and what each does. Window thread only. The state is in state.cpp, what changes it in
-// events.cpp, and the forms are in forms.cpp.
+// events.cpp, and what is typed in is in forms.cpp.
 namespace Tools {
 
 // Hit ids for HitKind::Tool.
@@ -13,22 +13,21 @@ namespace ToolHit {
 	constexpr int kSwStart = 40, kSwLap = 41;
 	constexpr int kAlertSnooze = 50, kAlertDismiss = 51;
 	// The forms' text fields, then their buttons.
-	constexpr int kFieldHours = 60, kFieldMinutes = 61, kFieldSeconds = 62, kFieldMessage = 63;
-	constexpr bool IsTextField(int id) { return id >= kFieldHours && id <= kFieldMessage; }
+	constexpr int kFieldHours = 60, kFieldMinutes = 61, kFieldSeconds = 62, kFieldMessage = 63, kFieldName = 64;   // the last two: of a timer, and of a reminder
+	constexpr bool IsTextField(int id) { return id >= kFieldHours && id <= kFieldName; }
 	// The number that `id` is or changes, as its field. 0: none.
 	constexpr int NumberOf(int id) {
 		for (const int first : {kFieldHours, kMoreFirst, kLessFirst}) if (id >= first && id < first + 3) return kFieldHours + id - first;
 		return 0;
 	}
 	constexpr int kSubmit = 70, kDelete = 71, kAmPm = 74;
-	constexpr int kSoonFirst = 75, kSoonCount = 2;     // in 15 minutes, in an hour
-	constexpr int kDayRow = 150, kDayCount = 5;        // today and the days after it
-	constexpr int kDayLabel = 79;                      // another day: opens the date picker. The keys move the day from here
+	constexpr int kChipDate = 75, kChipTime = 76;      // of the reminder being written: the pull-downs
+	constexpr int kDateSwitch = 77, kTimeSwitch = 78;  // on the Date & time page
 	constexpr int kReminderNew = 80;
 	constexpr int kAddFirst = 85;                      // 85..87: more time for a running timer, in kAddMin order
-	constexpr int kMonthBack = 90, kMonthNext = 91, kMonthToday = 92;
-	constexpr int kDayFirst = 100;                     // 101..131: the days in the date picker
-	constexpr int kLapList = 140, kReminderList = 141; // where the wheel scrolls; nothing to click
+	constexpr int kMonthBack = 90, kMonthNext = 91;
+	constexpr int kDayFirst = 100;                     // 101..131: the days of the month. The keys are on all of them
+	constexpr int kLapList = 140, kReminderList = 141; // where the wheel scrolls. A click there only ends writing
 	constexpr int kUpcoming = 142, kUpcomingCount = 3; // the reminders beside the calendar
 	constexpr int kReminderFirst = 1000;               // the reminder list: 1000 on opens one, 2000 on ticks it off
 	constexpr int kReminderTick = 2000;
@@ -36,15 +35,16 @@ namespace ToolHit {
 	// The same for every row: a reminder can change rows between a press and its release.
 	constexpr int WithoutRow(int id) { return id >= kReminderTick ? kReminderTick : id >= kReminderFirst ? kReminderFirst : IsReminder(id) ? kUpcoming : id; }
 	constexpr bool IsPlainArea(int id) { return id == kLapList || id == kReminderList; }
+	constexpr bool OnReminderList(int id) { return id == kReminderList || id >= kReminderFirst || id == kFieldName || id == kDelete || id == kChipDate || id == kChipTime; }
 }
 constexpr int kTimerPresetsMin[] = {5, 15, 30};   // in the menu
 constexpr int kAddMin[3] = {1, 5, 10};
 
 namespace ToolPage {
-	constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kReminders = 3, kReminderForm = 4, kDatePicker = 5;
+	constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kReminders = 3, kWhen = 4;   // kWhen: the date and time of a reminder
 	// Steps in from the grid, so going deeper slides one way and coming back the other.
-	constexpr bool IsSheet(int page) { return page != kGrid && page != kDatePicker; }   // comes up from below
-	constexpr int Depth(int page) { return page == kGrid ? 0 : page == kDatePicker ? 3 : page == kReminderForm ? 2 : 1; }
+	constexpr bool IsSheet(int page) { return page != kGrid; }   // comes up from below
+	constexpr int Depth(int page) { return page == kGrid ? 0 : page == kWhen ? 2 : 1; }
 }
 
 // A number of a new timer in hand. The larger ones are below: pulled up, one of them comes to the middle. Let go of in a
@@ -86,7 +86,7 @@ struct Ui {
 	Drawn<int> page{ToolPage::kGrid};
 	ScrollList lapScroll, reminderScroll;
 	struct Found { int64_t id = 0; double since = -1.0; };   // since: when its row was first drawn
-	Found found;               // the reminder that was clicked beside the calendar
+	Found found;               // the reminder that was clicked beside the calendar, or just saved
 	bool holdClosed = false;   // an alert was answered: stay small until the pointer has left
 	int visitPage = 0, pageBehind = -1;   // the page that pointing at the timer led to, and the one it replaced, or -1
 	int entryPage = 0;         // the page that another tab led to: see g_store.tabs.backTo
@@ -149,7 +149,7 @@ double SecondsToNextTool(const Settings& settings) {
 	if (const double ticked = Latest().LastTick(); ticked > 0.0) best = std::min(best, kTickSec - (NowSeconds() - ticked));
 	const int64_t nowUnix = UnixNowSeconds();
 	for (const Reminder& r : Latest().reminders) {
-		if (r.tickedAt <= 0.0 && !r.firing && !r.seen) best = std::min(best, static_cast<double>(r.dueUnix - nowUnix));
+		if (r.Waits()) best = std::min(best, static_cast<double>(r.dueUnix - nowUnix));
 	}
 	return std::max(0.0, best);
 }
@@ -204,7 +204,7 @@ LiveTool LiveToolNow(const State& tools) {
 ScrollList* ListUnder(int id) {
 	if (CurrentTab(*CurrentSettings()) != Tab::Control) return nullptr;   // the calendar has reminders too, but no list
 	ScrollList* list = id == ToolHit::kLapList ? &g_ui.lapScroll
-					   : id == ToolHit::kReminderList || id >= ToolHit::kReminderFirst ? &g_ui.reminderScroll : nullptr;
+					   : ToolHit::OnReminderList(id) ? &g_ui.reminderScroll : nullptr;
 	return list && list->Max() > 0.0f ? list : nullptr;
 }
 // The keys are on a reminder, or on its circle: the list scrolls to it.

@@ -390,7 +390,8 @@ int main() {
     OnWindow([] {
         g_pretendPointer = POINT{-30000, -30000};
         g_menu.Close();
-        if (IslandKeys::active) Tools::CloseForm(), IslandKeys::Lost();
+        Tools::g_editor = {};
+        if (IslandKeys::active) IslandKeys::Lost();
         g_store.view.pinnedExpanded = g_store.view.clickExpanded = g_store.view.manuallyHidden = false;
         g_store.view.openUntil = 0.0;   // a menu may just have opened it on a tab, for five seconds
         if (GetCapture()) ReleaseCapture();

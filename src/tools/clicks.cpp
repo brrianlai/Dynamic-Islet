@@ -1,10 +1,5 @@
 namespace Tools {
 
-std::vector<Reminder> UpcomingReminders(const State& tools) {   // soonest first
-	std::vector<Reminder> list = tools.reminders;
-	std::ranges::stable_sort(list, {}, &Reminder::dueUnix);
-	return list;
-}
 // Pointing at the timer or stopwatch beside the island: open on its page, this once.
 void VisitTool(const ToolHere& tool, const Settings& settings) {
 	const bool timer = tool.what == ToolHere::What::Timer;
@@ -39,7 +34,7 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	using namespace ToolHit;
 	auto in = [id](int first, int count) { return id >= first && id < first + count; };
 	if (id == kScreenshot || id == kCalculator) LaunchToolApp(id);
-	else if (id == kReminders) LoadReminders(), g_ui.page = ToolPage::kReminders;
+	else if (id == kReminders) OpenReminders();
 	else if (id == kTimer) OpenTimer();
 	else if (id == kStopwatch) g_ui.page = ToolPage::kStopwatch;
 	else if (id == kBack) GoBack();
@@ -47,19 +42,18 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	else if (in(kMoreFirst, 3) || in(kLessFirst, 3)) NudgeNumber(NumberOf(id), id < kLessFirst ? 1 : -1);
 	else if (IsTextField(id)) FocusField(id);
 	else if (id == kSubmit) SubmitForm();
-	else if (id == kDelete) DeleteFormReminder();
-	else if (in(kDayRow, kDayCount)) PickDay(AddDays(Today(), id - kDayRow));
-	else if (id == kDayLabel) OpenDatePicker();
-	else if (id == kMonthBack || id == kMonthNext) MovePickerMonth(id == kMonthNext ? 1 : -1);
-	else if (id == kMonthToday) PickFromPicker(Today());
-	else if (in(kDayFirst + 1, 31)) {
-		SYSTEMTIME day = g_form.picking;
-		day.wDay = static_cast<WORD>(id - kDayFirst);
-		PickFromPicker(day);
-	}
+	else if (id == kDelete) DeleteWritten();
+	else if (id == kMonthBack || id == kMonthNext) MoveMonth(id == kMonthNext ? 1 : -1);
+	else if (in(kDayFirst + 1, 31)) PickDay(g_form.month.Day(id - kDayFirst));
+	else if (id == kDateSwitch) SwitchDate();
+	else if (id == kTimeSwitch) SwitchTime();
+	else if (id == kChipDate || id == kChipTime) OpenPullDown(id);
 	else if (id == kAmPm) SwapHalf();
-	else if (in(kSoonFirst, kSoonCount)) PickSoon(id - kSoonFirst);
-	else if (id == kReminderNew && !Latest().Full()) OpenReminderForm(0, settings);
+	else if (id == kReminderNew) {
+		if (OnEditor()) CancelEditor();   // the plus has turned into a cross
+		else if (!Latest().Full()) OpenEditor(0);
+	}
+	else if (id == kReminderList && OnEditor()) FinishEditor();
 	else if (in(kUpcoming, kUpcomingCount)) {
 		g_ui.found = {item};
 		LeadTo([] {
@@ -70,7 +64,7 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	else if (id >= kReminderTick) Do(ReminderTicked{item});
 	else if (id >= kReminderFirst) {
 		const Reminder* reminder = Latest().Find(item);
-		if (reminder && reminder->tickedAt <= 0.0) OpenReminderForm(item, settings);
+		if (reminder && reminder->tickedAt <= 0.0) OpenEditor(item);
 	}
 	else if (id == kTimerStart) OnNewTimer() ? SubmitForm() : ToggleTimer();
 	else if (id == kTimerReset) ResetTimer(), OpenTimer();

@@ -23,7 +23,7 @@ Tune `Fill`, `Ink` and `Tint` in `src/ui/tokens.cpp` by role. Check card, hover,
 
 Use contrast ratios to flag items for visual review. A low reading alone should never trigger a palette change or fail a screenshot check.
 
-- Keep the current dark palette, pastel graph colours and opacities unchanged. In particular, preserve `kFaintLabel` (`#636366`) for empty-field hints and past dates in `src/tools/form_view.cpp`. Give light mode its own faint equivalent.
+- Keep the current dark palette, pastel graph colours and opacities unchanged. In particular, preserve `kFaintLabel` (`#636366`) for empty-field hints and past dates in `src/tools/field_view.cpp` and `src/tools/when_view.cpp`. Give light mode its own faint equivalent.
 - Keep optional hints visibly quieter than entered values, active dates and secondary labels. Compare an empty field with the same field filled in, and past dates with selectable dates, at actual island size.
 - If a hint is the only way to understand an action, required format or error, give that information a readable label or message. Avoid raising the brightness of every hint to solve one case.
 - Check Windows contrast themes separately. Keep any stronger overrides scoped to that mode.
@@ -46,7 +46,7 @@ All seven main `SystemColor` accents in `src/ui/island_ui.cpp` match Apple's [de
 
 Ratios use full-opacity sRGB against `#FFFFFF` and the relative luminance formula in `src/util/color.cpp`. None of the default light swatches reaches 4.5:1 on white. All seven stronger variants do, but most have little margin on a grey card or acrylic. These are reference measurements, not a pass for the rendered UI.
 
-- **Timer and tools.** Split orange into fill, foreground and selection roles. Try `#FF8D28` with dark ink on the submit button and `#C55300` for timer digits on white. Check the caret and highlighted fields separately in `src/tools/form_view.cpp`.
+- **Timer and tools.** Split orange into fill, foreground and selection roles. Try `#FF8D28` with dark ink on the submit button and `#C55300` for timer digits on white. Check the caret and highlighted fields separately in `src/tools/field_view.cpp`.
 - **Destructive actions and alerts.** Pair `kSoftRed` with `#E9152D` for small red glyphs on white. Use an icon or text as well as colour for warnings, selection and charge state.
 - **System and Weather.** The twelve `Accent` graph colours are custom. Preserve their identities and keep gradient fills separate from lines and value labels. Derive darker light-mode variants for CPU, GPU, memory, disk, network, battery, precipitation, wind, UV, humidity, visibility and pressure. Test the actual card and tooltip backgrounds. If an essential reading is hard to distinguish, try primary ink with a coloured marker.
 - **Contrast checks.** Composite the actual token opacities over the surface before measuring. Test bright and dark backdrops, hover, selection and idle. Apply the [visual hierarchy guidance](#faint-text-and-visual-hierarchy) before adjusting any foreground or surface.

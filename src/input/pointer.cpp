@@ -211,7 +211,6 @@ class PointerInput {
 		if (Tools::ToolHit::IsTextField(hit.index)) {
 			Tools::g_form.clickFraction = (static_cast<float>(x) - hit.l) / std::max(1.0f, hit.r - hit.l);
 		}
-		Tools::g_form.pickingByKeys = false;
 		Tools::RunToolHit(hit.index, settings, hit.item);
 	}
 

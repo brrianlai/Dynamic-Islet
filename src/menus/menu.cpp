@@ -7,7 +7,13 @@
 struct MenuIcon {
 	const char* path = nullptr;
 	float across = 0.0f;            // 0: the Fluent icons' grid
+	int day = 0;                    // on a calendar: its number
 	MenuIcon() = default;
+	static MenuIcon Day(int day) {
+		MenuIcon icon(FluentGlyphs::kCalendarDay);
+		icon.day = day;
+		return icon;
+	}
 	MenuIcon(const char* path, float across = 0.0f) : path(path), across(across) {}
 };
 

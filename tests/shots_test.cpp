@@ -950,13 +950,12 @@ void TheTools() {
     Tools::FocusField(Tools::ToolHit::kFieldMessage);
     page("tool_timer_named", Tools::ToolPage::kTimer);
     IslandKeys::active = false;
-    Tools::CloseForm();
+    Tools::GoBack();
     page("tool_reminders_none", Tools::ToolPage::kReminders);
-    g_store.keys.browsing = true;   // the light on a pill is as round as the pill
-    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kReminderNew};
+    IslandKeys::active = true;   // the light on a round button
+    Tools::g_form.focus = Tools::ToolHit::kChipDate;
     page("keys_new_reminder", Tools::ToolPage::kReminders);
-    g_store.keys.browsing = false;
-    g_store.keys.on = Spot{};
+    IslandKeys::active = false;
     Shot(nullptr, Open());
     for (int i = 0; i < 3; ++i) ToolsNow().reminders.push_back({i + 1, UnixNowSeconds() + 86400 * (i + 1), i == 2 ? L"" : i ? L"Pick up the parcel from the post office" : L"Call the bank"});
     page("tab_control_next_up", Tools::ToolPage::kGrid, Tools::ToolHit::kReminders);
@@ -1030,70 +1029,61 @@ void TheTools() {
         ToolsNow().reminders = kept;
         Shot(nullptr, Open());
     }
-    g_shown.use24HourClock = true;
-    Tools::g_form.hours.Set(L"09");
-    Tools::g_form.minutes.Set(L"30");
-    Tools::g_form.day = AddDays(Tools::Today(), 1), Tools::g_form.dayPicked = true;
-    Tools::g_form.reminderId = 2;
-    Tools::g_form.message.Set(L"Call the bank");
-    page("tool_reminder_form", Tools::ToolPage::kReminderForm, Tools::ToolHit::kDelete);
-    // Focus goes from field to field, and another day comes in from the side it lies on.
-    IslandKeys::active = true;
-    Tools::g_form.focus = Tools::ToolHit::kFieldHours;
-    page("tool_reminder_focus", Tools::ToolPage::kReminderForm);
+    // One that is being written: new, with a date and a time, changed in its place, and with a long name.
+    g_eachFrame = [] { Tools::g_form.caretAt = g_now; };
+    const auto written = [&](const char* name, int64_t id) {
+        Tools::g_editor = {};
+        Tools::OpenEditor(id);
+        IslandKeys::active = true;
+        page(name, Tools::ToolPage::kReminders);
+    };
+    written("tool_reminder_new", 0);
+    Tools::g_editor.name.Set(L"Take the sourdough out of the oven before it burns");
+    Tools::g_editor.SetWhen(AddDays(Tools::Today(), 1), 21 * 60);
+    Shot("tool_reminder_opening", Open(), std::nullopt, 4);
+    Shot("tool_reminder_long_name", Open());
+    Tools::g_editor.name.MoveTo(24, false);
+    Tools::g_editor.name.scroll = 60.0f;
+    Shot("tool_reminder_long_name_typing", Open());
+    written("tool_reminder_changed", 2);
     Tools::g_form.focus = Tools::ToolHit::kDelete;
     Shot("keys_delete", Open());
-    {   // a long name, from its start and with the caret in the middle of it
-        const auto kept = Tools::g_form.message;
-        Tools::g_form.message.Set(L"Take the sourdough out of the oven before it burns");
-        Shot("tool_reminder_long_name", Open());
-        Tools::g_form.focus = Tools::ToolHit::kFieldMessage;
-        Tools::g_form.message.MoveTo(24, false);
-        Tools::g_form.message.scroll = 60.0f;
-        g_eachFrame = [] { Tools::g_form.caretAt = g_now; };
-        Shot("tool_reminder_long_name_typing", Open());
-        g_eachFrame = nullptr;
-        Tools::g_form.message = kept;
-    }
-    Tools::g_form.focus = Tools::ToolHit::kFieldHours;
-    Shot(nullptr, Open());
-    Tools::g_form.focus = Tools::ToolHit::kDayLabel;
-    Shot("tool_reminder_focus_changes", Open(), std::nullopt, 5);
-    Shot("tool_reminder_focus_day", Open());
-    Tools::g_form.day = AddDays(Tools::Today(), 2);
-    Shot("tool_reminder_next_day", Open(), std::nullopt, 5);
-    Shot(nullptr, Open());
-    Tools::g_form.day = AddDays(Tools::Today(), 1);
-    Shot("tool_reminder_day_before", Open(), std::nullopt, 5);
-    Shot(nullptr, Open());
-    Tools::g_form.focus = 0;
+    ToolsNow().reminders.push_back({.id = 4, .message = L"Look for a bicycle"});
+    ToolsNow().reminders[0].allDay = true;
+    Tools::g_editor = {};
     IslandKeys::active = false;
-    g_shown.use24HourClock = false;   // picked in the calendar, on a 12-hour clock, and a new one
-    Tools::g_form.reminderId = 0;
-    Tools::g_form.day = AddDays(Tools::Today(), 30);
-    Tools::g_form.message.Set(L"");
-    page("tool_reminder_other_day", Tools::ToolPage::kReminderForm, Tools::ToolHit::kDayRow + 1);
-    Tools::g_form.day = Tools::Today();
-    Tools::g_form.hours.Set(L"1");
-    page("tool_reminder_late", Tools::ToolPage::kReminderForm);
-    Tools::g_form.day = AddDays(Tools::Today(), 1);
-    Tools::g_form.picking = Tools::g_form.day;
-    page("tool_date", Tools::ToolPage::kDatePicker, Tools::ToolHit::kMonthNext);
+    ToolsNow().reminders.erase(ToolsNow().reminders.begin() + 1);
+    page("tool_reminders_undated", Tools::ToolPage::kReminders);
+    // Its date and time in full.
+    Tools::OpenEditor(0);
+    Tools::OpenWhen(false);
+    IslandKeys::active = false;
+    page("tool_date", Tools::ToolPage::kWhen, Tools::ToolHit::kMonthNext);
+    Tools::SwitchTime();
+    Shot("tool_date_switching", Open(), std::nullopt, 5);
+    Tools::g_form.SetTimeOfDay(21 * 60);
     IslandKeys::active = true;
-    Tools::g_form.pickerFocus = Tools::ToolHit::kMonthToday;
-    page("keys_date", Tools::ToolPage::kDatePicker);
+    Tools::g_form.focus = Tools::ToolHit::kFieldHours;
+    Shot("tool_date_time", Open());
+    Tools::g_form.focus = Tools::ToolHit::kDateSwitch;
+    Shot("keys_date", Open());
     IslandKeys::active = false;
     Shot(nullptr, Open());
-    Tools::MovePickerMonth(1);
+    Tools::MoveMonth(1);
     Shot("tool_date_next_month", Open(), std::nullopt, 4);
     Shot(nullptr, Open());
-    Tools::MovePickerMonth(-1);
+    Tools::MoveMonth(-1);
     Shot("tool_date_month_before", Open(), std::nullopt, 4);
-    Tools::g_form.picking = {2027, 1, 0, 20, 0, 0, 0, 0};   // six weeks, in another year
-    Tools::g_form.pickingByKeys = true;
+    Tools::PickDay({2099, 8, 0, 20, 12, 0, 0, 0});   // six weeks, in another year
     Shot(nullptr, Open());
     Shot("tool_date_another_year", Open());
-    Tools::g_form.pickingByKeys = false;
+    Tools::SwitchDate();
+    Shot("tool_date_none", Open());
+    g_eachFrame = nullptr;
+    Tools::GoBack();
+    Tools::g_editor = {};
+    Tools::g_form.focus = 0;
+    IslandKeys::active = false;
     Tools::g_ui.page = 0;
     ToolsNow().alerts.push_back(TimerAlert());
     ToolsNow().alertShownAt = g_now;

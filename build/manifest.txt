@@ -158,7 +158,10 @@ src/alerts/device_watch.cpp
 src/alerts/bluetooth.cpp
 src/alerts/usb.cpp
 src/alerts/airplane.cpp
+src/tools/reminder_times.cpp
 src/tools/forms.cpp
+src/tools/reminder_editor.cpp
+src/tools/form_keys.cpp
 src/tools/tool_at.cpp
 src/tools/clicks.cpp
 src/tools/menu.cpp
@@ -172,8 +175,9 @@ src/tools/field_view.cpp
 src/tools/length_wheels.cpp
 src/tools/timer_page.cpp
 src/tools/stopwatch_page.cpp
+src/tools/editor_card.cpp
 src/tools/reminders_page.cpp
-src/tools/form_view.cpp
+src/tools/when_view.cpp
 src/tools/view.cpp
 src/render/tab_strip.cpp
 src/render/idle_strip.cpp

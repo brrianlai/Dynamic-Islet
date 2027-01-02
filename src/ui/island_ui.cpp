@@ -35,6 +35,7 @@ namespace SystemColor {
 // One per reading with a graph: the system's and the weather's.
 namespace Accent {
 	const D2D1_COLOR_F kCpu = D2D1::ColorF(0x60AFFF);
+	const D2D1_COLOR_F kReminder = kCpu;
 	const D2D1_COLOR_F kGpu = D2D1::ColorF(0xBF92FF);
 	const D2D1_COLOR_F kMemory = D2D1::ColorF(0xFFD35A);
 	const D2D1_COLOR_F kDisk = D2D1::ColorF(0xFF983F);

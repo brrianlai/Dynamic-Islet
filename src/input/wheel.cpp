@@ -98,10 +98,10 @@ void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings)
 	if (g_onIsland.Covered()) return;
 	const bool form = Tools::FormInSight(settings);   // Tab through the buttons has the keyboard too
 	const int number = form ? Tools::ToolHit::NumberOf(tool) : 0;
-	if (tool >= 0 && CurrentTab(settings) == Tab::Control && Tools::g_ui.page == Tools::ToolPage::kDatePicker) {
-		Tools::MovePickerMonth(-step);
-	} else if (Tools::OnToolForm() && tool == Tools::ToolHit::kAmPm) {
+	if (form && tool == Tools::ToolHit::kAmPm) {
 		Tools::SwapHalf();
+	} else if (form && !number && Tools::g_ui.page == Tools::ToolPage::kWhen) {
+		Tools::MoveMonth(-step);
 	} else if ((IslandKeys::active && form) || number) {
 		const bool dial = Tools::OnNewTimer();   // the larger numbers are below, as in a list
 		Tools::NudgeNumber(number ? number : Tools::g_form.focus, dial ? -step : step);

@@ -7,17 +7,17 @@ void Type(const wchar_t* text) { for (; *text; ++text) Tools::FormChar(*text); }
 
 // The light is on the name only when Tab went there. What the pointer rests on doesn't light up as the keys leave it.
 void TabLightsTheName() {
-    using namespace Tools;
-    OpenReminderForm(0, *CurrentSettings());
-    CHECK(g_form.focus == ToolHit::kFieldMessage && !g_form.tabbed);
-    g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kFieldMessage};
-    FocusNextField(1);
-    CHECK(g_form.focus != ToolHit::kFieldMessage && g_store.pointer.hovered.Value() == Spot{});
-    FocusNextField(-1);
-    CHECK(g_form.focus == ToolHit::kFieldMessage && g_form.tabbed);
-    FocusField(ToolHit::kFieldMessage);   // clicked
-    CHECK(!g_form.tabbed);
-    ResetForm(), g_ui.page = ToolPage::kGrid;
+	using namespace Tools;
+	OpenEditor(0);
+	CHECK(g_form.focus == ToolHit::kFieldName && !g_form.tabbed);
+	g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kFieldName};
+	FocusNextField(1);
+	CHECK(g_form.focus != ToolHit::kFieldName && g_store.pointer.hovered.Value() == Spot{});
+	FocusNextField(-1);
+	CHECK(g_form.focus == ToolHit::kFieldName && g_form.tabbed);
+	FocusField(ToolHit::kFieldName);   // clicked
+	CHECK(!g_form.tabbed);
+	GoBack();
 }
 // Its length can still be changed before it starts. Only one from the menu is another timer.
 void ATimerKeepsItsName() {
@@ -37,7 +37,7 @@ void ATimerKeepsItsName() {
     ResetTimer();
     FollowTimer();
     CHECK(g_form.message.text.empty() && g_form.minutes.Value() == 5);   // the page shows what the menu changed
-    CloseForm();
+    GoBack();
 }
 void ATimerIsTyped() {
     Tools::ResetTimer();
@@ -55,7 +55,7 @@ void ATimerIsTyped() {
     Type(L"tea");
     CHECK(ToolsNow().timer.duration == Tools::ToolMs((9 * 60 + 30) * 1000) && ToolsNow().timer.message == L"tea");   // at once
     CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);   // it waits for Start
-    Tools::CloseForm();
+    Tools::GoBack();
     CHECK(Tools::g_ui.page == Tools::ToolPage::kGrid);
     Tools::OpenTimer(true);
     CHECK(Tools::g_form.message.text == L"tea" && Tools::g_form.minutes.Value() == 9);   // as it was left
@@ -77,157 +77,207 @@ void ATimerIsTyped() {
     CHECK(!Tools::g_form.Ready());
     Tools::SubmitForm();
     CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle && NowSeconds() - Tools::g_form.refusedAt < 1.0);   // nothing to start yet
-    Tools::CloseForm();
+    Tools::GoBack();
+}
+// The Date & time page of a new reminder, with the clock set to 12 or 24 hours.
+void OpenWhenFor(bool use12, bool time = true) {
+	Settings s = *CurrentSettings();
+	s.clockFollowSystem = false;
+	s.use24HourClock = !use12;
+	g_publishedSettings = std::make_shared<Settings>(s);
+	Tools::g_editor = {};
+	Tools::OpenEditor(0);
+	Tools::OpenWhen(time);
+}
+void CloseAll() {
+	using namespace Tools;
+	while (g_ui.page != ToolPage::kGrid) GoBack();
+	g_editor = {};
 }
 void TheTwelveHourClock() {
-    Settings s;
-    s.clockFollowSystem = false;
-    s.use24HourClock = false;
-    Tools::OpenReminderForm(0, s);
-    CHECK(Tools::g_form.use12);
-    for (int h = 0; h < 24; ++h) {
-        Tools::g_form.SetTimeOfDay(h, 5);
-        CHECK(Tools::g_form.HourOfDay() == h);
-    }
-    Tools::g_form.hours.Set(L"15");   // typed the 24-hour way
-    Tools::g_form.Tidy();
-    CHECK(Tools::g_form.hours.text == L"3" && Tools::g_form.pm);
-    Tools::g_form.focus = Tools::ToolHit::kFieldHours;
-    Type(L"a");
-    CHECK(!Tools::g_form.pm && Tools::g_form.HourOfDay() == 3);
-    CHECK(Tools::g_form.focus == Tools::ToolHit::kAmPm);
-    Tools::FocusField(Tools::ToolHit::kFieldHours);
-    Tools::g_form.SetTimeOfDay(23, 0);
-    Tools::g_form.Nudge(1);
-    CHECK(Tools::g_form.HourOfDay() == 0);
-    Tools::CloseForm();
+	using namespace Tools;
+	OpenWhenFor(true);
+	CHECK(g_form.use12);
+	for (int h = 0; h < 24; ++h) {
+		g_form.SetTimeOfDay(h * 60 + 5);
+		CHECK(g_form.HourOfDay() == h);
+	}
+	g_form.hours.Set(L"15");   // typed the 24-hour way
+	g_form.Tidy();
+	CHECK(g_form.hours.text == L"3" && g_form.pm);
+	g_form.focus = ToolHit::kFieldHours;
+	Type(L"a");
+	CHECK(!g_form.pm && g_form.HourOfDay() == 3 && g_form.focus == ToolHit::kAmPm);
+	FocusField(ToolHit::kFieldHours);
+	g_form.SetTimeOfDay(23 * 60);
+	g_form.Nudge(1);
+	CHECK(g_form.HourOfDay() == 0);
+	CloseAll();
 }
-// A time typed without AM or PM is the next one that the clock shows, and a chosen half stays.
-void ATypedTimeTakesTheSoonerHalf() {
-    Settings s;
-    s.clockFollowSystem = false;
-    s.use24HourClock = false;
-    for (const int ahead : {1, 13 * 60}) {   // in a minute, and after the clock has been round once
-        Tools::OpenReminderForm(0, s);
-        const SYSTEMTIME at = LocalFromUnix(UnixNowSeconds() + ahead * 60);
-        Tools::FocusField(Tools::ToolHit::kFieldHours);
-        Type(std::format(L"{:02}{:02}", at.wHour % 12 == 0 ? 12 : at.wHour % 12, at.wMinute).c_str());
-        Tools::g_form.typedAt = -10.0;
-        Tools::g_form.Tidy();
-        const int64_t wait = Tools::g_form.Due() - UnixNowSeconds();
-        CHECK(wait > 0 && wait <= (ahead % 720) * 60);
-        Tools::SwapHalf();
-        Tools::g_form.typedAt = -10.0;
-        Tools::g_form.Tidy();
-        CHECK(Tools::g_form.Due() - UnixNowSeconds() > 11 * 3600);
-        Tools::CloseForm();
-    }
-}
-// The half that was picked, or that a saved reminder has, stays for whatever time comes next without one of its own.
+// The half that shows stays for whatever time comes next without one of its own.
 void APickedHalfStays() {
-    using namespace Tools;
-    Settings s;
-    s.clockFollowSystem = false;
-    s.use24HourClock = false;
-    const auto rested = [] { g_form.typedAt = -10.0, g_form.Settle(); return g_form.HourOfDay() * 100 + g_form.minutes.Value(); };
-    for (const bool afternoon : {false, true}) {
-        OpenReminderForm(0, s);
-        FocusField(ToolHit::kFieldHours);
-        Type(afternoon ? L"p" : L"a");
-        PasteTime(L"3:30");
-        CHECK(rested() == (afternoon ? 1530 : 330));
-        FocusField(ToolHit::kFieldHours);
-        Type(L"0445");
-        CHECK(rested() == (afternoon ? 1645 : 445));
-        PasteTime(afternoon ? L"3:30 am" : L"3:30 PM");   // what the text says goes first
-        CHECK(rested() == (afternoon ? 330 : 1530));
-        PasteTime(L"17:05");                              // and then a 24-hour time
-        CHECK(rested() == 1705);
-        PasteTime(L"12:00 am");
-        CHECK(rested() == 0);
-        PasteTime(L"12:00 pm");
-        CHECK(rested() == 1200);
-        CloseForm();
-    }
-    // Only its minutes are changed. The other half would come sooner.
-    const int64_t due = UnixNowSeconds() + 20 * 3600;
-    ToolsNow().reminders = {{.id = 78, .dueUnix = due}};
-    OpenReminderForm(78, s);
-    g_form.dayPicked = false;   // as for one that is due today
-    const int hour = g_form.HourOfDay();
-    FocusField(ToolHit::kFieldMinutes);
-    Type(L"17");
-    CHECK(rested() == hour * 100 + 17);
-    ToolsNow().reminders.clear();
-    CloseForm();
+	using namespace Tools;
+	const auto now = [] { g_form.Tidy(); return g_form.HourOfDay() * 100 + g_form.minutes.Value(); };
+	for (const bool afternoon : {false, true}) {
+		OpenWhenFor(true);
+		FocusField(ToolHit::kFieldHours);
+		Type(afternoon ? L"p" : L"a");
+		PasteTime(L"3:30");
+		CHECK(now() == (afternoon ? 1530 : 330));
+		FocusField(ToolHit::kFieldHours);
+		Type(L"0445");
+		CHECK(now() == (afternoon ? 1645 : 445));
+		PasteTime(afternoon ? L"3:30 am" : L"3:30 PM");   // what the text says goes first
+		CHECK(now() == (afternoon ? 330 : 1530));
+		PasteTime(L"17:05");                              // and then a 24-hour time
+		CHECK(now() == 1705);
+		PasteTime(L"12:00 am");
+		CHECK(now() == 0);
+		PasteTime(L"12:00 pm");
+		CHECK(now() == 1200);
+		CloseAll();
+	}
 }
 // 00 is midnight also on a 12-hour clock, pasted or typed, whatever time of day it is now.
 void MidnightIsNotNoon() {
-    Settings s;
-    s.clockFollowSystem = false;
-    s.use24HourClock = false;
-    for (const bool pasted : {true, false}) {
-        Tools::OpenReminderForm(0, s);
-        if (pasted) {
-            Tools::PasteTime(L"00:30");
-        } else {
-            Tools::FocusField(Tools::ToolHit::kFieldHours);
-            Type(L"0030");
-        }
-        Tools::g_form.typedAt = -10.0;
-        Tools::g_form.Tidy();
-        const SYSTEMTIME due = LocalFromUnix(Tools::g_form.Due());
-        CHECK(due.wHour == 0 && due.wMinute == 30 && Tools::g_form.Due() > UnixNowSeconds());
-        Tools::CloseForm();
-    }
+	using namespace Tools;
+	for (const bool pasted : {true, false}) {
+		OpenWhenFor(true);
+		FocusField(ToolHit::kFieldHours);
+		Type(L"p");
+		if (pasted) PasteTime(L"00:30");
+		else FocusField(ToolHit::kFieldHours), Type(L"0030");
+		SubmitForm();
+		const SYSTEMTIME due = LocalFromUnix(g_editor.Due());
+		CHECK(due.wHour == 0 && due.wMinute == 30 && g_editor.Due() > UnixNowSeconds());
+		CloseAll();
+	}
 }
 int64_t FirstReminder() {
     const std::vector<Tools::Reminder> list = Tools::UpcomingReminders(ToolsNow());
     return list.empty() ? 0 : list[0].id;
 }
+// It waits in the full list, and makes room for the next one on the card and under the calendar.
+void AnOpenedReminderIsNotTheNextOne() {
+    const int64_t now = UnixNowSeconds();
+    Tools::State tools;
+    tools.reminders = {{.id = 2, .dueUnix = now + 90000}, {.id = 1, .dueUnix = now - 86400, .seen = true}, {.id = 3, .dueUnix = now - 5, .firing = true}};
+    const auto ids = [](const std::vector<Tools::Reminder>& list) {
+        std::vector<int64_t> out;
+        for (const Tools::Reminder& r : list) out.push_back(r.id);
+        return out;
+    };
+    CHECK((ids(Tools::UpcomingReminders(tools)) == std::vector<int64_t>{3, 2}) && (ids(Tools::RemindersInOrder(tools)) == std::vector<int64_t>{1, 3, 2}));
+}
+void AnOpenedReminderIsNoLongerNow() {
+	const int64_t due = UnixNowSeconds() - 3 * 86400;
+	CHECK(Tools::DescribeWait(Tools::Reminder{.id = 1, .dueUnix = due}) == L"Now");
+	CHECK(Tools::DescribeWait(Tools::Reminder{.id = 1, .dueUnix = due, .seen = true}).empty());
+}
+// One without a date is at the end of the list, and never comes up. One for a day shows no time, and is there all day.
+void ADateAndATimeCanBeLeftOut() {
+	using namespace Tools;
+	const Settings s;
+	const SYSTEMTIME today = Today();
+	State tools;
+	tools.reminders = {{.id = 1}, {.id = 2, .dueUnix = UnixNowSeconds() + 90000}, {.id = 3, .dueUnix = UnixAt(today, 0), .allDay = true, .seen = true},
+					   {.id = 4, .dueUnix = UnixAt(AddDays(today, -1), 0), .allDay = true, .seen = true}};
+	const auto ids = [](const std::vector<Reminder>& list) {
+		std::vector<int64_t> out;
+		for (const Reminder& r : list) out.push_back(r.id);
+		return out;
+	};
+	CHECK((ids(RemindersInOrder(tools)) == std::vector<int64_t>{4, 3, 2, 1}) && (ids(UpcomingReminders(tools)) == std::vector<int64_t>{3, 2}));
+	CHECK(DescribeDue(tools.reminders[0], s).empty() && DescribeWait(tools.reminders[0]).empty());
+	CHECK(DescribeDue(tools.reminders[2], s) == L"Today" && DescribeDueShort(tools.reminders[2], s) == L"Today" && DescribeWait(tools.reminders[2]).empty());
+}
 void AReminderIsSavedChangedAndDeleted() {
-    Settings s;
-    Tools::g_ui.loaded = true;
-    ToolsNow().reminders.clear();
-    Tools::OpenReminderForm(0, s);
-    Type(L"stretch");
-    Tools::PickSoon(1);
-    const int64_t due = Tools::g_form.Due(), wait = due - UnixNowSeconds();
-    CHECK(wait > 3540 && wait <= 3600);   // the minute an hour from now, as on the clock
-    Tools::SubmitForm();
-    CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].message == L"stretch" && ToolsNow().reminders[0].dueUnix == due);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
-    Tools::OpenReminderForm(FirstReminder(), s);
-    CHECK(Tools::g_form.message.text == L"stretch" && Tools::g_form.Due() == due);
-    Tools::PickDay(AddDays(Tools::g_form.day, 1));
-    Tools::SubmitForm();
-    CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].dueUnix > due + 80000);
-    Tools::OpenReminderForm(FirstReminder(), s);
-    Tools::g_form.day = AddDays(LocalFromUnix(UnixNowSeconds()), -1), Tools::g_form.dayPicked = true;
-    CHECK(!Tools::g_form.Ready());
-    Tools::DeleteFormReminder();
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders && ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].removed);   // for a moment
+	using namespace Tools;
+	g_ui.loaded = true;
+	ToolsNow().reminders.clear();
+	OpenEditor(0);
+	SubmitForm();
+	CHECK(ToolsNow().reminders.empty() && NowSeconds() - g_form.refusedAt < 1.0);   // it needs a name
+	Type(L" stretch ");
+	SubmitForm();
+	CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].message == L"stretch" && !ToolsNow().reminders[0].Dated());   // and nothing else
+	CHECK(g_ui.page == ToolPage::kReminders && !OnEditor() && g_ui.found.id == ToolsNow().reminders[0].id);
+	const int64_t id = ToolsNow().reminders[0].id;
+	OpenEditor(id);
+	CHECK(OnEditor() && g_editor.name.text == L"stretch" && !g_editor.day && !g_editor.minute);
+	g_editor.SetWhen(AddDays(Today(), 1), {});
+	SubmitForm();
+	CHECK(ToolsNow().reminders[0].allDay && ToolsNow().reminders[0].dueUnix == UnixAt(AddDays(Today(), 1), kAllDayHour * 60));
+	OpenEditor(id);
+	CHECK(g_editor.day && !g_editor.minute);
+	g_editor.SetWhen(g_editor.day, 20 * 60 + 15);
+	SubmitForm();
+	CHECK(!ToolsNow().reminders[0].allDay && ToolsNow().reminders[0].dueUnix == UnixAt(AddDays(Today(), 1), 20 * 60 + 15));
+	OpenEditor(id);
+	DeleteWritten();
+	CHECK(g_ui.page == ToolPage::kReminders && !OnEditor() && ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].removed);   // for a moment
+	CloseAll();
+}
+// Only its name is changed: when it was due stays, to the second, and it doesn't ring again.
+void ARenamedReminderStaysWhereItWas() {
+	using namespace Tools;
+	const int64_t due = UnixNowSeconds() - 86400 - 17;
+	ToolsNow().reminders = {{.id = 9, .dueUnix = due, .message = L"Call", .seen = true}};
+	OpenEditor(9);
+	Type(L" Ann");
+	SubmitForm();
+	const Reminder& r = ToolsNow().reminders[0];
+	CHECK(r.message == L"Call Ann" && r.dueUnix == due && r.seen);
+	ToolsNow().reminders.clear();
+	CloseAll();
+}
+// A click beside what is being written keeps it, and so does a click on another reminder. Without a name, there is nothing
+// to keep.
+void AClickBesideKeepsWhatWasWritten() {
+	using namespace Tools;
+	const Settings s;
+	ToolsNow().reminders = {{.id = 1, .dueUnix = UnixNowSeconds() + 90000, .message = L"One"}};
+	OpenEditor(0);
+	RunToolHit(ToolHit::kReminderList, s);
+	CHECK(!OnEditor() && ToolsNow().reminders.size() == 1);
+	OpenEditor(0);
+	Type(L"Two");
+	RunToolHit(ToolHit::kReminderList, s);
+	CHECK(!OnEditor() && ToolsNow().reminders.size() == 2);
+	OpenEditor(0);
+	Type(L"Three");
+	RunToolHit(ToolHit::kReminderFirst, s, 1);
+	CHECK(ToolsNow().reminders.size() == 3 && OnEditor() && g_editor.id == 1 && g_editor.name.text == L"One");
+	RunToolHit(ToolHit::kReminderNew, s);   // it is a cross now
+	CHECK(!OnEditor() && ToolsNow().reminders.size() == 3);
+	OpenEditor(1);
+	RunToolHit(ToolHit::kReminderTick, s, 1);
+	CHECK(!OnEditor());                     // ticked off meanwhile
+	ToolsNow().reminders.clear();
+	CHECK(OnEditor());                      // an empty list has the row from the start
+	CloseAll();
 }
 // With no room for one more, no new one can be started. One that is there can still be changed.
 void AFullListTakesNoMore() {
-    Settings s;
-    Tools::g_ui.loaded = true;
-    const int64_t later = UnixNowSeconds() + 9000;
-    ToolsNow().reminders.clear();
-    for (size_t i = 0; i < Tools::kMaxReminders; ++i) Tools::Do(Tools::ReminderSaved{0, later, L"a"});
-    Tools::g_ui.page = Tools::ToolPage::kReminders;
-    Tools::RunToolHit(Tools::ToolHit::kReminderNew, s);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
-    Tools::RunToolHit(Tools::ToolHit::kReminderFirst, s, FirstReminder());
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.Ready());
-    Type(L"b");
-    Tools::SubmitForm();
-    CHECK(ToolsNow().Full() && std::ranges::count(ToolsNow().reminders, L"ab", &Tools::Reminder::message) == 1);
-    ToolsNow().reminders.pop_back();
-    Tools::RunToolHit(Tools::ToolHit::kReminderNew, s);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm);
-    Tools::CloseForm();
-    ToolsNow().reminders.clear();
+	using namespace Tools;
+	const Settings s;
+	g_ui.loaded = true;
+	const int64_t later = UnixNowSeconds() + 9000;
+	ToolsNow().reminders.clear();
+	for (size_t i = 0; i < kMaxReminders; ++i) Do(ReminderSaved{0, later, L"a"});
+	OpenReminders();
+	RunToolHit(ToolHit::kReminderNew, s);
+	CHECK(!OnEditor());
+	RunToolHit(ToolHit::kReminderFirst, s, FirstReminder());
+	CHECK(OnEditor());
+	Type(L"b");
+	SubmitForm();
+	CHECK(ToolsNow().Full() && std::ranges::count(ToolsNow().reminders, L"ab", &Reminder::message) == 1);
+	ToolsNow().reminders.pop_back();
+	RunToolHit(ToolHit::kReminderNew, s);
+	CHECK(OnEditor());
+	ToolsNow().reminders.clear();
+	CloseAll();
 }
 
 void TheIslandOpensWhereItWasLeft() {
@@ -334,13 +384,13 @@ void MusicWaitsUntilTheIslandHasClosed() {
 }
 
 void DueDaysHaveNames() {
-    Settings s;
-    const SYSTEMTIME today = Tools::Today();
-    SYSTEMTIME noon = AddDays(today, 1);
-    CHECK(Tools::DescribeDueShort(UnixFromLocal(noon), s).starts_with(L"Tomorrow, "));
-    CHECK(Tools::DescribeDue(UnixNowSeconds(), s).starts_with(L"Today, "));
-    noon = AddDays(today, 5);
-    CHECK(Tools::DescribeDueShort(UnixFromLocal(noon), s) == Tools::DescribeDay(noon));
+	using namespace Tools;
+	const Settings s;
+	const auto at = [](int64_t unix) { return Reminder{.id = 1, .dueUnix = unix}; };
+	const SYSTEMTIME today = Today(), later = AddDays(today, 5);
+	CHECK(DescribeDueShort(at(UnixFromLocal(AddDays(today, 1))), s).starts_with(L"Tomorrow, "));
+	CHECK(DescribeDue(at(UnixNowSeconds()), s).starts_with(L"Today, "));
+	CHECK(DescribeDueShort(at(UnixFromLocal(later)), s) == DescribeDay(later));
 }
 
 void TheTabIsForgottenAfterAWhile() {
@@ -431,120 +481,80 @@ void SnoozingAndDismissing() {
 }
 
 void PickingADay() {
-    Settings s;
-    Tools::OpenReminderForm(0, s);
-    const SYSTEMTIME today = Tools::Today();
-    Tools::PickDay(AddDays(Tools::Today(), 1));
-    CHECK(SameDay(Tools::g_form.day, AddDays(today, 1)));
-    Tools::g_form.SetTimeOfDay(0, 0);
-    Tools::PickDay(AddDays(Tools::Today(), 0));   // today, but midnight has gone: it says so, and stays as it was picked
-    CHECK(!Tools::g_form.Ready() && Tools::g_form.Passed() && Tools::g_form.HourOfDay() == 0 && SameDay(Tools::g_form.day, today));
-    Tools::PickDay(AddDays(today, -1));
-    CHECK(!EarlierDay(Tools::g_form.day, today));
-
-    Tools::OpenDatePicker();
-    CHECK(Tools::OnToolForm() && Tools::PickerAtFirstMonth());
-    Tools::MovePicker(-3);
-    CHECK(SameDay(Tools::g_form.picking, today));
-    Tools::FormKeyDown(VK_DOWN, false, false);
-    CHECK(SameDay(Tools::g_form.picking, AddDays(today, 7)));
-    Tools::g_form.picking.wYear = 2028; Tools::g_form.picking.wMonth = 1; Tools::g_form.picking.wDay = 31;
-    Tools::MovePickerMonth(1);
-    CHECK(Tools::g_form.picking.wMonth == 2 && Tools::g_form.picking.wDay == 29);
-    Tools::MovePickerMonth(-2);
-    CHECK(Tools::g_form.picking.wYear == 2027 && Tools::g_form.picking.wMonth == 12);
-    Tools::RunToolHit(Tools::ToolHit::kDayFirst + 24, s);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kDatePicker && Tools::g_form.day.wYear == 2027 && Tools::g_form.day.wDay == 24);   // the month stays
-    CHECK(SameDay(Tools::g_form.picking, Tools::g_form.day));
-    Tools::FormKeyDown(VK_RIGHT, false, false);
-    CHECK(Tools::g_form.pickingByKeys && Tools::g_form.day.wDay == 24);
-    Tools::FormKeyDown(VK_RETURN, false, false);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kDatePicker && Tools::g_form.day.wDay == 25);
-    Tools::RunToolHit(Tools::ToolHit::kBack, s);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.day.wDay == 25);
-    Tools::OpenDatePicker();
-    CHECK(!Tools::g_form.pickingByKeys);   // no light on a day until the keys are used
-    Tools::MovePickerMonth(1);
-    CHECK(!Tools::g_form.pickingByKeys);
-    Tools::FormKeyDown(VK_ESCAPE, false, false);   // one page at a time
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm);
-    Tools::FormKeyDown(VK_ESCAPE, false, false);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
-    Tools::GoBack();
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kGrid);
+	using namespace Tools;
+	const Settings s;
+	const SYSTEMTIME today = Today();
+	OpenWhenFor(true, false);
+	CHECK(OnToolForm() && SameDay(*g_form.day, today) && !g_form.timed && g_form.month.count == ThisMonth().count);
+	FormKeyDown(VK_UP, false, false);
+	CHECK(SameDay(*g_form.day, today));   // never into the past
+	FormKeyDown(VK_DOWN, false, false);
+	CHECK(SameDay(*g_form.day, AddDays(today, 7)) && g_form.tabbed);
+	PickDay({2028, 1, 0, 31, 12, 0, 0, 0});
+	FormKeyDown(VK_NEXT, false, false);
+	CHECK(g_form.day->wMonth == 2 && g_form.day->wDay == 29);
+	MoveMonth(-2);
+	CHECK(g_form.month.Year() == 2027 && g_form.month.Month() == 12 && g_form.day->wMonth == 2);   // only looked at
+	RunToolHit(ToolHit::kDayFirst + 24, s);
+	CHECK(g_ui.page == ToolPage::kWhen && g_form.day->wYear == 2027 && g_form.day->wMonth == 12 && g_form.day->wDay == 24);
+	FormKeyDown(VK_ESCAPE, false, false);   // one page at a time, and as it was
+	CHECK(OnEditor() && !g_editor.day && g_form.focus == ToolHit::kFieldName);
+	OpenWhen(false);
+	StepDay(1);
+	FormKeyDown(VK_RETURN, false, false);
+	CHECK(OnEditor() && SameDay(*g_editor.day, AddDays(today, 1)) && !g_editor.minute);
+	CloseAll();
+	CHECK(g_ui.page == ToolPage::kGrid);
 }
+// A time needs a day, and without a day there is no time.
+void TheSwitchesGoTogether() {
+	using namespace Tools;
+	const Settings s;
+	OpenWhenFor(true, false);
+	RunToolHit(ToolHit::kDateSwitch, s);
+	CHECK(!g_form.day && !g_form.timed);
+	RunToolHit(ToolHit::kTimeSwitch, s);
+	CHECK(g_form.day && g_form.timed);
+	RunToolHit(ToolHit::kDateSwitch, s);
+	CHECK(!g_form.day && !g_form.timed);
+	SubmitForm();
+	CHECK(OnEditor() && !g_editor.day && !g_editor.minute && g_editor.Due() == 0);
+	CloseAll();
+}
+// Tab goes through the row that is written in, and through the Date & time page. Space and Enter press what it is on.
 void TabReachesTheButtons() {
-    Settings s;
-    ToolsNow().reminders.clear();
-    Tools::OpenReminderForm(0, s);
-    std::set<int> seen;
-    std::vector<int> days;   // each of them, from left to right, and then the calendar
-    for (int i = 0; i < 24; ++i) {
-        if (const int id = Tools::g_form.focus; seen.insert(id).second && (id == Tools::ToolHit::kDayLabel || (id >= Tools::ToolHit::kDayRow && id < Tools::ToolHit::kDayRow + Tools::ToolHit::kDayCount))) days.push_back(id);
-        Tools::FocusNextField(1);
-    }
-    CHECK((days == std::vector<int>{150, 151, 152, 153, 154, Tools::ToolHit::kDayLabel}));
-    for (int id : {Tools::ToolHit::kFieldMessage, Tools::ToolHit::kDayLabel, Tools::ToolHit::kFieldHours, Tools::ToolHit::kSoonFirst + 1, Tools::ToolHit::kSubmit}) {
-        CHECK(seen.count(id) == 1);
-    }
-    Tools::g_form.focus = Tools::ToolHit::kSoonFirst + 1;
-    Tools::FormKeyDown(VK_SPACE, false, false);
-    CHECK(std::llabs(Tools::g_form.Due() - UnixNowSeconds() - 3600) <= 60);
-    Tools::g_form.focus = Tools::ToolHit::kDayLabel;
-    // The arrows pick the day beside it. Past the last one they go on in the calendar's place.
-    const SYSTEMTIME today = Tools::Today();
-    Tools::FormKeyDown(VK_LEFT, false, false);
-    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayRow + 4 && SameDay(Tools::g_form.day, AddDays(today, 4)));
-    Tools::FormKeyDown(VK_LEFT, false, false);
-    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayRow + 3 && SameDay(Tools::g_form.day, AddDays(today, 3)));
-    Tools::FormKeyDown(VK_RIGHT, false, false), Tools::FormKeyDown(VK_RIGHT, false, false);
-    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayLabel && SameDay(Tools::g_form.day, AddDays(today, 5)));
-    Tools::FormKeyDown(VK_RIGHT, false, false);
-    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayLabel && SameDay(Tools::g_form.day, AddDays(today, 6)));
-    Tools::g_form.focus = Tools::ToolHit::kDayRow;
-    Tools::FormKeyDown(VK_LEFT, false, false);
-    CHECK(Tools::g_form.focus == Tools::ToolHit::kDayRow);
-    Tools::g_form.focus = Tools::ToolHit::kDayRow + 1;
-    Tools::FormKeyDown(VK_SPACE, false, false);
-    CHECK(SameDay(Tools::g_form.day, AddDays(today, 1)));
-    Tools::g_form.focus = Tools::ToolHit::kSubmit;
-    Tools::FormKeyDown(VK_RETURN, false, false);
-    CHECK(ToolsNow().reminders.size() == 1);
-    Tools::OpenReminderForm(0, s);
-    Tools::g_form.day = AddDays(Tools::Today(), -1), Tools::g_form.dayPicked = true;
-    Tools::g_form.refusedAt = -10.0;
-    Tools::FormKeyDown(VK_RETURN, false, false);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.refusedAt > 0.0);
-    Tools::CloseForm();
-}
-// In the month, Tab goes through what is along the top, and the arrows through the days.
-void TabReachesTheMonthsButtons() {
-    using namespace Tools::ToolHit;
-    Settings s;
-    ToolsNow().reminders.clear();
-    Tools::OpenReminderForm(0, s);
-	Tools::g_form.day = Tools::Today(), Tools::g_form.dayPicked = true;   // what it offers can be next month already
-    Tools::OpenDatePicker();
-    const auto press = [](WPARAM key, bool shift = false) { Tools::FormKeyDown(key, false, shift); return Tools::g_form.KeysOn(); };
-    CHECK(Tools::g_form.KeysOn() == kDayFirst);
-    for (const int id : {kBack, kMonthNext, kMonthToday, kDayFirst}) CHECK(press(VK_TAB) == id);   // this month there is none before
-    CHECK(press(VK_TAB, true) == kMonthToday && press(VK_TAB, true) == kMonthNext);
-    const int month = Tools::g_form.picking.wMonth;
-    press(VK_RETURN);
-    CHECK(Tools::g_form.picking.wMonth == month % 12 + 1 && Tools::g_form.KeysOn() == kMonthNext);
-    CHECK(press(VK_TAB, true) == kMonthBack);
-    CHECK(press(VK_SPACE) == kMonthNext && Tools::g_form.picking.wMonth == month);   // it can't go further back
-    // The arrows go along the buttons, and leave the day alone until the keys are on the days again.
-    const int day = Tools::g_form.picking.wDay;
-    CHECK(press(VK_RIGHT) == kMonthNext && press(VK_LEFT) == kBack && press(VK_LEFT) == kBack && press(VK_UP) == kBack);
-    // Today is under them, beside the days.
-    CHECK(press(VK_TAB) == kMonthNext && press(VK_TAB) == kMonthToday && press(VK_LEFT) == kMonthToday && press(VK_UP) == kBack);
-    CHECK(press(VK_TAB) == kMonthNext && press(VK_TAB) == kMonthToday && press(VK_RIGHT) == kDayFirst && press(VK_TAB) == kBack);
-    CHECK(press(VK_DOWN) == kDayFirst && Tools::g_form.picking.wDay == day);
-    press(VK_TAB);
-    press(VK_RETURN);
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.focus == kDayLabel);
-    Tools::CloseForm();
+	using namespace Tools;
+	using namespace Tools::ToolHit;
+	const auto press = [](WPARAM key, bool shift = false) { FormKeyDown(key, false, shift); return g_form.focus; };
+	ToolsNow().reminders.clear();
+	OpenReminders();
+	for (const int id : {kChipDate, kChipTime, kBack, kFieldName}) CHECK(press(VK_TAB) == id);   // it begins at the name
+	FocusField(kFieldName);
+	Type(L"Milk");
+	for (const int id : {kChipDate, kChipTime, kBack, kSubmit, kFieldName}) CHECK(press(VK_TAB) == id);
+	press(VK_TAB, true);
+	press(VK_RETURN);
+	CHECK(ToolsNow().reminders.size() == 1);
+	OpenEditor(ToolsNow().reminders[0].id);
+	for (const int id : {kDelete, kChipDate, kChipTime, kBack, kSubmit, kFieldName}) CHECK(press(VK_TAB) == id);
+	CancelEditor();
+	OpenEditor(0);
+	CHECK(press(VK_TAB, true) == kReminderNew);
+
+	OpenWhenFor(true);
+	PickDay(Today());
+	FocusField(kDayFirst);
+	for (const int id : {kBack, kMonthNext, kSubmit, kDateSwitch, kTimeSwitch, kFieldHours, kFieldMinutes, kAmPm, kDayFirst}) CHECK(press(VK_TAB) == id);   // this month there is none before
+	FocusField(kMonthNext);
+	press(VK_RETURN);
+	CHECK(g_form.month.count == ThisMonth().count + 1 && press(VK_TAB, true) == kMonthBack);
+	press(VK_SPACE);
+	CHECK(g_form.month.count == ThisMonth().count);
+	FocusField(kTimeSwitch);
+	press(VK_SPACE);
+	CHECK(!g_form.timed && press(VK_TAB) == kDayFirst);
+	ToolsNow().reminders.clear();
+	CloseAll();
 }
 // The timer's page is gone through as it is read, from wherever the keys begin.
 void TabGoesThroughTheTimersPage() {
@@ -555,7 +565,7 @@ void TabGoesThroughTheTimersPage() {
         Tools::FormKeyDown(VK_TAB, false, false);
         CHECK(Tools::g_form.focus == id);
     }
-    Tools::CloseForm();
+    Tools::GoBack();
 }
 // Several zones in every frame: each is looked up once, and is still right.
 void ManyZonesAreCheap() {
@@ -576,7 +586,7 @@ void TickingOffAReminder() {
     Settings s;
     s.toolSound = false;
     Tools::g_ui.loaded = true;
-    ToolsNow().reminders = {{1, UnixNowSeconds() + 500, L"a"}, {2, UnixNowSeconds() + 100, L"b"}};
+    ToolsNow().reminders = {{.id = 1, .dueUnix = UnixNowSeconds() + 500, .message = L"a"}, {.id = 2, .dueUnix = UnixNowSeconds() + 100, .message = L"b"}};
     CHECK(FirstReminder() == 2);   // the soonest one
     Tools::RunToolHit(Tools::ToolHit::kReminderTick, s, 2);
     CHECK(ToolsNow().reminders[1].tickedAt > 0.0 && ToolsNow().reminders[0].tickedAt == 0.0);
@@ -589,19 +599,65 @@ void TickingOffAReminder() {
     Tools::PollTools(s);
     CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].id == 1);
     CHECK(Tools::DescribeWait(UnixNowSeconds() + 700) == L"In 12 min" && Tools::DescribeWait(UnixNowSeconds() - 5) == L"Now" && Tools::DescribeWait(UnixNowSeconds() + 3700).empty());
-    CHECK(Tools::DescribeWait(UnixNowSeconds() + 3590) == L"In 1 hour" && Tools::DescribeDueShort(UnixNowSeconds() + 3590, s) == L"In 1 hour" && !Tools::DescribeDue(UnixNowSeconds() + 700, s).starts_with(L"In"));
+    CHECK(Tools::DescribeWait(UnixNowSeconds() + 3590) == L"In 1 hour" && Tools::DescribeDueShort({.id = 1, .dueUnix = UnixNowSeconds() + 3590}, s) == L"In 1 hour" && !Tools::DescribeDue({.id = 1, .dueUnix = UnixNowSeconds() + 700}, s).starts_with(L"In"));
 }
-// "In 15 min" says so in the list as well.
-void SoonIsWhatItSays() {
-    Settings s;
-    ToolsNow().reminders.clear();
-    for (const int which : {0, 1}) {
-        Tools::OpenReminderForm(0, s);
-        Tools::PickSoon(which);
-        const std::wstring due = Tools::DescribeWait(Tools::g_form.Due());
-        CHECK(due == (which == 0 ? L"In 15 min" : L"In 1 hour") || LocalFromUnix(UnixNowSeconds()).wSecond == 0);
-        Tools::CloseForm();
-    }
+// The pull-downs: what each choice picks, and which one has the check.
+void ThePullDownsPickADateAndATime() {
+	using namespace Tools;
+	const Settings s;
+	const auto pick = [](const MenuItems& items, std::wstring_view label) {
+		const auto item = std::ranges::find(items, label, &MenuItem::label);
+		CHECK(item != items.end() && !item->stays);
+		if (item != items.end()) item->run();
+	};
+	const auto checked = [](const MenuItems& items) {
+		std::vector<std::wstring> out;
+		for (const MenuItem& item : items) if (item.checked) out.push_back(item.label);
+		return out;
+	};
+	const auto only = [](const wchar_t* label) { return std::vector<std::wstring>{label}; };
+	ToolsNow().reminders.clear();
+	OpenReminders();
+	CHECK(checked(DateItems()) == only(L"None") && checked(TimeItems(s)) == only(L"None"));
+	pick(DateItems(), L"Tomorrow");
+	CHECK(SameDay(*g_editor.day, AddDays(Today(), 1)) && !g_editor.minute && checked(DateItems()) == only(L"Tomorrow"));
+	pick(TimeItems(s), L"Evening");
+	CHECK(g_editor.minute == 18 * 60 && g_editor.Due() == UnixAt(AddDays(Today(), 1), 18 * 60) && checked(TimeItems(s)) == only(L"Evening"));
+	pick(DateItems(), L"Next week");
+	CHECK(g_editor.day->wDayOfWeek == 1 && EarlierDay(Today(), *g_editor.day) && g_editor.minute == 18 * 60 && checked(DateItems()).size() == 1);
+	const MenuItems days = DateItems();
+	const auto weekend = std::ranges::find_if(days, [](const MenuItem& item) { return item.label.ends_with(L"weekend"); });
+	weekend->run();
+	CHECK(g_editor.day->wDayOfWeek == 6 && EarlierDay(AddDays(Today(), 1), *g_editor.day));
+	g_editor.SetWhen(AddDays(Today(), 40), 7 * 60 + 5);
+	CHECK(checked(DateItems()) == only(L"Custom") && checked(TimeItems(s)) == only(L"Custom"));
+	pick(TimeItems(s), L"Custom");
+	CHECK(g_ui.page == ToolPage::kWhen && g_form.MinuteOfDay() == 7 * 60 + 5 && SameDay(*g_form.day, AddDays(Today(), 40)));
+	GoBack();
+	pick(DateItems(), L"None");
+	CHECK(!g_editor.day && !g_editor.minute);
+	pick(TimeItems(s), L"In 1 hour");
+	const int64_t wait = g_editor.Due() - UnixNowSeconds();
+	CHECK(g_editor.day && wait > 3530 && wait <= 3600);
+	CloseAll();
+}
+// A time that is over today goes on to tomorrow. Without a time, today stays.
+void APassedTimeGoesToTheNextDay() {
+	using namespace Tools;
+	const SYSTEMTIME today = Today(), now = LocalFromUnix(UnixNowSeconds());
+	if (MinuteOf(now) < 2 || MinuteOf(now) > kDayMin - 3) return;   // too close to midnight to tell
+	g_editor = {};
+	g_editor.SetWhen({}, MinuteOf(now) - 2);
+	CHECK(SameDay(*g_editor.day, AddDays(today, 1)));
+	g_editor.SetWhen(today, MinuteOf(now) - 2);
+	CHECK(SameDay(*g_editor.day, AddDays(today, 1)));
+	g_editor.SetWhen({}, MinuteOf(now) + 2);
+	CHECK(SameDay(*g_editor.day, today));
+	g_editor.SetWhen(today, {});
+	CHECK(SameDay(*g_editor.day, today));
+	g_editor.SetWhen(AddDays(today, -3), {});   // as it was before its time was taken away
+	CHECK(SameDay(*g_editor.day, today));
+	g_editor = {};
 }
 // The pointer passing over the timer's pill leads to its page this once. What was open before is there the next time.
 void AVisitToTheTimerLeavesThePageAlone() {
@@ -623,58 +679,162 @@ void AVisitToTheTimerLeavesThePageAlone() {
     CHECK(g_ui.page == ToolPage::kGrid);
     ResetTimer();
 }
-// What was being written is there again after the island went somewhere else by itself. Closing the form drops it.
+// What was being written is there again after the island went somewhere else by itself, or the page was left. Esc drops it.
 void AnUnfinishedReminderIsKept() {
-    using namespace Tools;
-    Settings s;
-    g_publishedSettings = std::make_shared<Settings>(s);
-    ToolsNow().reminders = {{.id = 5, .dueUnix = UnixNowSeconds() + 90000, .message = L"Old"}};
-    GoToTab(Tab::Control);
-    OpenReminderForm(0, s);
-    Type(L"Milk");
-    StartTimer(ToolMs(600000), L"");
-    VisitTool({ToolHere::What::Timer}, s);   // the pointer comes to the timer beside the island
-    CHECK(g_ui.page == ToolPage::kTimer);
-    SettleClosedTab(s, 0.0);
-    SettleClosedPage();
-    CHECK(g_ui.page == ToolPage::kReminderForm && g_form.message.text == L"Milk" && g_form.ForReminder());
-    VisitTool({ToolHere::What::Timer}, s);
-    g_ui.page = ToolPage::kReminders;   // on from there by the user
-    SettleClosedPage();
-    CHECK(g_ui.page == ToolPage::kReminders);
-    OpenReminderForm(5, s);             // another one meanwhile
-    CHECK(g_form.message.text == L"Old");
-    CloseForm();
-    VisitTool({ToolHere::What::Timer}, s);   // on the way to the draft again, and that timer is canceled there
-    g_ui.pageBehind = ToolPage::kReminderForm;
-    ResetTimer();
-    OpenTimer();
-    SettleClosedPage();
-    CHECK(g_ui.page == ToolPage::kReminders);
-    OpenTimer(true);
-    CloseForm();
-    OpenReminderForm(0, s);
-    CHECK(g_form.message.text == L"Milk" && g_form.reminderId == 0 && g_form.focus == ToolHit::kFieldMessage);
-    g_form.SetDue(UnixNowSeconds() + 7200);
-    const int hour = g_form.HourOfDay(), minute = g_form.minutes.Value();
-    g_ui.page = ToolPage::kGrid;        // forgotten, after a while
-    OpenReminderForm(0, s);
-    CHECK(g_form.message.text == L"Milk" && g_form.HourOfDay() == hour && g_form.minutes.Value() == minute);
-    CloseForm();
-    OpenReminderForm(0, s);
-    CHECK(g_form.message.text.empty());
-    // A time that was only offered is offered anew.
-    Type(L"Eggs");
-    g_form.SetTimeOfDay(3, 0);
-    g_form.offered = 180;
-    g_ui.page = ToolPage::kGrid;
-    OpenReminderForm(0, s);
-    CHECK(g_form.message.text == L"Eggs" && g_form.offered == g_form.HourOfDay() * 60 + g_form.minutes.Value());
-	const int64_t wait = g_form.Due() - UnixNowSeconds();
-	CHECK(wait > 0 && wait <= 1800);
-    CloseForm();
-    ResetTimer();
-    ToolsNow().reminders.clear();
+	using namespace Tools;
+	const Settings s;
+	g_publishedSettings = std::make_shared<Settings>(s);
+	g_editor = {};
+	ToolsNow().reminders = {{.id = 5, .dueUnix = UnixNowSeconds() + 90000, .message = L"Old"}};
+	GoToTab(Tab::Control);
+	OpenEditor(0);
+	Type(L"Milk");
+	StartTimer(ToolMs(600000), L"");
+	VisitTool({ToolHere::What::Timer}, s);   // the pointer comes to the timer beside the island
+	CHECK(g_ui.page == ToolPage::kTimer && !OnToolForm());
+	SettleClosedTab(s, 0.0);
+	SettleClosedPage();
+	CHECK(OnEditor() && g_editor.name.text == L"Milk");
+	FormKeyDown(VK_END, false, false);
+	Type(L"!");
+	CHECK(g_editor.name.text == L"Milk!");
+	// The same from its Date & time page, which the timer takes over.
+	OpenWhen(true);
+	VisitTool({ToolHere::What::Timer}, s);
+	ResetTimer();
+	FollowTimer();
+	SettleClosedPage();
+	CHECK(OnEditor() && g_editor.name.text == L"Milk!");
+	GoBack();
+	CHECK(g_ui.page == ToolPage::kGrid);
+	RunToolHit(ToolHit::kReminders, s);
+	CHECK(OnEditor() && g_editor.name.text == L"Milk!");
+	FormKeyDown(VK_ESCAPE, false, false);
+	CHECK(g_ui.page == ToolPage::kReminders && !OnEditor());
+	OpenEditor(0);
+	CHECK(g_editor.name.text.empty());
+	// One that is only being changed is not.
+	CancelEditor();
+	OpenEditor(5);
+	Type(L"er");
+	GoBack();
+	OpenReminders();
+	CHECK(!OnEditor() && ToolsNow().reminders[0].message == L"Old");
+	ToolsNow().reminders.clear();
+	CloseAll();
+}
+// Snoozed from its alert meanwhile, it keeps its new time under a new name.
+void ASnoozeStaysWhileItsReminderIsWritten() {
+	using namespace Tools;
+	const int64_t later = UnixNowSeconds() + 600;
+	ToolsNow().reminders = {{.id = 5, .dueUnix = UnixNowSeconds() - 5, .message = L"Old", .firing = true}};
+	GoToTab(Tab::Control);
+	OpenEditor(5);
+	Type(L"er");
+	ToolsNow().reminders[0].dueUnix = later, ToolsNow().reminders[0].firing = false;
+	FollowReminder();
+	CHECK(OnEditor() && g_editor.name.text == L"Older" && g_editor.minute == MinuteOf(LocalFromUnix(later)));
+	SaveReminder();
+	CHECK(ToolsNow().reminders[0].message == L"Older" && ToolsNow().reminders[0].dueUnix == later);
+	// A time that was picked counts.
+	OpenEditor(5);
+	g_editor.SetWhen(AddDays(Today(), 3), 600);
+	ToolsNow().reminders[0].dueUnix = later + 600;
+	SaveReminder();
+	CHECK(ToolsNow().reminders[0].dueUnix == UnixAt(AddDays(Today(), 3), 600));
+	ToolsNow().reminders.clear();
+	CloseAll();
+}
+// The same with its Date & time page open: untouched, it shows the new time, and its check mark changes nothing.
+void ASnoozeStaysOnTheDateAndTimePage() {
+	using namespace Tools;
+	const int64_t now = UnixNowSeconds(), later = now + 617;
+	const auto open = [&](Reminder r, bool time) {
+		r.id = 5, r.message = L"Old", r.firing = true;
+		ToolsNow().reminders = {r};
+		g_editor = {};
+		GoToTab(Tab::Control);
+		OpenEditor(5);
+		OpenWhen(time);
+	};
+	const auto snooze = [&] {
+		Reminder& r = ToolsNow().reminders[0];
+		r.dueUnix = later, r.firing = r.allDay = false;
+		FollowReminder();
+	};
+	const auto due = [] { return ToolsNow().reminders[0].dueUnix; };
+	// Due just now, since yesterday, and for a day without a time, where the page opens with another one than it has.
+	for (const Reminder& r : {Reminder{.dueUnix = now - 5}, Reminder{.dueUnix = now - 86400}, Reminder{.dueUnix = now - 5, .allDay = true}}) {
+		for (const bool time : {false, true}) {
+			open(r, time);
+			snooze();
+			CHECK(g_form.timed && g_form.MinuteOfDay() == MinuteOf(LocalFromUnix(later)) && SameDay(*g_form.day, LocalFromUnix(later)));
+			SubmitForm();
+			SaveReminder();
+			CHECK(due() == later && !ToolsNow().reminders[0].allDay);
+		}
+	}
+	// What was picked there counts, before the snooze and after it.
+	const SYSTEMTIME day = AddDays(Today(), 3);
+	for (const bool before : {false, true}) {
+		open({.dueUnix = now - 5}, false);
+		if (!before) snooze();
+		PickDay(day);
+		g_form.SetTimeOfDay(600);
+		if (before) snooze();
+		SubmitForm();
+		SaveReminder();
+		CHECK(due() == UnixAt(day, 600));
+	}
+	// Left with the cross, it is the new time too.
+	open({.dueUnix = now - 5}, false);
+	PickDay(day);
+	snooze();
+	GoBack();
+	SaveReminder();
+	CHECK(due() == later);
+	// A time that is only suggested is taken with the check mark.
+	ToolsNow().reminders = {{.id = 5, .message = L"Old"}};
+	OpenEditor(5);
+	OpenWhen(true);
+	SubmitForm();
+	SaveReminder();
+	CHECK(due() > now && !ToolsNow().reminders[0].allDay);
+	ToolsNow().reminders.clear();
+	CloseAll();
+}
+// What was written in a reminder goes with it, also from its Date & time page.
+void AReminderThatGoesTakesItsEditorAlong() {
+	using namespace Tools;
+	for (const bool when : {false, true}) for (const bool others : {false, true}) {
+		ToolsNow().reminders = {{.id = 5, .dueUnix = UnixNowSeconds() + 90000, .message = L"Old"}};
+		if (others) ToolsNow().reminders.push_back({.id = 6, .message = L"Other"});
+		GoToTab(Tab::Control);
+		OpenEditor(5);
+		if (when) OpenWhen(false);
+		std::erase_if(ToolsNow().reminders, [](const Reminder& r) { return r.id == 5; });
+		FollowReminder();
+		CHECK(g_ui.page == ToolPage::kReminders && OnEditor() == !others && g_editor.name.text.empty() && !g_editor.day && g_editor.id == 0);
+		CHECK(g_form.focus == (others ? 0 : ToolHit::kFieldName));
+		const size_t left = ToolsNow().reminders.size();
+		SaveReminder();
+		CHECK(ToolsNow().reminders.size() == left);
+	}
+	// Also as its page is confirmed.
+	ToolsNow().reminders = {{.id = 5, .dueUnix = UnixNowSeconds() + 90000, .message = L"Old"}};
+	OpenEditor(5);
+	OpenWhen(false);
+	PickDay(AddDays(Today(), 3));
+	ToolsNow().reminders.clear();
+	SubmitForm();
+	CHECK(OnEditor() && !g_editor.Begun() && g_form.focus == ToolHit::kFieldName);
+	// A new one that was begun isn't anyone else's.
+	OpenEditor(0);
+	Type(L"Milk");
+	FollowReminder();
+	CHECK(g_editor.name.text == L"Milk");
+	ToolsNow().reminders.clear();
+	CloseAll();
 }
 // "End of song" is about the end: not about a song that was skipped, and not about tomorrow's.
 void TheMusicStopsWithTheSong() {
@@ -1090,24 +1250,21 @@ void ANumberTurnsLikeAWheel() {
     CHECK(g_ui.wheel.moved > 0.0f && g_ui.wheel.moved < LengthWheel::kGives + 0.001f);   // it gives a little past the end
     g_ui.wheel = {};
     SetTimer(std::chrono::minutes(5), L"");
-    CloseForm();
+    GoBack();
 }
-// What a time turns into, key by key. The numbers have fixed places, so each key either fills one or goes on to the next.
+// What a time turns into, key by key. Each key either fills a number or goes on to the next.
 void ATimeIsTypedKeyByKey() {
-    using namespace Tools;
-    const auto typed = [](bool use12, const wchar_t* keys) {
-        Settings s;
-        s.clockFollowSystem = false;
-        s.use24HourClock = !use12;
-        OpenReminderForm(0, s);
-        g_form.SetTimeOfDay(11, 0);
-        FocusField(ToolHit::kFieldHours);
-        Type(keys);
-        g_form.Tidy();
-        const std::wstring now = g_form.hours.text + L":" + g_form.minutes.text + (use12 ? (g_form.pm ? L" PM" : L" AM") : L"");
-        CloseForm();
-        return now;
-    };
+	using namespace Tools;
+	const auto typed = [](bool use12, const wchar_t* keys) {
+		OpenWhenFor(use12);
+		g_form.SetTimeOfDay(11 * 60);
+		FocusField(ToolHit::kFieldHours);
+		Type(keys);
+		g_form.Tidy();
+		const std::wstring now = g_form.hours.text + L":" + g_form.minutes.text + (use12 ? (g_form.pm ? L" PM" : L" AM") : L"");
+		CloseAll();
+		return now;
+	};
     CHECK(typed(true, L"1245p") == L"12:45 PM" && typed(true, L"130") == L"1:30 AM" && typed(true, L"730p") == L"7:30 PM");
     CHECK(typed(true, L"0915") == L"9:15 AM" && typed(true, L"97") == L"9:07 AM" && typed(true, L"1:5") == L"1:05 AM" && typed(true, L"12a") == L"12:00 AM");
     CHECK(typed(true, L"1245") == L"12:45 AM" && typed(true, L"1245815") == L"8:15 AM");   // once more from the start
@@ -1151,95 +1308,31 @@ void ANumberTakenOutComesBack() {
     CHECK(ToolsNow().timer.duration == ToolMs((4 * 60 + g_form.seconds.Value()) * 1000));
     ResetTimer();
 }
-// A time that has passed goes to the next day by itself, until the day is picked by hand.
-void ADayFollowsTheTime() {
-    using namespace Tools;
-    const auto at = [](int day, int h, int m) { return UnixFromLocal({2026, 3, 0, static_cast<WORD>(day), static_cast<WORD>(h), static_cast<WORD>(m), 0, 0}); };
-    const auto next = [&](int today, int h, int m) { return static_cast<int>(ToolForm::DayFor(h, m, at(today, 10, 30)).wDay); };   // the 10th is a Tuesday
-    CHECK(next(10, 12, 45) == 10 && next(10, 0, 45) == 11 && next(10, 10, 30) == 11);
-
-    Settings s;
-    OpenReminderForm(0, s);
-    const SYSTEMTIME today = Today(), now = LocalFromUnix(UnixNowSeconds());
-    if (now.wHour > 0 && now.wHour < 23) {
-        g_form.SetTimeOfDay(now.wHour - 1, 0);
-        g_form.Settle();
-        CHECK(SameDay(g_form.day, AddDays(today, 1)) && g_form.Ready() && !g_form.Passed());
-        g_form.SetTimeOfDay(23, 59);
-        g_form.Settle();
-        CHECK(SameDay(g_form.day, today));
-        g_form.SetTimeOfDay(now.wHour - 1, 0);
-        PickDay(today);
-        g_form.Settle();
-        CHECK(SameDay(g_form.day, today) && g_form.Passed());
-        SubmitForm();
-        CHECK(g_ui.page == ToolPage::kReminderForm && g_form.refusedAt > 0.0);
-        PickSoon(0);                         // and that one is always to come
-        CHECK(g_form.Ready() && !g_form.dayPicked);
-    }
-    // One that is being changed stays on its day.
-    ToolsNow().reminders = {{.id = 77, .dueUnix = UnixNowSeconds() + 3 * 86400}};
-    OpenReminderForm(77, s);
-    g_form.SetTimeOfDay(0, 5);
-    g_form.Settle();
-    CHECK(SameDay(g_form.day, LocalFromUnix(ToolsNow().reminders[0].dueUnix)));
-    PickSoon(1);
-    g_form.Settle();
-    CHECK(std::llabs(g_form.Due() - UnixNowSeconds() - 3600) <= 60);
-    ToolsNow().reminders.clear();
-    // While it is typed, the day stays: 12:45 is over until the P comes.
-    OpenReminderForm(0, s);
-    if (now.wHour > 0 && now.wHour < 12) {
-        FocusField(ToolHit::kFieldHours);
-        Type(L"1200");
-        g_form.Settle();
-        CHECK(SameDay(g_form.day, today) && !g_form.Passed() && g_form.CanFinish());
-        Type(L"p");
-        g_form.typedAt = -10.0;   // a moment later
-        g_form.Settle();
-        CHECK(SameDay(g_form.day, today) && g_form.Ready());
-        Type(L"a");
-        SubmitForm();             // at once
-        CHECK(ToolsNow().reminders.size() == 1 && SameDay(LocalFromUnix(ToolsNow().reminders[0].dueUnix), AddDays(today, 1)));
-        ToolsNow().reminders.clear();
-    }
-    // Halfway through a number nothing is decided yet.
-    OpenReminderForm(0, s);
-    const SYSTEMTIME was = g_form.day;
-    FocusField(ToolHit::kFieldHours);
-    Type(L"1");
-    g_form.Settle();
-    CHECK(SameDay(g_form.day, was) && g_form.CanFinish());
-    CloseForm();
-}
-// 12 or 24 hours is what the clock on the island shows, also when that is changed while the form is open.
+// 12 or 24 hours is what the clock on the island shows, also when that is changed while the page is open.
 void TheFormFollowsTheClock() {
-    using namespace Tools;
-    CHECK(!Shows24Hours(L"h:mm tt") && Shows24Hours(L"HH:mm") && Shows24Hours(L"H'h'mm") && !Shows24Hours(L"tt h:mm 'H'"));
-    Settings s;
-    s.clockFollowSystem = false;
-    OpenReminderForm(0, s);
-    CHECK(g_form.use12);
-    g_form.SetTimeOfDay(15, 5);
-    g_form.UseClock(false);
-    CHECK(!g_form.use12 && g_form.hours.text == L"15" && g_form.minutes.text == L"05");
-    FocusField(ToolHit::kFieldHours);
-    Type(L"2");
-    g_form.UseClock(true);   // halfway through a number
-    CHECK(g_form.use12 && g_form.hours.text == L"2" && !g_form.pm);
-    g_form.SetTimeOfDay(0, 30);
-    g_form.UseClock(false);
-    CHECK(g_form.hours.text == L"00");
-    s.clockFollowSystem = true;
-    const std::wstring island = FormatIslandTime({2026, 3, 2, 10, 15, 30, 0, 0}, true, false, false);
-    CHECK(Uses12Hours(s) == !island.contains(L"15"));
-    CloseForm();
+	using namespace Tools;
+	CHECK(!Shows24Hours(L"h:mm tt") && Shows24Hours(L"HH:mm") && Shows24Hours(L"H'h'mm") && !Shows24Hours(L"tt h:mm 'H'"));
+	OpenWhenFor(true);
+	CHECK(g_form.use12);
+	g_form.SetTimeOfDay(15 * 60 + 5);
+	g_form.UseClock(false);
+	CHECK(!g_form.use12 && g_form.hours.text == L"15" && g_form.minutes.text == L"05");
+	FocusField(ToolHit::kFieldHours);
+	Type(L"2");
+	g_form.UseClock(true);   // halfway through a number
+	CHECK(g_form.use12 && g_form.hours.text == L"2" && !g_form.pm);
+	g_form.SetTimeOfDay(30);
+	g_form.UseClock(false);
+	CHECK(g_form.hours.text == L"00");
+	CloseAll();
+	Settings s;
+	s.clockFollowSystem = true;
+	const std::wstring island = FormatIslandTime({2026, 3, 2, 10, 15, 30, 0, 0}, true, false, false);
+	CHECK(Uses12Hours(s) == !island.contains(L"15"));
 }
 void ATimeIsPasted() {
     using namespace Tools;
-    Settings s;
-    s.clockFollowSystem = false;
-    OpenReminderForm(0, s);
+    OpenWhenFor(true);
     PasteTime(L"3:30 PM");
     CHECK(g_form.HourOfDay() == 15 && g_form.minutes.Value() == 30);
     PasteTime(L"8:15 p.m.");
@@ -1256,7 +1349,7 @@ void ATimeIsPasted() {
     CHECK(g_form.Length() == ToolMs(3723000));
     PasteTime(L"4:05");
     CHECK(g_form.Length() == ToolMs(245000));
-    CloseForm();
+    GoBack();
 }
 
 // The weather may be read before midnight and looked at after it.
@@ -1298,7 +1391,6 @@ int main() {
     ATimerKeepsItsName();
     ATimeIsTypedKeyByKey();
     ANumberTakenOutComesBack();
-    ADayFollowsTheTime();
     TheFormFollowsTheClock();
     ATimeIsPasted();
     Settings quiet;
@@ -1309,16 +1401,19 @@ int main() {
     ATimerIsTyped();
     ANumberTurnsLikeAWheel();
     TheTwelveHourClock();
-    ATypedTimeTakesTheSoonerHalf();
     APickedHalfStays();
     MidnightIsNotNoon();
+    AnOpenedReminderIsNotTheNextOne();
+    AnOpenedReminderIsNoLongerNow();
+    ADateAndATimeCanBeLeftOut();
     AReminderIsSavedChangedAndDeleted();
+    ARenamedReminderStaysWhereItWas();
+    AClickBesideKeepsWhatWasWritten();
     AFullListTakesNoMore();
     TheIslandOpensWhereItWasLeft();
     TheClockStandsInForAPausedPlayer();
     APausedPlayerGoneToIsRemembered();
     MusicWaitsUntilTheIslandHasClosed();
-    TabReachesTheMonthsButtons();
     TabGoesThroughTheTimersPage();
     ManyZonesAreCheap();
 	DueDaysHaveNames();
@@ -1328,11 +1423,16 @@ int main() {
     APausedTimerLeavesThePill();
     SnoozingAndDismissing();
     PickingADay();
+    TheSwitchesGoTogether();
     TabReachesTheButtons();
     TickingOffAReminder();
-    SoonIsWhatItSays();
+    ThePullDownsPickADateAndATime();
+    APassedTimeGoesToTheNextDay();
     AVisitToTheTimerLeavesThePageAlone();
     AnUnfinishedReminderIsKept();
+    ASnoozeStaysWhileItsReminderIsWritten();
+    ASnoozeStaysOnTheDateAndTimePage();
+    AReminderThatGoesTakesItsEditorAlong();
     TheMusicStopsWithTheSong();
     ASleepyPlayerIsAskedAgain();
     SlidersGlide();

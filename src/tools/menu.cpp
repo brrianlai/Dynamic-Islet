@@ -41,7 +41,7 @@ MenuItems AlertItems(int64_t id, const Settings& settings) {
 MenuItem StartTimerItem() {
 	MenuItems lengths;
 	for (const int minutes : kTimerPresetsMin) lengths.push_back({.label = std::format(L"{} min", minutes), .run = [minutes] { StartTimer(std::chrono::minutes(minutes), L""); }});
-	lengths.push_back({.label = L"Custom\u2026", .run = [] {
+	lengths.push_back({.label = L"Custom", .run = [] {
 		LeadTo([] {
 			OpenOnTab(Tab::Control);
 			OpenTimer(true);
@@ -54,10 +54,9 @@ MenuItem StartStopwatchItem() { return {.label = L"Start stopwatch", .icon = Flu
 // All of the reminders.
 MenuItems RemindersItems() {
 	MenuItems items = {{.label = L"New reminder", .icon = FluentGlyphs::kAdd, .run = [] {
-		LoadReminders();
 		LeadTo([] {
 			OpenOnTab(Tab::Control);
-			OpenReminderForm(0, *CurrentSettings());
+			OpenEditor(0);
 		});
 	}, .enabled = !Latest().Full()}};
 	if (std::ranges::any_of(Latest().reminders, [](const Reminder& r) { return !r.firing && !r.removed; })) items.push_back({.label = L"Clear all reminders", .icon = FluentGlyphs::kDelete, .run = [] { Do(RemindersCleared{}); }});
@@ -73,7 +72,7 @@ MenuItems ReminderItems(int64_t id, const Settings& settings) {
 	return {{.label = L"Edit reminder", .icon = FluentGlyphs::kEdit, .run = [id] {
 				LeadTo([id] {
 					OpenOnTab(Tab::Control);
-					OpenReminderForm(id, *CurrentSettings());
+					OpenEditor(id);
 				});
 			}},
 			{.label = L"Clear reminder", .icon = FluentGlyphs::kDelete, .run = [id] { Do(ReminderDeleted{id}); }}};

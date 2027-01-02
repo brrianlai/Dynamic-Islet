@@ -277,10 +277,10 @@ void TheLapsAndPickerMoveEvenly() {
     if (const float left = g_ui.lapScroll.at.value; left < 10.0f) ++g_failures, std::printf("  FAILED: a lap in the frame that its page leaves is there at once (%.1f)\n", left);
     ToolsNow().stopwatch = {};
     g_eachFrame = nullptr;
-    const auto month = [](int by) { return [by] { MovePickerMonth(by); }; };
-    const auto picker = [] { g_ui.page = ToolPage::kDatePicker, g_form.day = {2026, 4, 0, 14, 0, 0, 0, 0}, g_form.picking = {2026, 4, 0, 14, 0, 0, 0, 0}, g_form.pickingByKeys = false; };
+    const auto month = [](int by) { return [by] { MoveMonth(by); }; };
+    const auto picker = [] { g_ui.page = ToolPage::kWhen, g_form.ofDay = true, g_form.timed = false, g_form.day = {2099, 4, 0, 14, 0, 0, 0, 0}, g_form.month = MonthOfYear::Of(*g_form.day); };
     MovesEvenly({"month_five_to_six_weeks", {{0, month(1)}}}, picker);
-    MovesEvenly({"month_six_to_five_weeks", {{0, month(-1)}}}, [&] { picker(), MovePickerMonth(1); });
+    MovesEvenly({"month_six_to_five_weeks", {{0, month(-1)}}}, [&] { picker(), MoveMonth(1); });
     MovesEvenly({"month_twice", {{0, month(1)}, {8, month(1)}}}, picker);
     MovesEvenly({"month_and_back", {{0, month(1)}, {8, month(-1)}}}, picker);
 }
@@ -288,20 +288,29 @@ void TheFormMovesEvenly() {
     g_now = 1997.0;
     GoToTab(Tab::Control);
     using namespace Tools;
-    // Tab goes on from the name, with the pointer on it and without.
+    // Tab goes on from the name.
     const auto form = [] {
-        OpenReminderForm(0, g_shown);
+        g_editor = {};
+        OpenEditor(0);
         IslandKeys::active = true;
         g_store.pointer.hovered = Spot{};
     };
     const auto tab = [](int by) { return [by] { FocusNextField(by); }; };
     g_eachFrame = [] { g_form.caretAt = g_now; };
     MovesEvenly({"form_tab", {{3, tab(1)}}}, form);
-    MovesEvenly({"form_tab_hovered", {{3, tab(1)}}}, [&] { form(), g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kFieldMessage}; });
     MovesEvenly({"form_tab_and_back", {{3, tab(1)}, {10, tab(-1)}}}, form);
+    // Picked from a pull-down, its chip makes room for it, and lets go of it.
+    const auto when = [](std::optional<int> minute, bool day) { return [=] { g_editor.SetWhen(day ? std::optional(AddDays(Today(), 1)) : std::nullopt, minute); }; };
+    MovesEvenly({"chips_open", {{0, when(1080, true)}}}, form);
+    MovesEvenly({"chips_open_and_close", {{0, when(1080, true)}, {8, when({}, false)}}}, form);
+    // The switches of the page with both, also turned round halfway.
+    const auto both = [&] { form(), OpenWhen(false); };
+    MovesEvenly({"time_switched_on", {{0, SwitchTime}}}, both);
+    MovesEvenly({"time_switched_on_and_off", {{0, SwitchTime}, {8, SwitchTime}}}, both);
+    MovesEvenly({"date_switched_off_and_on", {{0, SwitchDate}, {8, SwitchDate}}}, both);
     g_eachFrame = nullptr;
     IslandKeys::active = false;
-    g_form = {};
+    g_form = {}, g_editor = {};
 }
 void TheRemindersMoveEvenly() {
     g_now = 1997.0;
@@ -334,7 +343,19 @@ void TheRemindersMoveEvenly() {
     MovesEvenly({"reminders_fill_up_and_have_room", {{0, full}, {8, almost}}}, almost);
     MovesEvenly({"reminders_have_room_and_fill_up", {{0, almost}, {8, full}}}, full);
     MovesEvenly({"reminders_all_go", {{0, fade(kMaxReminders)}, {kFaded, go}}}, full);
-    MovesEvenly({"reminders_last_one_saved", {{0, full}}}, [&] { almost(), g_ui.page = ToolPage::kReminderForm; });
+    MovesEvenly({"reminders_last_one_saved", {{0, full}}}, [&] { almost(), g_ui.page = ToolPage::kWhen; });
+    // The row that is written in opens, closes, and moves on to another one.
+    const auto some = [&] { holds(3)(), g_editor = {}; };
+    const auto write = [](int64_t id) { return [id] { OpenEditor(id); }; };
+    const auto cancel = [] { CancelEditor(); };
+    g_eachFrame = [] { g_form.caretAt = g_now; };
+    MovesEvenly({"editor_opens", {{0, write(0)}}}, some);
+    MovesEvenly({"editor_opens_in_place", {{0, write(2)}}}, some);
+    MovesEvenly({"editor_opens_and_closes", {{0, write(2)}, {8, cancel}}}, some);
+    MovesEvenly({"editor_goes_to_another", {{0, write(1)}, {12, write(3)}}}, some);
+    g_eachFrame = nullptr;
+    g_editor = {};
+    IslandKeys::active = false;
     holds(0)();
     g_ui.page = 0;
 
@@ -652,27 +673,28 @@ void TheTypingKeepsUp() {
         const auto key = [](WPARAM which) { return [which] { FormKeyDown(which, false, false); }; };
         const auto form = [&] {
             tools(0, 0)();
-            OpenReminderForm(0, g_shown);
+            g_editor = {};
+            OpenEditor(0);
             IslandKeys::active = true;
-            g_form.message.Set(L"Take the sourdough out of the oven before it burns the kitchen");
+            g_editor.name.Set(L"Take the sourdough out of the oven before it burns the kitchen");
         };
         g_eachFrame = [] { g_form.caretAt = g_now; };
         MovesEvenly({"long_name_tab", {{3, [] { FocusNextField(1); }}}}, form);
         MovesEvenly({"long_name_home", {{3, key(VK_HOME)}}}, form);
         MovesEvenly({"long_name_home_and_end", {{3, key(VK_HOME)}, {10, key(VK_END)}}}, form);
         const auto starts = [=](int on) { return [=] { g_shown.firstDayOfWeek = on, PublishShown(); }; };
-        const auto picker = [&] { form(), starts(0)(), g_ui.page = ToolPage::kDatePicker, g_form.picking = g_form.day; };
+        const auto picker = [&] { form(), starts(0)(), OpenWhen(false); };
         MovesEvenly({"picker_starts_on_monday", {{3, starts(1)}}}, picker);
         MovesEvenly({"picker_starts_on_monday_and_back", {{3, starts(1)}, {10, starts(0)}}}, picker);
-        MovesEvenly({"picker_starts_on_monday_in_another_month", {{3, starts(1)}, {8, [] { MovePickerMonth(1); }}}}, picker);
+        MovesEvenly({"picker_starts_on_monday_in_another_month", {{3, starts(1)}, {8, [] { MoveMonth(1); }}}}, picker);
         // What is typed shows at once, also while the text is on its way.
         form();
         for (int i = 0; i < 60; ++i) Draw(Open(), std::nullopt, 1);
-        const Animated& scroll = g_renderer->tools_.forms_.field_.fieldScroll_;
+        const Animated& scroll = g_renderer->tools_.reminders_.card_.field_.fieldScroll_;
         key(VK_HOME)();
         for (int i = 0; i < 4; ++i) Draw(Open(), std::nullopt, 1);
         const bool glided = scroll.value > 1.0f;
-        g_form.message.Insert(L"B");
+        g_editor.name.Insert(L"B");
         Draw(Open(), std::nullopt, 1);
         if (!glided || scroll.value != 0.0f) ++g_failures, std::printf("  FAILED: Home glides (%d), and a letter ends that at once (%.1f)\n", glided, scroll.value);
         g_eachFrame = nullptr;

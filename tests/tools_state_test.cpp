@@ -215,6 +215,47 @@ void RemindersAreSaved() {
     CHECK(back.size() == 2 && back[0].message == L"a\tb" && back[1].message == L"once" && back[1].dueUnix == 1767225600);
     CHECK(Tools::RemindersFrom(L"3\t99999999999999\tbroken\n").empty());   // no such date
 }
+// Without a date, it waits for nothing. Only for a day, its alert comes in the morning, and a snooze gives it a time.
+void ADateAndATimeCanBeLeftOut() {
+    Bench b;
+    b.Send(Tools::ReminderSaved{0, 0, L"some day"});
+    const Outcome out = b.Send(Tools::ReminderSaved{0, b.now.unix + 60, L"that day", true});
+    CHECK(Saved(out));
+    if (!Saved(out)) return;
+    const std::vector<Tools::Reminder> back = Tools::RemindersFrom(Tools::TextOf(Asked<Tools::SaveReminders>(out)->list));
+    CHECK(back.size() == 2 && !back[0].Dated() && !back[0].allDay && back[1].allDay && !back[1].seen && back[1].dueUnix == b.now.unix + 60);
+    b.Wait(60);
+    CHECK(b.S().alerts.size() == 1 && b.S().reminders[1].firing && !b.S().reminders[0].firing);
+    b.Send(Tools::AlertAnswered{Tools::Answer::Again, 5, b.Up()});
+    CHECK(!b.S().reminders[1].allDay && b.S().reminders[1].dueUnix == b.now.unix + 300);
+    // For today, with that hour over: it is there without an alert.
+    b.Send(Tools::ReminderSaved{1, b.now.unix - 60, L"today", true});
+    b.Wait(1);
+    CHECK(b.S().alerts.empty() && b.S().reminders[0].seen);
+    // A new time rings again, and only a new name changes nothing else.
+    b.Send(Tools::ReminderSaved{1, b.now.unix - 60, L"today still", true});
+    CHECK(b.S().reminders[0].seen && b.S().reminders[0].message == L"today still");
+    b.Send(Tools::ReminderSaved{1, b.now.unix + 30, L"today"});
+    CHECK(!b.S().reminders[0].seen && !b.S().reminders[0].allDay);
+}
+// After a restart too. One that was still ringing rings again.
+void AnOpenedReminderStaysQuietAfterARestart() {
+    Bench b;
+    b.Send(Tools::ReminderSaved{0, b.now.unix + 60, L"opened"});
+    b.Send(Tools::ReminderSaved{0, b.now.unix + 60, L""});
+    b.Wait(60);
+    const Outcome out = b.Send(Tools::AlertAnswered{Tools::Answer::Open, 5, b.Up()});
+    CHECK(Saved(out));
+    if (!Saved(out)) return;
+    const std::wstring saved = Tools::TextOf(Asked<Tools::SaveReminders>(out)->list);
+    Bench again;
+    again.now = b.now;
+    again.Send(Tools::RemindersLoaded{Tools::RemindersFrom(saved)});
+    again.Wait(1);
+    CHECK(again.S().reminders.size() == 2 && again.S().reminders[0].seen && again.S().reminders[0].message == L"opened");
+    CHECK(again.S().reminders[0].dueUnix == b.S().reminders[0].dueUnix && !again.S().reminders[1].seen);
+    CHECK(again.S().alerts.size() == 1 && again.S().alerts[0].reminderId == again.S().reminders[1].id);
+}
 // Portable Windhawk keeps them in an INI file, and trims what is at the end.
 void RemindersSurviveAnIniFile() {
     wchar_t folder[MAX_PATH] = {}, file[MAX_PATH] = {};
@@ -230,8 +271,8 @@ void RemindersSurviveAnIniFile() {
     const std::vector<Tools::Reminder> few = kept({{.id = 1, .dueUnix = 1767225600, .message = L"a\nb \x8336\xD83C\xDF75"}, {.id = 2, .dueUnix = 1767225600}});
     CHECK(few.size() == 2 && few[0].message == L"a\nb \x8336\xD83C\xDF75" && few[1].id == 2 && few[1].message.empty());
     const std::wstring longest(Tools::kMaxMessage, L'\\');
-    const std::vector<Tools::Reminder> all = kept(std::vector<Tools::Reminder>(Tools::kMaxReminders, {.id = INT64_MAX, .dueUnix = Tools::kYear3000, .message = longest}));
-    CHECK(all.size() == Tools::kMaxReminders && all.back().message == longest);
+    const std::vector<Tools::Reminder> all = kept(std::vector<Tools::Reminder>(Tools::kMaxReminders, {.id = INT64_MAX, .dueUnix = Tools::kYear3000, .message = longest, .allDay = true, .seen = true}));
+    CHECK(all.size() == Tools::kMaxReminders && all.back().message == longest && all.back().seen);
     DeleteFileW(file);
 }
 void ThereIsRoomForSoMany() {
@@ -290,6 +331,8 @@ void ClearedOnesCanComeBack() {
 
 int main() {
     RemindersAreSaved();
+    ADateAndATimeCanBeLeftOut();
+    AnOpenedReminderStaysQuietAfterARestart();
     RemindersSurviveAnIniFile();
     ThereIsRoomForSoMany();
     TickedOnesLeaveTogether();

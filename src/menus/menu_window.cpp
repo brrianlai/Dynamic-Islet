@@ -518,6 +518,11 @@ class MenuWindow {
 		if (!shape) return;
 		const Transformed placed(context, grid ? Glyphs::OnGrid(icon.path, c, size) : D2D1::Matrix3x2F::Translation(c.x, c.y));
 		context->FillGeometry(shape.Get(), ui_.Color(IslandUI::White(alpha)));
+		if (icon.day > 0) DrawDayNumber(c, size, icon.day);
+	}
+	void DrawDayNumber(D2D1_POINT_2F c, float size, int day) {
+		IslandUI::Text(ui_, std::to_wstring(day), CalendarDay::kPx * size / menu_.Scale(), DWRITE_FONT_WEIGHT_BOLD, Around({c.x, c.y + CalendarDay::kDrop * size}, size),
+					   IslandUI::Black(CalendarDay::kInk), DWRITE_TEXT_ALIGNMENT_CENTER);
 	}
 	void Stroke(ID2D1DeviceContext* context, std::initializer_list<D2D1_POINT_2F> points, float width, float alpha) {
 		ComPtr<ID2D1PathGeometry> path;

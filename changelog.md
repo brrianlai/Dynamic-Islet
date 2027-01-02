@@ -9,6 +9,7 @@
 - A finished timer shows how long ago it ended, and can be started again
 - Clicking a timer or reminder alert opens its page
 - Arrows to change months on the calendar
+- Reminders without a time or a date
 
 ### Changed
 
@@ -19,6 +20,7 @@
 - The player has no timeline for what has no length
 - Riot Client no longer shows in the player
 - New control center, with the next reminder along the bottom
+- Reminders reworked
 - New timer page, with hours, minutes, and seconds to drag, scroll, or type
 - Icons for the buttons on reminder alerts
 

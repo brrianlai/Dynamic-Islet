@@ -28,6 +28,7 @@ struct Box : D2D1_RECT_F {
 	}
 	constexpr Box Scaled(float by) const { return Middle(W() * by, H() * by); }
 	constexpr Box MiddleRow(float h) const { return Middle(W(), h); }
+	constexpr Box Overlap(const Box& o) const { return {std::max(left, o.left), std::max(top, o.top), std::min(right, o.right), std::min(bottom, o.bottom)}; }
 };
 constexpr Box Around(D2D1_POINT_2F c, float halfW, float halfH) { return {c.x - halfW, c.y - halfH, c.x + halfW, c.y + halfH}; }
 constexpr Box Between(const Box& a, const Box& b, float t) {

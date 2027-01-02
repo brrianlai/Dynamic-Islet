@@ -67,7 +67,7 @@ void ARowIsTheReminderItShowed() {
             firstGoes();
             draw();
             OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at);
-            CHECK(ticked() == 0 && CurrentTab(settings) == tab && Tools::g_ui.page != Tools::ToolPage::kReminderForm);
+            CHECK(ticked() == 0 && CurrentTab(settings) == tab && !Tools::OnEditor());
             // Released over the one that was pressed, on its way up to the row before: it is still that one's click.
             show(tab);
             HitRegion pressed = region(id);
@@ -77,16 +77,16 @@ void ARowIsTheReminderItShowed() {
             pressed = region(id - 1);
             CHECK(pressed.item == 2);
             OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, where(pressed));
-            CHECK(id == kReminderTick + 1 ? ticked() == 1 : tab == Tab::Control ? Tools::g_form.reminderId == 2 : Tools::g_ui.found.id == 2);
-            if (Tools::g_ui.page == Tools::ToolPage::kReminderForm) Tools::CloseForm();
+            CHECK(id == kReminderTick + 1 ? ticked() == 1 : tab == Tab::Control ? Tools::g_editor.id == 2 : Tools::g_ui.found.id == 2);
+            if (Tools::OnEditor()) Tools::CancelEditor();
             // Not drawn again yet: it is the one that still shows there.
             show(tab);
             firstGoes();
             CHECK(Click(id));
             if (id == kReminderTick + 1) CHECK(ToolsNow().reminders[0].tickedAt > 0.0 && ToolsNow().reminders[1].tickedAt == 0.0);
-            else if (tab == Tab::Control) CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.reminderId == 2);
+            else if (tab == Tab::Control) CHECK(Tools::OnEditor() && Tools::g_editor.id == 2);
             else CHECK(Tools::g_ui.found.id == 2);
-            if (Tools::g_ui.page == Tools::ToolPage::kReminderForm) Tools::CloseForm();
+            if (Tools::OnEditor()) Tools::CancelEditor();
             // The same for the menu.
             show(tab);
             const HitRegion on = region(id);
@@ -120,7 +120,7 @@ void AToolPageKeepsTheWheel() {
     settings.controlCenter = true;
     g_publishedSettings = std::make_shared<Settings>(settings);
     const auto wasOpen = wil::scope_exit([was = std::exchange(g_store.view.open, true)] { g_store.view.open = was; });
-    for (const int page : {Tools::ToolPage::kReminders, Tools::ToolPage::kReminderForm, Tools::ToolPage::kTimer}) {
+    for (const int page : {Tools::ToolPage::kReminders, Tools::ToolPage::kWhen, Tools::ToolPage::kTimer}) {
         GoToTab(Tab::Control);
         Tools::g_ui.page = page;
         StepIdleTab(-1);
@@ -179,8 +179,8 @@ void BackReturnsToTheCalendar() {
         const MenuItems items = Tools::ToolItems({id ? Tools::ToolHere::What::Reminder : Tools::ToolHere::What::Reminders, id}, *CurrentSettings());
         CHECK(!items.empty() && items[0].label == (id ? L"Edit reminder" : L"New reminder"));
         if (!items.empty()) items[0].run();
-        CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm);
-        Tools::CloseForm();
+        CHECK(Tools::OnEditor());
+        Tools::CancelEditor();
         CHECK(Tools::g_ui.page == Tools::ToolPage::kReminders);
         Tools::GoBack();
         CHECK(g_store.tabs.current == static_cast<int>(Tab::Calendar));
@@ -343,17 +343,17 @@ void CutKeepsWhatTheClipboardDoesNotTake() {
     for (int i = 0; i < 100 && !held; ++i) if (!(held = OpenClipboard(other) != FALSE)) Sleep(20);
     CHECK(held);
     if (held) {
-        OpenReminderForm(0, *CurrentSettings());
-        g_form.message.Set(L"Call the bank");
-        g_form.message.SelectAll();
+        OpenEditor(0);
+        g_editor.name.Set(L"Call the bank");
+        g_editor.name.SelectAll();
         FormKeyDown('X', true, false);
-        CHECK(g_form.message.text == L"Call the bank" && g_form.message.HasSelection());
-        FocusField(ToolHit::kFieldHours);
+        CHECK(g_editor.name.text == L"Call the bank" && g_editor.name.HasSelection());
+        OpenWhen(true);
         g_form.hours.Set(L"7");
         FormKeyDown('X', true, false);
         CHECK(g_form.hours.text == L"7");
         CloseClipboard();
-        ResetForm(), g_ui.page = ToolPage::kGrid;
+        GoBack(), g_editor = {}, GoBack();
     }
     DestroyWindow(other);
     g_hwnd = before;

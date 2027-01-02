@@ -100,14 +100,19 @@ SaveReminders ToSave(const State& s) {
 	return {std::move(list)};
 }
 
-Outcome Apply(State& s, ReminderSaved&& e, const ToolTime&) {
+Outcome Apply(State& s, ReminderSaved&& e, const ToolTime& now) {
 	auto it = std::ranges::find(s.reminders, e.id, &Reminder::id);
 	if (it == s.reminders.end()) {
 		if (s.Full()) return {};
 		it = s.reminders.insert(it, {.id = s.nextId++});
 	}
 	it->message = std::move(e.message);
-	if (!it->firing) it->dueUnix = e.dueUnix, it->seen = false;   // on the island right now: it stays there
+	// On the island right now, it stays there. One that is only renamed stays as it was.
+	if (!it->firing && (it->dueUnix != e.dueUnix || it->allDay != e.allDay)) {
+		it->dueUnix = e.dueUnix;
+		it->allDay = e.allDay;
+		it->seen = e.allDay && e.dueUnix <= now.unix;   // for today, and the hour of its alert is over
+	}
 	return {.changed = true, .effects = {ToSave(s)}};
 }
 
@@ -188,7 +193,7 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
 	if (it != s.reminders.end()) {
 		switch (e.answer) {
 			case Answer::Done: s.reminders.erase(it); break;
-			case Answer::Again: it->dueUnix = now.unix + e.snoozeMin * 60, it->firing = false; break;
+			case Answer::Again: it->dueUnix = now.unix + e.snoozeMin * 60, it->firing = it->allDay = false; break;
 			case Answer::Open: it->firing = false, it->seen = true; break;
 		}
 	}
@@ -221,7 +226,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 		if (done) std::erase_if(s.reminders, [](const Reminder& r) { return r.tickedAt > 0.0; });
 		bool due = false;
 		for (Reminder& r : s.reminders) {
-			if (r.firing || r.seen || r.tickedAt > 0.0 || r.dueUnix > now.unix) continue;
+			if (!r.Waits() || r.dueUnix > now.unix) continue;
 			r.firing = true;
 			QueueAlert(s, {.reminderId = r.id, .title = L"Reminder", .message = r.message.empty() ? L"Reminder" : r.message}, now);
 			due = true;
@@ -242,11 +247,13 @@ Outcome Apply(State& s, RemindersLoaded&& e, const ToolTime&) {
 
 // Reminder storage
 //
-// A record per reminder: id, due time and message, with tabs in between. Portable Windhawk keeps them in an INI file, which
-// can't hold line breaks, may trim the tabs and separators at the end, and reads no value longer than kMaxStored.
-constexpr wchar_t kRecordEnd = L'\x1e';
+// A record per reminder: id, due time and message, with tabs in between. The time of one whose alert was opened, or that
+// is only for a day, has marks behind it, which earlier versions read past. Those drop one without a date, whose time is 0.
+// Portable Windhawk keeps them in an INI file, which can't hold line breaks, may trim the tabs and separators at the end,
+// and reads no value longer than kMaxStored.
+constexpr wchar_t kRecordEnd = L'\x1e', kSeenMark = L's', kAllDayMark = L'd';
 constexpr size_t kMaxStored = 32766;
-constexpr size_t kMaxRecord = 20 + 1 + 20 + 1 + 2 * kMaxMessage + 1;   // two numbers, and a message that is all backslashes
+constexpr size_t kMaxRecord = 20 + 1 + 20 + 2 + 1 + 2 * kMaxMessage + 1;   // two numbers, the marks, and a message that is all backslashes
 static_assert(kMaxReminders * kMaxRecord <= kMaxStored);
 std::wstring Escape(const std::wstring& s) {
 	std::wstring out;
@@ -286,9 +293,12 @@ std::vector<Reminder> RemindersFrom(const std::wstring& text) {
 		const size_t b = std::min(record.find(L'\t', a + 1), record.size());   // trimmed off when the last one has no message
 		Reminder r;
 		r.id = _wtoi64(record.substr(0, a).c_str());
-		r.dueUnix = _wtoi64(record.substr(a + 1, b - a - 1).c_str());
+		const std::wstring due = record.substr(a + 1, b - a - 1);
+		r.dueUnix = _wtoi64(due.c_str());
+		r.seen = due.contains(kSeenMark);
+		r.allDay = due.contains(kAllDayMark);
 		if (b < record.size()) r.message = Unescape(record.substr(b + 1));
-		if (r.id <= 0 || r.dueUnix <= 0 || r.dueUnix > kYear3000) continue;
+		if (r.id <= 0 || r.dueUnix < 0 || r.dueUnix > kYear3000) continue;
 		list.push_back(std::move(r));
 	}
 	return list;
@@ -296,7 +306,10 @@ std::vector<Reminder> RemindersFrom(const std::wstring& text) {
 std::wstring TextOf(const std::vector<Reminder>& reminders) {
 	std::wstring text;
 	for (const Reminder& r : reminders) {
-		text += std::to_wstring(r.id) + L"\t" + std::to_wstring(r.dueUnix) + L"\t" + Escape(r.message);
+		text += std::to_wstring(r.id) + L"\t" + std::to_wstring(r.dueUnix);
+		if (r.seen) text += kSeenMark;
+		if (r.allDay) text += kAllDayMark;
+		text += L"\t" + Escape(r.message);
 		text += kRecordEnd;
 	}
 	return text;

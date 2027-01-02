@@ -4,9 +4,10 @@ namespace Tools {
 class RemindersPage : ToolPart {
    public:
 	using ToolPart::ToolPart;
+	EditorCard card_{kit_};
 
-	// By id. Rows glide to where they belong when one goes, and a new one fades in.
-	struct Row { Animated place, shown, tick; RollingText when, wait; };
+	// By id. Rows glide to where they belong when one goes, and a new one fades in. `alone`: the name has no line under it.
+	struct Row { Animated place, shown, tick, alone; RollingText when, wait; };
 	struct RowSet {
 		std::unordered_map<int64_t, Row> now, next;
 		bool known = false;   // drawn before, so a row it doesn't know is new
@@ -52,7 +53,7 @@ class RemindersPage : ToolPart {
 			// Clear of the month beside it and of the other rows.
 			const Box all{line.left - kBeyond, line.top, line.right, line.bottom};
 			const D2D1_POINT_2F circle{line.left + kTick, line.Center().y};
-			DrawRow(ui, r, row, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r.dueUnix, settings), settings);
+			DrawRow(ui, r, row, {id, tickId}, all, circle, words, ticked, a, DescribeDueShort(r, settings), settings);
 			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, all, 0, RenderCore::Whole(all, kRowRound))) hit->item = r.id;
 			if (HitRegion* part = core_.AddHit(HitKind::Tool, tickId, Around(circle, 13.0f), 0, RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
 		}
@@ -68,9 +69,9 @@ class RemindersPage : ToolPart {
 		const float lit = kit_.Mix(kMixNextUp, any), middle = card.Center().y, left = card.left + 48.0f, right = card.right - 58.0f;
 		const float solid = kit_.FillCard(ToolHit::kReminders, card, live, ToolHit::kReminderNew);
 		const auto colored = [&](const D2D1_COLOR_F& to) { return SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, to, lit), solid); };
-		kit_.Icon(FluentGlyphs::kReminder, {card.left + 25.0f, middle}, 20.0f, colored(SystemColor::kOrange));
+		kit_.Icon(FluentGlyphs::kReminder, {card.left + 25.0f, middle}, 20.0f, colored(Accent::kReminder));
 		if (any) {
-			nextWhen_ = DescribeDueShort(list.front().dueUnix, *CurrentSettings());
+			nextWhen_ = DescribeDueShort(list.front(), *CurrentSettings());
 			nextDue_.Step(nextWhen_, TimeStyle(*CurrentSettings()));
 		}
 		const auto line = [&](float y) { return Box{left, y - 10.0f, right, y + 10.0f}; };
@@ -83,59 +84,76 @@ class RemindersPage : ToolPart {
 		kit_.Icon(FluentGlyphs::kAdd, add, 16.0f * p.size, IslandUI::White(Ink::kPrimary * p.alpha));
 	}
 
-	// Soonest first. A click opens one for changing; its circle ticks it off.
+	// A click opens one for changing, in its place; its circle ticks it off. A new one is written above them all.
 	void DrawReminders(const State& tools, IslandUI::Ui& ui, double now, bool live) {
 		kit_.BackButton(ui, L"Reminders", live);
-		const D2D1_POINT_2F add{kHeader.right - 14.0f, kHeader.Center().y};
-		const std::vector<Reminder> list = UpcomingReminders(tools);
-		const float empty = kit_.Mix(kMixNoReminders, list.empty());   // the button is in the middle then, and not up here
-		const float room = kit_.Mix(kMixRoom, !tools.Full());          // without any, it is as dim as a form's check mark, and says why
-		const D2D1_COLOR_F fill = IslandUI::Mix(IslandUI::White(Fill::kCard), SystemColor::A(SystemColor::kOrange, 0.92f), room);
-		const Pushed plus = kit_.RoundButton(ToolHit::kReminderNew, add, 14.0f, SystemColor::A(fill, 1.0f - empty), live && !list.empty() && !tools.Full());
-		kit_.Icon(FluentGlyphs::kAdd, add, 15.0f * plus.size, SystemColor::A(IslandUI::Mix(IslandUI::White(0.35f), IslandUI::Black(Ink::kOnTint), room), plus.alpha * (1.0f - empty)));
-		if (room < 0.997f) {
-			const float y = kit_.OnLine(ui, add.y, 15.0f, 12.0f), right = add.x - 22.0f;
-			kit_.Label(ui, std::format(L"Maximum of {}", kMaxReminders), 12.0f, DWRITE_FONT_WEIGHT_NORMAL, Box{right - 120.0f, y - 10.0f, right, y + 10.0f},
-					   SystemColor::A(SystemColor::kSecondaryLabel, (1.0f - room) * (1.0f - empty)), DWRITE_TEXT_ALIGNMENT_TRAILING);
-		}
-		if (empty > 0.01f || list.empty()) {   // it takes clicks from the start
-			constexpr float kMiddle = 190.0f;
-			kit_.Icon(FluentGlyphs::kReminder, {kMiddle, 78.0f}, 30.0f, SystemColor::A(SystemColor::kOrange, empty));
-			kit_.Label(ui, L"No reminders", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(IslandSpacing::kEdge, 98.0f, kRight, 118.0f), IslandUI::White(empty), DWRITE_TEXT_ALIGNMENT_CENTER);
-			const wchar_t* const words = L"New reminder";
-			const float wide = std::ceil(IslandUI::WidthOf(ui, words, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
-			const Box button = Around({kMiddle, 142.0f}, (wide + 42.0f) * 0.5f, 14.0f);
-			kit_.FillPill(button, SystemColor::A(SystemColor::kOrange, 0.92f * plus.alpha * empty));
-			const D2D1_COLOR_F ink = IslandUI::Black(Ink::kOnTint * plus.alpha * empty);
-			kit_.Icon(FluentGlyphs::kAdd, {button.left + 18.0f, button.Center().y}, 13.0f, ink);
-			kit_.Label(ui, words, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{button.left + 28.0f, button.top, button.right, button.bottom}, ink);
-			if (live && list.empty()) core_.AddHit(HitKind::Tool, ToolHit::kReminderNew, button, 0, RenderCore::Pill(button));
-		}
+		const std::vector<Reminder> list = RemindersInOrder(tools);
+		const bool writing = Writing();
+		DrawNewAndDone(tools, ui, writing, live);
 
 		// The circles are in line with the arrow at the top, and the names with the page's.
 		const auto settings = CurrentSettings();
 		const Box view{kPage.left - kBeyond, 55.0f, kRight + kBeyond, 55.0f + 3.0f * kReminderRowH};
 		ScrollList& scroll = g_ui.reminderScroll;
-		if (live && !list.empty()) core_.AddHit(HitKind::Tool, ToolHit::kReminderList, view);   // empty, the button is there
-		const ListView shown(core_, scroll, view, kReminderRowH * static_cast<float>(list.size()));
+		if (live) core_.AddHit(HitKind::Tool, ToolHit::kReminderList, view);
+
+		// Rows make room for the one being written.
+		const auto changed = writing && g_editor.id != 0 ? std::ranges::find(list, g_editor.id, &Reminder::id) : list.end();
+		const size_t at = static_cast<size_t>(changed - list.begin());
+		const bool above = writing && changed == list.end();
+		const float more = above ? EditorCard::kRoom : EditorCard::kRoom - kReminderRowH;
+		const auto placeOf = [&](size_t i) { return static_cast<float>(i) * kReminderRowH + (writing && (above || i > at) ? more : 0.0f); };
+		const float place = above ? 0.0f : placeOf(at);
+
+		const ListView shown(core_, scroll, view, placeOf(list.size()));
+		if (card_.Step(writing, above ? 0 : g_editor.id, place, *settings)) scroll.Show(place, place + EditorCard::kRoom);
 		for (size_t i = 0; i < list.size(); ++i) {
 			const Reminder& r = list[i];
-			Row& row = rows_.Step(r.id, static_cast<float>(i) * kReminderRowH);
+			Row& row = rows_.Step(r.id, placeOf(i));
 			const float y = view.top + row.place - scroll.at;
 			const int id = ToolHit::kReminderFirst + static_cast<int>(i), tickId = ToolHit::kReminderTick + static_cast<int>(i);
 			const Box box = Box{view.left, y, view.right, y + kReminderRowH}.Inset(0.0f, 1.0f);
 			const auto [tick, words] = Columns(box.Inset(kBeyond, 0.0f), {Fixed(kBackIndent), Share()});
 			const D2D1_POINT_2F circle{tick.left + 8.0f, box.Center().y};
-			if (live) {
-				if (HitRegion* hit = ListHit(view, id, box, RenderCore::Whole(box, kRowRound))) hit->item = r.id;
-				if (HitRegion* part = ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
+			if (live && !(writing && i == at)) {
+				if (HitRegion* hit = kit_.ListHit(view, id, box, RenderCore::Whole(box, kRowRound))) hit->item = r.id;
+				if (HitRegion* part = kit_.ListHit(view, tickId, Around(circle, 15.0f), RenderCore::Round(circle, kTick))) part->item = r.id, part->partOf = id;
 			}
-			const float found = r.id == g_ui.found.id ? StepFound(scroll, static_cast<float>(i) * kReminderRowH) : 0.0f;
+			const float found = r.id == g_ui.found.id ? StepFound(scroll, placeOf(i)) : 0.0f;
 			if (y > view.bottom || y + kReminderRowH < view.top) continue;
 			const auto [ticked, a] = Ticking(tools, r, row, now);
-			DrawRow(ui, r, row, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a, DescribeDue(r.dueUnix, *settings), *settings, found);
+			DrawRow(ui, r, row, {id, tickId}, box, circle, words.MiddleRow(kWords), ticked, a * (1.0f - card_.Over(r.id)), DescribeDue(r, *settings), *settings, found);
 		}
 		rows_.Done();
+		card_.Draw(ui, view, scroll.at, now, live, [&](D2D1_POINT_2F c) { DrawTick(c, kTick, false, 0.0f, 0.0f, 1.0f); });
+	}
+
+	// The button at the top right: a plus, which turns into a cross while a reminder is being written, and makes way for the
+	// check mark once that has a name. An empty list has only the check mark.
+	void DrawNewAndDone(const State& tools, IslandUI::Ui& ui, bool writing, bool live) {
+		const D2D1_POINT_2F c{kHeader.right - 14.0f, kHeader.Center().y};
+		const bool any = !tools.reminders.empty(), named = writing && g_editor.Named(), full = tools.Full() && !writing;
+		const float done = kit_.Mix(kMixReady, named), there = kit_.Mix(kMixNoReminders, any) * (1.0f - done);
+		const float turn = turned_.To(writing ? 1.0f : 0.0f, Springs::kPick), gray = std::clamp(turn, 0.0f, 1.0f), room = kit_.Mix(kMixRoom, !full);
+		if (there > 0.003f) {
+			const D2D1_COLOR_F off = IslandUI::White(Fill::kCard), fill = IslandUI::Mix(IslandUI::Mix(off, Accent::kReminder, room), IslandUI::White(Fill::kButton), gray);
+			const D2D1_COLOR_F ink = IslandUI::Mix(IslandUI::Mix(IslandUI::White(0.35f), IslandUI::Black(Ink::kOnTint), room), IslandUI::White(Ink::kPrimary), gray);
+			const Pushed b = kit_.RoundButton(ToolHit::kReminderNew, c, 14.0f, SystemColor::A(fill, there), live && any && !named && !full);
+			const Transformed turned(core_.target_.Get(), D2D1::Matrix3x2F::Rotation(45.0f * turn, c));
+			kit_.Icon(FluentGlyphs::kAdd, c, 15.0f * b.size, SystemColor::A(ink, b.alpha * there));
+		}
+		if (done > 0.003f) {
+			const float size = ReduceMotion() ? 1.0f : 0.7f + 0.3f * done;
+			const Pushed b = kit_.RoundButton(ToolHit::kSubmit, c, 14.0f * size, SystemColor::A(Accent::kReminder, done), live && named);
+			kit_.Icon(FluentGlyphs::kCheck, c, 17.0f * b.size * size, IslandUI::Black(Ink::kOnTint * b.alpha * done));
+		}
+		if (any) kit_.KeysHere(named ? ToolHit::kSubmit : ToolHit::kReminderNew, Around(c, 14.0f), 14.0f, live);
+		else if (named) kit_.KeysHere(ToolHit::kSubmit, Around(c, 14.0f), 14.0f, live);
+		if (room < 0.997f) {
+			const float y = kit_.OnLine(ui, c.y, 15.0f, 12.0f), right = c.x - 22.0f;
+			kit_.Label(ui, std::format(L"Maximum of {}", kMaxReminders), 12.0f, DWRITE_FONT_WEIGHT_NORMAL, Box{right - 120.0f, y - 10.0f, right, y + 10.0f},
+					   SystemColor::A(SystemColor::kSecondaryLabel, 1.0f - room), DWRITE_TEXT_ALIGNMENT_TRAILING);
+		}
 	}
 
 	// The same on its page and beside the calendar: the circle, the name, and when it is due. Once that is soon, how
@@ -147,9 +165,9 @@ class RemindersPage : ToolPart {
 		if (lit > 0.003f || press > 0.003f) core_.FillRound(all, kRowRound, IslandUI::White((Fill::kCard * lit + 0.03f * press) * alpha));
 		DrawTick(circle, kTick, r.tickedAt > 0.0, ticked, kit_.Hover(ids.tick), alpha);
 		const D2D1_COLOR_F gray = SystemColor::A(SystemColor::kSecondaryLabel, alpha);
-		kit_.Label(ui, r.message.empty() ? std::wstring(L"Reminder") : r.message, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Top(14.0f).Inset(0.0f, -1.5f),
+		kit_.Label(ui, r.message.empty() ? std::wstring(L"Reminder") : r.message, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Top(14.0f).Inset(0.0f, -1.5f).Moved(0.0f, 0.5f * (kWords - 14.0f) * row.alone.To(due.empty() ? 1.0f : 0.0f, Springs::kSlide)),
 				   IslandUI::Mix(IslandUI::White((Ink::kPrimary + (1.0f - Ink::kPrimary) * lit) * alpha), gray, ticked));
-		const std::wstring wait = DescribeWait(r.dueUnix);
+		const std::wstring wait = DescribeWait(r);
 		const std::wstring when = wait.empty() ? due : FormatIslandTime(LocalFromUnix(r.dueUnix), settings.clockFollowSystem, settings.use24HourClock, false);
 		row.when.Step(when, TimeStyle(settings));
 		kit_.RollLabel(ui, row.when, when, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, words.Bottom(14.0f), gray, DWRITE_TEXT_ALIGNMENT_LEADING, true);
@@ -158,11 +176,11 @@ class RemindersPage : ToolPart {
 		const bool done = r.tickedAt > 0.0;
 		row.wait.Step(done ? std::wstring() : wait, done);
 		row.wait.Draw(10.5f, [&](const std::wstring& text, float seen, float dy) {
-			kit_.Label(ui, text, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f).Moved(0.0f, dy), SystemColor::A(SystemColor::kOrange, alpha * seen), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+			kit_.Label(ui, text, 10.5f, DWRITE_FONT_WEIGHT_NORMAL, aside.Bottom(14.0f).Moved(0.0f, dy), SystemColor::A(Accent::kReminder, alpha * seen), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
 		});
 	}
 
-	// The row of the reminder that was clicked beside the calendar, `top` down the list: scrolled to, and lit for a
+	// The row of the reminder that was clicked beside the calendar or just saved, `top` down the list: scrolled to, and lit for a
 	// moment. Returns how lit.
 	float StepFound(ScrollList& scroll, float top) {
 		constexpr double kHold = 1.2;
@@ -194,7 +212,7 @@ class RemindersPage : ToolPart {
 	// The circle in front of a reminder. Done: a dot grows inside the ring, which takes its color. Undone: the dot is
 	// gone at once and the ring fades back. Pointing at it shows where the dot goes.
 	void DrawTick(D2D1_POINT_2F c, float r, bool done, float on, float hover, float alpha) {
-		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::Mix(IslandUI::White((0.35f + 0.15f * hover) * alpha), SystemColor::A(SystemColor::kOrange, alpha), on))) {
+		if (ID2D1SolidColorBrush* b = core_.AcquireBrush(IslandUI::Mix(IslandUI::White((0.35f + 0.15f * hover) * alpha), SystemColor::A(Accent::kReminder, alpha), on))) {
 			core_.target_->DrawEllipse(D2D1::Ellipse(c, r, r), b, 1.4f);
 		}
 		constexpr float kDot = 0.64f, kFirst = 0.34f;   // of the ring
@@ -202,22 +220,7 @@ class RemindersPage : ToolPart {
 		if (hint > 0.004f) core_.FillCircle(c, r * kDot, IslandUI::White(hint));
 		if (!done) return;
 		const float grown = ReduceMotion() ? 1.0f : on;
-		core_.FillCircle(c, r * (kFirst + (kDot - kFirst) * grown), SystemColor::A(SystemColor::kOrange, (ReduceMotion() ? on : std::min(1.0f, on * 6.0f)) * alpha));
-	}
-
-	// A row's click area, as far as it shows. The keys get to the others too: those wait at the end of the list that
-	// they will come in from.
-	HitRegion* ListHit(const Box& view, int id, const Box& box, RenderCore::Outline outline) {
-		const auto inside = [&](const Box& b) { return b.Moved(0.0f, std::max(0.0f, view.top - b.top) - std::max(0.0f, b.bottom - view.bottom)); };
-		const Box seen{box.left, std::max(box.top, view.top), box.right, std::min(box.bottom, view.bottom)};
-		outline.box = inside(outline.box);
-		constexpr float kLeast = 6.0f;
-		const bool there = seen.H() > kLeast;
-		// No taller than what may still show of the row at that end, so that it never comes before that one.
-		const Box waiting = box.top < view.top ? Box{box.left, view.top, box.right, view.top + kLeast} : Box{box.left, view.bottom - kLeast, box.right, view.bottom};
-		HitRegion* hit = core_.AddHit(HitKind::Tool, id, there ? seen : waiting, 0, outline);
-		if (hit) hit->outOfSight = !there;
-		return hit;
+		core_.FillCircle(c, r * (kFirst + (kDot - kFirst) * grown), SystemColor::A(Accent::kReminder, (ReduceMotion() ? on : std::min(1.0f, on * 6.0f)) * alpha));
 	}
 
 	// @testing
@@ -230,6 +233,7 @@ class RemindersPage : ToolPart {
 
    private:
 	RowSet rows_;   // on their page
+	Animated turned_;   // the plus, into a cross
 	static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
 	RowSet upcoming_;   // beside the calendar
 	RollingText nextDue_;    // on the card

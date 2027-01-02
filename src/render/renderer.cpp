@@ -220,7 +220,7 @@ class Renderer : public RenderCore {
 			const HitRegion* region = RegionOf(frameHits_, g_store.keys.browsing ? g_store.keys.on.Value() : Spot{});
 			at = region ? std::optional(Outline{region->outline, region->radius, region->page}) : std::nullopt;
 		}
-		if (at) lightSpot_ = form ? Spot{HitKind::Tool, Tools::g_form.KeysOn()} : g_store.keys.on.Value();
+		if (at) lightSpot_ = form ? Spot{HitKind::Tool, Tools::g_form.focus} : g_store.keys.on.Value();
 		const HitRegion* button = RegionOf(frameHits_, lightSpot_);
 		if (!button) button = RegionOf(fadingHits_, lightSpot_);
 		// Without a button to go to, it stays on its own for as long as that is drawn, and with its page after that.
