@@ -62,7 +62,7 @@ class EditorCard : ToolPart {
 			name = g_editor.name.text;
 			day = g_editor.day.value_or(Today()).wDay;
 			if ((chips[0].set = g_editor.day.has_value())) chips[0].text = DescribeDay(*g_editor.day);
-			if ((chips[1].set = g_editor.minute.has_value())) chips[1].text = DescribeTime(LocalFromUnix(UnixAt(Today(), *g_editor.minute)), settings);
+			if ((chips[1].set = g_editor.minute.has_value())) chips[1].text = DescribePickedTime(settings);
 		}
 	};
 	float WidthOf(const Chip& chip) const {

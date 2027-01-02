@@ -21991,6 +21991,8 @@ void TakeWhen(const Reminder& r) {
 	g_editor.day = r.Dated() ? std::optional(LocalFromUnix(r.dueUnix)) : std::nullopt;
 	g_editor.minute = r.Dated() && !r.allDay ? std::optional(MinuteOf(*g_editor.day)) : std::nullopt;
 }
+// On its own day: a time that the clocks skip there is an hour later, and only there.
+std::wstring DescribePickedTime(const Settings& settings) { return DescribeTime(LocalFromUnix(g_editor.Due()), settings); }
 // What the Date & time page begins with. `time`: it is there to pick one.
 void ShowWhen(bool time) {
 	const ReminderEditor& from = g_editor;
@@ -24144,7 +24146,7 @@ class EditorCard : ToolPart {
 			name = g_editor.name.text;
 			day = g_editor.day.value_or(Today()).wDay;
 			if ((chips[0].set = g_editor.day.has_value())) chips[0].text = DescribeDay(*g_editor.day);
-			if ((chips[1].set = g_editor.minute.has_value())) chips[1].text = DescribeTime(LocalFromUnix(UnixAt(Today(), *g_editor.minute)), settings);
+			if ((chips[1].set = g_editor.minute.has_value())) chips[1].text = DescribePickedTime(settings);
 		}
 	};
 	float WidthOf(const Chip& chip) const {
