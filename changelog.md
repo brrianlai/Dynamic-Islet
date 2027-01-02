@@ -1,5 +1,9 @@
 ## 0.9.2
 
+### Changed
+
+- Bluetooth, USB, and audio output alerts show what happened under the device's name
+
 ## 0.9.1
 
 ### Added

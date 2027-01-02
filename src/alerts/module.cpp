@@ -42,8 +42,8 @@ const struct OutputActivity : PassingAlert {
 	bool Showing(const AppState& state, const Settings& settings, double now) const override {
 		return settings.outputPill && !InTheWay(state) && Up(state.alerts->output, now);
 	}
-	D2D1_SIZE_F Size(const PillContext& c, bool) const override { return {IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->output.name), kPillHeight}; }
-	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawOutputPill(c.state, rect); }
+	D2D1_SIZE_F Size(const PillContext& c, bool) const override { return DeviceWords::Of(c.state.alerts->output).Size(c.renderer.IslandUiFor(c.settings, 1.0f)); }
+	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawOutput(c.state, rect); }
 	double Item(const AppState& state) const override { return state.alerts->output.changedAt; }
 	bool MadeWay(const AppState& state, double now) const override { return InTheWay(state) && Up(state.alerts->output, now); }
 } g_outputActivity;
@@ -69,9 +69,9 @@ const struct StatusActivity : PassingAlert {
 	}
 	D2D1_SIZE_F Size(const PillContext& c, bool) const override {
 		if (IsMode(c.state.alerts->status.kind)) return {210.0f, kPillHeight};
-		return {IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->status.detail), kPillHeight};
+		return DeviceWords::Of(c.state.alerts->status).Size(c.renderer.IslandUiFor(c.settings, 1.0f));
 	}
-	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawStatusPill(c.state, rect); }
+	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawStatus(c.state, rect); }
 	double Item(const AppState& state) const override { return state.alerts->status.changedAt; }
 	bool Pops(const AppState& state) const override { return !IsMode(state.alerts->status.kind) || state.alerts->status.on; }
 	bool MadeWay(const AppState& state, double now) const override { return InTheWay(state) && Up(state.alerts->status, now); }
@@ -108,7 +108,7 @@ const struct NotificationActivity : PassingAlert {
 	bool Showing(const AppState& state, const Settings& settings, double now) const override {
 		return settings.notificationBanners && Up(state.alerts->notification, now);
 	}
-	D2D1_SIZE_F Size(const PillContext&, bool) const override { return {360.0f, 58.0f}; }
+	D2D1_SIZE_F Size(const PillContext&, bool) const override { return {Banner::kMostWidth, Banner::kHeight}; }
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawNotification(c.state, rect); }
 	double Item(const AppState& state) const override { return state.alerts->notification.shownAt; }
 	bool Clickable(const AppState&) const override { return true; }

@@ -9,7 +9,7 @@ bool AlertFrames(IDWriteFactory* dw) {
 		FAILED(r.d2dFactory_->CreateDevice(dxgi.Get(), &r.d2dDevice_)) ||
 		FAILED(r.d2dDevice_->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, &r.target_))) return false;
 	auto* rt = r.target_.Get();
-	const auto size = D2D1::SizeU(320, 80);
+	const auto size = D2D1::SizeU(320, 96);
 	const auto format = D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED);
 	ComPtr<ID2D1Bitmap1> target, pixels;
 	if (FAILED(rt->CreateBitmap(size, nullptr, 0, D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, format), &target)) ||
@@ -19,7 +19,7 @@ bool AlertFrames(IDWriteFactory* dw) {
 	r.EnsureTextFormats(settings);
 	AppState state;
 	state.alerts.Edit().lockKey = {true, true, 1, 100};
-	const Box box(0, 0, 184, 40);
+	const Box pill(0, 0, 184, 40), banner(0, 0, 200, Alerts::Banner::kHeight);
 	TextCache::g_resting = &r.resting_;
 	const auto reset = wil::scope_exit([] { TextCache::g_resting = nullptr; });
 	// Exercise the full drawing path on both sides of the rounding threshold.
@@ -158,6 +158,8 @@ bool AlertFrames(IDWriteFactory* dw) {
 		state.alerts.Edit().lockKey.key = label == 0 ? Alerts::LockKey::Caps : Alerts::LockKey::Num;
 		state.alerts.Edit().status = {true, label == 2 ? Alerts::StatusKind::Usb : Alerts::StatusKind::Bluetooth, L"Connected", label == 2 ? L"Samsung T7" : L"Headphones", 1, 100};
 		const auto kind = label < 2 ? IslandKind::LockKey : IslandKind::Status;
+		const Box box = label < 2 ? pill : banner;
+		const float from = label < 2 ? 40.0f : 56.0f, to = from + 96.0f;   // the words, without the icon
 		for (float scale : {1.0f, 1.25f, 1.5f}) {
 			double last = 0, worst = 0;
 			std::vector<BYTE> settled;
@@ -179,13 +181,13 @@ bool AlertFrames(IDWriteFactory* dw) {
 				if (FAILED(pixels->Map(D2D1_MAP_OPTIONS_READ, &map))) return false;
 				double ink = 0;
 				for (UINT y = 0; y < size.height; ++y)
-					for (UINT x = UINT(40 * scale); x < UINT(136 * scale); ++x) ink += map.bits[y * map.pitch + x * 4 + 3];
+					for (UINT x = UINT(from * scale); x < UINT(to * scale); ++x) ink += map.bits[y * map.pitch + x * 4 + 3];
 				// The fully arrived label must match ordinary unscaled drawing pixel for pixel.
 				if (frame == 35 || frame == 36) {
 					std::vector<BYTE> labelPixels;
 					for (UINT y = 0; y < size.height; ++y) {
 						const auto* row = map.bits + y * map.pitch;
-						labelPixels.insert(labelPixels.end(), row + UINT(40 * scale) * 4, row + UINT(136 * scale) * 4);
+						labelPixels.insert(labelPixels.end(), row + UINT(from * scale) * 4, row + UINT(to * scale) * 4);
 					}
 					if (frame == 35) settled = std::move(labelPixels);
 					else CHECK(labelPixels == settled);

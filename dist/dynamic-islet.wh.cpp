@@ -2676,18 +2676,6 @@ inline void PillText(Ui& ui, const std::wstring& s, D2D1_RECT_F box, D2D1_COLOR_
 	Text(ui, s, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, color, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, ticks);
 }
 
-// The name of a device in a pill with an icon at its left. The pill is as wide as the name needs, within reason.
-constexpr float kPillNameLeft = 46.0f, kPillNameRight = 20.0f, kPillNameSize = 14.0f;
-inline void NameInPill(Ui& ui, const std::wstring& name, D2D1_RECT_F pill, float down, float alpha) {
-	const float cy = (pill.top + pill.bottom) * 0.5f + down;
-	Text(ui, name, kPillNameSize, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-		 D2D1::RectF(pill.left + kPillNameLeft, cy - 10.0f, pill.right - kPillNameRight, cy + 10.0f), White(alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
-}
-inline float PillWidthFor(Ui& ui, const std::wstring& name) {
-	return std::clamp(std::ceil(WidthOf(ui, name, kPillNameSize, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 1.0f + kPillNameLeft + kPillNameRight,
-					  150.0f, 330.0f);
-}
-
 // -1: no symbol fits.
 inline int SymbolFor(const IslandWeather::Look& in) {
 	using IslandWeather::Scene;
@@ -18695,6 +18683,44 @@ class View : public Lyrics::View {
 // How the alerts look.
 namespace Alerts {
 
+// An icon at the left, and two lines beside it: a notification, or a device and what happened to it.
+struct Banner {
+	static constexpr float kHeight = 58.0f, kMostWidth = 360.0f, kIcon = 38.0f, kIconGap = 12.0f;
+	static constexpr float kTitlePx = 15.0f, kBodyPx = 14.0f;
+	D2D1_RECT_F icon;
+	float left, middle;   // where the words begin, and the line between the two
+
+	explicit Banner(const D2D1_RECT_F& rect) : middle((rect.top + rect.bottom) * 0.5f) {
+		const float h = rect.bottom - rect.top, size = std::min(kIcon, h - 20.0f), inset = (h - size) * 0.5f;   // the same gap above, below, and to the left
+		icon = D2D1::RectF(rect.left + inset, middle - size * 0.5f, rect.left + inset + size, middle + size * 0.5f);
+		left = icon.right + kIconGap;
+	}
+	// Still growing from nothing, or nearly gone.
+	static bool TooSmall(const D2D1_RECT_F& rect) { return rect.bottom - rect.top < 48.0f || rect.right - rect.left < 120.0f; }
+	float TitleTop(bool alone) const { return middle - (alone ? 10.0f : 19.0f); }
+	// Without a body, the title is in the middle.
+	void DrawWords(IslandUI::Ui& ui, const std::wstring& title, const std::wstring& body, float titleRight, float right, float alpha, float dy) const {
+		if (alpha <= 0.003f) return;
+		const float top = TitleTop(body.empty()) + dy;
+		IslandUI::Text(ui, title, kTitlePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(left, top, titleRight, top + 20.0f), IslandUI::White(alpha));
+		if (!body.empty()) IslandUI::Text(ui, body, kBodyPx, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(left, middle + 1.0f + dy, right, middle + 20.0f + dy), SystemColor::A(SystemColor::kSecondaryLabel, alpha));
+	}
+};
+
+// A device that connected, or that the sound goes to now: its name, over what happened. It is as wide as the two need.
+struct DeviceWords {
+	static constexpr float kRight = 22.0f, kLeastWidth = 190.0f;
+	std::wstring name, what;
+
+	static DeviceWords Of(const StatusSnapshot& status) { return {status.detail, status.title}; }
+	static DeviceWords Of(const OutputSnapshot& output) { return {output.name, L"Sound output"}; }
+	D2D1_SIZE_F Size(IslandUI::Ui& ui) const {
+		const float words = std::max(IslandUI::WidthOf(ui, name, Banner::kTitlePx, DWRITE_FONT_WEIGHT_SEMI_BOLD), IslandUI::WidthOf(ui, what, Banner::kBodyPx, DWRITE_FONT_WEIGHT_NORMAL));
+		const float left = Banner(D2D1::RectF(0.0f, 0.0f, Banner::kMostWidth, Banner::kHeight)).left;
+		return {std::clamp(left + std::ceil(words) + 1.0f + kRight, kLeastWidth, Banner::kMostWidth), Banner::kHeight};
+	}
+};
+
 class View {
    public:
 	explicit View(RenderCore& core) : core_(core) {}
@@ -18702,17 +18728,14 @@ class View {
 	// Notification banner: the app icon on the left, the title with its age, and the message underneath. Long lines
 	// fade out.
 	void DrawNotification(const AppState& state, D2D1_RECT_F rect) {
-		if (rect.bottom - rect.top < 48.0f || rect.right - rect.left < 120.0f) return;
+		if (Banner::TooSmall(rect)) return;
 		const auto settings = CurrentSettings();
 		IslandUI::Ui& ui = core_.IslandUiFor(*settings, 1.0f);
 		const NotificationSnapshot& n = state.alerts->notification;
 
-		const float h = rect.bottom - rect.top;
-		const float cy = (rect.top + rect.bottom) * 0.5f;
-		const float iconSz = std::min(38.0f, h - 20.0f);
-		const float inset = (h - iconSz) * 0.5f;   // same gap above, below, and to the left
-		const D2D1_RECT_F icon = D2D1::RectF(rect.left + inset, cy - iconSz * 0.5f,
-											 rect.left + inset + iconSz, cy + iconSz * 0.5f);
+		const Banner banner(rect);
+		const D2D1_RECT_F& icon = banner.icon;
+		const float iconSz = icon.right - icon.left;
 		const float iconR = iconSz * 0.2237f;      // app-icon corner ratio
 
 		// One that is fading out is drawn from an older state, beside its replacement.
@@ -18734,7 +18757,7 @@ class View {
 				core_.images_.DrawRoundedBitmapPixels(*n.icon, icon, iconR, notificationIcon_, 1.0f);
 			} else {
 				core_.FillRound(icon, iconR, IslandUI::White(Fill::kButton));
-				core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, cy), iconSz * 0.58f,
+				core_.glyphs_.DrawIcon(FluentGlyphs::kReminder, D2D1::Point2F((icon.left + icon.right) * 0.5f, banner.middle), iconSz * 0.58f,
 							   IslandUI::White(Ink::kPrimary));
 			}
 		}
@@ -18746,18 +18769,14 @@ class View {
 
 		// Without a body, the app's name takes the message line.
 		const Words now = WordsOf(n);
-		const float tx = icon.right + 12.0f;
 		const float right = rect.right - 18.0f;
 		constexpr float kStampW = 30.0f;
-		const float titleTop = now.body.empty() ? cy - 10.0f : cy - 19.0f;
+		const float titleTop = banner.TitleTop(now.body.empty());
 		IslandUI::Text(ui, NotificationAge(n.arrivedAt > 0.0 ? n.shownAt - n.arrivedAt : 0.0), 13, DWRITE_FONT_WEIGHT_NORMAL,
 					D2D1::RectF(right - kStampW, titleTop, right, titleTop + 20.0f), SystemColor::kSecondaryLabel,
 					DWRITE_TEXT_ALIGNMENT_TRAILING);
 		const auto words = [&](const Words& w, float alpha, float dy) {
-			if (alpha <= 0.003f) return;
-			const float top = (w.body.empty() ? cy - 10.0f : cy - 19.0f) + dy;
-			IslandUI::Text(ui, w.title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(tx, top, right - kStampW - 6.0f, top + 20.0f), IslandUI::White(alpha));
-			if (!w.body.empty()) IslandUI::Text(ui, w.body, 14, DWRITE_FONT_WEIGHT_NORMAL, D2D1::RectF(tx, cy + 1.0f + dy, right, cy + 20.0f + dy), SystemColor::A(SystemColor::kSecondaryLabel, alpha));
+			banner.DrawWords(ui, w.title, w.body, right - kStampW - 6.0f, right, alpha, dy);
 		};
 		words(wordsBefore_, wordsFrom_.alpha * turn.goneAlpha, wordsFrom_.dy + turn.goneDy);
 		words(now, turn.alpha, turn.dy);
@@ -18827,14 +18846,26 @@ class View {
 		double shownAt_ = -1.0;
 	};
 
-	// The default output changed: the speaker pops in, and the device's name rises beside it.
-	ComPtr<ID2D1PathGeometry> outputPillGlyph_;
-	void DrawOutputPill(const AppState& state, D2D1_RECT_F rect) {
-		if (TooSmall(rect)) return;
-		if (!outputPillGlyph_) outputPillGlyph_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kOutput, 0.30f, 0.0f);
-		const Entrance in(state.alerts->output.changedAt);
-		core_.glyphs_.FillTransportGlyph(outputPillGlyph_.Get(), D2D1::Point2F(rect.left + 26.0f, (rect.top + rect.bottom) * 0.5f), in.pop, Ink::kPill * in.icon);
-		IslandUI::NameInPill(core_.IslandUiFor(*CurrentSettings(), 1.0f), state.alerts->output.name, rect, in.rise, 0.95f * in.words);
+	// The circle and its symbol pop in, and the words rise beside them. `draw`: the symbol, at a scale and a strength.
+	template <typename Symbol>
+	void DrawDevice(const DeviceWords& words, double at, D2D1_RECT_F rect, Symbol draw) {
+		if (Banner::TooSmall(rect)) return;
+		const Banner banner(rect);
+		const Entrance in(at);
+		const float radius = (banner.icon.right - banner.icon.left) * 0.5f, scale = in.pop * radius * 2.0f / Banner::kIcon;
+		const D2D1_POINT_2F middle{banner.icon.left + radius, banner.middle};
+		core_.FillCircle(middle, radius * in.pop, IslandUI::White(Fill::kButton * in.icon));
+		draw(middle, scale, Ink::kPill * in.icon);
+		const float right = rect.right - DeviceWords::kRight;
+		banner.DrawWords(core_.IslandUiFor(*CurrentSettings(), 1.0f), words.name, words.what, right, right, Ink::kPill * in.words, in.rise);
+	}
+	// The default output changed.
+	void DrawOutput(const AppState& state, D2D1_RECT_F rect) {
+		const OutputSnapshot& output = state.alerts->output;
+		DrawDevice(DeviceWords::Of(output), output.changedAt, rect, [&](D2D1_POINT_2F at, float scale, float ink) {
+			if (!outputGlyph_) outputGlyph_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kOutput, 0.33f, 0.0f);
+			core_.glyphs_.FillTransportGlyph(outputGlyph_.Get(), at, scale, ink);
+		});
 	}
 
 	// Fluent keyboard_shift_uppercase's arrow, in the icon's 24-unit grid, y up.
@@ -18929,23 +18960,14 @@ class View {
 		if (offA > 0.004f) text(L"Off", statusRect, SystemColor::A(SystemColor::kSecondaryLabel, offA));
 	}
 
-	void DrawStatusPill(const AppState& state, D2D1_RECT_F rect) {
+	void DrawStatus(const AppState& state, D2D1_RECT_F rect) {
 		const StatusSnapshot& s = state.alerts->status;
 		if (IsMode(s.kind)) return DrawMode(s, rect);
-		if (TooSmall(rect)) return;
-		IslandUI::Ui& ui = core_.IslandUiFor(*CurrentSettings(), 1.0f);
-		const Entrance in(s.changedAt);
-		const D2D1_POINT_2F gc = D2D1::Point2F(rect.left + 26.0f, (rect.top + rect.bottom) * 0.5f);
-		if (s.kind == StatusKind::Bluetooth) {
-			if (!bluetoothGlyph_) {
-				const SvgPath p = ParseSvgPath(FluentGlyphs::kBluetooth);
-				bluetoothGlyph_ = core_.glyphs_.EmitSvgGlyph(p.cmds.data(), p.cmds.size(), p.cx, p.cy, 0.30f, 0.0f);
-			}
-			core_.glyphs_.FillTransportGlyph(bluetoothGlyph_.Get(), gc, in.pop, Ink::kPill * in.icon);
-		} else {
-			core_.glyphs_.DrawIcon(FluentGlyphs::kUsb, gc, 23.0f * in.pop, IslandUI::White(Ink::kPill * in.icon));
-		}
-		IslandUI::NameInPill(ui, s.detail, rect, in.rise, 0.95f * in.words);
+		DrawDevice(DeviceWords::Of(s), s.changedAt, rect, [&](D2D1_POINT_2F at, float scale, float ink) {
+			if (s.kind == StatusKind::Usb) return core_.glyphs_.DrawIcon(FluentGlyphs::kUsb, at, 22.0f * scale, IslandUI::White(ink));
+			if (!bluetoothGlyph_) bluetoothGlyph_ = core_.glyphs_.BuildSvgGlyph(FluentGlyphs::kBluetooth, 0.33f, 0.0f);
+			core_.glyphs_.FillTransportGlyph(bluetoothGlyph_.Get(), at, scale, ink);
+		});
 	}
 
 	// Do Not Disturb or airplane mode. It moves as the lock keys do.
@@ -18960,7 +18982,7 @@ class View {
 		DrawOnOff(s.title.c_str(), rect, way.on, moon ? SystemColor::kPurple : SystemColor::kOrange, in.icon, in.words);
 	}
 
-	ComPtr<ID2D1PathGeometry> bluetoothGlyph_;
+	ComPtr<ID2D1PathGeometry> bluetoothGlyph_, outputGlyph_;
 	OnOff lockKeys_[2], modes_[2];   // one each: as one takes over from the other, both are drawn
 	ComPtr<ID2D1PathGeometry> capsArrow_, numKey_, numSign_, numCutKey_;
 	CachedBitmap notificationIcon_;
@@ -25263,8 +25285,8 @@ const struct OutputActivity : PassingAlert {
 	bool Showing(const AppState& state, const Settings& settings, double now) const override {
 		return settings.outputPill && !InTheWay(state) && Up(state.alerts->output, now);
 	}
-	D2D1_SIZE_F Size(const PillContext& c, bool) const override { return {IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->output.name), kPillHeight}; }
-	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawOutputPill(c.state, rect); }
+	D2D1_SIZE_F Size(const PillContext& c, bool) const override { return DeviceWords::Of(c.state.alerts->output).Size(c.renderer.IslandUiFor(c.settings, 1.0f)); }
+	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawOutput(c.state, rect); }
 	double Item(const AppState& state) const override { return state.alerts->output.changedAt; }
 	bool MadeWay(const AppState& state, double now) const override { return InTheWay(state) && Up(state.alerts->output, now); }
 } g_outputActivity;
@@ -25290,9 +25312,9 @@ const struct StatusActivity : PassingAlert {
 	}
 	D2D1_SIZE_F Size(const PillContext& c, bool) const override {
 		if (IsMode(c.state.alerts->status.kind)) return {210.0f, kPillHeight};
-		return {IslandUI::PillWidthFor(c.renderer.IslandUiFor(c.settings, 1.0f), c.state.alerts->status.detail), kPillHeight};
+		return DeviceWords::Of(c.state.alerts->status).Size(c.renderer.IslandUiFor(c.settings, 1.0f));
 	}
-	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawStatusPill(c.state, rect); }
+	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawStatus(c.state, rect); }
 	double Item(const AppState& state) const override { return state.alerts->status.changedAt; }
 	bool Pops(const AppState& state) const override { return !IsMode(state.alerts->status.kind) || state.alerts->status.on; }
 	bool MadeWay(const AppState& state, double now) const override { return InTheWay(state) && Up(state.alerts->status, now); }
@@ -25329,7 +25351,7 @@ const struct NotificationActivity : PassingAlert {
 	bool Showing(const AppState& state, const Settings& settings, double now) const override {
 		return settings.notificationBanners && Up(state.alerts->notification, now);
 	}
-	D2D1_SIZE_F Size(const PillContext&, bool) const override { return {360.0f, 58.0f}; }
+	D2D1_SIZE_F Size(const PillContext&, bool) const override { return {Banner::kMostWidth, Banner::kHeight}; }
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.alerts_.DrawNotification(c.state, rect); }
 	double Item(const AppState& state) const override { return state.alerts->notification.shownAt; }
 	bool Clickable(const AppState&) const override { return true; }

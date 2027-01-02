@@ -259,18 +259,6 @@ inline void PillText(Ui& ui, const std::wstring& s, D2D1_RECT_F box, D2D1_COLOR_
 	Text(ui, s, kPillTextPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, color, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, ticks);
 }
 
-// The name of a device in a pill with an icon at its left. The pill is as wide as the name needs, within reason.
-constexpr float kPillNameLeft = 46.0f, kPillNameRight = 20.0f, kPillNameSize = 14.0f;
-inline void NameInPill(Ui& ui, const std::wstring& name, D2D1_RECT_F pill, float down, float alpha) {
-	const float cy = (pill.top + pill.bottom) * 0.5f + down;
-	Text(ui, name, kPillNameSize, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-		 D2D1::RectF(pill.left + kPillNameLeft, cy - 10.0f, pill.right - kPillNameRight, cy + 10.0f), White(alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
-}
-inline float PillWidthFor(Ui& ui, const std::wstring& name) {
-	return std::clamp(std::ceil(WidthOf(ui, name, kPillNameSize, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 1.0f + kPillNameLeft + kPillNameRight,
-					  150.0f, 330.0f);
-}
-
 // -1: no symbol fits.
 inline int SymbolFor(const IslandWeather::Look& in) {
 	using IslandWeather::Scene;

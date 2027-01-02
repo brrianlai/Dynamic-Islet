@@ -108,6 +108,7 @@ void TheMenusAndTheWindow() {
     QuietStartsWithTheSettingToo();
     TheStopwatchHandGoesRoundInAMinute();
     TheHandsStayWhileTheirPillLeaves();
+    DeviceAlertsHaveTwoLines();
     TestAlertsShowUp();
     OpeningAnAppIsLeftToTheBackground();
     AClickAfterItsAlertIsGoneDoesNothing();

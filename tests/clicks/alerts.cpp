@@ -493,8 +493,8 @@ void AlertsHandOverSmoothly(int part) {   // a quarter of them
                 if (what && now > most) most = now, at = frame;
                 if (what && frame < 2) start = std::max(start, now);
             }
-            // The widest one sliding out is 519 in a frame. Swapped at once it would be 1687, in the first two.
-            if (most < 560.0f && (!music || start < 180.0f)) return;
+            // The widest one sliding out is 519 in a frame, and a two-line alert fades out with 194 in its second. Swapped at once it would be 1687, in the first two.
+            if (most < 560.0f && (!music || start < 240.0f)) return;
             ++g_failures;
             std::printf("  FAILED %.0f in one frame (%d)  %s%s%s, %s %s\n", most, at, music ? "music, " : "", stopwatch ? "stopwatch, " : "", first ? first->name : "", second.name, what);
         };
@@ -514,6 +514,33 @@ void AlertsHandOverSmoothly(int part) {   // a quarter of them
         }
         for (const Kind& second : kinds) run(music, true, nullptr, second);
     }
+}
+
+// A device's alert has its name over what happened, and is as wide as the longer of the two, within reason. The modes stay on one line.
+void DeviceAlertsHaveTwoLines() {
+    using namespace Alerts;
+    AppState state;
+    const auto size = [&](IslandKind kind) {
+        const Activity alert = ActivityForKind(kind, {*g_testRenderer, state, g_testSettings, g_testNow});
+        return D2D1::SizeF(alert.width, alert.height);
+    };
+    const auto device = [&](StatusKind kind, const wchar_t* what, const wchar_t* name) {
+        state.alerts.Edit().status = {.active = true, .kind = kind, .title = what, .detail = name};
+        return size(IslandKind::Status);
+    };
+    const wchar_t* longName = L"Somebody's Wireless Noise Canceling Headphones";
+    const auto output = [&](const wchar_t* name) {
+        state.alerts.Edit().output = {.active = true, .name = name};
+        return size(IslandKind::Output);
+    };
+    for (const D2D1_SIZE_F shortest : {device(StatusKind::Bluetooth, L"Connected", L"T7"), device(StatusKind::Usb, L"Connected", L"T7"), output(L"T7")}) {
+        CHECK(shortest.height == Banner::kHeight && shortest.width == DeviceWords::kLeastWidth);
+    }
+    const float middling = output(L"Living room speakers (USB)").width;
+    CHECK(middling > DeviceWords::kLeastWidth && middling < Banner::kMostWidth);
+    CHECK(output(longName).width == Banner::kMostWidth && device(StatusKind::Bluetooth, L"Connected", longName).width == Banner::kMostWidth);
+    CHECK(device(StatusKind::Usb, longName, L"T7").width == Banner::kMostWidth);   // the second line counts as well
+    CHECK(device(StatusKind::Airplane, L"Airplane mode", L"").height == kPillHeight);
 }
 
 // The test build's menu: each alert can be tried, and it shows although the pointer is still on the island.
