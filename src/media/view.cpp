@@ -153,10 +153,10 @@ class View : public Lyrics::View {
 		for (int i = 0; i < slots.count; ++i) {
 			const float hov = dock_[i].hover * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
 			if (hov > 0.003f) {
-				core_.FillCircle(slotCenter(static_cast<float>(i)), indR, IslandUI::White(0.08f * hov));
+				core_.FillButton(Around(slotCenter(static_cast<float>(i)), indR), indR, IslandUI::White(0.08f * hov));
 			}
 		}
-		core_.FillCircle(slotCenter(dockAt), indR, IslandUI::White(Fill::kButton));
+		core_.FillButton(Around(slotCenter(dockAt), indR), indR, IslandUI::White(Fill::kButton));
 
 		for (int i = 0; i < slots.count; ++i) {
 			const D2D1_POINT_2F c = slotCenter(static_cast<float>(i));
@@ -251,7 +251,9 @@ class View : public Lyrics::View {
 
 	static float HaloOf(float hover, float press) { return std::max(Fill::kCard * hover, MediaLayout::kPressedHalo * press); }
 	void DrawHalo(D2D1_POINT_2F c, float radius, float strength, float press, float shown = 1.0f) {
-		if (strength > 0.003f) core_.FillCircle(c, radius * (1.0f - PointerMotion::kSink * press), IslandUI::White(strength * shown));
+		if (strength <= 0.003f) return;
+		radius *= 1.0f - PointerMotion::kSink * press;
+		core_.FillButton(Around(c, radius), radius, IslandUI::White(strength * shown));
 	}
 
 	// The speaker button. Click: mute or unmute. Hover: the volume slider.
@@ -432,11 +434,11 @@ class View : public Lyrics::View {
    private:
 	// Before the artist of a live stream. The artist makes room for it.
 	struct LiveBadge { float seen = 0.0f, width = 0.0f; };
-	static constexpr float kBadgePx = 10.5f, kBadgePad = 6.0f, kBadgeGap = 6.0f;
+	static constexpr float kBadgePx = 10.0f, kBadgeSpacing = 0.8f, kBadgePad = 6.5f, kBadgeGap = 6.0f;
 	LiveBadge StepLive(IslandUI::Ui& ui, const State& media) {
 		const float goal = media.IsLive() ? 1.0f : 0.0f;
 		if (!liveSeen_.Here()) live_ = goal;
-		return {std::clamp(live_.To(goal, Springs::kChange), 0.0f, 1.0f), IslandUI::WidthOf(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 2.0f * kBadgePad};
+		return {std::clamp(live_.To(goal, Springs::kChange), 0.0f, 1.0f), IslandUI::WidthOf(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, kBadgeSpacing) + 2.0f * kBadgePad};
 	}
 	// `at`: the middle of its left side.
 	void DrawLiveBadge(IslandUI::Ui& ui, const LiveBadge& badge, D2D1_POINT_2F at, float scale, float alpha) {
@@ -445,8 +447,9 @@ class View : public Lyrics::View {
 		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(size, size) * D2D1::Matrix3x2F::Translation(at.x + badge.width * 0.5f * scale, at.y));
 		const TextCache::Zoomed words(size, TextCache::Zoomed::Words::kKeep);
 		const Box box = Around({0.0f, 0.0f}, badge.width * 0.5f, 8.0f);
-		core_.FillRound(box, 5.0f, SystemColor::kRed);
-		IslandUI::Text(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
+		core_.FillRound(box, 8.0f, SystemColor::A(SystemColor::kRed, Tint::kTrack));
+		IslandUI::Text(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, SystemColor::kSoftRed, DWRITE_TEXT_ALIGNMENT_CENTER,
+					   DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, false, kBadgeSpacing);
 	}
 
 	// While the island is still small, DrawMusicIsland draws the cover: it is never drawn twice.

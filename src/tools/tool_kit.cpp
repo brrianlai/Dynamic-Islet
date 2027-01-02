@@ -200,7 +200,7 @@ class ToolKit {
 	Pushed RoundButton(int id, D2D1_POINT_2F c, float r, D2D1_COLOR_F fill, bool live, float enabled = 1.0f) {
 		const Pushed p{1.0f - 0.5f * PointerMotion::kSink * Press(id), (0.4f + 0.6f * enabled) * (1.0f - Ink::kPressed * Press(id))};
 		fill.a = std::min(1.0f, fill.a * (1.0f + 0.35f * Hover(id) * enabled)) * p.alpha;
-		core_.FillCircle(c, r * p.size, fill);
+		core_.FillButton(Around(c, r * p.size), r * p.size, fill);
 		if (live && enabled > 0.5f) core_.AddHit(HitKind::Tool, id, Around(c, r + 4.0f), 0, RenderCore::Round(c, r));
 		return p;
 	}
@@ -261,7 +261,8 @@ class ToolKit {
 
 	void PillButton(IslandUI::Ui& ui, int id, const Box& box, const std::wstring& text, const D2D1_COLOR_F& ink, bool live, float alpha = 1.0f) {
 		const float press = Press(id);
-		FillPill(box.Inset(1.2f * press, 0.8f * press), IslandUI::White(Fill::kButton * (1.0f + 0.35f * Hover(id)) * alpha));
+		const Box pill = box.Inset(1.2f * press, 0.8f * press);
+		core_.FillButton(pill, 0.5f * pill.H(), IslandUI::White(Fill::kButton * (1.0f + 0.35f * Hover(id)) * alpha));
 		KeysHere(id, box, box.H() * 0.5f, live);
 		Label(ui, text, 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, SystemColor::A(ink, alpha * (1.0f - Ink::kPressed * press)), DWRITE_TEXT_ALIGNMENT_CENTER);
 		if (live) core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box));

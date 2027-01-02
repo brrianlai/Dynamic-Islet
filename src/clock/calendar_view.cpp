@@ -102,7 +102,7 @@ class CalendarView {
 		const Box all{room.left - 8.0f, kHeadingY - 12.0f, std::min(room.right, room.left + IslandUI::WidthOf(ui, name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 8.0f, kHeadingY + 12.0f};
 		if (live) {
 			const PageHeading::Touch touch = heading_.TouchOf(PageHit::kChoose);
-			if (const float light = touch.hover + 0.5f * touch.press; back && light > 0.003f) core_.FillRound(all, 0.5f * all.H(), IslandUI::White(Fill::kCard * light));
+			if (const float light = touch.hover + 0.5f * touch.press; back && light > 0.003f) core_.FillButton(all, 0.5f * all.H(), IslandUI::White(Fill::kCard * light));
 		}
 		IslandUI::Text(ui, name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, room, SystemColor::kRed);
 		if (back) core_.AddHit(HitKind::Calendar, PageHit::kChoose, all, 0, RenderCore::Pill(all));

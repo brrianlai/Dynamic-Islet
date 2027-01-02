@@ -84,7 +84,7 @@ class View {
 
 		// Blue is on, red is muted. The microphone's icon is a button of its own.
 		const float own = i == kMic ? Hover(kMicMute) : 0.0f, size = i == kMic ? 1.0f - PointerMotion::kSink * Press(kMicMute) : 1.0f - 0.5f * PointerMotion::kSink * Press(i);
-		core_.FillCircle(round, 14.0f * size, present ? IslandUI::Mix(IslandUI::White(Fill::kButton + Fill::kHover * own), i == kMic ? SystemColor::kRed : SystemColor::kBlue, shown) : IslandUI::White(0.06f));
+		core_.FillButton(Around(round, 14.0f * size), 14.0f * size, present ? IslandUI::Mix(IslandUI::White(Fill::kButton + Fill::kHover * own), i == kMic ? SystemColor::kRed : SystemColor::kBlue, shown) : IslandUI::White(0.06f));
 		const float slash = !present ? 0.0f : i == kMic ? shown : 1.0f - shown, solid = present ? 1.0f : 0.35f;
 		const int signal = devices.wifiSignal;
 		if (i == kWifi && present && slash <= 0.0f && signal >= 0) DrawWifiBars(round, signal >= 75 ? 4 : signal >= 50 ? 3 : signal >= 25 ? 2 : 1);
@@ -138,7 +138,7 @@ class View {
 		const auto [soundHead, volume] = DrawName(ui, sound, L"Sound");
 		const float name = IslandUI::WidthOf(ui, L"Sound", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD), lit = Hover(kSound) + 0.4f * Press(kSound);
 		const Box output{sound.left + 5.0f, sound.top + 5.0f, sound.right - 5.0f, soundHead.bottom + 4.0f};
-		if (lit > 0.003f) core_.FillRound(output, output.H() * 0.5f, IslandUI::White(Fill::kHover * lit));
+		if (lit > 0.003f) core_.FillButton(output, output.H() * 0.5f, IslandUI::White(Fill::kHover * lit));
 		const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f));
 		const Box says = Box{soundHead.left + name + 8.0f, soundHead.top, soundHead.right - 10.0f, soundHead.bottom}.Moved(0.0f, drop);
 		DrawStatus(ui, kSound, DeviceIn(muted, audio.outputs.Name(), L"No output"), says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -173,11 +173,11 @@ class View {
 		core_.FillRound(Box{track.left, track.top, to, track.bottom}, radius, IslandUI::White(strength));
 		icon(IconOn(track), IslandUI::Black(0.8f));
 		const std::wstring figures = std::format(L"{}%", std::lround(level * 100.0f));
-		const Box says = Box{track.left, track.top, track.right - (kIconIn - kIcon * 0.5f) - 2.0f, track.bottom}.Moved(0.0f, -IslandUI::FiguresBelowMiddle(ui, kFiguresPx, DWRITE_FONT_WEIGHT_NORMAL));
+		const Box says = Box{track.left, track.top, track.right - (kIconIn - kIcon * 0.5f) - 2.0f, track.bottom}.Moved(0.0f, -IslandUI::FiguresBelowMiddle(ui, kFiguresPx, IslandUI::kQuietWeight));
 		const auto put = [&](float from, float until, const D2D1_COLOR_F& ink) {
 			if (until <= from) return;
 			core_.target_->PushAxisAlignedClip(D2D1::RectF(from, track.top, until, track.bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-			IslandUI::Text(ui, figures, kFiguresPx, DWRITE_FONT_WEIGHT_NORMAL, says, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+			IslandUI::Text(ui, figures, kFiguresPx, IslandUI::kQuietWeight, says, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 			core_.target_->PopAxisAlignedClip();
 		};
 		put(track.left, to, IslandUI::Black(0.8f * figuresSeen));

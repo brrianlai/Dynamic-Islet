@@ -4,6 +4,7 @@
 namespace Fill {
 	constexpr float kCard = 0.11f;      // cards, chips, fields, arrows, the weather switch
 	constexpr float kButton = 0.173f;   // round buttons and tiles, slider tracks
+	constexpr float kButtonEdge = 0.04f;   // the light line around a filled button
 	constexpr float kHover = 0.08f;     // on top, while pointed at
 	constexpr float kLit = 0.23f;       // a tile or a day while pointed at
 	constexpr float kLine = 0.196f;     // separators

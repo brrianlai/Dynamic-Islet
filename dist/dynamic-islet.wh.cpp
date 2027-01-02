@@ -1483,7 +1483,7 @@ namespace TextCache {
 constexpr float kNoEnd = 4096.0f;   // a line that is measured has all the room it wants
 struct Key {
 	std::wstring text, family;
-	float size = 0, w = 0, h = 0;
+	float size = 0, w = 0, h = 0, spacing = 0;
 	int weight = 0, style = 0, align = 0, para = 0, wrap = 0;
 	bool tabular = false;   // every digit the same width, so changing numbers don't jitter
 	bool operator==(const Key&) const = default;
@@ -1492,7 +1492,7 @@ struct KeyHash {
 	size_t operator()(const Key& k) const noexcept {
 		size_t h = std::hash<std::wstring>{}(k.text) ^ (std::hash<std::wstring>{}(k.family) << 1);
 		auto mix = [&h](uint32_t v) { h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2); };
-		mix(uint32_t(k.size * 64)); mix(uint32_t(k.w * 4)); mix(uint32_t(k.h * 4));
+		mix(uint32_t(k.size * 64)); mix(uint32_t(k.w * 4)); mix(uint32_t(k.h * 4)); mix(uint32_t(k.spacing * 64));
 		mix(uint32_t(k.weight | (k.style << 12) | (k.align << 16) | (k.para << 20) | (k.wrap << 24)) ^ (k.tabular ? 0x80000000u : 0u));
 		return h;
 	}
@@ -1528,8 +1528,9 @@ inline void EvenDigits(IDWriteTextLayout* layout, const std::wstring& text, floa
 	});
 }
 
+// `spacing`: more room for each letter, half of it on either side.
 inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTextFormat* f, float w, float h,
-							  bool tabular = false) {
+							  bool tabular = false, float spacing = 0.0f) {
 	if (!dw || !f || s.empty()) return nullptr;
 	Key k;
 	k.text.assign(s);
@@ -1545,12 +1546,16 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 	k.para = int(f->GetParagraphAlignment());
 	k.wrap = int(f->GetWordWrapping());
 	k.tabular = tabular;
+	k.spacing = spacing;
 	auto it = g_layouts.find(k);
 	if (it == g_layouts.end()) {
 		Entry e;
 		if (FAILED(dw->CreateTextLayout(k.text.c_str(), UINT32(k.text.size()), f, std::max(w, 0.0f), std::max(h, 0.0f),
 										&e.layout)) || !e.layout) {
 			return nullptr;
+		}
+		if (Microsoft::WRL::ComPtr<IDWriteTextLayout1> spaced; spacing != 0.0f && SUCCEEDED(e.layout.As(&spaced))) {
+			spaced->SetCharacterSpacing(0.5f * spacing, 0.5f * spacing, 0.0f, {0, UINT32(k.text.size())});
 		}
 		if (tabular) {
 			Microsoft::WRL::ComPtr<IDWriteTypography> typo;
@@ -1867,6 +1872,7 @@ inline void Draw(ID2D1RenderTarget* rt, IDWriteTextLayout* layout, std::wstring_
 namespace Fill {
 	constexpr float kCard = 0.11f;      // cards, chips, fields, arrows, the weather switch
 	constexpr float kButton = 0.173f;   // round buttons and tiles, slider tracks
+	constexpr float kButtonEdge = 0.04f;   // the light line around a filled button
 	constexpr float kHover = 0.08f;     // on top, while pointed at
 	constexpr float kLit = 0.23f;       // a tile or a day while pointed at
 	constexpr float kLine = 0.196f;     // separators
@@ -2623,7 +2629,7 @@ inline float LineWidth(IDWriteTextLayout* layout) {
 inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
 				 DWRITE_TEXT_ALIGNMENT a = DWRITE_TEXT_ALIGNMENT_LEADING,
 				 DWRITE_PARAGRAPH_ALIGNMENT pa = DWRITE_PARAGRAPH_ALIGNMENT_CENTER, bool wrap = false,
-				 bool tabular = false) {
+				 bool tabular = false, float spacing = 0.0f) {
 	if (s.empty() || r.right <= r.left || r.bottom <= r.top) return;
 	IDWriteTextFormat* f = ui.Font(px, weight);
 	ID2D1SolidColorBrush* b = ui.Color(color);
@@ -2631,7 +2637,7 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
 	f->SetTextAlignment(a);
 	f->SetParagraphAlignment(pa);
 	f->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-	const auto lookUp = [&] { return TextCache::Get(ui.dw, s, f, r.right - r.left, r.bottom - r.top, tabular); };
+	const auto lookUp = [&] { return TextCache::Get(ui.dw, s, f, r.right - r.left, r.bottom - r.top, tabular, spacing); };
 	IDWriteTextLayout* layout = lookUp();
 	const float over = wrap ? 0.0f : LineWidth(layout) - (r.right - r.left);
 	if (over <= 0.5f) {
@@ -2661,10 +2667,10 @@ inline IDWriteTextFormat* LineFont(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) 
 	return f;
 }
 
-inline float WidthOf(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, bool tabular = false) {
+inline float WidthOf(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, bool tabular = false, float spacing = 0.0f) {
 	IDWriteTextFormat* f = LineFont(ui, px, weight);
 	if (!f) return 0.0f;
-	return LineWidth(TextCache::Get(ui.dw, s, f, TextCache::kNoEnd, 40.0f, tabular));
+	return LineWidth(TextCache::Get(ui.dw, s, f, TextCache::kNoEnd, 40.0f, tabular, spacing));
 }
 
 // To put two sizes of text on one baseline.
@@ -14623,6 +14629,12 @@ class Canvas : public CanvasHits, public Fonts {
 	void FillRound(D2D1_RECT_F r, float radius, D2D1_COLOR_F color) {
 		if (ID2D1SolidColorBrush* b = AcquireBrush(color)) target_->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
 	}
+	// A button, or the light on one that has no fill at rest: with a light line inside its edge, which fades along with it.
+	void FillButton(const Box& r, float radius, D2D1_COLOR_F color) {
+		FillRound(r, radius, color);
+		ID2D1SolidColorBrush* b = AcquireBrush(IslandUI::White(Fill::kButtonEdge * std::min(1.0f, color.a / Fill::kCard)));
+		if (b) target_->DrawRoundedRectangle(D2D1::RoundedRect(r.Inset(0.5f, 0.5f), radius - 0.5f, radius - 0.5f), b, 1.0f);
+	}
 	// For lines with round ends.
 	ID2D1StrokeStyle* RoundEnds() {
 		islandUi_.factory = d2dFactory_.Get();
@@ -15574,7 +15586,7 @@ class ListView {
 constexpr float kBackIndent = 28.0f;
 void DrawBackArrow(RenderCore& core, D2D1_POINT_2F c, float hover, float press) {
 	const float size = 1.0f - 0.5f * PointerMotion::kSink * press;
-	if (hover > 0.003f) core.FillCircle(c, 14.0f * size, IslandUI::White(Fill::kButton * hover));
+	if (hover > 0.003f) core.FillButton(Around(c, 14.0f * size), 14.0f * size, IslandUI::White(Fill::kButton * hover));
 	core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 20.0f * size, IslandUI::White(0.9f + 0.1f * hover));
 }
 
@@ -15586,7 +15598,7 @@ namespace StepArrows {
 	constexpr D2D1_POINT_2F Middle(float right, float y, bool next) { return {right - kRadius - (next ? 0.0f : 2.0f * kRadius + kGap), y}; }
 	void Draw(RenderCore& core, D2D1_POINT_2F c, bool next, float hover, float press, float there = 1.0f, float enabled = 1.0f) {
 		const float size = 1.0f - PointerMotion::kSink * press;
-		core.FillCircle(c, kRadius * size, IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hover * enabled) * (0.4f + 0.6f * enabled) * there));
+		core.FillButton(Around(c, kRadius * size), kRadius * size, IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hover * enabled) * (0.4f + 0.6f * enabled) * there));
 		const Transformed mirrored(core.target_.Get(), D2D1::Matrix3x2F::Scale(next ? -1.0f : 1.0f, 1.0f, c));
 		core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 16.0f * size, IslandUI::White((0.25f + (Ink::kPrimary - 0.25f) * enabled) * there));
 	}
@@ -15637,7 +15649,7 @@ class PageHeading {
 		const float end = left + width_.Travel(width, Springs::kSlide, 0.05f);
 		const Box all{left - 9.0f, y - kHeight * 0.5f, end + kChevronRoom, y + kHeight * 0.5f};
 		const Touch touch = TouchOf(PageHit::kChoose);
-		if (const float light = touch.hover + 0.5f * touch.press; light > 0.003f) core_.FillRound(all, kHeight * 0.5f, IslandUI::White(Fill::kCard * light * seen));
+		if (const float light = touch.hover + 0.5f * touch.press; light > 0.003f) core_.FillButton(all, kHeight * 0.5f, IslandUI::White(Fill::kCard * light * seen));
 		const D2D1_POINT_2F c{end + 16.0f, y};
 		const float size = 1.0f - PointerMotion::kSink * touch.press;
 		core_.FillCircle(c, 9.0f * size, IslandUI::White(Fill::kButton * seen));
@@ -16475,7 +16487,7 @@ class CalendarView {
 		const Box all{room.left - 8.0f, kHeadingY - 12.0f, std::min(room.right, room.left + IslandUI::WidthOf(ui, name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 8.0f, kHeadingY + 12.0f};
 		if (live) {
 			const PageHeading::Touch touch = heading_.TouchOf(PageHit::kChoose);
-			if (const float light = touch.hover + 0.5f * touch.press; back && light > 0.003f) core_.FillRound(all, 0.5f * all.H(), IslandUI::White(Fill::kCard * light));
+			if (const float light = touch.hover + 0.5f * touch.press; back && light > 0.003f) core_.FillButton(all, 0.5f * all.H(), IslandUI::White(Fill::kCard * light));
 		}
 		IslandUI::Text(ui, name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, room, SystemColor::kRed);
 		if (back) core_.AddHit(HitKind::Calendar, PageHit::kChoose, all, 0, RenderCore::Pill(all));
@@ -17013,14 +17025,20 @@ class View {
 		heading_.Step(others, others && !g_store.tabs.choosing);
 		const bool choosing = heading_.Choosing(), hasViews = has && page == 0 && !choosing && !card_.days.empty();
 		const float views = Seen(views_, hasViews);
-		viewsLeft_.Travel((settings.weatherPages.size() > 1 ? PageHeading::kArrowsLeft - 8.0f : kRight) - kViewsWidth, Springs::kSlide, 0.02f);
 		name_.Step(has ? (page == 0 ? card_.city : kModeNames[page].label) : failed ? L"Weather" : L"");
-		const float end = hasViews ? viewsLeft_.goal : others && !choosing ? PageHeading::kArrowsLeft : kRight + 8.0f, room = PageHeading::Room(kLeft, end);
+		const float end = hasViews ? (others ? PageHeading::kArrowsLeft - 8.0f : kRight) - kViewsWidth : others && !choosing ? PageHeading::kArrowsLeft : kRight + 8.0f, room = PageHeading::Room(kLeft, end);
 		const auto name = [&](const std::wstring& text, float alpha, float) {
 			Text(ui, text, kHeadingPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(kLeft, kHeadingY - 12.0f, kLeft + room, kHeadingY + 12.0f), White(alpha));
 		};
-		heading_.DrawChoice(kLeft, std::min(room, WidthOf(ui, name_.Text(), kHeadingPx, DWRITE_FONT_WEIGHT_SEMI_BOLD)), kHeadingY);
+		const float wide = std::min(room, WidthOf(ui, name_.Text(), kHeadingPx, DWRITE_FONT_WEIGHT_SEMI_BOLD));
+		heading_.DrawChoice(kLeft, wide, kHeadingY);
 		name_.Draw(kHeadingPx, name);
+		// Halfway between the name's button and the arrows. Without them, it is at the right. Leaving, it stays where it was.
+		if (hasViews) {
+			const float left = others ? 0.5f * (kLeft + wide + PageHeading::kChevronRoom + PageHeading::kArrowsLeft - kViewsWidth) : end;
+			if (views > 0.003f) viewsLeft_.Travel(left, Springs::kSlide, 0.02f);
+			else viewsLeft_ = left;
+		}
 		if (views > 0.003f) DrawViews(ui, views, hasViews);
 		heading_.DrawArrows(kHeadingY);
 
@@ -17354,7 +17372,7 @@ class View {
 	void DrawReload(Ui& ui, const Snapshot& w, const Settings& settings, bool live, double age, double now) {
 		const D2D1_POINT_2F c{kIslandWidth * 0.5f, 74.0f};
 		const PageHeading::Touch touch = heading_.TouchOf(PageHit::kReload);
-		core_.FillCircle(c, 24.0f, White(Fill::kCard + (Fill::kLit - Fill::kCard) * touch.hover));
+		core_.FillButton(Around(c, 24.0f), 24.0f, White(Fill::kCard + (Fill::kLit - Fill::kCard) * touch.hover));
 		const bool checking = live && (w.checking || reloading);
 		{
 			const Transformed turned(core_.target_.Get(), D2D1::Matrix3x2F::Rotation(arrow_.Step(checking), c));
@@ -18618,10 +18636,10 @@ class View : public Lyrics::View {
 		for (int i = 0; i < slots.count; ++i) {
 			const float hov = dock_[i].hover * (1.0f - std::clamp(1.0f - std::fabs(dockAt - static_cast<float>(i)), 0.0f, 1.0f));
 			if (hov > 0.003f) {
-				core_.FillCircle(slotCenter(static_cast<float>(i)), indR, IslandUI::White(0.08f * hov));
+				core_.FillButton(Around(slotCenter(static_cast<float>(i)), indR), indR, IslandUI::White(0.08f * hov));
 			}
 		}
-		core_.FillCircle(slotCenter(dockAt), indR, IslandUI::White(Fill::kButton));
+		core_.FillButton(Around(slotCenter(dockAt), indR), indR, IslandUI::White(Fill::kButton));
 
 		for (int i = 0; i < slots.count; ++i) {
 			const D2D1_POINT_2F c = slotCenter(static_cast<float>(i));
@@ -18716,7 +18734,9 @@ class View : public Lyrics::View {
 
 	static float HaloOf(float hover, float press) { return std::max(Fill::kCard * hover, MediaLayout::kPressedHalo * press); }
 	void DrawHalo(D2D1_POINT_2F c, float radius, float strength, float press, float shown = 1.0f) {
-		if (strength > 0.003f) core_.FillCircle(c, radius * (1.0f - PointerMotion::kSink * press), IslandUI::White(strength * shown));
+		if (strength <= 0.003f) return;
+		radius *= 1.0f - PointerMotion::kSink * press;
+		core_.FillButton(Around(c, radius), radius, IslandUI::White(strength * shown));
 	}
 
 	// The speaker button. Click: mute or unmute. Hover: the volume slider.
@@ -18897,11 +18917,11 @@ class View : public Lyrics::View {
    private:
 	// Before the artist of a live stream. The artist makes room for it.
 	struct LiveBadge { float seen = 0.0f, width = 0.0f; };
-	static constexpr float kBadgePx = 10.5f, kBadgePad = 6.0f, kBadgeGap = 6.0f;
+	static constexpr float kBadgePx = 10.0f, kBadgeSpacing = 0.8f, kBadgePad = 6.5f, kBadgeGap = 6.0f;
 	LiveBadge StepLive(IslandUI::Ui& ui, const State& media) {
 		const float goal = media.IsLive() ? 1.0f : 0.0f;
 		if (!liveSeen_.Here()) live_ = goal;
-		return {std::clamp(live_.To(goal, Springs::kChange), 0.0f, 1.0f), IslandUI::WidthOf(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 2.0f * kBadgePad};
+		return {std::clamp(live_.To(goal, Springs::kChange), 0.0f, 1.0f), IslandUI::WidthOf(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, false, kBadgeSpacing) + 2.0f * kBadgePad};
 	}
 	// `at`: the middle of its left side.
 	void DrawLiveBadge(IslandUI::Ui& ui, const LiveBadge& badge, D2D1_POINT_2F at, float scale, float alpha) {
@@ -18910,8 +18930,9 @@ class View : public Lyrics::View {
 		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(size, size) * D2D1::Matrix3x2F::Translation(at.x + badge.width * 0.5f * scale, at.y));
 		const TextCache::Zoomed words(size, TextCache::Zoomed::Words::kKeep);
 		const Box box = Around({0.0f, 0.0f}, badge.width * 0.5f, 8.0f);
-		core_.FillRound(box, 5.0f, SystemColor::kRed);
-		IslandUI::Text(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
+		core_.FillRound(box, 8.0f, SystemColor::A(SystemColor::kRed, Tint::kTrack));
+		IslandUI::Text(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, SystemColor::kSoftRed, DWRITE_TEXT_ALIGNMENT_CENTER,
+					   DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, false, kBadgeSpacing);
 	}
 
 	// While the island is still small, DrawMusicIsland draws the cover: it is never drawn twice.
@@ -22754,7 +22775,7 @@ class View {
 
 		// Blue is on, red is muted. The microphone's icon is a button of its own.
 		const float own = i == kMic ? Hover(kMicMute) : 0.0f, size = i == kMic ? 1.0f - PointerMotion::kSink * Press(kMicMute) : 1.0f - 0.5f * PointerMotion::kSink * Press(i);
-		core_.FillCircle(round, 14.0f * size, present ? IslandUI::Mix(IslandUI::White(Fill::kButton + Fill::kHover * own), i == kMic ? SystemColor::kRed : SystemColor::kBlue, shown) : IslandUI::White(0.06f));
+		core_.FillButton(Around(round, 14.0f * size), 14.0f * size, present ? IslandUI::Mix(IslandUI::White(Fill::kButton + Fill::kHover * own), i == kMic ? SystemColor::kRed : SystemColor::kBlue, shown) : IslandUI::White(0.06f));
 		const float slash = !present ? 0.0f : i == kMic ? shown : 1.0f - shown, solid = present ? 1.0f : 0.35f;
 		const int signal = devices.wifiSignal;
 		if (i == kWifi && present && slash <= 0.0f && signal >= 0) DrawWifiBars(round, signal >= 75 ? 4 : signal >= 50 ? 3 : signal >= 25 ? 2 : 1);
@@ -22808,7 +22829,7 @@ class View {
 		const auto [soundHead, volume] = DrawName(ui, sound, L"Sound");
 		const float name = IslandUI::WidthOf(ui, L"Sound", 13, DWRITE_FONT_WEIGHT_SEMI_BOLD), lit = Hover(kSound) + 0.4f * Press(kSound);
 		const Box output{sound.left + 5.0f, sound.top + 5.0f, sound.right - 5.0f, soundHead.bottom + 4.0f};
-		if (lit > 0.003f) core_.FillRound(output, output.H() * 0.5f, IslandUI::White(Fill::kHover * lit));
+		if (lit > 0.003f) core_.FillButton(output, output.H() * 0.5f, IslandUI::White(Fill::kHover * lit));
 		const D2D1_COLOR_F quiet = IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), std::clamp(lit, 0.0f, 1.0f));
 		const Box says = Box{soundHead.left + name + 8.0f, soundHead.top, soundHead.right - 10.0f, soundHead.bottom}.Moved(0.0f, drop);
 		DrawStatus(ui, kSound, DeviceIn(muted, audio.outputs.Name(), L"No output"), says, quiet, DWRITE_TEXT_ALIGNMENT_TRAILING);
@@ -22843,11 +22864,11 @@ class View {
 		core_.FillRound(Box{track.left, track.top, to, track.bottom}, radius, IslandUI::White(strength));
 		icon(IconOn(track), IslandUI::Black(0.8f));
 		const std::wstring figures = std::format(L"{}%", std::lround(level * 100.0f));
-		const Box says = Box{track.left, track.top, track.right - (kIconIn - kIcon * 0.5f) - 2.0f, track.bottom}.Moved(0.0f, -IslandUI::FiguresBelowMiddle(ui, kFiguresPx, DWRITE_FONT_WEIGHT_NORMAL));
+		const Box says = Box{track.left, track.top, track.right - (kIconIn - kIcon * 0.5f) - 2.0f, track.bottom}.Moved(0.0f, -IslandUI::FiguresBelowMiddle(ui, kFiguresPx, IslandUI::kQuietWeight));
 		const auto put = [&](float from, float until, const D2D1_COLOR_F& ink) {
 			if (until <= from) return;
 			core_.target_->PushAxisAlignedClip(D2D1::RectF(from, track.top, until, track.bottom), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-			IslandUI::Text(ui, figures, kFiguresPx, DWRITE_FONT_WEIGHT_NORMAL, says, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+			IslandUI::Text(ui, figures, kFiguresPx, IslandUI::kQuietWeight, says, ink, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 			core_.target_->PopAxisAlignedClip();
 		};
 		put(track.left, to, IslandUI::Black(0.8f * figuresSeen));
@@ -23278,7 +23299,7 @@ class ToolKit {
 	Pushed RoundButton(int id, D2D1_POINT_2F c, float r, D2D1_COLOR_F fill, bool live, float enabled = 1.0f) {
 		const Pushed p{1.0f - 0.5f * PointerMotion::kSink * Press(id), (0.4f + 0.6f * enabled) * (1.0f - Ink::kPressed * Press(id))};
 		fill.a = std::min(1.0f, fill.a * (1.0f + 0.35f * Hover(id) * enabled)) * p.alpha;
-		core_.FillCircle(c, r * p.size, fill);
+		core_.FillButton(Around(c, r * p.size), r * p.size, fill);
 		if (live && enabled > 0.5f) core_.AddHit(HitKind::Tool, id, Around(c, r + 4.0f), 0, RenderCore::Round(c, r));
 		return p;
 	}
@@ -23339,7 +23360,8 @@ class ToolKit {
 
 	void PillButton(IslandUI::Ui& ui, int id, const Box& box, const std::wstring& text, const D2D1_COLOR_F& ink, bool live, float alpha = 1.0f) {
 		const float press = Press(id);
-		FillPill(box.Inset(1.2f * press, 0.8f * press), IslandUI::White(Fill::kButton * (1.0f + 0.35f * Hover(id)) * alpha));
+		const Box pill = box.Inset(1.2f * press, 0.8f * press);
+		core_.FillButton(pill, 0.5f * pill.H(), IslandUI::White(Fill::kButton * (1.0f + 0.35f * Hover(id)) * alpha));
 		KeysHere(id, box, box.H() * 0.5f, live);
 		Label(ui, text, 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, SystemColor::A(ink, alpha * (1.0f - Ink::kPressed * press)), DWRITE_TEXT_ALIGNMENT_CENTER);
 		if (live) core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box));
@@ -24158,7 +24180,7 @@ class EditorCard : ToolPart {
 	// Turns red once the pointer or the keys are on it.
 	void DrawBin(D2D1_POINT_2F c, const Box& view, bool live) {
 		const float over = kit_.Hover(ToolHit::kDelete), warns = std::max(over, kit_.Focused(ToolHit::kDelete, live)), sunk = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kDelete);
-		if (over > 0.003f) core_.FillCircle(c, 13.0f * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
+		if (over > 0.003f) core_.FillButton(Around(c, 13.0f * sunk), 13.0f * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
 		kit_.Icon(FluentGlyphs::kDelete, c, 16.0f * sunk, IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kSoftRed, warns));
 		kit_.KeysHere(ToolHit::kDelete, Around(c, 13.0f), 13.0f, live);
 		if (live) kit_.ListHit(view, ToolHit::kDelete, Around(c, 15.0f), RenderCore::Round(c, 13.0f));
@@ -24169,7 +24191,7 @@ class EditorCard : ToolPart {
 		const int id = i == 0 ? ToolHit::kChipDate : ToolHit::kChipTime;
 		const float set = std::clamp((box.W() - kChip) / 30.0f, 0.0f, 1.0f), hover = live ? kit_.Hover(id) : 0.0f, press = live ? kit_.Press(id) : 0.0f;
 		const float lit = 1.0f + 0.35f * hover, dim = 1.0f - Ink::kPressed * press;
-		core_.FillRound(box.Inset(press, press), 0.5f * kChip - press, IslandUI::Mix(IslandUI::White(Fill::kButton * lit), SystemColor::A(Accent::kReminder, Tint::kTrack * lit), set));
+		core_.FillButton(box.Inset(press, press), 0.5f * kChip - press, IslandUI::Mix(IslandUI::White(Fill::kButton * lit), SystemColor::A(Accent::kReminder, Tint::kTrack * lit), set));
 		const D2D1_COLOR_F ink = SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), Accent::kReminder, set), dim);
 		const D2D1_POINT_2F c{box.left + 0.5f * kChip, box.Center().y};
 		if (i == 0) kit_.DayIcon(ui, c, 16.0f, card.day, ink);
@@ -24460,7 +24482,7 @@ class WhenView : ToolPart {
 		const float y = kHeader.Center().y;
 		const D2D1_POINT_2F leave{kHeader.left + 5.0f, y}, finish{kHeader.right - StepArrows::kRadius, y};
 		const float hover = kit_.Hover(ToolHit::kBack), size = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kBack);
-		if (hover > 0.003f) core_.FillCircle(leave, 14.0f * size, IslandUI::White(Fill::kButton * hover));
+		if (hover > 0.003f) core_.FillButton(Around(leave, 14.0f * size), 14.0f * size, IslandUI::White(Fill::kButton * hover));
 		kit_.KeysHere(ToolHit::kBack, Around(leave, 11.0f), 11.0f, live);
 		kit_.Icon(FluentGlyphs::kDismiss, leave, 15.5f * size, IslandUI::White(0.9f + 0.1f * hover));
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, Around(leave, 16.0f));

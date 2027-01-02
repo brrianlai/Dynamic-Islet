@@ -267,14 +267,20 @@ class View {
 		heading_.Step(others, others && !g_store.tabs.choosing);
 		const bool choosing = heading_.Choosing(), hasViews = has && page == 0 && !choosing && !card_.days.empty();
 		const float views = Seen(views_, hasViews);
-		viewsLeft_.Travel((settings.weatherPages.size() > 1 ? PageHeading::kArrowsLeft - 8.0f : kRight) - kViewsWidth, Springs::kSlide, 0.02f);
 		name_.Step(has ? (page == 0 ? card_.city : kModeNames[page].label) : failed ? L"Weather" : L"");
-		const float end = hasViews ? viewsLeft_.goal : others && !choosing ? PageHeading::kArrowsLeft : kRight + 8.0f, room = PageHeading::Room(kLeft, end);
+		const float end = hasViews ? (others ? PageHeading::kArrowsLeft - 8.0f : kRight) - kViewsWidth : others && !choosing ? PageHeading::kArrowsLeft : kRight + 8.0f, room = PageHeading::Room(kLeft, end);
 		const auto name = [&](const std::wstring& text, float alpha, float) {
 			Text(ui, text, kHeadingPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(kLeft, kHeadingY - 12.0f, kLeft + room, kHeadingY + 12.0f), White(alpha));
 		};
-		heading_.DrawChoice(kLeft, std::min(room, WidthOf(ui, name_.Text(), kHeadingPx, DWRITE_FONT_WEIGHT_SEMI_BOLD)), kHeadingY);
+		const float wide = std::min(room, WidthOf(ui, name_.Text(), kHeadingPx, DWRITE_FONT_WEIGHT_SEMI_BOLD));
+		heading_.DrawChoice(kLeft, wide, kHeadingY);
 		name_.Draw(kHeadingPx, name);
+		// Halfway between the name's button and the arrows. Without them, it is at the right. Leaving, it stays where it was.
+		if (hasViews) {
+			const float left = others ? 0.5f * (kLeft + wide + PageHeading::kChevronRoom + PageHeading::kArrowsLeft - kViewsWidth) : end;
+			if (views > 0.003f) viewsLeft_.Travel(left, Springs::kSlide, 0.02f);
+			else viewsLeft_ = left;
+		}
 		if (views > 0.003f) DrawViews(ui, views, hasViews);
 		heading_.DrawArrows(kHeadingY);
 
@@ -608,7 +614,7 @@ class View {
 	void DrawReload(Ui& ui, const Snapshot& w, const Settings& settings, bool live, double age, double now) {
 		const D2D1_POINT_2F c{kIslandWidth * 0.5f, 74.0f};
 		const PageHeading::Touch touch = heading_.TouchOf(PageHit::kReload);
-		core_.FillCircle(c, 24.0f, White(Fill::kCard + (Fill::kLit - Fill::kCard) * touch.hover));
+		core_.FillButton(Around(c, 24.0f), 24.0f, White(Fill::kCard + (Fill::kLit - Fill::kCard) * touch.hover));
 		const bool checking = live && (w.checking || reloading);
 		{
 			const Transformed turned(core_.target_.Get(), D2D1::Matrix3x2F::Rotation(arrow_.Step(checking), c));

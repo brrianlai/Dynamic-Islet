@@ -30,7 +30,7 @@ class PageHeading {
 		const float end = left + width_.Travel(width, Springs::kSlide, 0.05f);
 		const Box all{left - 9.0f, y - kHeight * 0.5f, end + kChevronRoom, y + kHeight * 0.5f};
 		const Touch touch = TouchOf(PageHit::kChoose);
-		if (const float light = touch.hover + 0.5f * touch.press; light > 0.003f) core_.FillRound(all, kHeight * 0.5f, IslandUI::White(Fill::kCard * light * seen));
+		if (const float light = touch.hover + 0.5f * touch.press; light > 0.003f) core_.FillButton(all, kHeight * 0.5f, IslandUI::White(Fill::kCard * light * seen));
 		const D2D1_POINT_2F c{end + 16.0f, y};
 		const float size = 1.0f - PointerMotion::kSink * touch.press;
 		core_.FillCircle(c, 9.0f * size, IslandUI::White(Fill::kButton * seen));

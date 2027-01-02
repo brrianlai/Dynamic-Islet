@@ -117,7 +117,7 @@ class ListView {
 constexpr float kBackIndent = 28.0f;
 void DrawBackArrow(RenderCore& core, D2D1_POINT_2F c, float hover, float press) {
 	const float size = 1.0f - 0.5f * PointerMotion::kSink * press;
-	if (hover > 0.003f) core.FillCircle(c, 14.0f * size, IslandUI::White(Fill::kButton * hover));
+	if (hover > 0.003f) core.FillButton(Around(c, 14.0f * size), 14.0f * size, IslandUI::White(Fill::kButton * hover));
 	core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 20.0f * size, IslandUI::White(0.9f + 0.1f * hover));
 }
 
@@ -129,7 +129,7 @@ namespace StepArrows {
 	constexpr D2D1_POINT_2F Middle(float right, float y, bool next) { return {right - kRadius - (next ? 0.0f : 2.0f * kRadius + kGap), y}; }
 	void Draw(RenderCore& core, D2D1_POINT_2F c, bool next, float hover, float press, float there = 1.0f, float enabled = 1.0f) {
 		const float size = 1.0f - PointerMotion::kSink * press;
-		core.FillCircle(c, kRadius * size, IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hover * enabled) * (0.4f + 0.6f * enabled) * there));
+		core.FillButton(Around(c, kRadius * size), kRadius * size, IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hover * enabled) * (0.4f + 0.6f * enabled) * there));
 		const Transformed mirrored(core.target_.Get(), D2D1::Matrix3x2F::Scale(next ? -1.0f : 1.0f, 1.0f, c));
 		core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 16.0f * size, IslandUI::White((0.25f + (Ink::kPrimary - 0.25f) * enabled) * there));
 	}

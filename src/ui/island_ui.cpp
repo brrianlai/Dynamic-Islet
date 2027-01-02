@@ -176,7 +176,7 @@ inline float LineWidth(IDWriteTextLayout* layout) {
 inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, D2D1_RECT_F r, D2D1_COLOR_F color,
 				 DWRITE_TEXT_ALIGNMENT a = DWRITE_TEXT_ALIGNMENT_LEADING,
 				 DWRITE_PARAGRAPH_ALIGNMENT pa = DWRITE_PARAGRAPH_ALIGNMENT_CENTER, bool wrap = false,
-				 bool tabular = false) {
+				 bool tabular = false, float spacing = 0.0f) {
 	if (s.empty() || r.right <= r.left || r.bottom <= r.top) return;
 	IDWriteTextFormat* f = ui.Font(px, weight);
 	ID2D1SolidColorBrush* b = ui.Color(color);
@@ -184,7 +184,7 @@ inline void Text(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT wei
 	f->SetTextAlignment(a);
 	f->SetParagraphAlignment(pa);
 	f->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
-	const auto lookUp = [&] { return TextCache::Get(ui.dw, s, f, r.right - r.left, r.bottom - r.top, tabular); };
+	const auto lookUp = [&] { return TextCache::Get(ui.dw, s, f, r.right - r.left, r.bottom - r.top, tabular, spacing); };
 	IDWriteTextLayout* layout = lookUp();
 	const float over = wrap ? 0.0f : LineWidth(layout) - (r.right - r.left);
 	if (over <= 0.5f) {
@@ -214,10 +214,10 @@ inline IDWriteTextFormat* LineFont(Ui& ui, float px, DWRITE_FONT_WEIGHT weight) 
 	return f;
 }
 
-inline float WidthOf(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, bool tabular = false) {
+inline float WidthOf(Ui& ui, const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, bool tabular = false, float spacing = 0.0f) {
 	IDWriteTextFormat* f = LineFont(ui, px, weight);
 	if (!f) return 0.0f;
-	return LineWidth(TextCache::Get(ui.dw, s, f, TextCache::kNoEnd, 40.0f, tabular));
+	return LineWidth(TextCache::Get(ui.dw, s, f, TextCache::kNoEnd, 40.0f, tabular, spacing));
 }
 
 // To put two sizes of text on one baseline.

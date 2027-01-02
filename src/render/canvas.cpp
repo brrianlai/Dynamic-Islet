@@ -257,6 +257,12 @@ class Canvas : public CanvasHits, public Fonts {
 	void FillRound(D2D1_RECT_F r, float radius, D2D1_COLOR_F color) {
 		if (ID2D1SolidColorBrush* b = AcquireBrush(color)) target_->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), b);
 	}
+	// A button, or the light on one that has no fill at rest: with a light line inside its edge, which fades along with it.
+	void FillButton(const Box& r, float radius, D2D1_COLOR_F color) {
+		FillRound(r, radius, color);
+		ID2D1SolidColorBrush* b = AcquireBrush(IslandUI::White(Fill::kButtonEdge * std::min(1.0f, color.a / Fill::kCard)));
+		if (b) target_->DrawRoundedRectangle(D2D1::RoundedRect(r.Inset(0.5f, 0.5f), radius - 0.5f, radius - 0.5f), b, 1.0f);
+	}
 	// For lines with round ends.
 	ID2D1StrokeStyle* RoundEnds() {
 		islandUi_.factory = d2dFactory_.Get();

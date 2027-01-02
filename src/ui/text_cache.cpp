@@ -6,7 +6,7 @@ namespace TextCache {
 constexpr float kNoEnd = 4096.0f;   // a line that is measured has all the room it wants
 struct Key {
 	std::wstring text, family;
-	float size = 0, w = 0, h = 0;
+	float size = 0, w = 0, h = 0, spacing = 0;
 	int weight = 0, style = 0, align = 0, para = 0, wrap = 0;
 	bool tabular = false;   // every digit the same width, so changing numbers don't jitter
 	bool operator==(const Key&) const = default;
@@ -15,7 +15,7 @@ struct KeyHash {
 	size_t operator()(const Key& k) const noexcept {
 		size_t h = std::hash<std::wstring>{}(k.text) ^ (std::hash<std::wstring>{}(k.family) << 1);
 		auto mix = [&h](uint32_t v) { h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2); };
-		mix(uint32_t(k.size * 64)); mix(uint32_t(k.w * 4)); mix(uint32_t(k.h * 4));
+		mix(uint32_t(k.size * 64)); mix(uint32_t(k.w * 4)); mix(uint32_t(k.h * 4)); mix(uint32_t(k.spacing * 64));
 		mix(uint32_t(k.weight | (k.style << 12) | (k.align << 16) | (k.para << 20) | (k.wrap << 24)) ^ (k.tabular ? 0x80000000u : 0u));
 		return h;
 	}
@@ -51,8 +51,9 @@ inline void EvenDigits(IDWriteTextLayout* layout, const std::wstring& text, floa
 	});
 }
 
+// `spacing`: more room for each letter, half of it on either side.
 inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTextFormat* f, float w, float h,
-							  bool tabular = false) {
+							  bool tabular = false, float spacing = 0.0f) {
 	if (!dw || !f || s.empty()) return nullptr;
 	Key k;
 	k.text.assign(s);
@@ -68,12 +69,16 @@ inline IDWriteTextLayout* Get(IDWriteFactory* dw, std::wstring_view s, IDWriteTe
 	k.para = int(f->GetParagraphAlignment());
 	k.wrap = int(f->GetWordWrapping());
 	k.tabular = tabular;
+	k.spacing = spacing;
 	auto it = g_layouts.find(k);
 	if (it == g_layouts.end()) {
 		Entry e;
 		if (FAILED(dw->CreateTextLayout(k.text.c_str(), UINT32(k.text.size()), f, std::max(w, 0.0f), std::max(h, 0.0f),
 										&e.layout)) || !e.layout) {
 			return nullptr;
+		}
+		if (Microsoft::WRL::ComPtr<IDWriteTextLayout1> spaced; spacing != 0.0f && SUCCEEDED(e.layout.As(&spaced))) {
+			spaced->SetCharacterSpacing(0.5f * spacing, 0.5f * spacing, 0.0f, {0, UINT32(k.text.size())});
 		}
 		if (tabular) {
 			Microsoft::WRL::ComPtr<IDWriteTypography> typo;

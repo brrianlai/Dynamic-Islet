@@ -83,6 +83,7 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 
 ## Drawing
 
+- A button is filled with `FillButton` in `canvas.cpp`, which adds its border, also where the fill only comes with the pointer. Cards and rows use `FillRound`.
 - Views take their colors, sizes, and springs from the kit: `src/ui/tokens.cpp`, `src/ui/island_ui.cpp`. `--check` and `--test` stop on a color made in a view.
 - Icons and weather symbols are path data, which `src/ui/svg_path.cpp` turns into shapes.
 - `Transformed` moves or scales what is drawn while it is alive, and `Fade` makes it fainter. `FadeOver` is for what takes the place of something that fades out: what both of them show doesn't dim on the way. `CutOut` leaves a gap in what is drawn, such as the one around a badge, and `SoftEnds` fades out the ends of a list or a long line. Nothing is hidden by painting black over it. They all put things back by themselves.

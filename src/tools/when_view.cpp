@@ -28,7 +28,7 @@ class WhenView : ToolPart {
 		const float y = kHeader.Center().y;
 		const D2D1_POINT_2F leave{kHeader.left + 5.0f, y}, finish{kHeader.right - StepArrows::kRadius, y};
 		const float hover = kit_.Hover(ToolHit::kBack), size = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kBack);
-		if (hover > 0.003f) core_.FillCircle(leave, 14.0f * size, IslandUI::White(Fill::kButton * hover));
+		if (hover > 0.003f) core_.FillButton(Around(leave, 14.0f * size), 14.0f * size, IslandUI::White(Fill::kButton * hover));
 		kit_.KeysHere(ToolHit::kBack, Around(leave, 11.0f), 11.0f, live);
 		kit_.Icon(FluentGlyphs::kDismiss, leave, 15.5f * size, IslandUI::White(0.9f + 0.1f * hover));
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, Around(leave, 16.0f));

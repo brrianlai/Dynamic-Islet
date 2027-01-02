@@ -98,7 +98,7 @@ class EditorCard : ToolPart {
 	// Turns red once the pointer or the keys are on it.
 	void DrawBin(D2D1_POINT_2F c, const Box& view, bool live) {
 		const float over = kit_.Hover(ToolHit::kDelete), warns = std::max(over, kit_.Focused(ToolHit::kDelete, live)), sunk = 1.0f - 0.5f * PointerMotion::kSink * kit_.Press(ToolHit::kDelete);
-		if (over > 0.003f) core_.FillCircle(c, 13.0f * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
+		if (over > 0.003f) core_.FillButton(Around(c, 13.0f * sunk), 13.0f * sunk, SystemColor::A(SystemColor::kSoftRed, Tint::kTrack * over));
 		kit_.Icon(FluentGlyphs::kDelete, c, 16.0f * sunk, IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kSoftRed, warns));
 		kit_.KeysHere(ToolHit::kDelete, Around(c, 13.0f), 13.0f, live);
 		if (live) kit_.ListHit(view, ToolHit::kDelete, Around(c, 15.0f), RenderCore::Round(c, 13.0f));
@@ -109,7 +109,7 @@ class EditorCard : ToolPart {
 		const int id = i == 0 ? ToolHit::kChipDate : ToolHit::kChipTime;
 		const float set = std::clamp((box.W() - kChip) / 30.0f, 0.0f, 1.0f), hover = live ? kit_.Hover(id) : 0.0f, press = live ? kit_.Press(id) : 0.0f;
 		const float lit = 1.0f + 0.35f * hover, dim = 1.0f - Ink::kPressed * press;
-		core_.FillRound(box.Inset(press, press), 0.5f * kChip - press, IslandUI::Mix(IslandUI::White(Fill::kButton * lit), SystemColor::A(Accent::kReminder, Tint::kTrack * lit), set));
+		core_.FillButton(box.Inset(press, press), 0.5f * kChip - press, IslandUI::Mix(IslandUI::White(Fill::kButton * lit), SystemColor::A(Accent::kReminder, Tint::kTrack * lit), set));
 		const D2D1_COLOR_F ink = SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), Accent::kReminder, set), dim);
 		const D2D1_POINT_2F c{box.left + 0.5f * kChip, box.Center().y};
 		if (i == 0) kit_.DayIcon(ui, c, 16.0f, card.day, ink);
