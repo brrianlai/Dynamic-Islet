@@ -17,7 +17,7 @@ Audio outputs, the sleep timer, notifications, clicked notifications, and restar
 
 Do these one at a time, alongside work on the same files, and compare motion and screenshots after each. The [performance notes](plans/performance.md) say what was measured, and how to measure again.
 
-- **Lyrics and player.** Use one check for whether the lyrics belong to the song in the events, menu, sync and drawing. Move the timeline out of `src/media/view.cpp`, then the buttons, cover, titles and volume.
+- **Lyrics and player.** Use one check for whether the lyrics belong to the song in the events, menu, sync and drawing. Move the buttons, cover, titles and volume out of `src/media/view.cpp`, as the timeline already is.
 - **Loop.** Move building the scene, scheduling and deciding what a hover or click does out of `src/island/loop.cpp`. It stays the one place that sets their order.
 - **Forms.** Split `src/tools/forms.cpp` into number fields, the reminder form, the date picker and keys. Move the clipboard to `src/platform/`.
 - **Requests.** Give requests to Windows and players the same handling of refusals, timeouts and newer requests.

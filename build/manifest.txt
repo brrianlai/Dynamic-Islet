@@ -140,6 +140,8 @@ src/clock/view.cpp
 src/lyrics/view.cpp
 src/render/speaker_icon.cpp
 src/media/icons.cpp
+src/media/player_parts.cpp
+src/media/timeline.cpp
 src/media/view.cpp
 src/alerts/view.cpp
 src/alerts/battery_view.cpp

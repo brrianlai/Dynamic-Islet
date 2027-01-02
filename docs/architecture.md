@@ -58,7 +58,7 @@ Most have the same files:
 
 - `state.cpp`: its part of `AppState`, its events, and its effects.
 - `events.cpp`: an `Apply` for each event. Its `Event` is joined into `StateEvent` in `src/core/reducer.cpp`.
-- `view.cpp`: the drawing. `tools` has a file for each page instead, over the shared controls in `tool_kit.cpp`.
+- `view.cpp`: the drawing. `tools` has a file for each page instead, over the shared controls in `tool_kit.cpp`. In `media`, the timeline is on its own in `timeline.cpp`, and `player_parts.cpp` has what the parts of the player share.
 - `module.cpp`: its activities and tabs, and `Start` if it has a task.
 
 A module reads another one through the state (`state.weather->temperature`) and never says its namespace. `--check` and `--test` stop on a line that does. One may, one way only: the player draws the lyrics (`USES` in `build/build.py`).

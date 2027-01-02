@@ -3,9 +3,7 @@ namespace Media {
 
 class View : public Lyrics::View {
    public:
-	explicit View(RenderCore& core) : Lyrics::View(core) {}
-	// On another song or source, the old times fade out as the new ones come in, with the title.
-	struct Times { std::wstring elapsed, left; };
+	explicit View(RenderCore& core) : Lyrics::View(core), timeline_(core) {}
 
 	// The collapsed pill, with the optional clock, in content space. Measured with the widest digits, so the width does
 	// not wobble.
@@ -207,8 +205,7 @@ class View : public Lyrics::View {
 			PointerMotion::Press(feels_[static_cast<size_t>(i)].press, pressed == i);
 			PointerMotion::Hover(feels_[static_cast<size_t>(i)].hover, hovered == i);
 		}
-		const bool onScrubber = g_store.pointer.Hovered(HitKind::Scrubber) == 0 || g_store.pointer.scrubbing || KeysOn({HitKind::Scrubber, 0});
-		scrubGrow_.To(onScrubber ? 1.0f : 0.0f, Springs::kSwell);
+		timeline_.StepThickness();
 
 		// Play/pause swap: the old glyph shrinks away and the new one springs up. A stale player (just opened) snaps.
 		if (!mediaSeen_.Here()) {
@@ -220,10 +217,8 @@ class View : public Lyrics::View {
 		}
 		if (playIconAt_ >= 0.0 && MotionSince(playIconAt_, now) < 0.7f) KeepAnimating();
 	}
-	static bool KeysOn(const Spot& spot) { return g_store.keys.browsing && g_store.keys.on == spot; }
 	// The keyboard light on a button is as large as its halo, so all of a kind have the same.
 	static RenderCore::Outline Ring(D2D1_POINT_2F c, float halo) { return RenderCore::Round(c, halo - KeyLight::kReach); }
-	static constexpr float kThinBar = 2.5f, kThickBar = 4.25f;   // half of the timeline's thickness, at rest and under the pointer or the keys
 	void StepSeekMix() {
 		seekMix_.To(seekButtons_ ? 1.0f : 0.0f, Springs::kChange);
 	}
@@ -268,9 +263,7 @@ class View : public Lyrics::View {
 		constexpr float kPxPerUnit = 0.73f;
 		speaker_.Draw(core_, c, kPxPerUnit * (1.0f - PointerMotion::kSink * press), PointerMotion::AtRest(hover));
 	}
-	static constexpr float kButtonsGone = 0.40f;       // how far it has opened when the buttons it replaces are gone
 	static constexpr double kVolumeRest = 0.15;        // seconds on the speaker before it opens
-	static constexpr float kBarGap = 8.0f;             // from the timeline or the slider to the figures beside it
 	// Hovering the speaker opens a slider across the controls row, with the percentage past its right end. The other
 	// buttons leave first. It closes shortly after the pointer leaves.
 	float StepVolumeSlider(const AudioState& audio, double now) {
@@ -308,7 +301,8 @@ class View : public Lyrics::View {
 		const float middle = cy - IslandUI::FiguresBelowMiddle(ui, kFigures, DWRITE_FONT_WEIGHT_SEMI_BOLD);
 		// Centered under the end time's digits, however wide they are. The minus before time left doesn't count.
 		const auto wide = [&](const std::wstring& text) { return IslandUI::WidthOf(ui, text, 11.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, true); };
-		const float digits = 0.5f * (wide(times_.left) + (times_.left.starts_with(L'-') ? wide(L"-") : 0.0f));
+		const std::wstring& end = timeline_.Shown().left;
+		const float digits = 0.5f * (wide(end) + (end.starts_with(L'-') ? wide(L"-") : 0.0f));
 		const float under = shownR + kBarGap + volumeUnder_.Travel(digits, Springs::kSlide, 0.05f);   // it glides to a new width
 		IslandUI::Text(ui, pct, kFigures, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(under - 0.5f * kRoom, middle - 10.0f, under + 0.5f * kRoom, middle + 10.0f),
 					   IslandUI::White((0.85f - 0.40f * muted) * shown), DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -344,7 +338,6 @@ class View : public Lyrics::View {
 	// The title over the artist, beside the cover. `mix` moves them from the player to the lyrics with the cover. The
 	// title also makes the trip from the pill and back; `onItsWay` draws only that title, until the player is opaque.
 	static constexpr float kPillTitleScale = 13.5f / 15.0f;
-	static constexpr float kQuieter = 0.92f;   // the artist and the times, beside the title
 	void DrawSongText(const AppState& state, D2D1_RECT_F rect, double now, float mix, float switcher, const TitleTrip& trip, bool drawsCover,
 					  bool onItsWay = false) {
 		const auto between = [mix](float player, float lyrics) { return player + (lyrics - player) * mix; };
@@ -426,17 +419,11 @@ class View : public Lyrics::View {
 		core_.AddHit(HitKind::MediaArt, 0, f.expandedArtRect, 0, RenderCore::Outline{f.expandedArtRect, f.expandedArtRadius});   // the cover opens the playing app
 		DrawCoverAndTitle(state, rect, settings, now, f);
 		const float volumeOpen = StepVolumeSlider(*state.audio, now);
-		DrawTimeline(state, rect, settings, now, f.lyricsPaneMix, volumeOpen);
+		timeline_.Draw(state, rect, settings, now, f.lyricsPaneMix, MakesWay(volumeOpen));
 		DrawButtonRow(state, rect, settings, now, f.lyricsPaneMix, volumeOpen);
 	}
 
    private:
-	// While the volume slider is open, the rest of its row fades and drifts right.
-	struct MakesWay {
-		float away, push;
-		explicit MakesWay(float volumeOpen) : away(SmoothStep01(volumeOpen / kButtonsGone)), push(ReduceMotion() ? 0.0f : 18.0f * away) {}
-	};
-
 	// While the island is still small, DrawMusicIsland draws the cover: it is never drawn twice.
 	void DrawCover(const AppState& state, double now, const PlayerFrame& f, float switcher) {
 		const Box art(f.expandedArtRect);
@@ -483,87 +470,6 @@ class View : public Lyrics::View {
 		if (open <= 0.004f) return;
 		const RenderCore::Fade fade(core_, open);
 		DrawSourceDock(state, left - 12.0f * (1.0f - open), y, clickable);
-	}
-
-	// 0..1, gliding to a skip or a click. `seconds`: without the glide.
-	float StepProgress(const State& media, double duration, double& seconds) {
-		seconds = std::clamp(ShownPositionSec(media), 0.0, duration);
-		const bool dragged = g_store.pointer.scrubbing;
-		float progress = duration > 0.0 ? static_cast<float>(seconds / duration) : 0.0f;
-		if (dragged) {
-			progress = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
-			seconds = duration * progress;
-		}
-		const bool grabbed = !std::exchange(scrubHeld_, dragged) && dragged;
-		const bool leaped = !dragged && std::fabs(progress - scrubLast_) * duration > 0.7;
-		scrubLast_ = progress;
-		return scrubShown_.Ride(progress, grabbed || leaped);
-	}
-	void DrawTimeline(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now, float mix, float volumeOpen) {
-		if (state.media->playing.Shown()) KeepAnimatingGently();
-		const double duration = std::max(0.0, SecondsOf(state.media->endTicks));
-		double seconds = 0.0;
-		const float progress = StepProgress(*state.media, duration, seconds);
-
-		const float y = rect.top + std::lerp(MediaLayout::kScrubberY, LyricsPaneLayout::kRowY, mix);
-		const float inset = std::lerp(MediaLayout::kScrubMargin + MediaLayout::kScrubBarLeftInset, LyricsPaneLayout::kBarInset, mix);
-		const float left = rect.left + inset, right = rect.right - inset;
-		const MakesWay way(volumeOpen);
-		const float shown = 1.0f - way.away * mix;   // beside the lyrics it is on the speaker's row
-		const RenderCore::Fade fade(core_, shown);
-		if (shown > 0.5f && state.media->CanSeek()) {   // elsewhere it only shows the time
-			core_.AddHit(HitKind::Scrubber, 0, D2D1::RectF(left - MediaLayout::kScrubHitPadX, y - MediaLayout::kScrubHitHalfHeight,
-														   right + MediaLayout::kScrubHitPadX, y + MediaLayout::kScrubHitHalfHeight),
-						 0, RenderCore::Outline{D2D1::RectF(left, y - kThickBar, right, y + kThickBar), kThickBar});
-		}
-		if (core_.hitsEnabled_) {
-			core_.frameScrubL_ = core_.ToClient(left, y).x;
-			core_.frameScrubR_ = core_.ToClient(right, y).x;
-			core_.frameScrubValid_ = true;
-		}
-		const Transformed pushed(core_.target_.Get(), D2D1::Matrix3x2F::Translation(way.push * mix, 0.0f));
-
-		const auto written = [](int64_t s) { return std::format(L"{}:{:02}", s / 60, s % 60); };
-		const TrackTimes times = ShownTrackTimes(seconds, duration);
-		Times shownTimes{written(times.elapsed), settings.showTotalTime ? written(times.total) : L"-" + written(times.left)};
-		timeLeft_.Step(shownTimes.left, settings.showTotalTime);
-		DrawTimes(std::move(shownTimes), left, right, y, now);
-
-		// No thumb: it gets thicker under the pointer and while it is dragged.
-		const float grown = scrubGrow_, half = kThinBar + (kThickBar - kThinBar) * grown;
-		const D2D1_RECT_F track = D2D1::RectF(left, y - half, right, y + half);
-		core_.FillRound(track, half, IslandUI::White(0.20f + 0.06f * grown));
-		const float end = left + (right - left) * progress;
-		if (end - left <= 0.5f) return;
-		core_.target_->PushAxisAlignedClip(D2D1::RectF(left - 1.0f, track.top - 1.0f, end, track.bottom + 1.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-		core_.FillRound(track, half, IslandUI::White(0.92f + 0.08f * grown));
-		core_.target_->PopAxisAlignedClip();
-	}
-
-	void DrawTimes(Times shown, float left, float right, float y, double now) {
-		const bool here = timesSeen_.Here();
-		if (const double at = core_.titles_.songSwap_.at; at != timesSwapAt_) {
-			timesSwapAt_ = at;
-			timesBefore_ = here ? times_ : Times{};
-		}
-		times_ = std::move(shown);
-		ScrollingText::SongTextMotion change;
-		if (!core_.titles_.SongTextMotionAt(now, change) || timesBefore_.elapsed.empty()) change = {};
-		constexpr float kRoom = 52.0f;   // room for the times of a song of an hour or more
-		const auto draw = [&](const Times& t, float alpha, bool rolls) {
-			if (alpha <= 0.01f) return;
-			const auto time = [&](const std::wstring& text, float from, DWRITE_TEXT_ALIGNMENT side, float seen = 1.0f, float dy = 0.0f) {
-				const float low = IslandUI::FiguresBelowMiddle(core_.Kit(), 11, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-				IslandUI::Text(core_.Kit(), text, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(from, y + dy - low - 10.0f, from + kRoom, y + dy - low + 10.0f),
-							   SystemColor::A(SystemColor::kSecondaryLabel, kQuieter * alpha * seen), side, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
-			};
-			time(t.elapsed, left - kBarGap - kRoom, DWRITE_TEXT_ALIGNMENT_TRAILING);
-			const auto last = [&](const std::wstring& text, float seen, float dy) { time(text, right + kBarGap, DWRITE_TEXT_ALIGNMENT_LEADING, seen, dy); };
-			if (rolls) timeLeft_.Draw(11.0f, last);
-			else last(t.left, 1.0f, 0.0f);
-		};
-		if (change.outA > 0.0f) draw(timesBefore_, change.outA, false);
-		draw(times_, change.inA, true);
 	}
 
 	// Under the volume slider, only the keys get to a button, and that closes the slider.
@@ -647,17 +553,11 @@ class View : public Lyrics::View {
 	PillSlot pillClock_;
 	ChangingText pillTime_;                 // the time in it
 	Animated pillWide_{0.0f, kForever};     // its width with the divider
-	SliderGlide scrubShown_;
-	float scrubLast_ = 0.0f;        // to notice a jump
-	bool scrubHeld_ = false;
+	Timeline timeline_;
 	static constexpr double kLyricsPatience = 12.0;   // seconds that the pane stays open with nothing to show
 	struct Awaited { std::wstring title; double since = 0.0; };
 	std::optional<Awaited> lyricsAwaited_;
 	bool songHasLyrics_ = true;     // as far as is known
-	Times times_, timesBefore_;
-	RollingText timeLeft_;          // the one at the right, which a setting changes to the song's length
-	double timesSwapAt_ = -10.0;    // the change they were last kept for
-	Presence timesSeen_;
 	HoverReveal volume_;
 	bool volumeKeys_ = false;   // the keys were on it
 	Animated volumeGrow_{0.0f, HoverReveal::kAway};
@@ -672,7 +572,6 @@ class View : public Lyrics::View {
 	ModeButton shuffle_, repeat_;
 	Animated repeatOneMix_;      // 0 the list .. 1 this song
 	SpeakerIcon speaker_;
-	Animated scrubGrow_;
 	bool playIcon_ = false;      // as the play button shows it or is about to
 	double playIconAt_ = -1.0;   // when that changed, -1: a while ago
 	Presence mediaSeen_;
