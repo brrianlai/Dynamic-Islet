@@ -34,25 +34,12 @@ Found while reading the code, and not seen to go wrong.
 - The calendar keeps its day names until the next day when the regional settings change.
 - A reminder that comes due while the graphics can't start at all waits for them.
 - The System tab doesn't try again if its counters weren't there at first.
+- In the hour that comes twice as daylight saving time ends, "In 1 hour" for a reminder can mean the next day.
 - A reminder that comes due during a timer's alarm makes no sound of its own.
 
 ## Phase 3 - Redesign tools
 
-### Prototypes
-
-Use the existing concept variants as a starting point. Review the following interactions at island size.
-
-- **Weather.** Use Sun alternate A for the sun's graph.
-- **Graphs and readings.** Start a graph at its first reading instead of at 0. Show upload beside download, since the network percentage counts both. Name the busiest drive, which the total for all drives can hide.
-- **Reminders.** Give the three under the calendar date more room, and test times around daylight saving changes.
-
-### Appearance and controls
-
-Add middle-click play or pause on the collapsed island without opening the player.
-
-### Tools after a restart
-
-Keep a running or paused timer and stopwatch when the mod or the PC restarts. Decide first what happens to a timer that ran out meanwhile.
+Done. Skipped: middle-click play or pause on the collapsed island. Don't add it.
 
 ## Phase 4 - Expand weather and calendar
 
@@ -60,7 +47,7 @@ Keep a running or paused timer and stopwatch when the mod or the PC restarts. De
 
 - Fade only changed text when units or forecasts change. The forecast from wttr.in comes in steps of three hours.
 - Use the same forecast for moon phase, illumination, moonrise and moonset. Add thunder and frost chances beside the collapsed rain note.
-- Show the sun's position. Extend `src/weather/sun.cpp` for golden hour using roughly −4° and 6°. Handle days without a crossing at high latitudes.
+- Extend `src/weather/sun.cpp` and the sun's page for golden hour using roughly −4° and 6°. Handle days without a crossing at high latitudes.
 - Use hourly heat index where available.
 
 ### Calendar and privacy

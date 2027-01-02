@@ -559,6 +559,100 @@ void TheWeatherPagesOpen() {
     ++on.state.weather.Edit().failures, on.Frames(1);   // it began and ended between two frames
     CHECK(!Weather::reloading);
 }
+// The forecast and the path may be minutes apart: what comes next is never the same one again, and is there when only one of them has it.
+void TheSunRisesOnce() {
+    constexpr size_t kDay = Weather::SunView::kSteps;
+    Weather::View::SunPath path;
+    for (size_t i = 0; i < path.size(); ++i) path[i] = (i % kDay >= 25 && i % kDay < 73 ? 10.0 : -10.0) + Weather::View::kHorizon;   // up at about 6:07, down at 18:07
+    const auto next = [&](const std::array<Weather::SunTimes, 3>& forecast, int now) {
+        const auto event = Weather::View::NextSunEvent(forecast, path, now);
+        return event ? std::pair{event->wait, event->rises} : std::pair{0, false};
+    };
+    for (const int rise : {6 * 60 + 2, 6 * 60 + 13}) {
+        std::array<Weather::SunTimes, 3> forecast;
+        forecast.fill({rise, 18 * 60 + 20});
+        for (int now = 5 * 60; now < 2 * kDayMin; ++now) {
+            const int at = now % kDayMin;
+            const auto expected = at < rise ? std::pair{rise - at, true} : at < 18 * 60 + 20 ? std::pair{18 * 60 + 20 - at, false} : std::pair{kDayMin + rise - at, true};
+            if (next(forecast, now) != expected) { CHECK(next(forecast, now) == expected); return; }
+        }
+        for (Weather::SunTimes& times : forecast) times.set = -1;
+        CHECK(next(forecast, rise + 1).second == false && std::abs(next(forecast, rise + 1).first - (18 * 60 + 7 - rise)) < 3);
+    }
+    CHECK(next({}, 12 * 60).second == false && next({}, 20 * 60).second == true);
+    // It rises for the last time, and from then on it stays up.
+    for (size_t i = 0; i < path.size(); ++i) path[i] = i < 25 ? -10.0 : 10.0;
+    CHECK(next({}, 60).second == true && !Weather::View::NextSunEvent({}, path, 7 * 60) && !Weather::View::NextSunEvent({}, path, 23 * 60));
+    // Right after it, it is up, also when the forecast has it some minutes earlier. The same the other way around.
+    for (const bool up : {true, false}) {
+        for (size_t i = 0; i < path.size(); ++i) path[i] = (i < 25) == up ? -10.0 : 10.0;
+        std::array<Weather::SunTimes, 3> forecast;
+        (up ? forecast[0].rise : forecast[0].set) = 6 * 60 + 1;
+        for (int now = 6 * 60 + 1; now < kDayMin; ++now) {
+            if (Weather::View::NextSunEvent(forecast, path, now) || Weather::View::StaysUp(path, now) != up) { CHECK(!"it stays as it is"); break; }
+        }
+    }
+    // It sets for the last time tomorrow.
+    for (size_t i = 0; i < path.size(); ++i) path[i] = i < kDay + 40 ? 10.0 : -10.0;
+    CHECK(!Weather::View::NextSunEvent({}, path, 60) && next({}, 20 * 60) == std::pair(14 * 60 - 7, false));
+}
+// The sun's path is one curve from midnight to midnight, and its page says what comes next. Pointing along it tells how high it is then.
+void TheSunHasItsDay() {
+    PageClicks on(HitKind::Weather);
+    Weather::Snapshot& w = on.state.weather.Edit();
+    w.hasData = true, w.temperature = {12.0f}, w.lastUpdated = g_testNow, w.utcOffsetMin = 0, w.lat = 0.0, w.lon = 0.0;   // where the day is always as long
+    w.sun.fill({6 * 60 + 7, 18 * 60 + 14});
+    on.settings.weather = true, on.settings.weatherPages = {0, 3, Weather::kSunPage};
+    on.settings.clockFollowSystem = false, on.settings.use24HourClock = true;
+    GoToTab(Tab::Weather);
+    Weather::mode = Weather::kSunPage;
+    on.Frames();
+    Weather::View& view = g_testRenderer->weather_;
+    Weather::SunView sun = view.BuildCard(on.state, on.settings, 0.0).sun;
+    const auto& line = view.graph_.shape.line;
+    CHECK(line.front() == 1.0f && line.back() == 1.0f && std::fabs(std::ranges::max(line) - Weather::HeightOf(1.0f)) < 0.1f);
+    const auto isOneCurve = [&] {
+        const auto noon = std::ranges::max_element(sun.heights);
+        return sun.heights.front() < 0.01f && sun.heights.back() < 0.01f && sun.heights[6] > sun.heights[0] && sun.heights[90] > sun.heights[96] && std::is_sorted(sun.heights.begin(), noon) && std::is_sorted(noon, sun.heights.end(), std::greater());
+    };
+    CHECK(isOneCurve() && sun.heights[20] < sun.horizon && sun.heights[28] > sun.horizon && sun.heights[48] > 0.99f && sun.heights[76] < sun.horizon);
+    // Also where the clock is hours ahead of the sun, and the curve still crosses the horizon as it rises and sets.
+    w.utcOffsetMin = 180;
+    sun = view.BuildCard(on.state, on.settings, 0.0).sun;
+    CHECK(isOneCurve() && sun.heights[32] < sun.horizon && sun.heights[40] > sun.horizon && sun.heights[80] > sun.horizon && sun.heights[88] < sun.horizon);
+    w.utcOffsetMin = 0;
+    sun = view.BuildCard(on.state, on.settings, 0.0).sun;
+    const int now = Weather::MinutesNow(0);
+    const bool day = now >= 6 * 60 + 7 && now < 18 * 60 + 14;
+    CHECK(sun.now.figure.value == (day ? L"18:14" : L"06:07") && sun.now.note.starts_with(day ? L"Sunset in " : L"Sunrise in ") && sun.now.over == L"12h 7m of daylight");
+    g_store.pointer.hovered = Spot{HitKind::Weather, PageHit::kDayPoint + 12};
+    on.Frames();
+    CHECK(std::fabs(view.column_ - 190.0f) < 0.1f && sun.hours[12].figure.value == L"12:00" && sun.hours[12].note.ends_with(L"high") && sun.hours[0].note.ends_with(L"below"));
+    g_store.pointer.hovered = Spot{};
+    CHECK(std::ranges::none_of(KeyStops(), [](const HitRegion& r) { return IsGraphPoint(r); }));
+    // What the forecast lacks is worked out: all of it, or only the next one. It is noon there, whenever this runs.
+    w.utcOffsetMin = 720 - Weather::MinutesNow(0), w.lon = w.utcOffsetMin / 4.0;
+    const auto setsInSixHours = [&] {
+        const Weather::Figure figure = view.BuildCard(on.state, on.settings, 0.0).sun.now.figure;
+        return figure.unit.empty() && std::abs(std::stoi(figure.value) * 60 + std::stoi(figure.value.substr(3)) - 18 * 60) < 30;
+    };
+    for (Weather::SunTimes& times : w.sun) times.set = -1;
+    CHECK(setsInSixHours());
+    w.sun.fill({});
+    CHECK(setsInSixHours());
+    w.utcOffsetMin = 0, w.lon = 0.0;
+    // At the pole, it is up or down all day.
+    w.lat = 89.0, w.sun.fill({});
+    on.Frames();
+    sun = view.BuildCard(on.state, on.settings, 0.0).sun;
+    const bool up = sun.horizon == 0.0f;
+    CHECK(sun.now.figure == (Weather::Figure{.value = up ? L"Up" : L"Down", .unit = L"all day"}) && sun.now.over.empty());
+    w.lat = NAN;   // and without a place, there is nothing to tell
+    on.Frames();
+    sun = view.BuildCard(on.state, on.settings, 0.0).sun;
+    CHECK(sun.now.note == Weather::View::kUnknown && !on.Find(PageHit::kDayPoint) && view.graph_.shape.alpha == 0.0f);
+    Weather::mode = 0;
+}
 // Without other pages, the grid doesn't stay open unseen: Esc is for the page again, and it isn't back once there are more.
 void TheGridGoesWithItsPages() {
     const auto stays = [](PageClicks& on) {

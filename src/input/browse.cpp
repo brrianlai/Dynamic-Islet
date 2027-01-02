@@ -9,6 +9,7 @@ std::vector<HitRegion> KeyStops() {
 			case HitKind::None: case HitKind::SourceBadge: case HitKind::SourceSlot: case HitKind::LyricLine: case HitKind::LyricsList: return false;
 			case HitKind::Volume: return r.index == 0;
 			case HitKind::Stat: return !IsGraphPoint(r);   // too many to step through
+			case HitKind::Weather: return r.index < PageHit::kDayPoint;   // the same
 			case HitKind::Tool: return !Tools::ToolHit::IsPlainArea(r.index);
 			default: return true;
 		}

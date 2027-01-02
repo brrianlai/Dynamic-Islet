@@ -34,6 +34,17 @@ constexpr float kLeft = IslandSpacing::kEdge, kRight = kIslandWidth - IslandSpac
 // The same width for each, so what is in them is evenly spaced.
 constexpr float ColumnMiddle(size_t i, size_t count) { return kLeft + (kRight - kLeft) * (static_cast<float>(i) + 0.5f) / static_cast<float>(count); }
 
+// The sun over the whole of today.
+struct SunView {
+	static constexpr int kSteps = 96, kHours = 24;
+	Detail now;                        // its next rise or set
+	std::vector<Detail> hours;         // from midnight to midnight. Empty where the place isn't known
+	std::array<float, kSteps + 1> heights{};   // 0..1 up its graph, from 0 at midnight to 0 at the next
+	float horizon = 0.0f;              // how high that is there
+	float place = 0.0f;                // of the time, 0..1 through the day
+	std::array<std::wstring, 5> times; // under it, every six hours
+};
+
 struct Card {
 	bool hasData = false;
 	std::wstring city, headline, highLow;
@@ -45,6 +56,7 @@ struct Card {
 	std::vector<std::wstring> times;   // under the graphs: "Now", and the hours after
 	std::vector<std::pair<int, size_t>> suns;    // the events (as in HourView) and the column they come after
 	std::array<std::vector<Detail>, kModes> details;   // by page, for each of the times
+	SunView sun;
 	Detail expected;                   // of rain or snow in all of them, while none is pointed at
 };
 
@@ -58,7 +70,7 @@ inline float PrecipLevel(double mm) {
 }
 
 D2D1_COLOR_F AccentOf(int page) {
-	static const D2D1_COLOR_F kColors[kModes] = {White(1.0f), Accent::kPrecipitation, Accent::kWind, Accent::kUv, Accent::kHumidity, Accent::kVisibility, Accent::kPressure};
+	static const D2D1_COLOR_F kColors[kModes] = {White(1.0f), Accent::kPrecipitation, Accent::kWind, Accent::kUv, Accent::kHumidity, Accent::kVisibility, Accent::kPressure, Accent::kSun};
 	return kColors[page];
 }
 
@@ -70,6 +82,20 @@ constexpr float HeightOf(float level) { return 1.0f + (kGraphHigh - 1.0f) * leve
 GraphShape GraphOf(const Card& v, int page) {
 	GraphShape out;
 	if (page < 2) return out;
+	if (page == kSunPage) {
+		if (v.sun.hours.empty()) return out;
+		std::vector<D2D1_POINT_2F> day;
+		for (size_t i = 0; i < v.sun.heights.size(); ++i) day.push_back({static_cast<float>(i) / SunView::kSteps, HeightOf(v.sun.heights[i])});
+		out.alpha = 1.0f, out.areaAlpha = 0.3f;
+		out.foot = v.sun.horizon > 0.0f ? HeightOf(v.sun.horizon) : 0.0f;
+		out.line = CurveThrough(day, 1.0f);
+		for (size_t i = 0; i < out.line.size(); ++i) out.area[i] = std::max(out.line[i], out.foot);
+		for (size_t i = 0; i < out.colors.size(); ++i) {
+			const bool night = static_cast<float>(i) / (GraphShape::kColors - 1) * kGraphHigh < out.foot;
+			out.colors[i] = night ? White(0.35f) : Accent::kSun;
+		}
+		return out;
+	}
 	const std::vector<Detail>& all = v.details[static_cast<size_t>(page)];
 	std::vector<D2D1_POINT_2F> line, area;
 	for (size_t i = 0; i < all.size(); ++i) {

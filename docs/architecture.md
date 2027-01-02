@@ -81,7 +81,7 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 - The timer and the stopwatch outlive a restart. `Reducer::Apply` for the tools asks for `SaveClocks` whenever they change, and `LoadClocks` in `src/tools/tools.cpp` reads them back. Their own clock begins anew with Windows, so `BothClocks` in `events.cpp` turns its times into Unix ones and back.
 - `Sampler` in `src/system/stats.cpp` reads the busiest drive only. `BusiestDrive` keeps the one that shows until another is clearly busier.
 - `src/core/time_zones.cpp` resolves zones and converts times. `src/ui/time_format.cpp` formats the dates and times that appear on the island.
-- `src/weather/sun.cpp` works out the sun's position and the time of day. `conditions.cpp` describes the weather. `card.cpp` has what a page shows, as `View::BuildCard` prepares it, and the parts that move: `BigFigure`, `BendingGraph`, and the arrow that asks again.
+- `src/weather/sun.cpp` works out the sun's position and the time of day. `conditions.cpp` describes the weather. `card.cpp` has what a page shows, as `View::BuildCard` prepares it (`SunView` for the sun's, which has a whole day and not the next hours), and the parts that move: `BigFigure`, `BendingGraph`, and the arrow that asks again.
 
 ## Drawing
 

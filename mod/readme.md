@@ -74,7 +74,7 @@ A monthly calendar alongside your upcoming reminders.
 
 ### Weather
 
-Current conditions, the forecast for the next few hours, precipitation, wind, UV, humidity, visibility, and pressure.
+Current conditions, the forecast for the next few hours, precipitation, wind, UV, humidity, visibility, pressure, and the sun.
 
 ![Going through the weather pages](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/weather-pages.webp)
 

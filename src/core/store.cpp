@@ -26,7 +26,7 @@ struct Spot {
 };
 // On a tab with pages, whose own numbers are the first hits. From kPoint on, a place on the graph, by number: it is only
 // pointed at.
-namespace PageHit { enum : int { kChoose = 100, kPrevious, kNext, kHourly, kThreeDays, kReload, kPoint = 200 }; }
+namespace PageHit { enum : int { kChoose = 100, kPrevious, kNext, kHourly, kThreeDays, kReload, kPoint = 200, kDayPoint = 300 }; }   // kDayPoint: an hour of the sun's day
 constexpr bool IsGraphPoint(const HitRegion& r) { return (r.kind == HitKind::Weather || r.kind == HitKind::Stat) && r.index >= PageHit::kPoint; }
 constexpr int kSpeaker = 5;   // of HitKind::Transport, after the player's own buttons
 

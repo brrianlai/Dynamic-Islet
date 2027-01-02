@@ -10,6 +10,7 @@
 - Clicking a timer or reminder alert opens its page
 - Arrows to change months on the calendar
 - Reminders without a time or a date
+- Sun page on the weather tab, with the next sunrise or sunset and its path through the day
 - Upload speed on the network page
 - Timers and stopwatches carry on after a restart
 

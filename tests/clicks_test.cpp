@@ -92,6 +92,8 @@ void TheMenusAndTheWindow() {
     TheSystemGraphBeginsAnew();
     TheCalendarShowsOtherMonths();
     TheWeatherPagesOpen();
+    TheSunHasItsDay();
+    TheSunRisesOnce();
     TheGridCloses();
     TheGridGoesWithItsPages();
     AToolAlertHasItsOwnMenu();

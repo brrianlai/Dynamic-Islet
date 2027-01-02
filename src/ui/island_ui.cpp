@@ -47,6 +47,7 @@ namespace Accent {
 	const D2D1_COLOR_F kHumidity = D2D1::ColorF(0x88C9FF);
 	const D2D1_COLOR_F kVisibility = D2D1::ColorF(0xAECFFF);
 	const D2D1_COLOR_F kPressure = D2D1::ColorF(0xC6ACFF);
+	const D2D1_COLOR_F kSun = D2D1::ColorF(0xFFB34D);
 	const D2D1_COLOR_F kCool = kWind, kWarm = kUv;   // the ends of a day's temperatures
 }
 

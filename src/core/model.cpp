@@ -63,7 +63,7 @@ struct ZoneChoice {
 // here.
 struct Settings : SettingValues {
 	std::array<int, kTabCount> tabOrder{0, 1, 2, 3, 4, 6, 5};   // Tabs.Order, as Tab values
-	std::vector<int> weatherPages{0, 1, 2, 3, 4, 5, 6};          // picked in the right-click menu, as in Weather::mode
+	std::vector<int> weatherPages{0, 1, 2, 3, 4, 5, 6, 7};          // picked in the right-click menu, as in Weather::mode
 	std::vector<int> systemPages{0, 1, 2, 3, 4, 5};             // the same for System's stats
 	UINT hideShowVk = 'D';               // Behavior.HotkeyKey
 	UINT openVk = 'I';                   // Behavior.OpenHotkeyKey

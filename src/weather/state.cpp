@@ -154,13 +154,13 @@ int RetryMs(size_t failures, bool awake) {
 	return 1000 * kSeconds[std::min(failures + (awake ? 0 : 3), std::size(kSeconds) - 1)];
 }
 
-// 0 conditions, 1 precipitation, 2 wind, 3.. the graphs.
-constexpr int kModes = 7;
+// 0 conditions, 1 precipitation, 2 wind, 3.. the graphs, and last the sun.
+constexpr int kModes = 8, kSunPage = 7;
 Drawn<int> mode{0};
 Drawn<bool> threeDays{false};   // on the first page: the days instead of the hours
 Drawn<bool> reloading{false};   // the button that asks again was clicked
 constexpr PageName kModeNames[kModes] = {{L"conditions", L"Forecast"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
-										 {L"uv", L"UV index"}, {L"humidity", L"Humidity"}, {L"visibility", L"Visibility"}, {L"pressure", L"Pressure"}};
+										 {L"uv", L"UV index"}, {L"humidity", L"Humidity"}, {L"visibility", L"Visibility"}, {L"pressure", L"Pressure"}, {L"sun", L"Sun"}};
 
 // An old reading stays, with its age, when no newer one can be had. Some of its forecast is still to come.
 bool HasReading(const Snapshot& w, double now) { return w.hasData && now - w.lastUpdated < 12 * kHourSec; }

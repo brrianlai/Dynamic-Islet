@@ -13,6 +13,7 @@ struct GraphShape {
 	std::array<D2D1_COLOR_F, kColors> colors{};
 	float alpha = 0.0f, areaAlpha = 0.34f;   // alpha: 0 when there is none
 	float even = 0.0f;   // 1: its fill is the same all the way down
+	float foot = 0.0f;   // how high its area begins, in design pixels. An Unfolding has it at 0
 	float begin = 0.0f;  // how far from the left it begins, 0..1. Only an Unfolding goes by it
 };
 // `t` of the way from one to the other, and `colored` for the colors. A graph with nothing before it rises from the bottom, and sinks when nothing
@@ -20,7 +21,7 @@ struct GraphShape {
 GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool still) {
 	const auto borrow = [still](GraphShape& none, const GraphShape& other) {
 		if (none.alpha > 0.0f) return;
-		none.colors = other.colors, none.areaAlpha = other.areaAlpha, none.even = other.even, none.begin = other.begin;
+		none.colors = other.colors, none.areaAlpha = other.areaAlpha, none.even = other.even, none.foot = other.foot, none.begin = other.begin;
 		if (still) none.line = other.line, none.area = other.area;
 	};
 	borrow(from, to), borrow(to, from);
@@ -28,7 +29,7 @@ GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool 
 	const auto mix = [t](float a, float b) { return a + (b - a) * t; };
 	for (size_t i = 0; i < to.line.size(); ++i) to.line[i] = mix(from.line[i], to.line[i]), to.area[i] = mix(from.area[i], to.area[i]);
 	for (size_t i = 0; i < to.colors.size(); ++i) to.colors[i] = IslandUI::Mix(from.colors[i], to.colors[i], colored);
-	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha), to.even = mix(from.even, to.even), to.begin = mix(from.begin, to.begin);
+	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha), to.even = mix(from.even, to.even), to.foot = mix(from.foot, to.foot), to.begin = mix(from.begin, to.begin);
 	return to;
 }
 
@@ -317,16 +318,16 @@ struct Handover {
 Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> GraphFill(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 	constexpr float kStrongest = 1.35f;   // times areaAlpha
 	std::array<D2D1_GRADIENT_STOP, GraphShape::kColors> stops;
-	const float top = std::max(1.0f, *std::ranges::max_element(g.area));
+	const float top = std::max(g.foot + 1.0f, *std::ranges::max_element(g.area));
 	for (size_t i = 0; i < stops.size(); ++i) {
 		const float at = static_cast<float>(i) / (GraphShape::kColors - 1);
-		const size_t color = std::min<size_t>(static_cast<size_t>(at * ui.S(top) / std::max(1.0f, band.bottom - band.top) * (GraphShape::kColors - 1)), GraphShape::kColors - 1);
+		const size_t color = std::min<size_t>(static_cast<size_t>(ui.S(std::lerp(g.foot, top, at)) / std::max(1.0f, band.bottom - band.top) * (GraphShape::kColors - 1)), GraphShape::kColors - 1);
 		stops[i] = {at, SystemColor::A(g.colors[color], std::min(1.0f, g.alpha * g.areaAlpha * std::lerp(kStrongest * at, 1.0f, g.even)))};
 	}
 	Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
 	Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush;
 	if (SUCCEEDED(ui.rt->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors))) {
-		ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(band.left, band.bottom), D2D1::Point2F(band.left, band.bottom - ui.S(top))), colors.Get(), &brush);
+		ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(band.left, band.bottom - ui.S(g.foot)), D2D1::Point2F(band.left, band.bottom - ui.S(top))), colors.Get(), &brush);
 	}
 	return brush;
 }
@@ -348,9 +349,10 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 		Microsoft::WRL::ComPtr<ID2D1PathGeometry> shape;
 		Microsoft::WRL::ComPtr<ID2D1GeometrySink> sink;
 		if (FAILED(ui.factory->CreatePathGeometry(&shape)) || FAILED(shape->Open(&sink))) continue;
-		sink->BeginFigure(area ? D2D1::Point2F(band.left, band.bottom) : points[0], area ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
+		const float foot = band.bottom - ui.S(g.foot);
+		sink->BeginFigure(area ? D2D1::Point2F(band.left, foot) : points[0], area ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
 		sink->AddLines(points.data(), UINT32(points.size()));
-		if (area) sink->AddLine(D2D1::Point2F(band.right, band.bottom));
+		if (area) sink->AddLine(D2D1::Point2F(band.right, foot));
 		sink->EndFigure(area ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
 		if (FAILED(sink->Close())) continue;
 		if (area && fill) ui.rt->FillGeometry(shape.Get(), fill.Get());

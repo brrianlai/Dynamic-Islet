@@ -223,6 +223,122 @@ class View {
 		}
 	}
 
+	// "7:10" and "PM", in the order and with the words that Windows has for them.
+	static Figure ClockFigure(int minutes, const Settings& settings) {
+		const SYSTEMTIME time{.wYear = 2026, .wMonth = 1, .wDay = 1, .wHour = WORD(minutes / 60 % 24), .wMinute = WORD(minutes % 60)};
+		const auto written = [&](bool amPm) { return FormatIslandTime(time, settings.clockFollowSystem, settings.use24HourClock, false, amPm); };
+		const std::wstring bare = written(false);
+		std::wstring rest = written(true);
+		if (const size_t at = rest.find(bare); at != rest.npos) rest.erase(at, bare.size());
+		return {.value = bare, .unit = std::wstring(Trimmed(rest))};
+	}
+	static constexpr double kHorizon = -0.833;   // the sun's height as it rises and sets, in degrees
+	// Its height every quarter of an hour, through today and tomorrow.
+	using SunPath = std::array<double, 2 * SunView::kSteps + 1>;
+	// `midnight`: in Unix seconds.
+	const SunPath& SunFrom(double midnight, double lat, double lon) {
+		if (const std::array key{midnight, lat, lon}; std::exchange(sunKey_, key) != key) {
+			for (size_t i = 0; i < sunPath_.size(); ++i) sunPath_[i] = IslandWeather::SolarPosition(lat, lon, midnight + static_cast<double>(i) * kDaySec / SunView::kSteps).elevation;
+		}
+		return sunPath_;
+	}
+	// One curve, up from midnight and down to the next. The sun is lowest some time around midnight, not right at it, so the
+	// curve would turn up again at its ends. The nights are stretched or squeezed for it to be lowest there, and the day stays as it is.
+	static void ShapeSunPath(SunView& sun, const SunPath& twoDays) {
+		constexpr int kSteps = SunView::kSteps;
+		const auto path = std::span(twoDays).first<kSteps + 1>();
+		const auto indexOf = [&](auto it) { return static_cast<int>(it - path.begin()); };
+		const int noon = indexOf(std::ranges::max_element(path)), lowest = indexOf(std::ranges::min_element(path));
+		const int off = lowest < noon ? lowest : lowest - kSteps;   // from midnight
+		int rise = noon, set = noon;   // without one, it goes for the whole way
+		if (path[static_cast<size_t>(noon)] > kHorizon) {
+			while (rise > 0 && path[static_cast<size_t>(rise - 1)] > kHorizon) --rise;
+			while (set < kSteps && path[static_cast<size_t>(set + 1)] > kHorizon) ++set;
+			if (rise == 0) rise = noon;
+			if (set == kSteps) set = noon;
+		}
+		// Above the horizon. What is beyond this day is as on this one.
+		const auto highAt = [&](double at) {
+			const double in = at < 0.0 ? at + kSteps : at > kSteps ? at - kSteps : at;
+			const size_t i = std::min(static_cast<size_t>(in), static_cast<size_t>(kSteps - 1));
+			return std::lerp(path[i], path[i + 1], in - static_cast<double>(i)) - kHorizon;
+		};
+		std::array<double, kSteps + 1> high;
+		for (int i = 0; i <= kSteps; ++i) {
+			double at = i;
+			if (i < rise) at = std::max(at + off * std::pow(1.0 - at / rise, 2.0), static_cast<double>(off));
+			else if (i > set) at = std::min(at + off * std::pow((at - set) / (kSteps - set), 2.0), static_cast<double>(off + kSteps));
+			high[static_cast<size_t>(i)] = highAt(at);
+		}
+		const double top = std::max(*std::ranges::max_element(high), 0.0), depth = std::max(-*std::ranges::min_element(high), 0.0), whole = std::max(top + depth, 1.0);
+		for (size_t i = 0; i < high.size(); ++i) sun.heights[i] = static_cast<float>(std::clamp((high[i] + depth) / whole, 0.0, 1.0));
+		sun.horizon = static_cast<float>(depth / whole);
+	}
+	struct SunEvent { int wait = 0; bool rises = false; };   // in how many minutes
+	// As the forecast has it. The path, which it agrees with to some minutes, has what the forecast lacks.
+	// None within a day: in the far north and south, there may be nothing for months. `now` counts on from the midnight before its first day.
+	static std::optional<SunEvent> NextSunEvent(const std::array<SunTimes, 3>& forecast, const SunPath& path, int now) {
+		constexpr int kApart = 60;
+		std::vector<SunEvent> known;   // also those that have passed
+		for (int day = 0; day < static_cast<int>(forecast.size()); ++day) {
+			const SunTimes& times = forecast[static_cast<size_t>(day)];
+			if (times.rise >= 0) known.push_back({times.rise + day * kDayMin - now, true});
+			if (times.set >= 0) known.push_back({times.set + day * kDayMin - now, false});
+		}
+		std::optional<SunEvent> next;
+		const auto comes = [&](const SunEvent& e) { if (e.wait > 0 && (!next || e.wait < next->wait)) next = e; };
+		for (const SunEvent& e : known) if (e.wait < kDayMin + kApart) comes(e);
+		for (const SunEvent& e : OnPath(path, (now % kDayMin + kDayMin) % kDayMin)) {
+			if (std::ranges::none_of(known, [&](const SunEvent& k) { return k.rises == e.rises && std::abs(k.wait - e.wait) <= kApart; })) comes(e);
+		}
+		return next;
+	}
+	// The rises and sets of the path within a day from `today`, in minutes.
+	static std::vector<SunEvent> OnPath(const SunPath& path, int today) {
+		constexpr int kStepMin = kDayMin / SunView::kSteps;
+		std::vector<SunEvent> events;
+		for (int step = today / kStepMin, last = step + SunView::kSteps; step <= last; ++step) {
+			const double from = path[static_cast<size_t>(step)], to = path[static_cast<size_t>(step) + 1];
+			if ((from > kHorizon) == (to > kHorizon)) continue;
+			events.push_back({static_cast<int>(std::lround((step + (kHorizon - from) / (to - from)) * kStepMin)) - today, to > kHorizon});
+		}
+		return events;
+	}
+	// Without a next event. Half a day on, as the path may cross the horizon some minutes after the forecast's last rise or set.
+	static bool StaysUp(const SunPath& path, int today) {
+		return path[static_cast<size_t>(today * SunView::kSteps / kDayMin + SunView::kSteps / 2)] > kHorizon;
+	}
+	void AddSun(Card& v, const Snapshot& w, const Settings& settings) {
+		SunView& sun = v.sun;
+		const int now = MinutesOf(w), today = MinutesNow(w.utcOffsetMin);
+		sun.now.over = v.age;
+		sun.place = static_cast<float>(today) / kDayMin;
+		for (size_t i = 0; i < sun.times.size(); ++i) sun.times[i] = HourLabel(static_cast<int>(i) * 6 * 60, settings);
+		if (std::isnan(w.lat) || std::isnan(w.lon)) return void(sun.now.note = kUnknown);
+
+		// Places are whole quarters of an hour apart, so the two clocks read here may be a minute apart.
+		const auto& path = SunFrom(std::round((UnixNowUtc() / 60.0 - today) / 15.0) * 15.0 * 60.0, w.lat, w.lon);
+		ShapeSunPath(sun, path);
+		for (int hour = 0; hour <= SunView::kHours; ++hour) {
+			const double height = path[static_cast<size_t>(hour * SunView::kSteps / SunView::kHours)];
+			const long degrees = std::lround(std::fabs(height));
+			sun.hours.push_back({.figure = ClockFigure(hour * 60, settings), .over = height > kHorizon ? L"Sun is up" : L"Sun is down",
+								 .note = std::format(L"{}\u00B0 {}", degrees, height < 0.0 ? L"below" : L"high")});
+		}
+
+		if (const auto next = NextSunEvent(w.sun, path, now)) {
+			sun.now.figure = ClockFigure((today + next->wait) % kDayMin, settings);
+			sun.now.note = (next->rises ? L"Sunrise in " : L"Sunset in ") + FormatSpan(next->wait);
+		} else {
+			const bool up = StaysUp(path, today);
+			sun.now.figure = {.value = up ? L"Up" : L"Down", .unit = L"all day"};
+			sun.now.note = up ? L"No sunset today" : L"No sunrise today";
+		}
+		if (const SunTimes& times = w.SunOn(now); sun.now.over.empty() && times.rise >= 0 && times.set >= 0) {
+			sun.now.over = FormatSpan(times.set - times.rise + (times.set < times.rise ? kDayMin : 0)) + L" of daylight";   // it may set after midnight
+		}
+	}
+
 	// `age`: of the reading, in seconds.
 	Card BuildCard(const AppState& state, const Settings& settings, double age) {
 		Card v;
@@ -243,6 +359,7 @@ class View {
 		v.highLow = !v.age.empty() ? v.age : v.days.empty() ? L"" : L"H " + v.days[0].high + L" \x00B7 L " + v.days[0].low;
 		for (int i = 0; i < w.hourCount; ++i) v.hours.push_back(HourOf(w, w.hours[static_cast<size_t>(i)], in, settings));
 		AddDetails(v, w, settings);
+		AddSun(v, w, settings);
 		v.hours.append_range(SunTimesOf(v, w, settings));
 		std::ranges::stable_sort(v.hours, {}, &HourView::minutes);
 		return v;
@@ -350,23 +467,26 @@ class View {
 	int PageOfReading(int page) const { return page + kModes * readings_; }
 
 	// Which of the hours the pointer or the keys are on. -1: none.
-	static int Pointed(size_t count) {
+	static int Pointed(int first, size_t count) {
 		const int hovered = g_store.pointer.Hovered(HitKind::Weather);
 		const Spot keys = g_store.keys.browsing ? g_store.keys.on.Value() : Spot{};
 		const int hit = hovered >= 0 || keys.kind != HitKind::Weather ? hovered : keys.index;
-		return hit >= PageHit::kPoint && hit < PageHit::kPoint + static_cast<int>(count) ? hit - PageHit::kPoint : -1;
+		return hit >= first && hit < first + static_cast<int>(count) ? hit - first : -1;
 	}
 
 	void DrawPage(Ui& ui, int page, bool live, double now) {
 		const bool strip = page == 0 && (!threeDays || card_.days.empty());
-		const size_t count = page == 0 ? std::min<size_t>(card_.hours.size(), kColumns) : card_.times.size();
-		const int pointed = live && (strip || page > 0) ? Pointed(count) : -1;
+		const bool sun = page == kSunPage;
+		const size_t count = page == 0 ? std::min<size_t>(card_.hours.size(), kColumns) : sun ? card_.sun.hours.size() : card_.times.size();
+		const int first = sun ? PageHit::kDayPoint : PageHit::kPoint, pointed = live && (strip || page > 0) ? Pointed(first, count) : -1;
 		const size_t at = static_cast<size_t>(std::max(pointed, 0));
 		const HourView* hour = page == 0 && pointed >= 0 ? &card_.hours[at] : nullptr;
-		const Detail* detail = page == 0 ? nullptr : page == 1 && pointed < 0 ? &card_.expected : &card_.details[static_cast<size_t>(page)][at];
+		const Detail* detail = page == 0 ? nullptr : sun ? (pointed < 0 ? &card_.sun.now : &card_.sun.hours[at]) : page == 1 && pointed < 0 ? &card_.expected : &card_.details[static_cast<size_t>(page)][at];
 		figure_.Step(ui, detail ? detail->figure : hour && !hour->event ? Figure{.value = hour->temp} : card_.temp, PageOfReading(page));
 
-		const float there = ColumnMiddle(at, std::max<size_t>(count, 1));
+		const auto middleOf = [&](size_t i) { return sun ? std::lerp(kLeft, kRight, static_cast<float>(i) / SunView::kHours) : ColumnMiddle(i, std::max<size_t>(count, 1)); };
+		const float there = sun && pointed < 0 ? std::lerp(kLeft, kRight, card_.sun.place) : middleOf(at);
+		if (sun) DrawAgainAt(now + 60.0 - std::fmod(UnixNowUtc(), 60.0));   // how long it still takes
 		if (page == 0 && glow_ <= 0.01f) column_ = there;   // out of sight: nothing to come from
 		else if (page > 0 || hour) column_.To(there, Springs::kPick, 0.02f);
 		const float glow = std::clamp(glow_.To(hour ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
@@ -388,8 +508,8 @@ class View {
 		}
 		DrawNote(ui, page, detail, end);
 		for (size_t i = 0; live && (strip || page > 0) && count > 1 && i < count; ++i) {
-			const float half = (kRight - kLeft) * 0.5f / static_cast<float>(count), x = ColumnMiddle(i, count);
-			core_.AddHit(HitKind::Weather, PageHit::kPoint + static_cast<int>(i), D2D1::RectF(x - half, 92.0f, x + half, 172.0f), 0, RenderCore::Outline{{x - 26.0f, 96.0f, x + 26.0f, 167.0f}, 11.0f});
+			const float half = (kRight - kLeft) * 0.5f / static_cast<float>(sun ? SunView::kHours : count), x = middleOf(i);
+			core_.AddHit(HitKind::Weather, first + static_cast<int>(i), D2D1::RectF(x - half, 92.0f, x + half, 172.0f), 0, RenderCore::Outline{{x - 26.0f, 96.0f, x + 26.0f, 167.0f}, 11.0f});
 		}
 	}
 
@@ -437,11 +557,15 @@ class View {
 	}
 
 	void DrawTime(Ui& ui, RollingText& rolling, const std::wstring& time, size_t i, size_t count, float y) {
+		DrawTimeAt(ui, rolling, time, i, {ColumnMiddle(i, count), y}, DWRITE_TEXT_ALIGNMENT_CENTER);
+	}
+	void DrawTimeAt(Ui& ui, RollingText& rolling, const std::wstring& time, size_t i, D2D1_POINT_2F at, DWRITE_TEXT_ALIGNMENT to) {
+		constexpr float kRoom = 28.0f;
 		const TextCache::Row row(&rolling, static_cast<int64_t>(i));
-		const float x = ColumnMiddle(i, count);
+		const float left = at.x - (to == DWRITE_TEXT_ALIGNMENT_LEADING ? 0.0f : to == DWRITE_TEXT_ALIGNMENT_TRAILING ? 2.0f * kRoom : kRoom);
 		rolling.Step(time);
 		rolling.Draw(11.5f, [&](const std::wstring& text, float alpha, float dy) {
-			Text(ui, text, 11.5f, kQuietWeight, D2D1::RectF(x - 28.0f, y - 8.0f + dy, x + 28.0f, y + 8.0f + dy), SystemColor::A(SystemColor::kSecondaryLabel, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
+			Text(ui, text, 11.5f, kQuietWeight, D2D1::RectF(left, at.y - 8.0f + dy, left + 2.0f * kRoom, at.y + 8.0f + dy), SystemColor::A(SystemColor::kSecondaryLabel, alpha), to);
 		});
 	}
 	// The hours: the symbol is centered between time and temperature, together with the chance of rain if there is one.
@@ -493,6 +617,10 @@ class View {
 		}
 	}
 
+	// Of its line, `high` above its foot.
+	static D2D1_COLOR_F ColorAt(const GraphShape& g, float high) {
+		return g.colors[static_cast<size_t>(std::lround(std::clamp(high / kGraphHigh, 0.0f, 1.0f) * (GraphShape::kColors - 1)))];
+	}
 	// `at`: the time that the dot or the light is on.
 	void DrawGraphs(Ui& ui, int page, int at, double now) {
 		// It bends from page to page. On the way to the first page, it fades as it is, with what is around it.
@@ -516,17 +644,30 @@ class View {
 				if (dot > 0.0f) gap.emplace(core_, Around(on, 7.0f * dot), 7.0f * dot);
 				DrawGraph(ui, graph_.shape, D2D1::RectF(kLeft, kFootY - kGraphHigh, kRight, kFootY));
 			}
-			if (dot > 0.003f) core_.FillCircle(on, 4.5f * dot, SystemColor::A(graph_.shape.colors[0], dot));
+			if (dot > 0.003f) core_.FillCircle(on, 4.5f * dot, SystemColor::A(ColorAt(graph_.shape, kFootY - on.y), dot));
 		}
-		if (ID2D1SolidColorBrush* line = core_.AcquireBrush(White(Fill::kLine * std::clamp<float>(lineSeen_, 0.0f, 1.0f)))) core_.target_->FillRectangle(D2D1::RectF(kLeft, kFootY - 0.35f, kRight, kFootY + 0.35f), line);
-		const size_t count = card_.times.size();
-		for (size_t i = 0; i < count; ++i) DrawTime(ui, times_[i], card_.times[i], i, count, 159.0f);
-		InReading(now, [&](const Card& card) {
-			for (const auto& [event, after] : card.suns) {
-				const float x = (ColumnMiddle(after, card.times.size()) + ColumnMiddle(after + 1, card.times.size())) * 0.5f;
-				SymbolById(ui, Around({x, 158.5f}, 7.0f), static_cast<int>(event == 1 ? WeatherSymbols::Id::Sunrise : WeatherSymbols::Id::Sunset));
+		const float foot = kFootY - graph_.shape.foot;   // the sun's is the horizon
+		if (ID2D1SolidColorBrush* line = core_.AcquireBrush(White(Fill::kLine * std::clamp<float>(lineSeen_, 0.0f, 1.0f)))) core_.target_->FillRectangle(D2D1::RectF(kLeft, foot - 0.35f, kRight, foot + 0.35f), line);
+		const float ofDay = Seen(dayTimesSeen_, graphPage_ == kSunPage);
+		if (const float ofHours = Seen(timesSeen_, graphPage_ != kSunPage); ofHours > 0.003f) {
+			const RenderCore::Fade times(core_, ofHours);
+			const size_t count = card_.times.size();
+			for (size_t i = 0; i < count; ++i) DrawTime(ui, times_[i], card_.times[i], i, count, 159.0f);
+			InReading(now, [&](const Card& card) {
+				for (const auto& [event, after] : card.suns) {
+					const float x = (ColumnMiddle(after, card.times.size()) + ColumnMiddle(after + 1, card.times.size())) * 0.5f;
+					SymbolById(ui, Around({x, 158.5f}, 7.0f), static_cast<int>(event == 1 ? WeatherSymbols::Id::Sunrise : WeatherSymbols::Id::Sunset));
+				}
+			});
+		}
+		if (ofDay > 0.003f) {
+			const RenderCore::Fade times(core_, ofDay);
+			const size_t last = card_.sun.times.size() - 1;
+			for (size_t i = 0; i <= last; ++i) {
+				const float x = std::lerp(kLeft, kRight, static_cast<float>(i) / static_cast<float>(last));
+				DrawTimeAt(ui, dayTimes_[i], card_.sun.times[i], i, {x, 159.0f}, i == 0 ? DWRITE_TEXT_ALIGNMENT_LEADING : i == last ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_CENTER);
 			}
-		});
+		}
 		DrawBars(page, at, rain);
 		DrawPeak(ui, at, rain);
 	}
@@ -582,7 +723,7 @@ class View {
 		using Id = WeatherSymbols::Id;
 		// How large each is to be to look as large as the others, for 14 px.
 		static constexpr std::pair<Id, float> kIcons[kModes] = {{Id::CloudSunPlain, 18.2f}, {Id::Drop, 14.4f}, {Id::Wind, 14.0f}, {Id::SunMax, 17.7f},
-																{Id::Humidity, 16.3f}, {Id::Eye, 18.2f}, {Id::Gauge, 15.9f}};
+																{Id::Humidity, 16.3f}, {Id::Eye, 18.2f}, {Id::Gauge, 15.9f}, {Id::Sunset, 17.5f}};
 		const D2D1_COLOR_F white = White(ink);
 		SymbolById(ui, Around(at, kIcons[page].second * size / 28.0f), static_cast<int>(kIcons[page].first), 1.0f, &white);
 	}
@@ -640,6 +781,10 @@ class View {
 	PageHeading heading_;
 	RollingText name_, words_, over_, note_, peak_, why_, where_;
 	std::array<RollingText, kColumns> stripTimes_, times_;
+	std::array<RollingText, 5> dayTimes_;
+	Animated timesSeen_, dayTimesSeen_;
+	SunPath sunPath_{};
+	std::array<double, 3> sunKey_{};   // the day and the place it is for
 	Animated views_, view_, shown_, waiting_, lost_, nowSeen_, stripSeen_, daysSeen_, graphsSeen_, rainSeen_, lineSeen_, peakSeen_;   // how much there is to see of each
 	Animated viewsLeft_, glow_, dot_, peakX_, peakY_;
 	std::array<Animated, kColumns> lit_;

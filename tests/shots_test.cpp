@@ -363,10 +363,13 @@ void TheFullTabs() {
     g_shown.weatherPages = {0};
     Shot("tab_weather_one_tab", Open());
     g_shown.weatherPages = Settings{}.weatherPages;
-    static constexpr const char* kGraphs[] = {"tab_weather_precipitation", "tab_weather_wind", "tab_weather_uv", "tab_weather_humidity", "tab_weather_visibility", "tab_weather_pressure"};
-    for (int i = 0; i < 6; ++i) {
+    static constexpr const char* kGraphs[] = {"tab_weather_precipitation", "tab_weather_wind", "tab_weather_uv", "tab_weather_humidity", "tab_weather_visibility", "tab_weather_pressure", "tab_weather_sun"};
+    for (int i = 0; i < 7; ++i) {
         Weather::mode = 1 + i;
+        const Weather::Snapshot before = Reading();
+        if (Weather::mode == Weather::kSunPage) Reading().lat = 49.28, Reading().lon = -123.12, Reading().utcOffsetMin = -7 * 60;
         Shot(kGraphs[i], Open());
+        static_cast<Weather::Snapshot&>(g_state.weather.Edit()) = before;
     }
     g_store.pointer.hovered = Spot{HitKind::Weather, PageHit::kPoint + 3};
     for (const auto& [mode, name] : {std::pair{0, "tab_weather_hour"}, {1, "tab_weather_precipitation_hour"}, {2, "tab_weather_wind_hour"}}) Weather::mode = mode, Shot(name, Open());

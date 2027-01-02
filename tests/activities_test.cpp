@@ -210,7 +210,7 @@ void PagesCanBeHidden() {
 		CHECK(System::PageForHit(System::kCells + stat) == System::PageForHit(stat + 1));
 	}
     CHECK((PagesIn(L"Wind, uv index; nonsense conditions wind", Weather::kModeNames) == std::vector<int>{0, 2, 3}));
-    CHECK((PagesIn(L"", Weather::kModeNames) == std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+    CHECK((PagesIn(L"", Weather::kModeNames) == std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7}));
     CHECK(TextOfPages({0, 2, 3}, Weather::kModeNames) == L"conditions, wind, uv" && (PagesIn(L"conditions, wind, uv", Weather::kModeNames) == std::vector<int>{0, 2, 3}));
     Settings s;
     s.weatherPages = {0, 2};
