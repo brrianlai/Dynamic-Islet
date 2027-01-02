@@ -1093,6 +1093,8 @@ void TheTools() {
     ToolsNow().alerts.push_back(TimerAlert());
     ToolsNow().alertShownAt = g_now;
     Shot("pill_timer_is_up", IslandKind::ToolAlert);
+    ToolsNow().alerts.front().missedUnix = UnixNowSeconds() - 2 * kHourSec;
+    Shot("pill_timer_was_missed", IslandKind::ToolAlert);
     ToolsNow().alerts.clear();
     g_store.keys.browsing = true;
     g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimer};

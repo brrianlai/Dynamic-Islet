@@ -26,10 +26,11 @@ class StopwatchPage : ToolPart {
 		kit_.BigTime(ui, FormatDuration(elapsed), IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::A(SystemColor::kOrange, 0.65f + 0.35f * run), active),
 					 Hundredths(elapsed));
 
-		// Lap, which resets once it is stopped and is dim before there is anything to time, and start, pause or carry on.
+		// Lap, which resets once it is stopped and is dim before there is anything to time and with as many laps as there can be, and start, pause or carry on.
 		const D2D1_POINT_2F lap{kPage.left + kRound, 138.0f}, go{lap.x + 2.0f * kRound + 10.0f, lap.y};
 		const float icon = std::clamp(resetIcon_.To(s.Active() && !s.running ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
-		const Pushed a = kit_.RoundButton(ToolHit::kSwLap, lap, kRound, IslandUI::White(Fill::kButton), live && s.Active(), active);
+		const bool laps = s.running ? s.CanLap() : s.Active();
+		const Pushed a = kit_.RoundButton(ToolHit::kSwLap, lap, kRound, IslandUI::White(Fill::kButton), live && laps, kit_.Mix(kMixLapButton, laps));
 		if (icon < 0.99f) kit_.Icon(FluentGlyphs::kFlag, lap, 20.0f * a.size, IslandUI::White(Ink::kPrimary * (1.0f - icon) * a.alpha));
 		if (icon > 0.01f) kit_.Icon(FluentGlyphs::kReset, lap, 20.0f * a.size, IslandUI::White(Ink::kPrimary * icon * a.alpha));
 		const Pushed b = kit_.RoundButton(ToolHit::kSwStart, go, kRound, SystemColor::A(SystemColor::kOrange, 1.0f - 0.72f * run), live);

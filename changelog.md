@@ -11,6 +11,7 @@
 - Arrows to change months on the calendar
 - Reminders without a time or a date
 - Upload speed on the network page
+- Timers and stopwatches carry on after a restart
 
 ### Changed
 

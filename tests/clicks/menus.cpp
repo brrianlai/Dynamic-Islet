@@ -135,6 +135,24 @@ void IdleCardsStartFromTheirMenu() {
     CHECK(stopwatch.label == L"Start stopwatch");
     stopwatch.run();
     CHECK(ToolsNow().stopwatch.running && first(Tools::ToolHit::kStopwatch).label == L"Pause stopwatch");
+    // With as many laps as there can be, neither the menu nor the button offers another. Stopped, the button resets.
+    const auto offersLap = [&] {
+        Tools::g_ui.page = Tools::ToolPage::kStopwatch;
+        g_store.view.open = true;
+        for (int i = 0; i < 2; ++i) Draw(StateStore::OnWindowThread(), Activity{IslandKind::Idle, kIslandWidth, kIslandHeight}, std::nullopt), g_testNow += 0.7;
+        const bool button = RegionOf(g_store.hits.regions, {HitKind::Tool, Tools::ToolHit::kSwLap}) != nullptr;
+        const MenuItems items = Tools::LiveToolItems(Tools::LiveTool::Stopwatch);
+        const auto lap = std::ranges::find(items, L"Lap", &MenuItem::label);
+        return std::pair{button, lap != items.end() && lap->enabled};
+    };
+    for (size_t i = 1; i < Tools::kMaxLaps; ++i) Tools::Do(Tools::StopwatchLapped{});
+    CHECK((offersLap() == std::pair{true, true}));
+    Tools::Do(Tools::StopwatchLapped{});
+    CHECK(ToolsNow().stopwatch.laps.size() == Tools::kMaxLaps && (offersLap() == std::pair{false, false}));
+    Tools::ToggleStopwatch();
+    CHECK((offersLap() == std::pair{true, false}));
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    g_store.view.open = false;
     Tools::ResetTimer();
     Tools::ClearStopwatch();
 	CHECK(!ToolsNow().stopwatch.Active());

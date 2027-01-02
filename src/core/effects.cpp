@@ -16,6 +16,7 @@ void RunEffect(const Effect& effect) {
 		void operator()(const Alerts::RemoveFromWindows& e) const { Alerts::RemoveNotifications(e.ids); }
 		void operator()(const Alerts::OpenSender& e) const { Alerts::OpenNotification(e); }
 		void operator()(const Tools::SaveReminders& e) const { Tools::g_reminderStorage.Save(Tools::TextOf(e.list)); }
+		void operator()(const Tools::SaveClocks& e) const { Tools::g_clockStorage.Save(Tools::TextOf(e.clocks, Tools::BothClocks::Now())); }
 	} run;
 	std::visit(run, effect);
 }

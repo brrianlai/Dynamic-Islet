@@ -92,6 +92,7 @@ struct Ui {
 	int entryPage = 0;         // the page that another tab led to: see g_store.tabs.backTo
 	bool left = false;         // Back has returned there, and this page is still sliding out
 	bool loaded = false;       // the reminders, from storage
+	bool clocksLoaded = false; // the timer and the stopwatch
 };
 Ui g_ui;
 
@@ -100,22 +101,23 @@ const State& Latest() { return *StateStore::OnWindowThread().tools; }
 
 void Do(Action what) { Send(Happened{std::move(what), {ToolClock::now(), UnixNowSeconds(), NowSeconds()}}); }
 
-// Tries again for as long as Windhawk couldn't keep them, so that none is gone after a restart. Only the newest list counts.
-class ReminderStorage {
+// Tries again for as long as Windhawk couldn't keep a value, so that nothing is gone after a restart. Only the newest counts.
+class Storage {
    public:
+	explicit Storage(const wchar_t* name) : name_(name) {}
 	void Save(std::wstring text) {
 		std::lock_guard lock(mutex_);
 		const bool waiting = unsaved_.has_value();
 		unsaved_ = std::move(text);
 		if (TrySave() || waiting) return;
-		Wh_Log(L"Couldn't save the reminders; trying again.");
+		Wh_Log(L"Couldn't save %s; trying again.", name_);
 		if (!Tasks::Run(SaveLater())) unsaved_.reset();   // so that the next time starts one
 	}
 
    private:
 	static constexpr int kAgainMs = 2000, kMostMs = 60000;
 	bool TrySave() {
-		if (!Wh_SetStringValue(L"Reminders", unsaved_->c_str())) return false;
+		if (!Wh_SetStringValue(name_, unsaved_->c_str())) return false;
 		unsaved_.reset();
 		return true;
 	}
@@ -126,17 +128,26 @@ class ReminderStorage {
 			if (!unsaved_ || TrySave() || last) co_return;
 		}
 	}
+	const wchar_t* name_;
 	std::mutex mutex_;
 	std::optional<std::wstring> unsaved_;
-} g_reminderStorage;
+};
+constexpr const wchar_t *kRemindersKey = L"Reminders", *kClocksKey = L"Clocks";
+Storage g_reminderStorage{kRemindersKey}, g_clockStorage{kClocksKey};
+std::wstring Stored(const wchar_t* name) {
+	std::vector<wchar_t> buf(65536);
+	return {buf.data(), std::min(Wh_GetStringValue(name, buf.data(), buf.size()), buf.size())};
+}
 
 void LoadReminders() {
 	if (g_ui.loaded) return;
 	g_ui.loaded = true;
-	std::vector<wchar_t> buf(65536);
-	const size_t n = Wh_GetStringValue(L"Reminders", buf.data(), buf.size());
-	std::vector<Reminder> list = RemindersFrom(std::wstring(buf.data(), std::min(n, buf.size())));
+	std::vector<Reminder> list = RemindersFrom(Stored(kRemindersKey));
 	if (!list.empty()) Do(RemindersLoaded{std::move(list)});
+}
+void LoadClocks() {
+	if (std::exchange(g_ui.clocksLoaded, true)) return;
+	if (Clocks clocks = ClocksFrom(Stored(kClocksKey), BothClocks::Now()); clocks != Clocks{}) Do(ClocksLoaded{std::move(clocks)});
 }
 
 // Until the next timer or reminder is due, for loops that otherwise sleep.
@@ -156,10 +167,10 @@ double SecondsToNextTool(const Settings& settings) {
 
 // True when something new needs showing.
 bool PollTools(const Settings& settings) {
-	if (settings.controlCenter) LoadReminders();
-	if (SecondsToNextTool(settings) > 0.0) return false;
 	const size_t waiting = Latest().alerts.size();
-	Do(TimePassed{settings.controlCenter});
+	LoadClocks();
+	if (settings.controlCenter) LoadReminders();
+	if (SecondsToNextTool(settings) <= 0.0) Do(TimePassed{settings.controlCenter});
 	return Latest().alerts.size() > waiting;
 }
 

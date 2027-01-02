@@ -22,8 +22,10 @@ struct TimerState {
 		if (phase == Phase::Paused) return left;
 		return duration;
 	}
+	bool operator==(const TimerState&) const = default;
 };
 
+constexpr size_t kMaxReminders = 50, kMaxMessage = 200, kMaxLaps = 2000;   // so that they fit where they are saved (events.cpp)
 struct StopwatchState {
 	bool running = false;
 	ToolClock::time_point startedAt{};
@@ -34,10 +36,18 @@ struct StopwatchState {
 		return banked + (running ? std::chrono::duration_cast<ToolMs>(now - startedAt) : ToolMs(0));
 	}
 	bool Active() const { return running || banked.count() > 0; }
+	bool CanLap() const { return running && laps.size() < kMaxLaps; }
+	bool operator==(const StopwatchState&) const = default;
+};
+
+// What a restart leaves as it was: the timer and the stopwatch, if they run or are paused.
+struct Clocks {
+	std::optional<TimerState> timer;
+	std::optional<StopwatchState> stopwatch;
+	bool operator==(const Clocks&) const = default;
 };
 
 constexpr int kAllDayHour = 9;
-constexpr size_t kMaxReminders = 50, kMaxMessage = 200;   // so that they fit where they are saved (events.cpp)
 struct Reminder {
 	int64_t id = 0;
 	int64_t dueUnix = 0;         // UTC seconds. 0: no date, so it never alerts
@@ -60,6 +70,7 @@ struct ToolAlertItem {
 	int64_t id = 0;   // a new one for each alert
 	ToolMs length{0};                   // of a timer: how long it ran, and since when it is up
 	ToolClock::time_point endedAt{};
+	int64_t missedUnix = 0;             // it ran out while the island was gone, a minute ago or more: when, in UTC seconds
 };
 
 std::wstring Hundredths(ToolMs ms) { return std::format(L"{:02}", (ms.count() / 10) % 100); }
@@ -90,6 +101,9 @@ struct State {
 	std::vector<Reminder> reminders;
 	int64_t nextId = 1;
 	int clearings = 0;                  // for undoing the last one
+	Clocks Kept() const {
+		return {timer.phase != TimerState::Phase::Idle ? std::optional(timer) : std::nullopt, stopwatch.Active() ? std::optional(stopwatch) : std::nullopt};
+	}
 	bool Full() const { return reminders.size() >= kMaxReminders; }   // with those ticked off, as they can come back
 	const Reminder* Find(int64_t id) const {
 		const auto at = std::ranges::find(reminders, id, &Reminder::id);
@@ -134,6 +148,7 @@ struct AlertTried { bool timer = false; };   // from the test menu: only how it 
 // @end testing
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };
+struct ClocksLoaded { Clocks clocks; };
 
 using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResumed, TimerExtended, TimerSet, TimerCanceled,
 							   StopwatchToggled, StopwatchPaused, StopwatchResumed, StopwatchLapped, StopwatchCleared,
@@ -141,7 +156,7 @@ using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResume
 // @testing
 							   AlertTried,
 // @end testing
-							   RemindersLoaded>;
+							   RemindersLoaded, ClocksLoaded>;
 // An action, with the moment it happened.
 struct Happened { Action what; ToolTime at; };
 using Event = std::variant<Happened>;
@@ -149,5 +164,6 @@ using Event = std::variant<Happened>;
 struct Ring { bool timer = false; };                    // of a timer, or of a reminder
 struct Hush {};                                         // stops the sound
 struct SaveReminders { std::vector<Reminder> list; };
+struct SaveClocks { Clocks clocks; };
 
 }

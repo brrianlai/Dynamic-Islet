@@ -7,7 +7,7 @@ constexpr Box kPage{IslandSpacing::kEdge, 23.0f, kRight, 162.0f};
 constexpr float kRound = 22.0f;
 constexpr Box kHeader = kPage.Top(26.0f);
 // Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below, all of them less than 0.
-enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixLaps, kMixRoom };
+enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixLaps, kMixLapButton, kMixRoom };
 // Places for text that changes; buttons use their own id.
 enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapNextUp = -20, kSwapNextDue = -21, kSwapMonth = -30 };
 // The same on the timer and the stopwatch.

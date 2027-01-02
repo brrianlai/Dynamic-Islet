@@ -15,7 +15,7 @@ MenuItems LiveToolItems(LiveTool tool) {
 	}
 	const bool running = Latest().stopwatch.running;
 	MenuItems items = {PauseOrResume(L"stopwatch", running, [running] { running ? Do(StopwatchPaused{}) : Do(StopwatchResumed{}); })};
-	if (running) items.push_back({.label = L"Lap", .icon = FluentGlyphs::kFlag, .run = [] { Do(StopwatchLapped{}); }});
+	if (running) items.push_back({.label = L"Lap", .icon = FluentGlyphs::kFlag, .run = [] { Do(StopwatchLapped{}); }, .enabled = Latest().stopwatch.CanLap()});
 	items.push_back({.label = L"Clear stopwatch", .icon = FluentGlyphs::kDismiss, .run = ClearStopwatch});
 	return items;
 }

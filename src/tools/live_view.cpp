@@ -113,11 +113,13 @@ class LiveView : ToolPart {
 		if (a.timer) {
 			button(ToolHit::kAlertDismiss, kSecond, FluentGlyphs::kDismiss, 17.0f, false);
 			button(ToolHit::kAlertSnooze, kFirst, FluentGlyphs::kReset, 19.0f, true);
-			const ToolMs since = std::max(ToolMs(0), std::chrono::duration_cast<ToolMs>(ToolClock::now() - a.endedAt));
-			const std::wstring time = L"+" + FormatDuration(since);
-			kit_.Label(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{rect.left, cy - 14.0f, right, cy + 14.0f}, SystemColor::A(tint, appear), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
-			right -= IslandUI::WidthOf(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) + 10.0f;
-			DrawAgainAt(now + static_cast<double>(1001 - since.count() % 1000) / 1000.0);
+			if (!a.missedUnix) {
+				const ToolMs since = std::max(ToolMs(0), std::chrono::duration_cast<ToolMs>(ToolClock::now() - a.endedAt));
+				const std::wstring time = L"+" + FormatDuration(since);
+				kit_.Label(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{rect.left, cy - 14.0f, right, cy + 14.0f}, SystemColor::A(tint, appear), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+				right -= IslandUI::WidthOf(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) + 10.0f;
+				DrawAgainAt(now + static_cast<double>(1001 - since.count() % 1000) / 1000.0);
+			}
 		} else {
 			button(ToolHit::kAlertSnooze, kSecond, FluentGlyphs::kSnooze, 18.0f, false);
 			button(ToolHit::kAlertDismiss, kFirst, FluentGlyphs::kCheck, 20.0f, true);
@@ -127,8 +129,13 @@ class LiveView : ToolPart {
 		if (tools.alerts.size() > 1) title += std::format(L"  +{}", tools.alerts.size() - 1);
 		IslandUI::Text(ui, title, 12, DWRITE_FONT_WEIGHT_MEDIUM, words.Top(16.0f),
 					   SystemColor::A(SystemColor::kSecondaryLabel, appear));
-		IslandUI::Text(ui, a.message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Bottom(20.0f),
+		IslandUI::Text(ui, a.missedUnix ? DescribeMissed(a, *CurrentSettings()) : a.message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Bottom(20.0f),
 					   IslandUI::White(appear));
+	}
+	// "5:00 ended at 3:42 PM", or the day if that was another one.
+	static std::wstring DescribeMissed(const ToolAlertItem& a, const Settings& settings) {
+		const SYSTEMTIME ended = LocalFromUnix(a.missedUnix);
+		return FormatDuration(a.length) + (SameDay(ended, Today()) ? L" ended at " + DescribeTime(ended, settings) : L" ended " + DescribeDay(ended));
 	}
 	static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }
 

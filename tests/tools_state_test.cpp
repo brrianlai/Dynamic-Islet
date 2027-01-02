@@ -329,7 +329,90 @@ void ClearedOnesCanComeBack() {
     CHECK(b.S().reminders.empty());
 }
 
+// Off, and on again after `sec` seconds, in which the PC's own clock has begun anew. Ends with what it did as it came back.
+std::pair<Bench, Outcome> AfterARestart(const Bench& b, int64_t sec) {
+    const std::wstring saved = Tools::TextOf(b.S().Kept(), {b.now.clock, b.now.unix * 1000});
+    Bench again;
+    again.now = {Tools::ToolClock::time_point(seconds(20)), b.now.unix + sec, 3.0};
+    Outcome out = again.Send(Tools::ClocksLoaded{Tools::ClocksFrom(saved, {again.now.clock, again.now.unix * 1000})});
+    return {std::move(again), std::move(out)};
+}
+const Tools::SaveClocks* KeptClocks(const Outcome& out) { return Asked<Tools::SaveClocks>(out); }
+void ATimerGoesOnAfterARestart() {
+    Bench b;
+    CHECK(KeptClocks(b.Send(Tools::TimerStarted{minutes(10), L"tea\tpot"})) && KeptClocks(b.Send(Tools::TimerExtended{minutes(1)})));
+    CHECK(!KeptClocks(b.Wait(60)));   // nothing to write while it runs
+    auto [on, out] = AfterARestart(b, 300);
+    CHECK(on.Left() == minutes(5) && on.S().timer.total == minutes(11) && on.S().timer.duration == minutes(10) && on.S().timer.message == L"tea\tpot");
+    CHECK(Rang(on.Wait(300), true));
+    b.Send(Tools::TimerPaused{});
+    auto [paused, still] = AfterARestart(b, 86400);
+    CHECK(paused.S().timer.phase == Tools::TimerState::Phase::Paused && paused.Left() == minutes(10) && paused.now.clock - paused.S().timer.pausedAt == seconds(86400));
+    const Outcome gone = b.Send(Tools::TimerCanceled{});
+    CHECK(KeptClocks(gone) && Tools::TextOf(KeptClocks(gone)->clocks, {}).empty());
+    CHECK(!KeptClocks(b.Send(Tools::TimerSet{minutes(3), L"eggs"})));   // it doesn't run
+}
+// It says so without a sound, and only once.
+void ATimerThatRanOutMeanwhileIsQuiet() {
+    Bench b;
+    b.Send(Tools::TimerStarted{minutes(10), L"tea"});
+    for (const auto& [away, missed] : {std::pair{600 + 20, false}, {600 + 7200, true}}) {
+        auto [on, out] = AfterARestart(b, away);
+        CHECK(!Asked<Tools::Ring>(out) && on.S().alerts.size() == 1 && on.S().timer.phase == Tools::TimerState::Phase::Idle);
+        if (on.S().alerts.empty()) continue;
+        const Tools::ToolAlertItem& alert = on.S().alerts.front();
+        CHECK(alert.title == L"tea" && alert.length == minutes(10) && on.now.clock - alert.endedAt == seconds(away - 600));
+        CHECK(alert.missedUnix == (missed ? b.now.unix + 600 : 0));
+        CHECK(KeptClocks(out) && KeptClocks(out)->clocks == Tools::Clocks{});
+        CHECK(!Asked<Tools::Ring>(on.Wait(5)));
+        on.Send(Tools::AlertAnswered{Tools::Answer::Again, 5, on.Up()});
+        CHECK(on.Left() == minutes(10));
+    }
+}
+void AStopwatchGoesOnAfterARestart() {
+    Bench b;
+    b.Send(Tools::StopwatchToggled{});
+    b.Wait(30);
+    CHECK(KeptClocks(b.Send(Tools::StopwatchLapped{})));
+    b.Wait(10);
+    auto [on, out] = AfterARestart(b, 60);
+    CHECK(on.S().stopwatch.Elapsed(on.now.clock) == seconds(100) && on.S().stopwatch.laps == std::vector<Tools::ToolMs>{seconds(30)});
+    b.Send(Tools::StopwatchToggled{});
+    auto [paused, still] = AfterARestart(b, 60);
+    CHECK(!paused.S().stopwatch.running && paused.S().stopwatch.Elapsed(paused.now.clock) == seconds(40));
+}
+void OnlySoundClocksAreLoaded() {
+    const Tools::BothClocks now{Tools::ToolClock::time_point(seconds(20)), 1'000'000'000};
+    for (const wchar_t* text : {L"", L"timer", L"timer\t1\t5\t0\t0\t0", L"timer\t1\tx\t0\t-5\t99999999999999", L"stopwatch\t0\t0\t0", L"\x1e\x1e\t"}) {
+        CHECK(Tools::ClocksFrom(text, now) == Tools::Clocks{});
+    }
+    // Not a number, where there should be one.
+    const std::wstring timer = L"timer\t1\t1000005000\t0\t60000\t60000", stopwatch = L"stopwatch\t1\t999990000\t0\t5000";
+    const Tools::Clocks sound = Tools::ClocksFrom(timer + L"\x1e" + stopwatch + L"\x1e", now);
+    CHECK(sound.timer && sound.timer->Remaining(now.clock) == seconds(5) && sound.stopwatch && sound.stopwatch->Elapsed(now.clock) == seconds(10));
+    for (const std::wstring& record : {timer, stopwatch}) {
+        for (size_t at = record.find(L'\t'); at != record.npos; at = record.find(L'\t', at + 1)) {
+            const size_t end = std::min(record.find(L'\t', at + 1), record.size());
+            for (const wchar_t* bad : {L"", L"x", L"12x", L"-5", L" 5", L"99999999999999999999"}) {
+                CHECK(Tools::ClocksFrom(record.substr(0, at + 1) + bad + record.substr(end), now) == Tools::Clocks{});
+            }
+        }
+    }
+    CHECK(Tools::ClocksFrom(L"timer\t1\tx\t0\t60000\t60000\x1e" + stopwatch, now).stopwatch == sound.stopwatch);   // the other one is fine
+    // The PC's clock was set back.
+    const Tools::Clocks ahead = Tools::ClocksFrom(L"timer\t1\t5000000000\t0\t60000\t60000\x1estopwatch\t1\t5000000000\t0\x1e", now);
+    CHECK(ahead.timer && ahead.timer->Remaining(now.clock) == minutes(1) && ahead.timer->message.empty());
+    CHECK(ahead.stopwatch && ahead.stopwatch->Elapsed(now.clock) == seconds(0));
+    // It isn't before its last lap then.
+    const Tools::Clocks lapped = Tools::ClocksFrom(L"stopwatch\t1\t5000000000\t2000\t10000\t30000\x1e", now);
+    CHECK(lapped.stopwatch && lapped.stopwatch->Elapsed(now.clock) == seconds(30) && lapped.stopwatch->laps.size() == 2);
+}
+
 int main() {
+    ATimerGoesOnAfterARestart();
+    ATimerThatRanOutMeanwhileIsQuiet();
+    AStopwatchGoesOnAfterARestart();
+    OnlySoundClocksAreLoaded();
     RemindersAreSaved();
     ADateAndATimeCanBeLeftOut();
     AnOpenedReminderStaysQuietAfterARestart();

@@ -83,7 +83,7 @@ Outcome Apply(State& s, StopwatchToggled&&, const ToolTime& now) {
 
 Outcome Apply(State& s, StopwatchLapped&&, const ToolTime& now) {
 	StopwatchState& w = s.stopwatch;
-	if (!w.running) return {};
+	if (!w.CanLap()) return {};
 	w.laps.push_back(w.Elapsed(now.clock));
 	return {.changed = true};
 }
@@ -211,13 +211,17 @@ Outcome Apply(State& s, AlertTried&& e, const ToolTime& now) {
 }
 
 // @end testing
+void TimeIsUp(State& s, const ToolTime& now) {
+	TimerState& t = s.timer;
+	t.phase = TimerState::Phase::Idle;
+	QueueAlert(s, {.timer = true, .title = t.message.empty() ? L"Timer" : t.message, .message = FormatDuration(t.total) + L" is up", .length = t.total, .endedAt = t.endsAt}, now);
+}
 // Rings a finished timer and the reminders that are due, and removes the ones ticked off.
 Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 	Outcome out;
 	TimerState& t = s.timer;
 	if (t.phase == TimerState::Phase::Running && now.clock >= t.endsAt) {
-		t.phase = TimerState::Phase::Idle;
-		QueueAlert(s, {.timer = true, .title = t.message.empty() ? L"Timer" : t.message, .message = FormatDuration(t.total) + L" is up", .length = t.total, .endedAt = t.endsAt}, now);
+		TimeIsUp(s, now);
 		out.effects.push_back(Ring{.timer = true});
 	}
 	if (e.reminders) {
@@ -242,6 +246,18 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 Outcome Apply(State& s, RemindersLoaded&& e, const ToolTime&) {
 	s.reminders = std::move(e.list);
 	for (const Reminder& r : s.reminders) s.nextId = std::max(s.nextId, r.id + 1);
+	return {.changed = true};
+}
+
+// After a restart. A timer that ran out meanwhile shows its alert without a sound.
+Outcome Apply(State& s, ClocksLoaded&& e, const ToolTime& now) {
+	if (e.clocks.stopwatch) s.stopwatch = std::move(*e.clocks.stopwatch);
+	if (e.clocks.timer) s.timer = std::move(*e.clocks.timer);
+	if (const TimerState& t = s.timer; t.phase == TimerState::Phase::Running && t.endsAt <= now.clock) {
+		const auto late = std::chrono::duration_cast<std::chrono::seconds>(now.clock - t.endsAt);
+		TimeIsUp(s, now);
+		if (late >= std::chrono::minutes(1)) s.alerts.front().missedUnix = now.unix - late.count();
+	}
 	return {.changed = true};
 }
 
@@ -315,13 +331,85 @@ std::wstring TextOf(const std::vector<Reminder>& reminders) {
 	return text;
 }
 
+// Storage of the timer and the stopwatch
+//
+// A record for each, with tabs in between. Their own clock begins anew with Windows, so their times are kept in Unix
+// milliseconds.
+struct BothClocks {
+	ToolClock::time_point clock;
+	int64_t unixMs = 0;
+	static BothClocks Now() { return {ToolClock::now(), UnixNowTicks() / kTicksPerMs}; }
+	int64_t UnixOf(ToolClock::time_point at) const { return unixMs + std::chrono::duration_cast<ToolMs>(at - clock).count(); }
+	ToolClock::time_point ClockOf(int64_t unix) const { return clock + ToolMs(unix - unixMs); }
+};
+constexpr const wchar_t *kTimerRecord = L"timer", *kStopwatchRecord = L"stopwatch";
+static_assert(kMaxLaps * 11 + 2 * kMaxMessage + 200 <= kMaxStored);   // a lap is up to ten digits and a tab
+std::wstring TextOf(const Clocks& clocks, const BothClocks& now) {
+	std::wstring text;
+	if (const auto& t = clocks.timer) {
+		const bool runs = t->phase == TimerState::Phase::Running;
+		text += std::format(L"{}\t{}\t{}\t{}\t{}\t{}\t{}", kTimerRecord, runs ? 1 : 0, runs ? now.UnixOf(t->endsAt) : t->left.count(), runs ? 0 : now.UnixOf(t->pausedAt),
+							t->total.count(), t->duration.count(), Escape(t->message)) + kRecordEnd;
+	}
+	if (const auto& w = clocks.stopwatch) {
+		text += std::format(L"{}\t{}\t{}\t{}", kStopwatchRecord, w->running ? 1 : 0, now.UnixOf(w->running ? w->startedAt : w->stoppedAt), w->banked.count());
+		for (const ToolMs lap : w->laps) text += L"\t" + std::to_wstring(lap.count());
+		text += kRecordEnd;
+	}
+	return text;
+}
+// Of digits only, and no more than a time in milliseconds has.
+std::optional<int64_t> StoredNumber(const std::wstring& text) {
+	constexpr size_t kMostDigits = 15;
+	if (text.empty() || text.size() > kMostDigits || text.find_first_not_of(L"0123456789") != text.npos) return {};
+	return _wtoi64(text.c_str());
+}
+// A record with anything else for a number is left out. The PC's clock may have been set back since: nothing began later than now, and no timer has more left than all of it.
+Clocks ClocksFrom(const std::wstring& text, const BothClocks& now) {
+	Clocks clocks;
+	for (const auto record : std::views::split(text, kRecordEnd)) {
+		std::vector<std::wstring> fields;
+		for (const auto field : std::views::split(record, L'\t')) fields.emplace_back(std::wstring_view(field));
+		const bool isTimer = fields.size() >= 6 && fields[0] == kTimerRecord, isStopwatch = fields.size() >= 4 && fields[0] == kStopwatchRecord;
+		if (!isTimer && !isStopwatch) continue;
+		std::vector<int64_t> number(1);   // by field, of which the first is the name
+		for (size_t i = 1; i < (isTimer ? 6 : fields.size()); ++i) {
+			if (const auto read = StoredNumber(fields[i])) number.push_back(*read);
+			else break;
+		}
+		if (number.size() < (isTimer ? 6 : fields.size())) continue;
+		const auto past = [&](size_t i) { return now.ClockOf(std::min(number[i], now.unixMs)); };
+		const bool runs = number[1] == 1;
+		if (isTimer) {
+			TimerState t{.phase = runs ? TimerState::Phase::Running : TimerState::Phase::Paused, .duration = ToolMs(number[5]), .total = ToolMs(number[4])};
+			const ToolMs longest = std::chrono::hours(100);
+			if (t.total <= ToolMs(0) || t.total > longest || t.duration <= ToolMs(0) || t.duration > longest) continue;
+			if (runs) t.endsAt = now.ClockOf(std::min(number[2], now.unixMs + t.total.count()));
+			else t.left = std::min(ToolMs(number[2]), t.total), t.pausedAt = past(3);
+			if (fields.size() > 6) t.message = Unescape(fields[6]);
+			clocks.timer = std::move(t);
+		} else {
+			StopwatchState w{.running = runs, .banked = ToolMs(number[3])};
+			(runs ? w.startedAt : w.stoppedAt) = past(2);
+			for (size_t i = 4; i < std::min(number.size(), 4 + kMaxLaps); ++i) w.laps.push_back(ToolMs(number[i]));
+			if (!w.laps.empty()) w.banked += std::max(w.laps.back() - w.Elapsed(now.clock), ToolMs(0));   // nor is it before its last lap
+			if (w.Active()) clocks.stopwatch = std::move(w);
+		}
+	}
+	return clocks;
+}
+
 }
 
 namespace Reducer {
 
 Outcome Apply(AppState& app, Tools::Happened&& e, double) {
 	Tools::State& tools = app.tools.Edit();
-	return std::visit([&](auto& what) { return Tools::Apply(tools, std::move(what), e.at); }, e.what);
+	const Tools::Clocks before = tools.Kept();
+	Outcome out = std::visit([&](auto& what) { return Tools::Apply(tools, std::move(what), e.at); }, e.what);
+	// Also as they are loaded: one that ran out meanwhile is over.
+	if (Tools::Clocks now = tools.Kept(); now != before || std::holds_alternative<Tools::ClocksLoaded>(e.what)) out.effects.push_back(Tools::SaveClocks{std::move(now)});
+	return out;
 }
 
 }

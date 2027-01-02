@@ -16,7 +16,7 @@ using StateEvent = Join<AudioEvent, Alerts::Event, Devices::Event, Lyrics::Event
 
 // What has to happen outside the state. RunEffect() (effects.cpp) does it.
 using Effect = std::variant<SetVolume, SetMute, SetMicMute, Devices::SetRadio, Devices::SetBrightness, Devices::SetSoundDevice, Media::Transport, Media::SetShuffle,
-							Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders, Alerts::RemoveFromWindows, Alerts::OpenSender>;
+							Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders, Tools::SaveClocks, Alerts::RemoveFromWindows, Alerts::OpenSender>;
 
 enum class Wake : uint8_t { None, Quiet, Pop };   // bring the island up, without or with the pop
 struct Outcome {

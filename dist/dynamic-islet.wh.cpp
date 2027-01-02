@@ -4378,8 +4378,10 @@ struct TimerState {
 		if (phase == Phase::Paused) return left;
 		return duration;
 	}
+	bool operator==(const TimerState&) const = default;
 };
 
+constexpr size_t kMaxReminders = 50, kMaxMessage = 200, kMaxLaps = 2000;   // so that they fit where they are saved (events.cpp)
 struct StopwatchState {
 	bool running = false;
 	ToolClock::time_point startedAt{};
@@ -4390,10 +4392,18 @@ struct StopwatchState {
 		return banked + (running ? std::chrono::duration_cast<ToolMs>(now - startedAt) : ToolMs(0));
 	}
 	bool Active() const { return running || banked.count() > 0; }
+	bool CanLap() const { return running && laps.size() < kMaxLaps; }
+	bool operator==(const StopwatchState&) const = default;
+};
+
+// What a restart leaves as it was: the timer and the stopwatch, if they run or are paused.
+struct Clocks {
+	std::optional<TimerState> timer;
+	std::optional<StopwatchState> stopwatch;
+	bool operator==(const Clocks&) const = default;
 };
 
 constexpr int kAllDayHour = 9;
-constexpr size_t kMaxReminders = 50, kMaxMessage = 200;   // so that they fit where they are saved (events.cpp)
 struct Reminder {
 	int64_t id = 0;
 	int64_t dueUnix = 0;         // UTC seconds. 0: no date, so it never alerts
@@ -4416,6 +4426,7 @@ struct ToolAlertItem {
 	int64_t id = 0;   // a new one for each alert
 	ToolMs length{0};                   // of a timer: how long it ran, and since when it is up
 	ToolClock::time_point endedAt{};
+	int64_t missedUnix = 0;             // it ran out while the island was gone, a minute ago or more: when, in UTC seconds
 };
 
 std::wstring Hundredths(ToolMs ms) { return std::format(L"{:02}", (ms.count() / 10) % 100); }
@@ -4446,6 +4457,9 @@ struct State {
 	std::vector<Reminder> reminders;
 	int64_t nextId = 1;
 	int clearings = 0;                  // for undoing the last one
+	Clocks Kept() const {
+		return {timer.phase != TimerState::Phase::Idle ? std::optional(timer) : std::nullopt, stopwatch.Active() ? std::optional(stopwatch) : std::nullopt};
+	}
 	bool Full() const { return reminders.size() >= kMaxReminders; }   // with those ticked off, as they can come back
 	const Reminder* Find(int64_t id) const {
 		const auto at = std::ranges::find(reminders, id, &Reminder::id);
@@ -4487,11 +4501,12 @@ struct AlertAnswered {
 };
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };
+struct ClocksLoaded { Clocks clocks; };
 
 using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResumed, TimerExtended, TimerSet, TimerCanceled,
 							   StopwatchToggled, StopwatchPaused, StopwatchResumed, StopwatchLapped, StopwatchCleared,
 							   ReminderSaved, ReminderDeleted, RemindersCleared, RemindersBroughtBack, ReminderTicked, AlertAnswered, TimePassed,
-							   RemindersLoaded>;
+							   RemindersLoaded, ClocksLoaded>;
 // An action, with the moment it happened.
 struct Happened { Action what; ToolTime at; };
 using Event = std::variant<Happened>;
@@ -4499,6 +4514,7 @@ using Event = std::variant<Happened>;
 struct Ring { bool timer = false; };                    // of a timer, or of a reminder
 struct Hush {};                                         // stops the sound
 struct SaveReminders { std::vector<Reminder> list; };
+struct SaveClocks { Clocks clocks; };
 
 }
 // @source src/weather/state.cpp
@@ -5651,7 +5667,7 @@ using StateEvent = Join<AudioEvent, Alerts::Event, Devices::Event, Lyrics::Event
 
 // What has to happen outside the state. RunEffect() (effects.cpp) does it.
 using Effect = std::variant<SetVolume, SetMute, SetMicMute, Devices::SetRadio, Devices::SetBrightness, Devices::SetSoundDevice, Media::Transport, Media::SetShuffle,
-							Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders, Alerts::RemoveFromWindows, Alerts::OpenSender>;
+							Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders, Tools::SaveClocks, Alerts::RemoveFromWindows, Alerts::OpenSender>;
 
 enum class Wake : uint8_t { None, Quiet, Pop };   // bring the island up, without or with the pop
 struct Outcome {
@@ -6647,7 +6663,7 @@ Outcome Apply(State& s, StopwatchToggled&&, const ToolTime& now) {
 
 Outcome Apply(State& s, StopwatchLapped&&, const ToolTime& now) {
 	StopwatchState& w = s.stopwatch;
-	if (!w.running) return {};
+	if (!w.CanLap()) return {};
 	w.laps.push_back(w.Elapsed(now.clock));
 	return {.changed = true};
 }
@@ -6767,13 +6783,17 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
 	return out;
 }
 
+void TimeIsUp(State& s, const ToolTime& now) {
+	TimerState& t = s.timer;
+	t.phase = TimerState::Phase::Idle;
+	QueueAlert(s, {.timer = true, .title = t.message.empty() ? L"Timer" : t.message, .message = FormatDuration(t.total) + L" is up", .length = t.total, .endedAt = t.endsAt}, now);
+}
 // Rings a finished timer and the reminders that are due, and removes the ones ticked off.
 Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 	Outcome out;
 	TimerState& t = s.timer;
 	if (t.phase == TimerState::Phase::Running && now.clock >= t.endsAt) {
-		t.phase = TimerState::Phase::Idle;
-		QueueAlert(s, {.timer = true, .title = t.message.empty() ? L"Timer" : t.message, .message = FormatDuration(t.total) + L" is up", .length = t.total, .endedAt = t.endsAt}, now);
+		TimeIsUp(s, now);
 		out.effects.push_back(Ring{.timer = true});
 	}
 	if (e.reminders) {
@@ -6798,6 +6818,18 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 Outcome Apply(State& s, RemindersLoaded&& e, const ToolTime&) {
 	s.reminders = std::move(e.list);
 	for (const Reminder& r : s.reminders) s.nextId = std::max(s.nextId, r.id + 1);
+	return {.changed = true};
+}
+
+// After a restart. A timer that ran out meanwhile shows its alert without a sound.
+Outcome Apply(State& s, ClocksLoaded&& e, const ToolTime& now) {
+	if (e.clocks.stopwatch) s.stopwatch = std::move(*e.clocks.stopwatch);
+	if (e.clocks.timer) s.timer = std::move(*e.clocks.timer);
+	if (const TimerState& t = s.timer; t.phase == TimerState::Phase::Running && t.endsAt <= now.clock) {
+		const auto late = std::chrono::duration_cast<std::chrono::seconds>(now.clock - t.endsAt);
+		TimeIsUp(s, now);
+		if (late >= std::chrono::minutes(1)) s.alerts.front().missedUnix = now.unix - late.count();
+	}
 	return {.changed = true};
 }
 
@@ -6871,13 +6903,85 @@ std::wstring TextOf(const std::vector<Reminder>& reminders) {
 	return text;
 }
 
+// Storage of the timer and the stopwatch
+//
+// A record for each, with tabs in between. Their own clock begins anew with Windows, so their times are kept in Unix
+// milliseconds.
+struct BothClocks {
+	ToolClock::time_point clock;
+	int64_t unixMs = 0;
+	static BothClocks Now() { return {ToolClock::now(), UnixNowTicks() / kTicksPerMs}; }
+	int64_t UnixOf(ToolClock::time_point at) const { return unixMs + std::chrono::duration_cast<ToolMs>(at - clock).count(); }
+	ToolClock::time_point ClockOf(int64_t unix) const { return clock + ToolMs(unix - unixMs); }
+};
+constexpr const wchar_t *kTimerRecord = L"timer", *kStopwatchRecord = L"stopwatch";
+static_assert(kMaxLaps * 11 + 2 * kMaxMessage + 200 <= kMaxStored);   // a lap is up to ten digits and a tab
+std::wstring TextOf(const Clocks& clocks, const BothClocks& now) {
+	std::wstring text;
+	if (const auto& t = clocks.timer) {
+		const bool runs = t->phase == TimerState::Phase::Running;
+		text += std::format(L"{}\t{}\t{}\t{}\t{}\t{}\t{}", kTimerRecord, runs ? 1 : 0, runs ? now.UnixOf(t->endsAt) : t->left.count(), runs ? 0 : now.UnixOf(t->pausedAt),
+							t->total.count(), t->duration.count(), Escape(t->message)) + kRecordEnd;
+	}
+	if (const auto& w = clocks.stopwatch) {
+		text += std::format(L"{}\t{}\t{}\t{}", kStopwatchRecord, w->running ? 1 : 0, now.UnixOf(w->running ? w->startedAt : w->stoppedAt), w->banked.count());
+		for (const ToolMs lap : w->laps) text += L"\t" + std::to_wstring(lap.count());
+		text += kRecordEnd;
+	}
+	return text;
+}
+// Of digits only, and no more than a time in milliseconds has.
+std::optional<int64_t> StoredNumber(const std::wstring& text) {
+	constexpr size_t kMostDigits = 15;
+	if (text.empty() || text.size() > kMostDigits || text.find_first_not_of(L"0123456789") != text.npos) return {};
+	return _wtoi64(text.c_str());
+}
+// A record with anything else for a number is left out. The PC's clock may have been set back since: nothing began later than now, and no timer has more left than all of it.
+Clocks ClocksFrom(const std::wstring& text, const BothClocks& now) {
+	Clocks clocks;
+	for (const auto record : std::views::split(text, kRecordEnd)) {
+		std::vector<std::wstring> fields;
+		for (const auto field : std::views::split(record, L'\t')) fields.emplace_back(std::wstring_view(field));
+		const bool isTimer = fields.size() >= 6 && fields[0] == kTimerRecord, isStopwatch = fields.size() >= 4 && fields[0] == kStopwatchRecord;
+		if (!isTimer && !isStopwatch) continue;
+		std::vector<int64_t> number(1);   // by field, of which the first is the name
+		for (size_t i = 1; i < (isTimer ? 6 : fields.size()); ++i) {
+			if (const auto read = StoredNumber(fields[i])) number.push_back(*read);
+			else break;
+		}
+		if (number.size() < (isTimer ? 6 : fields.size())) continue;
+		const auto past = [&](size_t i) { return now.ClockOf(std::min(number[i], now.unixMs)); };
+		const bool runs = number[1] == 1;
+		if (isTimer) {
+			TimerState t{.phase = runs ? TimerState::Phase::Running : TimerState::Phase::Paused, .duration = ToolMs(number[5]), .total = ToolMs(number[4])};
+			const ToolMs longest = std::chrono::hours(100);
+			if (t.total <= ToolMs(0) || t.total > longest || t.duration <= ToolMs(0) || t.duration > longest) continue;
+			if (runs) t.endsAt = now.ClockOf(std::min(number[2], now.unixMs + t.total.count()));
+			else t.left = std::min(ToolMs(number[2]), t.total), t.pausedAt = past(3);
+			if (fields.size() > 6) t.message = Unescape(fields[6]);
+			clocks.timer = std::move(t);
+		} else {
+			StopwatchState w{.running = runs, .banked = ToolMs(number[3])};
+			(runs ? w.startedAt : w.stoppedAt) = past(2);
+			for (size_t i = 4; i < std::min(number.size(), 4 + kMaxLaps); ++i) w.laps.push_back(ToolMs(number[i]));
+			if (!w.laps.empty()) w.banked += std::max(w.laps.back() - w.Elapsed(now.clock), ToolMs(0));   // nor is it before its last lap
+			if (w.Active()) clocks.stopwatch = std::move(w);
+		}
+	}
+	return clocks;
+}
+
 }
 
 namespace Reducer {
 
 Outcome Apply(AppState& app, Tools::Happened&& e, double) {
 	Tools::State& tools = app.tools.Edit();
-	return std::visit([&](auto& what) { return Tools::Apply(tools, std::move(what), e.at); }, e.what);
+	const Tools::Clocks before = tools.Kept();
+	Outcome out = std::visit([&](auto& what) { return Tools::Apply(tools, std::move(what), e.at); }, e.what);
+	// Also as they are loaded: one that ran out meanwhile is over.
+	if (Tools::Clocks now = tools.Kept(); now != before || std::holds_alternative<Tools::ClocksLoaded>(e.what)) out.effects.push_back(Tools::SaveClocks{std::move(now)});
+	return out;
 }
 
 }
@@ -21023,6 +21127,7 @@ struct Ui {
 	int entryPage = 0;         // the page that another tab led to: see g_store.tabs.backTo
 	bool left = false;         // Back has returned there, and this page is still sliding out
 	bool loaded = false;       // the reminders, from storage
+	bool clocksLoaded = false; // the timer and the stopwatch
 };
 Ui g_ui;
 
@@ -21031,22 +21136,23 @@ const State& Latest() { return *StateStore::OnWindowThread().tools; }
 
 void Do(Action what) { Send(Happened{std::move(what), {ToolClock::now(), UnixNowSeconds(), NowSeconds()}}); }
 
-// Tries again for as long as Windhawk couldn't keep them, so that none is gone after a restart. Only the newest list counts.
-class ReminderStorage {
+// Tries again for as long as Windhawk couldn't keep a value, so that nothing is gone after a restart. Only the newest counts.
+class Storage {
    public:
+	explicit Storage(const wchar_t* name) : name_(name) {}
 	void Save(std::wstring text) {
 		std::lock_guard lock(mutex_);
 		const bool waiting = unsaved_.has_value();
 		unsaved_ = std::move(text);
 		if (TrySave() || waiting) return;
-		Wh_Log(L"Couldn't save the reminders; trying again.");
+		Wh_Log(L"Couldn't save %s; trying again.", name_);
 		if (!Tasks::Run(SaveLater())) unsaved_.reset();   // so that the next time starts one
 	}
 
    private:
 	static constexpr int kAgainMs = 2000, kMostMs = 60000;
 	bool TrySave() {
-		if (!Wh_SetStringValue(L"Reminders", unsaved_->c_str())) return false;
+		if (!Wh_SetStringValue(name_, unsaved_->c_str())) return false;
 		unsaved_.reset();
 		return true;
 	}
@@ -21057,17 +21163,26 @@ class ReminderStorage {
 			if (!unsaved_ || TrySave() || last) co_return;
 		}
 	}
+	const wchar_t* name_;
 	std::mutex mutex_;
 	std::optional<std::wstring> unsaved_;
-} g_reminderStorage;
+};
+constexpr const wchar_t *kRemindersKey = L"Reminders", *kClocksKey = L"Clocks";
+Storage g_reminderStorage{kRemindersKey}, g_clockStorage{kClocksKey};
+std::wstring Stored(const wchar_t* name) {
+	std::vector<wchar_t> buf(65536);
+	return {buf.data(), std::min(Wh_GetStringValue(name, buf.data(), buf.size()), buf.size())};
+}
 
 void LoadReminders() {
 	if (g_ui.loaded) return;
 	g_ui.loaded = true;
-	std::vector<wchar_t> buf(65536);
-	const size_t n = Wh_GetStringValue(L"Reminders", buf.data(), buf.size());
-	std::vector<Reminder> list = RemindersFrom(std::wstring(buf.data(), std::min(n, buf.size())));
+	std::vector<Reminder> list = RemindersFrom(Stored(kRemindersKey));
 	if (!list.empty()) Do(RemindersLoaded{std::move(list)});
+}
+void LoadClocks() {
+	if (std::exchange(g_ui.clocksLoaded, true)) return;
+	if (Clocks clocks = ClocksFrom(Stored(kClocksKey), BothClocks::Now()); clocks != Clocks{}) Do(ClocksLoaded{std::move(clocks)});
 }
 
 // Until the next timer or reminder is due, for loops that otherwise sleep.
@@ -21087,10 +21202,10 @@ double SecondsToNextTool(const Settings& settings) {
 
 // True when something new needs showing.
 bool PollTools(const Settings& settings) {
-	if (settings.controlCenter) LoadReminders();
-	if (SecondsToNextTool(settings) > 0.0) return false;
 	const size_t waiting = Latest().alerts.size();
-	Do(TimePassed{settings.controlCenter});
+	LoadClocks();
+	if (settings.controlCenter) LoadReminders();
+	if (SecondsToNextTool(settings) <= 0.0) Do(TimePassed{settings.controlCenter});
 	return Latest().alerts.size() > waiting;
 }
 
@@ -21416,6 +21531,7 @@ void RunEffect(const Effect& effect) {
 		void operator()(const Alerts::RemoveFromWindows& e) const { Alerts::RemoveNotifications(e.ids); }
 		void operator()(const Alerts::OpenSender& e) const { Alerts::OpenNotification(e); }
 		void operator()(const Tools::SaveReminders& e) const { Tools::g_reminderStorage.Save(Tools::TextOf(e.list)); }
+		void operator()(const Tools::SaveClocks& e) const { Tools::g_clockStorage.Save(Tools::TextOf(e.clocks, Tools::BothClocks::Now())); }
 	} run;
 	std::visit(run, effect);
 }
@@ -22690,7 +22806,7 @@ MenuItems LiveToolItems(LiveTool tool) {
 	}
 	const bool running = Latest().stopwatch.running;
 	MenuItems items = {PauseOrResume(L"stopwatch", running, [running] { running ? Do(StopwatchPaused{}) : Do(StopwatchResumed{}); })};
-	if (running) items.push_back({.label = L"Lap", .icon = FluentGlyphs::kFlag, .run = [] { Do(StopwatchLapped{}); }});
+	if (running) items.push_back({.label = L"Lap", .icon = FluentGlyphs::kFlag, .run = [] { Do(StopwatchLapped{}); }, .enabled = Latest().stopwatch.CanLap()});
 	items.push_back({.label = L"Clear stopwatch", .icon = FluentGlyphs::kDismiss, .run = ClearStopwatch});
 	return items;
 }
@@ -23224,7 +23340,7 @@ constexpr Box kPage{IslandSpacing::kEdge, 23.0f, kRight, 162.0f};
 constexpr float kRound = 22.0f;
 constexpr Box kHeader = kPage.Top(26.0f);
 // Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below, all of them less than 0.
-enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixLaps, kMixRoom };
+enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixLaps, kMixLapButton, kMixRoom };
 // Places for text that changes; buttons use their own id.
 enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapNextUp = -20, kSwapNextDue = -21, kSwapMonth = -30 };
 // The same on the timer and the stopwatch.
@@ -23653,11 +23769,13 @@ class LiveView : ToolPart {
 		if (a.timer) {
 			button(ToolHit::kAlertDismiss, kSecond, FluentGlyphs::kDismiss, 17.0f, false);
 			button(ToolHit::kAlertSnooze, kFirst, FluentGlyphs::kReset, 19.0f, true);
-			const ToolMs since = std::max(ToolMs(0), std::chrono::duration_cast<ToolMs>(ToolClock::now() - a.endedAt));
-			const std::wstring time = L"+" + FormatDuration(since);
-			kit_.Label(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{rect.left, cy - 14.0f, right, cy + 14.0f}, SystemColor::A(tint, appear), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
-			right -= IslandUI::WidthOf(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) + 10.0f;
-			DrawAgainAt(now + static_cast<double>(1001 - since.count() % 1000) / 1000.0);
+			if (!a.missedUnix) {
+				const ToolMs since = std::max(ToolMs(0), std::chrono::duration_cast<ToolMs>(ToolClock::now() - a.endedAt));
+				const std::wstring time = L"+" + FormatDuration(since);
+				kit_.Label(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{rect.left, cy - 14.0f, right, cy + 14.0f}, SystemColor::A(tint, appear), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+				right -= IslandUI::WidthOf(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) + 10.0f;
+				DrawAgainAt(now + static_cast<double>(1001 - since.count() % 1000) / 1000.0);
+			}
 		} else {
 			button(ToolHit::kAlertSnooze, kSecond, FluentGlyphs::kSnooze, 18.0f, false);
 			button(ToolHit::kAlertDismiss, kFirst, FluentGlyphs::kCheck, 20.0f, true);
@@ -23667,8 +23785,13 @@ class LiveView : ToolPart {
 		if (tools.alerts.size() > 1) title += std::format(L"  +{}", tools.alerts.size() - 1);
 		IslandUI::Text(ui, title, 12, DWRITE_FONT_WEIGHT_MEDIUM, words.Top(16.0f),
 					   SystemColor::A(SystemColor::kSecondaryLabel, appear));
-		IslandUI::Text(ui, a.message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Bottom(20.0f),
+		IslandUI::Text(ui, a.missedUnix ? DescribeMissed(a, *CurrentSettings()) : a.message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Bottom(20.0f),
 					   IslandUI::White(appear));
+	}
+	// "5:00 ended at 3:42 PM", or the day if that was another one.
+	static std::wstring DescribeMissed(const ToolAlertItem& a, const Settings& settings) {
+		const SYSTEMTIME ended = LocalFromUnix(a.missedUnix);
+		return FormatDuration(a.length) + (SameDay(ended, Today()) ? L" ended at " + DescribeTime(ended, settings) : L" ended " + DescribeDay(ended));
 	}
 	static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }
 
@@ -24137,10 +24260,11 @@ class StopwatchPage : ToolPart {
 		kit_.BigTime(ui, FormatDuration(elapsed), IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::A(SystemColor::kOrange, 0.65f + 0.35f * run), active),
 					 Hundredths(elapsed));
 
-		// Lap, which resets once it is stopped and is dim before there is anything to time, and start, pause or carry on.
+		// Lap, which resets once it is stopped and is dim before there is anything to time and with as many laps as there can be, and start, pause or carry on.
 		const D2D1_POINT_2F lap{kPage.left + kRound, 138.0f}, go{lap.x + 2.0f * kRound + 10.0f, lap.y};
 		const float icon = std::clamp(resetIcon_.To(s.Active() && !s.running ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
-		const Pushed a = kit_.RoundButton(ToolHit::kSwLap, lap, kRound, IslandUI::White(Fill::kButton), live && s.Active(), active);
+		const bool laps = s.running ? s.CanLap() : s.Active();
+		const Pushed a = kit_.RoundButton(ToolHit::kSwLap, lap, kRound, IslandUI::White(Fill::kButton), live && laps, kit_.Mix(kMixLapButton, laps));
 		if (icon < 0.99f) kit_.Icon(FluentGlyphs::kFlag, lap, 20.0f * a.size, IslandUI::White(Ink::kPrimary * (1.0f - icon) * a.alpha));
 		if (icon > 0.01f) kit_.Icon(FluentGlyphs::kReset, lap, 20.0f * a.size, IslandUI::White(Ink::kPrimary * icon * a.alpha));
 		const Pushed b = kit_.RoundButton(ToolHit::kSwStart, go, kRound, SystemColor::A(SystemColor::kOrange, 1.0f - 0.72f * run), live);
