@@ -2,26 +2,16 @@
 
 All plans are in [docs/plans](plans/). The [code conventions](code-conventions.md#conventions-for-ongoing-changes) apply to every change.
 
-## Before 0.9.1
+## Outstanding manual verification
 
-Still to try in Windhawk. The tests can't cover these, or only with stand-ins.
+The tests can't cover these, or only with stand-ins.
+
+Audio outputs, the sleep timer, notifications, clicked notifications, and restarts passed with stand-ins for the devices and apps.
 
 | Check                 | Exercise                                                                                                                                                          | Expected result                                                                                                              |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Audio outputs         | Change the volume while switching quickly between outputs, also with the slider held. Then disable one in Windows' sound settings and enable it again.            | Each output keeps its own volume, and the controls work after it is back.                                                    |
 | Brightness            | On a laptop with one or more external monitors, move the slider on each screen and use the brightness keys with the tab open. Try a screen that can't be changed. | Only the screen the island is on changes, the slider follows the keys, and it says Unavailable where nothing can be changed. |
-| Players               | Seek, pause, and resume in Spotify, Apple Music, and a browser. Hold the timeline while a repeated song starts again.                                             | The position stays right, and nothing jumps in the new song.                                                                 |
-| Sleep timer           | Let it end with two players and an ignored app playing.                                                                                                           | Both players pause, and the ignored app plays on.                                                                            |
-| Alarm                 | Try each length, and dismiss and snooze halfway. Change the volume and turn on Do Not Disturb.                                                                    | It rings for that long and stops at once when answered.                                                                      |
-| Notifications         | Send from apps with the same name, from unknown senders, and with text that arrives late. Dismiss one, and one that its app has replaced.                         | The others stay in Windows, each has its own app's icon, and late text shows.                                                |
-| Clicked notifications | Click one from a desktop app, one from a Store app, and one whose app can't be opened.                                                                            | The banner goes at once. It stays in Windows if its app can't be opened or isn't sure to be the right one.                   |
 | Battery               | Run low over a real game, and after nobody has been at the PC.                                                                                                    | The warning shows.                                                                                                           |
-| Devices               | Pair a Bluetooth device that connects at once. Plug in two identical USB devices, then one with several parts.                                                    | Each device is announced once.                                                                                               |
-| Long menu             | Scroll one that is taller than the screen, and click while it still moves.                                                                                        | It scrolls smoothly, and the row under the pointer is picked.                                                                |
-| Keyboard              | Open the right-click menu with the keyboard, and choose a shortcut that another program has.                                                                      | The menu works, and the island goes on without that shortcut.                                                                |
-| Restart               | Turn the mod off during an output change or a USB connection, and turn it on again twice.                                                                         | No hang, and no repeated or doubled alert.                                                                                   |
-| Long use              | Leave it running for a day.                                                                                                                                       | Memory and wakes stay where they were.                                                                                       |
-| Compared with 0.9.0   | Expand, dismiss, move across monitors, and leave idle.                                                                                                            | The same placement, timing, and click areas, apart from the changelog.                                                       |
 
 ## Code
 

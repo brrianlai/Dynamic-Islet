@@ -52,13 +52,13 @@ For a new design, animation, or behavior, or a fix that changes how something lo
 - Run the full `--test` once before a push, on what is being pushed, or when I ask.
 - Run `--shots` only after a change that is meant to show.
 - Update `docs/architecture.md` if the structure changed.
-- Add changes to the current version's section of `changelog.md`, as short plain lines without periods.
+- Add changes to the current version's section of `changelog.md`, as short plain lines without periods. It is for users: add only what they would notice, and merge related fixes into one line. Leave out rare timing cases, tiny visual fixes, fixes to something new in the same version, and changes to code, tests, or docs.
 - Say what was not tested. Anything that needs the real Windhawk is for me to try: list it, and don't claim it works.
 
 ## Commits
 
 - Before committing, show me the draft commit message and changelog update, and wait for my OK.
-- Give each fix or feature its own commit, with its tests, docs, and changelog line.
+- Give each fix or feature its own commit, with its tests, docs, and changelog line if it needs one.
 - Bundle small changes, such as wording, labels, appearance, and changelog edits. Leave them uncommitted until there is enough to group, or I ask, or a push needs them.
 - Unpushed commits may be regrouped or amended to fold in a follow-up. Don't rewrite pushed commits.
 - Write the message as one or two short, plain lines that says what changes. You can refer to previous commit messages for ideas.
