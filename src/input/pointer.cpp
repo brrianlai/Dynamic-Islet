@@ -176,7 +176,8 @@ class PointerInput {
 			const float to = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
 			const auto state = CurrentState();
 			// The next song may have begun meanwhile, or this one again.
-			const bool over = press.run != state->media->run || Reducer::MayHaveBegunAgain(*state, static_cast<int64_t>(GetTickCount64()));
+			// A first report of that changes nothing that shows, so it isn't published.
+			const bool over = press.run != state->media->run || Reducer::MayHaveBegunAgain(StateStore::OnWindowThread(), static_cast<int64_t>(GetTickCount64()));
 			if (state->media->CanSeek() && !over) Media::SeekTicks(static_cast<int64_t>(to * state->media->endTicks));
 		} else {
 			EndSlider(press);

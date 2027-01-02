@@ -414,14 +414,20 @@ void TheTimelineCanBeMoved() {
     ++app.media.Edit().run, app.media.Edit().positionTicks = 0, PublishState();   // it begins while the timeline is in hand
     OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at(0.25f));
     CHECK(seconds() == 0.0);
-    // The same with only one report of it so far, which still has to be confirmed.
-    app.media.Edit().positionTicks = 1995000000, PublishState();
+    // The same with only one report of it so far, which still has to be confirmed and changes nothing that shows.
+    const auto report = [&](int64_t position, int64_t stamp) {
+        Media::Polled poll{.media = *app.media, .hasTimeline = true, .rawPosition = position, .stamp = stamp, .tick = static_cast<int64_t>(GetTickCount64())};
+        poll.media.playing.reported = true, poll.media.positionTicks = position;
+        ApplyAll({std::move(poll)});
+    };
+    report(1990000000, 1);
     OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at(0.25f));
-    app.report.pendingSeek = 0, PublishState();
+    report(5000000, 2);
+    CHECK(app.report.pendingSeek >= 0 && CurrentState()->report.pendingSeek < 0);
     OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at(0.25f));
-    CHECK(std::fabs(seconds() - 199.5) < 0.01);
+    CHECK(seconds() == 199.0);
     app.report.pendingSeek = -1;
-    app.media.Edit().positionTicks = 1500000000, PublishState();
+    app.media.Edit().playing = {}, app.media.Edit().positionTicks = 1500000000, PublishState();
     draw();
     // Space plays and pauses, also with the keys on the timeline. On a button, it clicks that.
     const auto plays = [] { return CurrentState()->media->playing.Shown(); };
