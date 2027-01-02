@@ -36,29 +36,21 @@ Found while reading the code, and not seen to go wrong.
 - The System tab doesn't try again if its counters weren't there at first.
 - A reminder that comes due during a timer's alarm makes no sound of its own.
 
-### Left as it is
-
-- A notification whose app has no window with its ID brings up the window of the same name, and stays in Windows. Starting the app by its ID instead could open a second copy.
-- A player that accepts a jump and never reports it keeps the new position. Going back after a while would be wrong for those that did jump and only report rarely.
-
-## Phase 3 - Prototype navigation and redesign tools
+## Phase 3 - Redesign tools
 
 ### Prototypes
 
 Use the existing concept variants as a starting point. Review the following interactions at island size.
 
-- **Navigation.** Turn the Weather and System headings into pill buttons with a dropdown icon. Try a context menu with a leading icon per page. Highlight the back button and title together on hover.
-- **Weather.** Put both arrows in a top-right pill with an Hourly / 3 days segmented control to its left. Find space for the city name and test long names. Use Sun alternate A for the graph. While the weather can't be reached, try a retry button, the place asked for and the last update. Tell an unknown place from a lost connection where the service does.
-- **Graphs and readings.** Keep gradients, small accent-coloured labels such as “Air temperature 25°” and readings on hover. Keep System cards and the current CPU and GPU titles. Start a graph at its first reading instead of at 0. Show upload beside download, since the network percentage counts both. Name the busiest drive, which the total for all drives can hide.
+- **Weather.** Use Sun alternate A for the sun's graph.
+- **Graphs and readings.** Start a graph at its first reading instead of at 0. Show upload beside download, since the network percentage counts both. Name the busiest drive, which the total for all drives can hide.
 - **Tools.** Use the overview without currency. Try rounded-square screenshot and calculator buttons in a four-tool layout. Make the cards behave alike, also while a tool is running, and show the next reminder.
 - **Timer.** Explore New timer, Timer alternate B and Time since completion. Use separate buttons and let the mouse wheel adjust hours, minutes and seconds independently. Separate editing from starting, make clear what the checkmark does, and offer recent durations. Keep a half-typed time when something interrupts, and say when the limit is reached.
-- **Reminders.** Show just “Nothing scheduled” and a top-right + button in the empty state. Use New reminder alternate A for creation. Try asking before a new reminder with text in it is closed and lost. Tell editing from creating, confirm a save, and say when the limit of 50 is reached. Allow undoing a reminder that was ticked off. Give the three under the calendar date more room, and test times around daylight saving changes.
+- **Reminders.** Show just “Nothing scheduled” and a top-right + button in the empty state. Use New reminder alternate A for creation. Try asking before a new reminder with text in it is closed and lost. Tell editing from creating, and confirm a save. Allow undoing a reminder that was ticked off. Give the three under the calendar date more room, and test times around daylight saving changes.
 
 ### Appearance and controls
 
-Implement the selected navigation, tools and timer designs. Give the finished timer a grey X and orange restart button. Decide whether the expiry alert needs a countdown alongside elapsed time. Add middle-click play or pause on the collapsed island without opening the player.
-
-In the player, show LIVE for a stream and no times when the length isn't known. Hide seeking when the player can't seek.
+Implement the selected tools and timer designs. Give the finished timer a grey X and orange restart button. Decide whether the expiry alert needs a countdown alongside elapsed time. Add middle-click play or pause on the collapsed island without opening the player.
 
 ### Tools after a restart
 
@@ -68,14 +60,17 @@ Keep a running or paused timer and stopwatch when the mod or the PC restarts. De
 
 ### Weather
 
-- Add hourly and three-day views with daily highs and lows. The forecast from wttr.in comes in steps of three hours. Fade only changed text when units or forecasts change.
+- Fade only changed text when units or forecasts change. The forecast from wttr.in comes in steps of three hours.
 - Use the same forecast for moon phase, illumination, moonrise and moonset. Add thunder and frost chances beside the collapsed rain note.
 - Show the sun's position. Extend `src/weather/sun.cpp` for golden hour using roughly −4° and 6°. Handle days without a crossing at high latitudes.
-- Consider hourly dew point alongside the calculated Humidity note. Use hourly heat index where available.
+- Use hourly heat index where available.
 
 ### Calendar and privacy
 
-Follow the [calendar and privacy plan](plans/calendar-and-privacy.md) for optional public holiday dots and names on hover or keyboard focus. Verify regional coverage, document the service in both readmes and enforce **Block network access**.
+- Redesign the calendar tab. Try the three layouts in the concepts: Month & Agenda, Week Strip and Holiday Ribbon. They mark holidays in gold and reminders in grey.
+- Add read-only [ICS subscriptions](plans/calendar-and-privacy.md) for Google Calendar, Apple iCloud Calendar, holiday calendars and other compatible feeds.
+- Import local `.ics` files as offline snapshots. With **Block network access** on, hide subscription events and keep local calendars available to view, import, replace and remove.
+- Warn that anyone with a Google secret link or an iCloud public link can read the feed. Explain that iCloud requires public sharing. Protect all links outside Windhawk's plain-text settings, document network use in both readmes and enforce **Block network access**.
 
 ## Phase 5 - Add alerts and device indicators
 
