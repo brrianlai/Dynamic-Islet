@@ -1,8 +1,13 @@
 ## 0.9.2
 
+### Added
+
+- LIVE badge in the player for live streams
+
 ### Changed
 
 - Bluetooth, USB, and audio output alerts show what happened under the device's name
+- The player has no timeline for what has no length
 
 ## 0.9.1
 

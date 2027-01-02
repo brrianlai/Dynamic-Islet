@@ -240,6 +240,24 @@ void TheLyricsHaveTheirOwnControls() {
     state.media.Edit().seekSupported = true;
     for (int i = 0; i < 3; ++i) Draw(state, open, std::nullopt);
     CHECK(spot(HitKind::Scrubber, 0));
+    // Without a length there is no timeline, and the buttons move up. One that is only late changes nothing.
+    show(false);
+    const int64_t ends = std::exchange(state.media.Edit().endTicks, 0);
+    for (int i = 0; i < 5; ++i) Draw(state, open, std::nullopt);
+    CHECK(std::fabs(spot(HitKind::Transport, 1)->y - play->y) < 0.5f);
+    g_testNow += 1.2;
+    show(false);
+    CHECK(!spot(HitKind::Scrubber, 0) && spot(HitKind::Transport, 1)->y < play->y - 10.0f);
+    state.media.Edit().endTicks = ends;
+    show(false);
+    CHECK(spot(HitKind::Scrubber, 0) && std::fabs(spot(HitKind::Transport, 1)->y - play->y) < 0.5f);
+    // An endless one is live, and so doesn't wait.
+    state.media.Edit().endTicks = -1;
+    show(false);
+    CHECK(state.media->IsLive() && !state.media->CanSeek() && !spot(HitKind::Scrubber, 0) && spot(HitKind::Transport, 1)->y < play->y - 10.0f);
+    state.media.Edit().endTicks = ends;
+    show(false);
+    show(true);
     if (button2 && speaker2 && play2) {
         CHECK(std::fabs(button2->x - button->x) < 1.0f && std::fabs(button2->y - button->y) < 8.0f);
         CHECK(std::fabs(speaker2->x - speaker->x) < 1.0f && std::fabs(speaker2->y - speaker->y) < 8.0f);

@@ -36,7 +36,9 @@ struct State {
 	// that one goes by its name.
 	bool FromMusicPlayer() const { return shuffleSupported || repeatSupported || sourceAppUserModelId.contains(L"AppleMusic"); }
 	bool seekSupported = false;
-	bool CanSeek() const { return seekSupported && endTicks > 0; }
+	bool HasLength() const { return endTicks > 0; }   // a live stream, and some videos, have none
+	bool IsLive() const { return endTicks < 0; }      // a browser gives an endless one -1, and 0 for what it doesn't know
+	bool CanSeek() const { return seekSupported && HasLength(); }
 	Pending<bool> shuffle;
 	Pending<int> repeat;        // 0 off, 1 this song, 2 the list (SMTC's MediaPlaybackAutoRepeatMode)
 	int run = 0;                // counts up with each song that begins, also the same one again: what is in hand may be of the one before

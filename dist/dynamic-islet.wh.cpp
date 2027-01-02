@@ -2945,6 +2945,7 @@ namespace MediaLayout {
 
 	// The controls: y from the content rect's top edge, x from its center. The click areas use the same values.
 	constexpr float kControlsY = 153.0f;
+	constexpr float kLift = 15.0f;   // higher without a timeline
 	// Output, shuffle, back, play, next, repeat, lyrics: about 47 apart, and 60 either side of play.
 	constexpr float kControlSpacing = 60.0f;
 	constexpr float kNavButtonRadius = 16.0f;
@@ -3998,7 +3999,9 @@ struct State {
 	// that one goes by its name.
 	bool FromMusicPlayer() const { return shuffleSupported || repeatSupported || sourceAppUserModelId.contains(L"AppleMusic"); }
 	bool seekSupported = false;
-	bool CanSeek() const { return seekSupported && endTicks > 0; }
+	bool HasLength() const { return endTicks > 0; }   // a live stream, and some videos, have none
+	bool IsLive() const { return endTicks < 0; }      // a browser gives an endless one -1, and 0 for what it doesn't know
+	bool CanSeek() const { return seekSupported && HasLength(); }
 	Pending<bool> shuffle;
 	Pending<int> repeat;        // 0 off, 1 this song, 2 the list (SMTC's MediaPlaybackAutoRepeatMode)
 	int run = 0;                // counts up with each song that begins, also the same one again: what is in hand may be of the one before
@@ -17978,7 +17981,7 @@ bool KeysOn(const Spot& spot) { return g_store.keys.browsing && g_store.keys.on 
 
 }
 // @source src/media/timeline.cpp
-// The player's timeline, with the time on each side of it.
+// The player's timeline, with the time on each side of it. Without a length, it goes, and the buttons move up.
 namespace Media {
 
 class Timeline {
@@ -17989,20 +17992,36 @@ class Timeline {
 	explicit Timeline(RenderCore& core) : core_(core) {}
 	const Times& Shown() const { return times_; }
 
+	// How far it has gone, 0..1. Once a frame, before what goes by it is drawn.
+	float StepAway(const State& media, double now) {
+		// Some players name a song before they say how long it is.
+		constexpr double kPatience = 1.0;
+		const bool here = seen_.Here();
+		if (media.HasLength()) lengthless_.reset();
+		else if (media.IsLive()) lengthless_ = now - kPatience;   // that is certain
+		else if (!lengthless_) lengthless_ = here ? now : now - kPatience;
+		const bool goes = lengthless_ && now - *lengthless_ >= kPatience;
+		if (lengthless_ && !goes) DrawAgainAt(*lengthless_ + kPatience);
+		return std::clamp(away_.Travel(goes ? 1.0f : 0.0f, Springs::kSlide), 0.0f, 1.0f);
+	}
 	void StepThickness() {
 		const bool on = g_store.pointer.Hovered(HitKind::Scrubber) == 0 || g_store.pointer.scrubbing || KeysOn({HitKind::Scrubber, 0});
 		scrubGrow_.To(on ? 1.0f : 0.0f, Springs::kSwell);
 	}
 	void Draw(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now, float mix, const MakesWay& way) {
 		if (state.media->playing.Shown()) KeepAnimatingGently();
-		const double duration = std::max(0.0, SecondsOf(state.media->endTicks));
-		double seconds = 0.0;
-		const float progress = StepProgress(*state.media, duration, seconds);
+		// On its way out, it keeps what it showed.
+		if (state.media->HasLength() || !timesSeen_.Here()) {
+			duration_ = std::max(0.0, SecondsOf(state.media->endTicks));
+			progress_ = StepProgress(*state.media, duration_, seconds_);
+		}
+		const float can = std::clamp(seekable_.To(state.media->CanSeek() || !state.media->HasLength() ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
 
 		const float y = rect.top + std::lerp(MediaLayout::kScrubberY, LyricsPaneLayout::kRowY, mix);
 		const float inset = std::lerp(MediaLayout::kScrubMargin + MediaLayout::kScrubBarLeftInset, LyricsPaneLayout::kBarInset, mix);
 		const float left = rect.left + inset, right = rect.right - inset;
-		const float shown = 1.0f - way.away * mix;   // beside the lyrics it is on the speaker's row
+		const float shown = (1.0f - way.away * mix) * (1.0f - SmoothStep01(away_ * 2.2f));   // beside the lyrics it is on the speaker's row
+		if (shown <= 0.003f) return;
 		const RenderCore::Fade fade(core_, shown);
 		if (shown > 0.5f && state.media->CanSeek()) {   // elsewhere it only shows the time
 			core_.AddHit(HitKind::Scrubber, 0, D2D1::RectF(left - MediaLayout::kScrubHitPadX, y - MediaLayout::kScrubHitHalfHeight,
@@ -18017,24 +18036,25 @@ class Timeline {
 		const Transformed pushed(core_.target_.Get(), D2D1::Matrix3x2F::Translation(way.push * mix, 0.0f));
 
 		const auto written = [](int64_t s) { return std::format(L"{}:{:02}", s / 60, s % 60); };
-		const TrackTimes times = ShownTrackTimes(seconds, duration);
+		const TrackTimes times = ShownTrackTimes(seconds_, duration_);
 		Times shownTimes{written(times.elapsed), settings.showTotalTime ? written(times.total) : L"-" + written(times.left)};
 		timeLeft_.Step(shownTimes.left, settings.showTotalTime);
 		DrawTimes(std::move(shownTimes), left, right, y, now);
 
-		// No thumb: it gets thicker under the pointer and while it is dragged.
-		const float grown = scrubGrow_, half = kThinBar + (kThickBar - kThinBar) * grown;
+		// No thumb: it gets thicker under the pointer and while it is dragged. One that can't be moved is thinner and dimmer.
+		const float grown = scrubGrow_, half = (kThinBar + (kThickBar - kThinBar) * grown) * std::lerp(kFixedThick, 1.0f, can);
 		const D2D1_RECT_F track = D2D1::RectF(left, y - half, right, y + half);
 		core_.FillRound(track, half, IslandUI::White(0.20f + 0.06f * grown));
-		const float end = left + (right - left) * progress;
+		const float end = left + (right - left) * progress_;
 		if (end - left <= 0.5f) return;
 		core_.target_->PushAxisAlignedClip(D2D1::RectF(left - 1.0f, track.top - 1.0f, end, track.bottom + 1.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-		core_.FillRound(track, half, IslandUI::White(0.92f + 0.08f * grown));
+		core_.FillRound(track, half, IslandUI::White(std::lerp(kFixedInk, 0.92f, can) + 0.08f * grown));
 		core_.target_->PopAxisAlignedClip();
 	}
 
    private:
 	static constexpr float kThinBar = 2.5f, kThickBar = 4.25f;   // half of its thickness, at rest and under the pointer or the keys
+	static constexpr float kFixedThick = 0.6f, kFixedInk = 0.55f;    // of one that can't be moved: how much of that, and how bright
 
 	// 0..1, gliding to a skip or a click. `seconds`: without the glide.
 	float StepProgress(const State& media, double duration, double& seconds) {
@@ -18078,6 +18098,11 @@ class Timeline {
 	}
 
 	RenderCore& core_;
+	std::optional<double> lengthless_;   // since when there has been no length
+	Animated away_, seekable_;
+	Presence seen_;
+	double duration_ = 0.0, seconds_ = 0.0;
+	float progress_ = 0.0f;
 	SliderGlide scrubShown_;
 	float scrubLast_ = 0.0f;        // to notice a jump
 	bool scrubHeld_ = false;
@@ -18430,7 +18455,7 @@ class View : public Lyrics::View {
 	// The title over the artist, beside the cover. `mix` moves them from the player to the lyrics with the cover. The
 	// title also makes the trip from the pill and back; `onItsWay` draws only that title, until the player is opaque.
 	static constexpr float kPillTitleScale = 13.5f / 15.0f;
-	void DrawSongText(const AppState& state, D2D1_RECT_F rect, double now, float mix, float switcher, const TitleTrip& trip, bool drawsCover,
+	void DrawSongText(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now, float mix, float switcher, const TitleTrip& trip, bool drawsCover,
 					  bool onItsWay = false) {
 		const auto between = [mix](float player, float lyrics) { return player + (lyrics - player) * mix; };
 		IDWriteTextFormat* titleFmt = core_.mediaTitleFormat_.Get();
@@ -18443,12 +18468,13 @@ class View : public Lyrics::View {
 		// The pair is centered on the cover's middle by its ink: title cap top to artist baseline.
 		const float mid = between(rect.top + MediaLayout::kArtInsetY + MediaLayout::kArtSize * 0.5f,
 								  rect.top + LyricsPaneLayout::kArtTop + LyricsPaneLayout::kArtSize * 0.5f);
+		const LiveBadge badge = onItsWay ? LiveBadge{} : StepLive(core_.IslandUiFor(settings, 1.0f), *state.media);
 		// Beside the small cover, both are a pixel smaller. A title without an artist is centered on the cover, and
 		// makes room when the switcher opens under it.
 		constexpr float kTitleLine = 21.0f, kArtistLine = 20.0f;
 		const float titleScale = between(1.0f, 14.0f / 15.0f), artistScale = between(1.0f, 13.0f / 14.0f);
 		const auto titleTop = [&](bool alone) {
-			return mid + (alone ? between(-10.9f - 8.1f * switcher, -10.2f) : between(-19.0f, -17.6f));
+			return mid + std::lerp(between(-19.0f, -17.6f), between(-10.9f - 8.1f * switcher, -10.2f), alone ? 1.0f - badge.seen : 0.0f);
 		};
 		const float artistTop = mid + between(2.0f, 1.0f);
 
@@ -18487,8 +18513,9 @@ class View : public Lyrics::View {
 			// The switcher opens in the artist's place. On the way from the pill, the artist keeps to the title.
 			if (artist.empty()) return;
 			const float artistWidth = core_.titles_.MeasureMarquee(artist, artistFmt, kArtistLine, artistCache);
-			draw(titleLeft, right, artistTop + titleY - titleHome, kArtistLine, artistScale, dx, SystemColor::kSecondaryLabel,
-				 kQuieter * (1.0f - switcher) * alpha, 24.0f, artistCache, {tooLong(artistWidth, 13.0f / 14.0f), 1.0f, leaving ? Marquee::Frozen : Marquee::Own});
+			const float indent = (badge.width + kBadgeGap) * badge.seen;
+			draw(titleLeft + indent * artistScale, right, artistTop + titleY - titleHome, kArtistLine, artistScale, dx, SystemColor::kSecondaryLabel,
+				 kQuieter * (1.0f - switcher) * alpha, 24.0f, artistCache, {tooLong(artistWidth + indent, 13.0f / 14.0f), 1.0f, leaving ? Marquee::Frozen : Marquee::Own});
 		};
 
 		// On a song change, the old pair slides out and the new one slides in, in the direction of the skip. Without a
@@ -18504,18 +18531,41 @@ class View : public Lyrics::View {
 				 core_.titles_.marqueeArtistOld_, true);
 		}
 		pair(title, state.media->artist, motion.inA, motion.inDx, core_.titles_.marqueeTitleCache_, core_.titles_.marqueeArtistCache_, false);
+		if (badge.seen > 0.003f) {
+			const float home = titleTop(state.media->artist.empty());
+			DrawLiveBadge(core_.IslandUiFor(settings, 1.0f), badge, {along(trip.left, left), artistTop + along(trip.top, home) - home + kArtistLine * 0.5f * artistScale}, artistScale, 1.0f - switcher);
+		}
 	}
 
 	// The expanded player (the Media tab), from the cover down to the buttons. The lyrics take the middle of it.
 	void DrawPlayerCard(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now, const PlayerFrame& f) {
 		core_.AddHit(HitKind::MediaArt, 0, f.expandedArtRect, 0, RenderCore::Outline{f.expandedArtRect, f.expandedArtRadius});   // the cover opens the playing app
 		DrawCoverAndTitle(state, rect, settings, now, f);
-		const float volumeOpen = StepVolumeSlider(*state.audio, now);
+		const float volumeOpen = StepVolumeSlider(*state.audio, now), lifted = timeline_.StepAway(*state.media, now);
 		timeline_.Draw(state, rect, settings, now, f.lyricsPaneMix, MakesWay(volumeOpen));
-		DrawButtonRow(state, rect, settings, now, f.lyricsPaneMix, volumeOpen);
+		DrawButtonRow(state, rect, settings, now, f.lyricsPaneMix, volumeOpen, lifted);
 	}
 
    private:
+	// Before the artist of a live stream. The artist makes room for it.
+	struct LiveBadge { float seen = 0.0f, width = 0.0f; };
+	static constexpr float kBadgePx = 10.5f, kBadgePad = 6.0f, kBadgeGap = 6.0f;
+	LiveBadge StepLive(IslandUI::Ui& ui, const State& media) {
+		const float goal = media.IsLive() ? 1.0f : 0.0f;
+		if (!liveSeen_.Here()) live_ = goal;
+		return {std::clamp(live_.To(goal, Springs::kChange), 0.0f, 1.0f), IslandUI::WidthOf(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) + 2.0f * kBadgePad};
+	}
+	// `at`: the middle of its left side.
+	void DrawLiveBadge(IslandUI::Ui& ui, const LiveBadge& badge, D2D1_POINT_2F at, float scale, float alpha) {
+		const float size = scale * (ReduceMotion() ? 1.0f : 0.8f + 0.2f * badge.seen);
+		const RenderCore::Fade fade(core_, SmoothStep01(badge.seen * 2.0f - 1.0f) * alpha);   // once the artist has made room
+		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(size, size) * D2D1::Matrix3x2F::Translation(at.x + badge.width * 0.5f * scale, at.y));
+		const TextCache::Zoomed words(size, TextCache::Zoomed::Words::kKeep);
+		const Box box = Around({0.0f, 0.0f}, badge.width * 0.5f, 8.0f);
+		core_.FillRound(box, 5.0f, SystemColor::kRed);
+		IslandUI::Text(ui, L"LIVE", kBadgePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, box, IslandUI::White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
+	}
+
 	// While the island is still small, DrawMusicIsland draws the cover: it is never drawn twice.
 	void DrawCover(const AppState& state, double now, const PlayerFrame& f, float switcher) {
 		const Box art(f.expandedArtRect);
@@ -18545,7 +18595,7 @@ class View : public Lyrics::View {
 			}
 		}
 		DrawLyricsPane(state, rect, settings, now, f.lyricsPaneMix);
-		DrawSongText(state, rect, now, f.lyricsPaneMix, switcher, f.title, f.drawsCover);
+		DrawSongText(state, rect, settings, now, f.lyricsPaneMix, switcher, f.title, f.drawsCover);
 	}
 
 	// The other sources slide out from the cover. The first icon lines up with the title.
@@ -18597,11 +18647,11 @@ class View : public Lyrics::View {
 	}
 
 	// Beside the lyrics, the play buttons are next to the title: they fade out here and in there. The speaker and the
-	// lyrics button keep their places.
-	void DrawButtonRow(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now, float mix, float volumeOpen) {
+	// lyrics button keep their places. `lifted`: how far the timeline has gone, which leaves room above.
+	void DrawButtonRow(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now, float mix, float volumeOpen, float lifted) {
 		using namespace LyricsPaneLayout;
 		const State& media = *state.media;
-		const float y = rect.top + std::lerp(MediaLayout::kControlsY, kRowY, mix), middle = (rect.left + rect.right) * 0.5f;
+		const float y = rect.top + std::lerp(MediaLayout::kControlsY - MediaLayout::kLift * lifted, kRowY, mix), middle = (rect.left + rect.right) * 0.5f;
 		const float here = 1.0f - SmoothStep01(mix / 0.4f), there = SmoothStep01((mix - 0.55f) / 0.45f);
 		const bool covered = volumeOpen >= 0.5f;
 		seekButtons_ = UsesSeekButtons(media);
@@ -18666,7 +18716,8 @@ class View : public Lyrics::View {
 	SpeakerIcon speaker_;
 	bool playIcon_ = false;      // as the play button shows it or is about to
 	double playIconAt_ = -1.0;   // when that changed, -1: a while ago
-	Presence mediaSeen_;
+	Presence mediaSeen_, liveSeen_;
+	Animated live_;              // how much of the badge shows
 	HoverReveal sources_;
 	int dockSlotCount_ = 0;
 	Animated dockAt_;   // the slot the circle is on
@@ -24679,7 +24730,7 @@ class Renderer : public RenderCore {
 	void DrawOpenMusic(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
 	void DrawClosedMusic(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
 	void DrawMusicPill(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
-	void DrawTravelingCover(const MusicFrame& m, const AppState& state, double now);
+	void DrawTravelingCover(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
 
 	TextCache::Resting resting_;
 
@@ -25002,7 +25053,7 @@ void Renderer::DrawMusicIsland(const AppState& state, D2D1_RECT_F rect, const Se
 	PlaceTitle(m, state, settings, now);
 	DrawOpenMusic(m, state, settings, now);
 	DrawClosedMusic(m, state, settings, now);
-	DrawTravelingCover(m, state, now);
+	DrawTravelingCover(m, state, settings, now);
 }
 
 // One cover that morphs between the small one on the pill and the large one in the player as the island grows or
@@ -25161,7 +25212,7 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
 //
 // Outside both cross-fading layers, so it can morph at full opacity while the island resizes. Once the expanded layer
 // is opaque, that takes over (see drawsCover). Alpha is eased so switching tabs can't make it pop in.
-void Renderer::DrawTravelingCover(const MusicFrame& m, const AppState& state, double now) {
+void Renderer::DrawTravelingCover(const MusicFrame& m, const AppState& state, const Settings& settings, double now) {
 	// While the pill is the clock, it has no cover: it fades on the way there and back.
 	const float clock = SmoothStep01(idleMix_);
 	const float targetAlpha = m.onMediaTab ? 1.0f - clock * (1.0f - SmoothStep01(m.player.artMorph)) : m.pillAlpha * (1.0f - clock);
@@ -25214,7 +25265,7 @@ void Renderer::DrawTravelingCover(const MusicFrame& m, const AppState& state, do
 		}
 	}
 	if (!m.player.drawsCover && m.player.title.by > 0.0f) {
-		media_.DrawSongText(state, m.rect, now, m.player.lyricsPaneMix, 0.0f, m.player.title, false, true);
+		media_.DrawSongText(state, m.rect, settings, now, m.player.lyricsPaneMix, 0.0f, m.player.title, false, true);
 	}
 }
 // @source src/activities/idle.cpp

@@ -377,7 +377,7 @@ class Renderer : public RenderCore {
 	void DrawOpenMusic(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
 	void DrawClosedMusic(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
 	void DrawMusicPill(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
-	void DrawTravelingCover(const MusicFrame& m, const AppState& state, double now);
+	void DrawTravelingCover(const MusicFrame& m, const AppState& state, const Settings& settings, double now);
 
 	TextCache::Resting resting_;
 

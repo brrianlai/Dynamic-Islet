@@ -36,6 +36,7 @@ namespace MediaLayout {
 
 	// The controls: y from the content rect's top edge, x from its center. The click areas use the same values.
 	constexpr float kControlsY = 153.0f;
+	constexpr float kLift = 15.0f;   // higher without a timeline
 	// Output, shuffle, back, play, next, repeat, lyrics: about 47 apart, and 60 either side of play.
 	constexpr float kControlSpacing = 60.0f;
 	constexpr float kNavButtonRadius = 16.0f;

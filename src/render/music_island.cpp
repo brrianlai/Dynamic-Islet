@@ -30,7 +30,7 @@ void Renderer::DrawMusicIsland(const AppState& state, D2D1_RECT_F rect, const Se
 	PlaceTitle(m, state, settings, now);
 	DrawOpenMusic(m, state, settings, now);
 	DrawClosedMusic(m, state, settings, now);
-	DrawTravelingCover(m, state, now);
+	DrawTravelingCover(m, state, settings, now);
 }
 
 // One cover that morphs between the small one on the pill and the large one in the player as the island grows or
@@ -189,7 +189,7 @@ void Renderer::DrawMusicPill(const MusicFrame& m, const AppState& state, const S
 //
 // Outside both cross-fading layers, so it can morph at full opacity while the island resizes. Once the expanded layer
 // is opaque, that takes over (see drawsCover). Alpha is eased so switching tabs can't make it pop in.
-void Renderer::DrawTravelingCover(const MusicFrame& m, const AppState& state, double now) {
+void Renderer::DrawTravelingCover(const MusicFrame& m, const AppState& state, const Settings& settings, double now) {
 	// While the pill is the clock, it has no cover: it fades on the way there and back.
 	const float clock = SmoothStep01(idleMix_);
 	const float targetAlpha = m.onMediaTab ? 1.0f - clock * (1.0f - SmoothStep01(m.player.artMorph)) : m.pillAlpha * (1.0f - clock);
@@ -242,6 +242,6 @@ void Renderer::DrawTravelingCover(const MusicFrame& m, const AppState& state, do
 		}
 	}
 	if (!m.player.drawsCover && m.player.title.by > 0.0f) {
-		media_.DrawSongText(state, m.rect, now, m.player.lyricsPaneMix, 0.0f, m.player.title, false, true);
+		media_.DrawSongText(state, m.rect, settings, now, m.player.lyricsPaneMix, 0.0f, m.player.title, false, true);
 	}
 }
