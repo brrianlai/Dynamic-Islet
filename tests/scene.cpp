@@ -124,7 +124,7 @@ void AddForecast() {
     w.hourCount = 6;
 }
 void ALaptop() {
-    g_state.system.Edit() = {.valid = true, .cpu = 23, .cpuGhz = 4.2f, .gpu = 61, .mem = 48, .disk = 7, .net = 12, .memUsedGB = 15.3, .memTotalGB = 32,
+    g_state.system.Edit() = {.named = true, .valid = true, .cpu = 23, .cpuGhz = 4.2f, .gpu = 61, .mem = 48, .disk = 7, .net = 12, .memUsedGB = 15.3, .memTotalGB = 32,
                       .gpuTempC = 58, .vramUsedGB = 5.1, .vramTotalGB = 8, .diskTempC = 41, .diskReadBps = 124e6, .diskWriteBps = 0.4e6,
                       .netDownBps = 3.2e6, .battery = 76, .charging = false, .batterySecondsLeft = 3 * 3600 + 1200,
                       .cpuName = L"Ultra 7 356H", .gpuName = L"RTX 5070"};

@@ -8,6 +8,7 @@ void AStillIslandStopsDrawing() {
     state.media.Edit().artist = L"Someone";
     state.media.Edit().sourceAppUserModelId = L"player";
     state.media.Edit().endTicks = 2000000000;
+    state.system.Edit() = {.named = true, .valid = true};
     const PillContext c{*g_testRenderer, state, g_testSettings, g_testNow};
     const Activity open = ActivityForKind(IslandKind::Media, c, false, true);
     Tools::g_ui.page = Tools::ToolPage::kGrid;

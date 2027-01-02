@@ -20,7 +20,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 
 Indent `src/` with tabs at four columns, and changed blocks in `tests/` too. Keep alignment spaces. The build recognizes test-only markers indented with tabs or spaces. Check and test runs verify that every source and both generated settings fragments occur once in the manifest. Compilation checks dependency order.
 
-A malformed saved menu value leaves the Windhawk setting in place. System converts hits to pages before changing selection. Its overview is page zero and each detail page is one above its statistic index. Menu rows carry callbacks. Windows hotkey IDs use the scoped `Shortcut` type at dispatch.
+A malformed saved menu value leaves the Windhawk setting in place. Weather and System share their hits: the pages come first, and a `PageHit` is a button of their heading or a place on a graph, which is only pointed at. System converts hits to pages before changing selection. Its overview is page zero and each detail page is one above its statistic index. Menu rows carry callbacks. Windows hotkey IDs use the scoped `Shortcut` type at dispatch.
 
 ## One state
 
@@ -93,8 +93,7 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 - `GlidingTexts` (`src/ui/gliding_texts.cpp`) moves the words of a page that a setting rearranges, as on the clock and the calendar. A view says where each belongs, and whether a setting has changed.
 - `RollingText` (`src/ui/rolling_text.cpp`) rolls a time over when a setting writes it in another way, such as 3 PM and 15:00. Any other change, such as the next minute, is there at once. For a status label, it can roll on every text change. A view that leaves out the shift only crossfades it, as the weather's texts do.
 - `LargeNumber` (`src/ui/figures.cpp`) is the large number on the weather and system pages: it counts to the next one, and moves its decimals and unit.
-- `PageHeading` (`src/render/page_heading.cpp`) is the heading of the weather tab: the button beside the name, the grid of pages that it opens, and the arrows. `g_store.tabs.choosing` says that the grid is open.
-- `GlidingSwitch` (`src/ui/figures.cpp`) is a page's switch whose segments can come and go, by a setting or with a battery.
+- `PageHeading` (`src/render/page_heading.cpp`) is the heading of the weather and system tabs: the button beside the name, the grid of pages that it opens, and the arrows. `g_store.tabs.choosing` says that the grid is open. `HasPageGrid` says whether the tab has one now, and the loop closes it once it doesn't.
 - A page that moves as it gives way to another is drawn inside `OnPage` (`src/render/canvas_hits.cpp`), as `TabStrip` and `PageTurn` do. The light on the button that Tab has reached is drawn last, and goes by that to move and fade with its page.
 - `ReduceMotion()` follows Windows' "Animation effects". With those off, things fade but don't travel.
 

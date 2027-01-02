@@ -162,6 +162,8 @@ Drawn<bool> reloading{false};   // the button that asks again was clicked
 constexpr PageName kModeNames[kModes] = {{L"conditions", L"Forecast"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
 										 {L"uv", L"UV index"}, {L"humidity", L"Humidity"}, {L"visibility", L"Visibility"}, {L"pressure", L"Pressure"}};
 
+// An old reading stays, with its age, when no newer one can be had. Some of its forecast is still to come.
+bool HasReading(const Snapshot& w, double now) { return w.hasData && now - w.lastUpdated < 12 * kHourSec; }
 void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) { mode = PageAfter(mode, before, now); }
 
 // module.cpp

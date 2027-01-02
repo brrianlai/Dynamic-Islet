@@ -75,6 +75,7 @@ class TabProvider {
 	virtual MenuItems Menu(const Settings&) const { return {}; }
 	virtual bool HidesDots() const { return false; }   // it is on a page of its own with a way back: the wheel stays there too
 	virtual bool CanGoBack() const { return HidesDots(); }   // on one that Esc and the mouse's back button leave
+	virtual bool HasPageGrid() const { return false; }       // what it shows has a heading that opens all of its pages
 	virtual void GoBack() const {}
 };
 std::array<const TabProvider*, kTabCount>& TabProviders() {

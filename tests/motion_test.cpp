@@ -100,10 +100,18 @@ void TheSystemMovesEvenly() {
     MovesEvenly({"system_opens", {{0, Opens(2)}}}, FromFigure(0));
     MovesEvenly({"system_opens_hovered", {{0, [] { System::shown = 2, g_store.pointer.hovered = Spot{}; }}}}, [] { System::shown = 0, FillTheGraphsOnTheQuarter(), g_store.pointer.hovered = Spot{HitKind::Stat, System::kCells + 1}; });
     MovesEvenly({"system_closes", {{0, Opens(0)}}}, FromFigure(2));
+    // The first numbers count up, among the others and on a page of their own.
+    System::Readings numbers;
+    const auto come = [&] { g_state.system.Edit() = numbers; };
+    for (const int which : {0, 2}) {
+        MovesEvenly({.name = which ? "system_loads_open" : "system_loads", .acts = {{0, come}}, .counts = true}, [&, which] { FromFigure(which)(), numbers = *g_state.system, g_state.system.Edit() = {.named = true, .battery = numbers.battery}; });
+    }
+    come();
     MovesEvenly({"system_closes_battery", {{0, Opens(0)}}}, FromFigure(6));
     MovesEvenly({"system_opens_and_closes", {{0, Opens(2)}, {9, Opens(0)}}}, FromFigure(0));
     MovesEvenly({"system_closes_and_opens", {{0, Opens(0)}, {9, Opens(2)}}}, FromFigure(2));
     MovesEvenly({"system_closes_and_opens_another", {{0, Opens(0)}, {9, Opens(4)}}}, FromFigure(2));
+    MovesEvenly({"system_grid_and_back", {{0, [] { g_store.tabs.choosing = true; }}, {8, [] { g_store.tabs.choosing = false; }}}}, FromFigure(2));
     System::shown = 0;
 }
 void TheNextFigureMovesEvenly() {

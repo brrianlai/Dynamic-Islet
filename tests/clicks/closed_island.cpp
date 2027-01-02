@@ -570,7 +570,7 @@ void TheBatteryHasItsPlaceFromTheStart() {
         for (const bool valid : {false, true}) {
             if (valid) state.system.Edit() = {.valid = true, .cpu = 20, .battery = percent};
             for (int i = 0; i < 40; ++i) g_testNow += 0.02, g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, false, false, g_testNow);
-            CHECK(std::ranges::count_if(g_store.hits.regions, [](const HitRegion& r) { return r.kind == HitKind::Stat && r.index >= System::kCells; }) == (percent < 0 ? 5 : 6));
+            CHECK(std::ranges::count_if(g_store.hits.regions, [](const HitRegion& r) { return r.kind == HitKind::Stat && r.index >= System::kCells && r.index < System::kBack; }) == (percent < 0 ? 5 : 6));
         }
     }
 }

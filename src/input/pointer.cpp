@@ -248,7 +248,7 @@ class PointerInput {
 		switch (on.kind) {
 			case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
 			case HitKind::Weather: Weather::Click(on.index); break;
-			case HitKind::Stat: System::shown = static_cast<int>(System::PageForHit(on.index)); break;
+			case HitKind::Stat: System::Click(on.index); break;
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
 			case HitKind::SourceSlot: PickSource(on.item, x, y); break;
 			case HitKind::Transport:

@@ -86,7 +86,12 @@ void TheMenusAndTheWindow() {
     AUnitStaysInItsPlace();
     ManyRemindersScroll();
     AStatOpensAndCloses();
+    TheSystemTabWaitsForItsNumbers();
+    TheSystemGraphAnswers();
+    TheSystemGraphBeginsAnew();
     TheWeatherPagesOpen();
+    TheGridCloses();
+    TheGridGoesWithItsPages();
     AToolAlertHasItsOwnMenu();
     EachPageHasItsOwnMenu();
     TheScreensAreInTheMenu();

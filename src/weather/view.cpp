@@ -48,8 +48,7 @@ class View {
 
 	static constexpr const wchar_t* kUnknown = L"Not available";   // beside a page's name, in place of its number
 
-	// An old reading stays, with its age, when no newer one can be had. Some of its forecast is still to come.
-	static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
+	static constexpr double kOldSec = kHourSec;   // from then on, a reading shows its age
 
 	static std::wstring DegreesIn(const Temperature& t, bool imperial) { return t.Known() ? Degrees(t.In(imperial)) : std::wstring(); }
 	// As LookFor does for now.
@@ -257,7 +256,7 @@ class View {
 	void Draw(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now) {
 		const Snapshot& w = *state.weather;
 		const double age = now - w.lastUpdated;
-		const bool has = w.hasData && age < kTooOldSec, failed = !has && w.requestFailed;
+		const bool has = HasReading(w, now), failed = !has && w.requestFailed;
 		if (has) DrawAgainAt(now + kOldSec - std::fmod(std::max(age, 0.0), kOldSec));   // when its age changes
 		const RenderCore::CardSpace space(core_.target_.Get(), rect);
 		Ui& ui = core_.IslandUiFor(settings, 1.0f);

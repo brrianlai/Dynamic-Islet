@@ -690,11 +690,18 @@ void EscGoesBackAfterAClick() {
     CHECK(Within(1.0, [&] { return look(), s_escape && s_pages; }));
     SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_ESCAPE_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
     CHECK(Within(1.0, [&] { OnWindow([] { s_back = System::shown == 0 && CurrentTab(*CurrentSettings()) == Tab::System; }); return look(), s_back && !s_escape; }));
-    // So is the grid of pages, also on a tab that has nothing to go back to.
-    OnWindow([] { g_store.tabs.choosing = true; RequestFrame(); });
+    // The grid of pages is left first. Once there are no others to show in it, it closes, and the key goes back.
+    OnWindow([] { System::shown = 1; g_store.tabs.choosing = true; RequestFrame(); });
     CHECK(Within(1.0, [&] { return look(), s_escape; }));
     SendMessageTimeoutW(g_hwnd, WM_HOTKEY, ID_ESCAPE_HOTKEY, 0, SMTO_NORMAL, 3000, nullptr);
+    CHECK(Within(1.0, [&] { OnWindow([] { s_back = !g_store.tabs.choosing && System::shown == 1; }); return look(), s_back && s_escape; }));
+    OnWindow([] { g_store.tabs.choosing = true; RequestFrame(); });
+    static std::vector<int> s_pagesBefore;
+    s_pagesBefore = CurrentSettings()->systemPages;
+    Change([](Settings& s) { s.systemPages = {System::kCpu}; });
     CHECK(Within(1.0, [&] { OnWindow([] { s_back = !g_store.tabs.choosing; }); return look(), s_back && !s_escape; }));
+    Change([](Settings& s) { s.systemPages = s_pagesBefore; });
+    OnWindow([] { System::shown = 0; });
     // The pointer leaves: no key stays behind.
     OnWindow([] { GoToTab(Tab::Control); Tools::g_ui.page = Tools::ToolPage::kStopwatch; RequestFrame(); });
     CHECK(Within(1.0, [&] { return look(), s_escape; }));

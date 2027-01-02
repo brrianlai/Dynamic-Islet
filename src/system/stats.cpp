@@ -201,11 +201,15 @@ class Sampler {
 		collected_ = 0;
 		wantedGpu_.reset();
 	}
+	// Without any numbers.
+	Readings Names() {
+		FindGpu(CurrentSettings()->systemGpu);
+		return {.named = true, .cpuName = processor_, .gpuName = gpu_ ? gpu_->name : L""};
+	}
 	// Nothing the first time: most counters need two to compare.
 	std::optional<Readings> Read() {
-		FindGpu(CurrentSettings()->systemGpu);
+		Readings r = Names();
 		if (!counters_.Collect() || ++collected_ < 2) return std::nullopt;
-		Readings r;
 		ReadProcessor(r);
 		ReadGpu(r);
 		ReadMemory(r);
@@ -229,7 +233,6 @@ class Sampler {
 		else if (gpu_->inCounters != before) sensors_.Bind(gpu_->luid);
 	}
 	void ReadProcessor(Readings& r) const {
-		r.cpuName = processor_;
 		r.cpu = Percent(Counters::Value(counters_.cpu, 0.0));
 		r.cpuGhz = static_cast<float>(Counters::Value(counters_.cpuMhz, 0.0) * Counters::Value(counters_.cpuSpeed, 100.0) / 100.0 / 1000.0);
 	}
@@ -238,7 +241,6 @@ class Sampler {
 		r.gpu = gpu_ ? 0.0f : -1.0f;
 		r.vramUsedGB = -1.0;
 		if (!gpu_) return;
-		r.gpuName = gpu_->name;
 		r.vramTotalGB = gpu_->memoryGB;
 		std::unordered_map<std::wstring, double> parts;
 		counters_.Each(counters_.gpu, [&](std::wstring_view name, double value) {
@@ -305,6 +307,7 @@ class Sampler {
 
 Task<> Follow() {
 	Sampler sampler;
+	PostEvent(Sampled{sampler.Names()});   // the numbers take another second
 	while (sampler && !Tasks::Stopping()) {
 		if (NowSeconds() - g_statsSampler.wantedAt.load(std::memory_order_relaxed) >= 1.5) {   // nobody looks
 			sampler.Rest();

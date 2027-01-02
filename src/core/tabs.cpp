@@ -47,6 +47,12 @@ Tab CurrentTab(const Settings& settings) {
 }
 int CurrentTabIndex(const Settings& settings) { return std::max(0, FindTab(TabList(settings), CurrentTab(settings))); }
 
+// The grid closes once its tab has no other pages to show in it: hidden in a menu, or gone with what they are about.
+void SettlePageGrid(const Settings& settings) {
+	const TabProvider* tab = ProviderFor(CurrentTab(settings));
+	if (g_store.tabs.choosing && !(tab && tab->HasPageGrid())) g_store.tabs.choosing = false;
+}
+
 // The user went to `tab`: that is the one to remember.
 void GoToTab(Tab tab) {
 	g_store.tabs.visitedFrom = -1;

@@ -586,6 +586,7 @@ class IslandLoop {
 		scene.moved |= std::exchange(wasPinned_, scene.pinned) != scene.pinned;
 		wasOpen_ = scene.open;
 		view.open = scene.Opened();
+		SettlePageGrid(SettingsHere());
 		const TabProvider* tab = ProviderFor(CurrentTab(SettingsHere()));
 		// After a click on the open island, Esc, Tab, Page Up, Page Down, and Space are for it. Any other key means
 		// that somebody types elsewhere, and it is over (WM_APP_OTHER_KEY). A click just before it opens counts too,

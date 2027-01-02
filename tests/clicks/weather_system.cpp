@@ -334,37 +334,109 @@ struct PageClicks {
     }
 };
 
-// A click on one of the stats opens it, and the first segment of the switch goes back to all of them.
+// A click on one of the stats opens it, the arrow goes back, and the name opens all of the pages.
 void AStatOpensAndCloses() {
-    AppState state;
-    state.system.Edit() = {.valid = true, .cpu = 20, .gpu = 40, .mem = 50};
-    Settings settings = g_testSettings;
-    settings.systemTab = true;
+    using namespace System;
+    PageClicks on(HitKind::Stat);
+    on.state.system.Edit() = {.valid = true, .cpu = 20, .gpu = 40, .mem = 50};
+    on.settings.systemTab = true;
     GoToTab(Tab::System);
-    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
-    const auto click = [&](int index) {
-        for (int i = 0; i < 60; ++i) g_testNow += 0.02, g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
-        for (const HitRegion& r : std::vector<HitRegion>(g_store.hits.regions)) {
-            if (r.kind != HitKind::Stat || r.index != index) continue;
-            const LPARAM at = MAKELPARAM(static_cast<int>((r.l + r.r) * 0.5f), static_cast<int>((r.t + r.b) * 0.5f));
-            OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at);
-            OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at);
-            return true;
-        }
-        return false;
+    CHECK(on.Click(kCells + kMem) && shown == 3);
+    CHECK(!on.Click(kCells + kMem));                // nothing to click where it was
+    CHECK(on.Click(PageHit::kNext) && shown == 4 && on.Click(PageHit::kPrevious) && on.Click(PageHit::kPrevious) && shown == 2);
+    CHECK(on.Click(kBack) && shown == 0);
+    CHECK(!on.Click(kBack) && !on.Click(PageHit::kNext) && !on.Click(PageHit::kChoose));   // all of them have no heading
+    CHECK(on.Click(kCells + kGpu) && on.Click(PageHit::kChoose) && g_store.tabs.choosing);
+    CHECK(!on.Click(kCells) && !on.Click(DetailPage(kBattery) == Page::Overview ? 0 : 6));   // what lies under the grid, and no battery
+    CHECK(on.Click(5) && shown == 5 && !g_store.tabs.choosing);
+    CHECK(on.Click(PageHit::kNext) && shown == 1);  // round, past all of them
+    CHECK(on.Click(PageHit::kChoose) && on.Click(kBack) && shown == 1 && !g_store.tabs.choosing);   // back only closes the grid
+    CHECK(on.Click(PageHit::kChoose) && on.Click(0) && shown == 0);
+    on.settings.systemPages = {kGpu, kMem};
+    CHECK(!on.Click(kCells) && on.Click(kCells + kGpu) && shown == 2 && on.Click(kBack));
+    on.settings.systemPages = {kMem};    // it has the tab to itself: nothing to go to, and no way back
+    CHECK(!on.Click(PageHit::kChoose) && !on.Click(PageHit::kNext) && !on.Click(kBack) && !on.Click(kCells + kMem));
+    shown = 0;
+}
+// The names are there before the numbers. Until those come the bars breathe, and then it rests.
+void TheSystemTabWaitsForItsNumbers() {
+    PageClicks on(HitKind::Stat);
+    on.settings.systemTab = true;
+    GoToTab(Tab::System);
+    System::shown = 0;
+    on.state.system.Edit() = {.named = true, .cpuName = L"i5-13600K"};
+    const auto cpu = [&] { return System::View::Describe(*on.state.system)[System::kCpu]; };
+    const auto moves = [&] {
+        on.Frames();
+        g_animating = Motion::None;
+        on.Frames(1);
+        return g_animating != Motion::None;
     };
-    CHECK(click(12) && System::shown == 3);   // memory
-    CHECK(!click(12));                        // nothing to click where it was
-    CHECK(!click(6));                         // no battery
-    CHECK(click(1) && System::shown == 1);
-    CHECK(click(0) && System::shown == 0);
-    CHECK(!click(System::kBack));             // there is no way back from all of them
-    settings.systemPages = {System::kGpu, System::kMem};
-    CHECK(!click(System::kCells) && !click(1) && click(System::kCells + 1) && System::shown == 2 && click(0));
-    settings.systemPages = {System::kMem};    // it has the tab to itself: nothing to go to, and no way back
-    CHECK(!click(3) && !click(System::kBack) && !click(System::kCells + 2));
-    settings.systemPages = {0, 1, 2, 3, 4, 5};
-    CHECK(click(System::kCells + 3) && System::shown == 4 && click(System::kBack) && System::shown == 0);
+    CHECK(cpu().name == L"i5-13600K" && cpu().value.empty() && moves());
+    CHECK(System::View::Describe(*on.state.system)[System::kGpu].name == L"GPU");   // none was found
+    g_reduceMotion = true;
+    CHECK(!moves());
+    g_reduceMotion = false;
+    CHECK(moves());
+    for (int i = 0; i < 20; ++i) on.Frames();
+    CHECK(!moves());   // none ever came
+    on.state.system.Edit() = {.named = true, .valid = true, .cpu = 20, .gpu = 40, .mem = 50, .cpuName = L"i5-13600K"};
+    on.Frames(8);   // the first ones count up with their bars
+    const System::View& view = g_testRenderer->system_;
+    const float soon = std::wcstof(view.CountedUp(L"20%", System::kCpu).c_str(), nullptr);
+    CHECK(soon > 0.0f && soon < 20.0f);
+    CHECK(!moves() && cpu().name == L"i5-13600K" && cpu().value == L"20%" && view.CountedUp(L"20%", System::kCpu) == L"20%");
+}
+// Pointing along the system's graph tells what it was there, and how long ago.
+void TheSystemGraphAnswers() {
+    PageClicks on(HitKind::Stat);
+    on.state.system.Edit() = {.valid = true, .cpu = 20, .gpu = 40, .mem = 50};
+    on.settings.systemTab = true;
+    GoToTab(Tab::System);
+    System::shown = 1;
+    for (int i = 0; i <= 30; ++i) on.state.system.Edit().past.push_back({g_testNow - 30.0 + i + 1.2, {20.0f + static_cast<float>(i), 0, 0, 0, 0, 0}});
+    on.Frames();
+    CHECK(g_testRenderer->system_.figure_ == L"20%");
+    CHECK(!on.Find(PageHit::kPoint) && on.Find(PageHit::kPoint + 20));   // only as far back as it goes
+    g_store.pointer.hovered = Spot{HitKind::Stat, PageHit::kPoint + 20};
+    on.Frames(1);
+    CHECK(std::fabs(g_testRenderer->system_.column_ - std::lerp(22.0f, 358.0f, 20.0f / 24.0f)) < 0.01f);   // the dot comes up there
+    on.Frames(1);
+    const float there = std::wcstof(g_testRenderer->system_.figure_.c_str(), nullptr);
+    CHECK(there > 30.0f && there < 42.0f);
+    for (const Spot& spot : {Spot{HitKind::Stat, PageHit::kPoint + 24}, Spot{}}) {   // the last one is now
+        g_store.pointer.hovered = spot;
+        on.Frames(2);
+        CHECK(g_testRenderer->system_.figure_ == L"20%");
+    }
+    // While the tab was away nothing was read, and there is nothing to tell of that time.
+    auto& past = on.state.system.Edit().past;
+    std::erase_if(past, [](const System::Past& p) { return p.at > g_testNow - 20.0 && p.at < g_testNow - 5.0; });
+    on.Frames(1);
+    CHECK(!on.Find(PageHit::kPoint + 20) && on.Find(PageHit::kPoint + 24) && on.Find(PageHit::kPoint + 15));
+    System::shown = 0;
+}
+// Back after a while, the old line is gone from the first frame on. After a short break, it goes on level until the next reading.
+void TheSystemGraphBeginsAnew() {
+    System::Readings readings;
+    const auto graph = [&](double now) { return g_testRenderer->system_.GraphOf(readings, System::kCpu, now); };
+    for (int i = 0; i <= 30; ++i) readings.past.push_back({1000.0 + i, {50.0f, 0, 0, 0, 0, 0}});
+    CHECK(graph(1031.0).alpha == 1.0f);
+    CHECK(graph(1030.0 + System::kPastSec + 1.0).alpha == 0.0f);
+    readings.past.push_back({1050.0, {90.0f, 0, 0, 0, 0, 0}});
+    const auto line = graph(1054.0).line;
+    const auto at = [&](double when) { return line[static_cast<size_t>(std::lround((1.0 - (1054.0 - 2.3 - when) / System::kMinute) * FigureUI::GraphShape::kSteps))]; };
+    CHECK(std::fabs(at(1040.0) - at(1020.0)) < 0.01f && at(1050.0) > at(1040.0) + 5.0f);
+    // It stays level until the next reading has reached the left end, also once the ones before the break are too old.
+    AppState app;
+    app.system.Edit() = readings;
+    for (int i = 1; i <= 50; ++i) {
+        System::Readings next;
+        next.valid = true, next.cpu = 90.0f;
+        Reducer::Apply(app, System::Sampled{next}, 1050.0 + i);
+    }
+    const auto later = FigureUI::HeightAt(g_testRenderer->system_.GraphOf(*app.system, System::kCpu, 1100.0), 0.02f);
+    CHECK(later > 20.0f);   // at about 1039
 }
 // The weather's pages: from the grid, with the arrows, and the days. Pointing at an hour shows its number until it leaves.
 void TheWeatherPagesOpen() {
@@ -441,4 +513,58 @@ void TheWeatherPagesOpen() {
     CHECK(Weather::reloading);
     ++on.state.weather.Edit().failures, on.Frames(1);   // it began and ended between two frames
     CHECK(!Weather::reloading);
+}
+// Without other pages, the grid doesn't stay open unseen: Esc is for the page again, and it isn't back once there are more.
+void TheGridGoesWithItsPages() {
+    const auto stays = [](PageClicks& on) {
+        g_store.tabs.choosing = true;
+        on.Use();
+        SettlePageGrid(on.settings);
+        return g_store.tabs.choosing.Value();
+    };
+    {
+        PageClicks on(HitKind::Stat);
+        on.state.system.Edit() = {.valid = true, .cpu = 20, .gpu = 40, .mem = 50, .battery = 80};
+        on.settings.systemTab = true, on.settings.systemPages = {System::kMem, System::kBattery};
+        GoToTab(Tab::System);
+        System::shown = System::kMem + 1;
+        CHECK(stays(on));
+        on.state.system.Edit().battery = -1;   // it was the only other one
+        CHECK(!stays(on));
+        on.settings.systemPages = {System::kCpu, System::kMem};
+        CHECK(stays(on));
+        on.settings.systemPages = {System::kMem};
+        CHECK(!stays(on));
+        System::shown = 0;
+    }
+    PageClicks on(HitKind::Weather);
+    on.settings.weather = true, on.settings.weatherPages = {0, 1};
+    GoToTab(Tab::Weather);
+    Weather::Snapshot& w = StateStore::app.weather.Edit();
+    w.hasData = true, w.lastUpdated = NowSeconds();
+    CHECK(stays(on));
+    on.settings.weatherPages = {1};
+    CHECK(!stays(on));
+    on.settings.weatherPages = {0, 1};
+    StateStore::app.weather.Edit().hasData = false;
+    CHECK(!stays(on));
+    GoToTab(Tab::Clock);
+}
+// Esc closes the grid first, and another tab takes it along.
+void TheGridCloses() {
+    PageClicks on(HitKind::Stat);
+    on.state.system.Edit() = {.valid = true, .cpu = 20, .gpu = 40, .mem = 50};
+    on.settings.systemTab = true;
+    GoToTab(Tab::System);
+    System::shown = 2;
+    on.Use();
+    const bool was = g_store.view.open;
+    g_store.view.open = true;
+    g_store.tabs.choosing = true;
+    CHECK(LeavePage(on.settings) && !g_store.tabs.choosing && System::shown == 2);
+    CHECK(LeavePage(on.settings) && System::shown == 0);
+    g_store.tabs.choosing = true;
+    GoToTab(Tab::Clock);
+    CHECK(!g_store.tabs.choosing);
+    g_store.view.open = was;
 }

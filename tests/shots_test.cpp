@@ -433,6 +433,15 @@ void TheFullTabs() {
         if (i > 1) for (int k = 1; k <= 3; ++k) Shot(std::format("tab_system_to_{}_{}", names[i], k).c_str(), Open(), std::nullopt, 6);
         Shot(std::format("tab_system_{}", names[i]).c_str(), Open());
     }
+    System::shown = 1;
+    g_store.pointer.hovered = Spot{HitKind::Stat, PageHit::kPoint + 12};
+    Shot("tab_system_processor_then", Open());
+    g_store.pointer.hovered = Spot{};
+    g_store.tabs.choosing = true;
+    Shot("tab_system_pages", Open());
+    g_store.tabs.choosing = false;
+    System::shown = 6;
+    Shot(nullptr, Open());
     for (int k = 1; k <= 5; ++k) System::shown = 5, Shot(std::format("tab_system_battery_to_network_{}", k).c_str(), Open(), std::nullopt, 5);
     System::shown = 6;
     const System::Readings was = *g_state.system;

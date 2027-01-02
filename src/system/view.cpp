@@ -7,7 +7,7 @@ namespace System {
 
 class View {
    public:
-	explicit View(RenderCore& core) : core_(core) {}
+	explicit View(RenderCore& core) : core_(core), heading_(core, HitKind::Stat) {}
 	RenderCore& core_;
 	void Draw(const Readings& st, D2D1_RECT_F rect, const Settings& settings, double now) {
 		if (rect.right - rect.left <= 1.0f || rect.bottom - rect.top <= 1.0f) return;
@@ -27,13 +27,13 @@ class View {
 			battery_ = stats[kBattery];
 			plugged_ = st.plugged;
 		} else stats[kBattery] = battery_;   // it leaves with its last numbers
-		// The first numbers fade in over dashes, while the bars grow.
+		// The names come first. The bars breathe until the first numbers fade in, and then they grow.
+		named_.Ramp(st.named ? 1.0f : 0.0f, Fades::kIn.sec);
 		const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, Fades::kLight.sec);
-		const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.battery = st.battery}, layout_) : stats;
+		const std::array<Stat, kStats> before = known < 1.0f && st.valid ? Describe({.named = true, .battery = st.battery, .cpuName = st.cpuName, .gpuName = st.gpuName}, layout_) : stats;
+		breath_ = known >= 1.0f || ReduceMotion() ? 0.0f : Breath(now) * (1.0f - known);
 		Choose(ShownView(views), here, now);
 		if (tab_ != kBattery + 1 || !here) batteryStatus_ = {};
-		switch_.Step(views, tab_);
-		const Box title = TitleBox();
 		const float open = std::clamp(open_.To(tab_ > 0 ? 1.0f : 0.0f, Springs::kOpen, 0.0005f), 0.0f, 1.0f);
 		const float mix = MixAt(now);
 		if (mix < 1.0f) KeepAnimating();
@@ -41,13 +41,27 @@ class View {
 		if (const float back = views.size() > 1 ? 1.0f : 0.0f; open <= 0.0f || !here) back_ = back;
 		else if (tab_ > 0) back_.Travel(back, Springs::kChange);
 
+		// The name of a stat's page, and what opens the others. The arrows go from one to the next. All of them have no heading.
+		const bool others = views.size() > 1;
+		const auto stat = static_cast<size_t>(stat_ - 1);
+		heading_.Step(others && tab_ > 0, tab_ > 0 && shows.size() > 1 && !g_store.tabs.choosing);
+		const float way = ReduceMotion() ? (tab_ > 0 ? 1.0f : 0.0f) : open, left = kLeft + kBackIndent * back_ * way;
+		const float room = PageHeading::Room(kLeft + kBackIndent * back_, shows.size() > 1 ? PageHeading::kArrowsLeft : kRight + 8.0f);
+		heading_.DrawChoice(left, std::min(room, IslandUI::WidthOf(ui, stats[stat].name, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD)), kHeadingY,
+							ReduceMotion() ? open : SmoothStep01(open * 4.0f - 3.0f));   // the name comes from its card
+		const float page = heading_.PageShown();   // under the grid
+
 		// All of them. The one that is open leaves this page and grows.
-		const float all = 1.0f - SmoothStep01(open * 3.5f);
+		const float all = (1.0f - SmoothStep01(open * 3.5f)) * page;
 		const bool grows = open > 0.0f && !ReduceMotion();
-		if (all > 0.0f) IslandUI::Text(ui, L"System", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, title, IslandUI::White(all));
 		const float told = st.valid ? known : 1.0f, leaving = LayoutLeaving(now), arriving = LayoutArriving(now);
 		std::array<Stat, kStats> other = leaving > 0.003f ? Describe(st, layoutBefore_) : stats;
 		other[kBattery] = stats[kBattery];
+		// The one that grows lies over the others.
+		const Box grown = Between(CardOf(PlaceOf(stat_ - 1)), Box{14.0f, 56.0f, 366.0f, 170.0f}, open);
+		float grownFill = 0.0f;
+		std::optional<RenderCore::CutOut> under;
+		if (grows && all > 0.003f) under.emplace(core_, grown, kRound);
 		for (int i = 0; i < kStats; ++i) {
 			const size_t at = static_cast<size_t>(i);
 			const bool stays = std::ranges::contains(layout_, i);
@@ -55,15 +69,15 @@ class View {
 			const TextCache::Row textRow(this, i);
 			const Stat& s = stats[at];
 			if (stays) fill_[i].To(st.valid && s.level >= 0.0f ? std::clamp(s.level, 0.0f, 1.0f) : 0.0f, Springs::kLevel);
+			// The first numbers count up with their bars.
+			if (!st.valid || !here) counting_[i] = !st.valid && !ReduceMotion();
+			else if (std::fabs(fill_[i] - fill_[i].goal) < 0.004f) counting_[i] = false;
 			const Box cell = PlaceOf(i);
 			const float hover = PointerMotion::Hover(hover_[kCells + i], g_store.pointer.Hovered(HitKind::Stat) == kCells + i);
 			const float press = PointerMotion::Press(press_[kCells + i], g_store.pointer.Pressed(HitKind::Stat) == kCells + i);
-			// Its light grows along with it, and fades on the way.
-			if (const float light = hover * (1.0f - SmoothStep01(open * 2.0f)); grows && i == stat_ - 1 && light > 0.003f) {
-				core_.FillRound(Between(cell.Inset(-8.0f, -3.0f), Box{14.0f, 56.0f, 366.0f, 170.0f}, open), 12.0f, IslandUI::White(Fill::kCard * light));
-			}
+			if (i == stat_ - 1) grownFill = CardFill(hover, press);
 			if (all > 0.0f && !(grows && i == stat_ - 1)) {
-				const auto draw = [&](const Box& where, float alpha) { DrawCell(ui, s, before[at], told, where, fill_[i], alpha, hover, press); };
+				const auto draw = [&](const Box& where, float alpha) { DrawCell(ui, s, before[at], told, where, i, alpha, hover, press); };
 				// `laid`: the cell that it is made to fit.
 				const auto aside = [&](const Stat& of, const Box& laid, const Box& where, float alpha) {
 					DrawAside(ui, of, where, AsideOf(ui, of, laid), alpha * Told(told));
@@ -87,41 +101,34 @@ class View {
 					aside(s, laid, cell, same ? alpha : alpha * arriving);
 				}
 			}
-			if (tab_ == 0 && stays) core_.AddHit(HitKind::Stat, kCells + i, cell.Inset(-8.0f, -3.0f), 0, RenderCore::Outline{cell.Inset(-8.0f, -3.0f), 12.0f});
+			if (tab_ == 0 && stays && !heading_.Choosing()) core_.AddHit(HitKind::Stat, kCells + i, CardOf(cell), 0, RenderCore::Whole(CardOf(cell), kRound));
 		}
+		under.reset();
+		// Its card grows along with it, and fades on the way.
+		if (const float card = page * places_[stat_ - 1].seen * (1.0f - SmoothStep01(open * 2.0f)); grows && card > 0.003f) core_.FillRound(grown, kRound, IslandUI::White(grownFill * card));
 		if (open > 0.0f) {
-			const RenderCore::Fade fade(core_, (st.valid ? SmoothStep01(known) : 1.0f) * std::min<float>(places_[stat_ - 1].seen, 1.0f));
-			DrawOne(ui, st, stats, title.W(), open, mix, now);
+			const RenderCore::Fade fade(core_, std::min<float>(places_[stat_ - 1].seen, 1.0f));
+			DrawOne(ui, st, stats, room, page, open, mix, st.valid ? SmoothStep01(known) : 1.0f, now);
 		}
 
 		// With only one of them, there is nothing to go back to.
-		const bool goesBack = views.size() > 1;
-		const float hoverBack = PointerMotion::Hover(hover_[kBack], g_store.pointer.Hovered(HitKind::Stat) == kBack);
-		const float pressBack = PointerMotion::Press(press_[kBack], g_store.pointer.Pressed(HitKind::Stat) == kBack);
-		const D2D1_POINT_2F arrow{kLeft + 4.5f, 36.0f};
 		if (const float late = SmoothStep01((open - 0.4f) * 1.8f); late > 0.003f) {
+			const PageHeading::Touch touch = heading_.TouchOf(kBack);
 			const RenderCore::Fade fade(core_, late * std::min<float>(back_, 1.0f));
-			DrawBackArrow(core_, arrow, hoverBack, pressBack);
+			DrawBackArrow(core_, kArrow, touch.hover, touch.press);
 		}
-		if (tab_ > 0 && goesBack) core_.AddHit(HitKind::Stat, kBack, D2D1::RectF(arrow.x - 16.0f, 20.0f, title.right, 52.0f), 0, RenderCore::Round(arrow, 13.0f));
-
-		const FigureUI::SwitchLook& look = switch_.Look();
-		constexpr float kMiddle = 36.0f;
-		FigureUI::DrawSwitch(ui, kRight, kMiddle, look,
-			[&](int i) { return PointerMotion::Hover(hover_[i], g_store.pointer.Hovered(HitKind::Stat) == i); },
-			[&](int i, D2D1_POINT_2F at, float ink) {
-				const float size = 16.0f * (1.0f - PointerMotion::kSink * PointerMotion::Press(press_[i], g_store.pointer.Pressed(HitKind::Stat) == i));
-				if (i == kBattery + 1) core_.glyphs_.DrawBattery(at, size + 2.0f, battery_.level, plugged_, IslandUI::White(ink));
-				else core_.glyphs_.DrawIcon(kIcons[i], at, size, IslandUI::White(ink));
-			});
-		for (const FigureUI::SwitchLook::Segment& one : look.segments) {
-			if (!goesBack || !std::ranges::contains(views, one.key)) continue;   // on its way out
-			const D2D1_POINT_2F middle{kRight - one.place, kMiddle};
-			core_.AddHit(HitKind::Stat, one.key, Around(middle, look.segment * 0.5f, FigureUI::kSwitchHeight * 0.5f + 4.0f), 0, RenderCore::Round(middle, look.segment * 0.5f - 2.0f));
-		}
+		if (tab_ > 0 && others) core_.AddHit(HitKind::Stat, kBack, Around(kArrow, 15.0f, 16.0f), 0, RenderCore::Round(kArrow, 12.0f));
+		heading_.DrawArrows(kHeadingY);
+		heading_.DrawGrid(ui, views, tab_, kHeadingY + 22.0f, [](int i) { return std::wstring(i ? kStatNames[i - 1].label : L"All"); }, [&](int i, D2D1_POINT_2F at, float size, float ink) {
+			if (i == kBattery + 1) core_.glyphs_.DrawBattery(at, size + 2.0f, battery_.level, plugged_, IslandUI::White(ink));
+			else core_.glyphs_.DrawIcon(kIcons[i], at, size, IslandUI::White(ink));
+		});
 	}
 
 	static constexpr float kLeft = IslandSpacing::kEdge, kRight = kIslandWidth - IslandSpacing::kEdge;
+	static constexpr float kHeadingY = 36.0f;
+	static constexpr D2D1_POINT_2F kArrow{kLeft + 4.5f, kHeadingY};
+	static constexpr int kPoints = 25;   // that can be pointed at along the graph, one every 2.5 seconds
 	static constexpr float kGraphTop = 112.0f, kGraphBottom = 165.0f, kHighest = kGraphBottom - kGraphTop - 5.0f;
 	static constexpr float kBar = FigureUI::Unfolding::kBar, kLevelTop = 122.0f, kLevelBottom = 154.0f;
 	static constexpr const char* kIcons[] = {FluentGlyphs::kGrid, FluentGlyphs::kProcessor, FluentGlyphs::kDesktop,
@@ -136,6 +143,7 @@ class View {
 		std::wstring large, unit, note;   // the same on a page of its own: "42", "Mbps", "Peak 96 Mbps"
 		std::wstring above;          // over the note, quieter
 		std::wstring state;          // the battery: which of the two its symbol goes beside
+		bool lookedUp = false;       // the name is that of the hardware
 	};
 
 	// "1.9 / 8 GB", "15.3 / 32 GB".
@@ -146,20 +154,21 @@ class View {
 										 {L"Memory", Accent::kMemory, st.mem / 100.0f}, {L"Disk", Accent::kDisk, st.disk / 100.0f},
 										 {L"Network", Accent::kNetwork, st.net / 100.0f},
 										 {L"Battery", Accent::kBattery, static_cast<float>(st.battery) / 100.0f}}};
+		out[kCpu].lookedUp = out[kGpu].lookedUp = true;
+		if (!st.cpuName.empty()) out[kCpu].name = st.cpuName;
+		if (!st.gpuName.empty()) out[kGpu].name = st.gpuName;
 		if (!st.valid) return out;
 		for (Stat& s : out) {
 			s.value = s.large = s.level >= 0.0f ? std::format(L"{:.0f}%", s.level * 100.0f) : L"–";
 		}
 
 		Stat& cpu = out[kCpu];
-		if (!st.cpuName.empty()) cpu.name = st.cpuName;
 		if (st.cpuGhz > 0.05f) cpu.aside = cpu.note = std::format(L"{:.1f} GHz", st.cpuGhz);
 
 		Stat& gpu = out[kGpu];
 		if (st.gpu < 0) {
 			gpu.aside = gpu.note = L"No GPU";
 		} else {
-			if (!st.gpuName.empty()) gpu.name = st.gpuName;
 			const bool memory = st.vramUsedGB >= 0 && st.vramTotalGB > 0;
 			if (memory) gpu.note = UsedOf(st.vramUsedGB, st.vramTotalGB);
 			if (st.gpuTempC) {
@@ -186,8 +195,7 @@ class View {
 
 		Stat& net = out[kNet];
 		net.aside = FormatBitRate(st.netDownBps);
-		const size_t space = net.aside.find(L' ');
-		net.large = net.aside.substr(0, space), net.unit = net.aside.substr(space + 1);
+		SplitRate(net, net.aside);
 		if (const double most = Busiest(st); most > 0.0) net.note = L"Peak " + FormatBitRate(most);
 
 		Stat& battery = out[kBattery];
@@ -204,23 +212,38 @@ class View {
 		return out;
 	}
 
+	// "23%" on its way from 0, as far as its bar has come.
+	std::wstring CountedUp(const std::wstring& text, int stat) const {
+		const Animated& fill = fill_[stat];
+		if (!counting_[stat] || fill.goal <= 0.004f) return text;
+		const std::wstring counted = FigureUI::Counted(L"0", text, fill.value / fill.goal);
+		return counted.empty() ? text : counted + text.substr(FigureUI::NumberEnd(text));
+	}
+
    private:
+	// "26 Mbps" into its number and its unit.
+	static void SplitRate(Stat& net, const std::wstring& rate) {
+		const size_t space = rate.find(L' ');
+		net.large = rate.substr(0, space), net.unit = rate.substr(space + 1);
+	}
 	static double Busiest(const Readings& st) {
 		double most = 0.0;
 		for (const Past& p : st.past) most = std::max(most, static_cast<double>(p.level[kNet]));
 		return most;
 	}
 
-	static constexpr float kCellHeight = 48.0f;
+	// What is in a card, and the card around it.
+	static constexpr float kCardHeight = 67.0f, kCardGap = 6.0f, kPadX = 9.0f, kPadY = 9.0f, kRound = 16.0f, kCellHeight = kCardHeight - 2.0f * kPadY;
+	static Box CardOf(const Box& cell) { return cell.Inset(-kPadX, -kPadY); }
+	static float CardFill(float hover, float press) { return Fill::kCard + Fill::kHover * hover * (1.0f - 0.4f * press); }
 	// Where one of them is among those in `layout`: in two rows, the first with one less if they can't be equal.
 	static Box CellOf(int stat, const std::vector<int>& layout) {
 		const int count = static_cast<int>(layout.size()), first = std::max(1, count / 2);
 		const int at = static_cast<int>(std::ranges::find(layout, stat) - layout.begin());
 		const bool above = at < first;
-		const float top = above ? 62.0f : 115.0f;
-		return Cell(Box{kLeft, top, kRight, top + kCellHeight}, above ? first : count - first, 1, above ? at : at - first, 18.0f);
+		const float top = (kIslandHeight - kCardGap) * 0.5f + (above ? -kCardHeight : kCardGap);
+		return Cell(Box{kLeft, top, kRight, top + kCardHeight}, above ? first : count - first, 1, above ? at : at - first, kCardGap).Inset(kPadX, kPadY);
 	}
-	Box TitleBox() const { return {kLeft, 26.0f, kRight - (switch_.Look().width + 10.0f) * switch_.Look().alpha, 46.0f}; }
 
 	// One comes or goes: the others glide to their new places, and it fades. With animations off, all of it fades.
 	void Arrange(const std::vector<int>& layout, bool here, double now) {
@@ -260,7 +283,7 @@ class View {
 	float CellAlpha(int i) const {
 		const float seen = std::clamp<float>(places_[i].seen, 0.0f, 1.0f);
 		if (!places_[i].passes) return seen;
-		constexpr float kClearsAcross = 14.0f, kClearsDown = 5.0f;
+		constexpr float kClearsAcross = 20.0f, kClearsDown = 12.0f;   // the cards may overlap while it fades, but not what is in them
 		const Box cell = PlaceOf(i);
 		float clear = 1.0f;
 		for (const int other : layout_) {
@@ -274,11 +297,23 @@ class View {
 	// How much there is to see of the first numbers.
 	static float Told(float known) { return SmoothStep01(known * 1.6f - 0.6f); }
 	// From the top of the cell.
-	static constexpr float kNameAt = 8.0f, kValueAt = 28.0f, kBarAt = 42.0f;
-	static constexpr float kValuePx = 20.0f;   // the figure as it is among the others
+	static constexpr float kNameAt = 6.5f, kValueAt = 27.5f, kBarAt = 44.0f;
+	static constexpr float kValuePx = 17.0f, kNamePx = 11.0f;   // the figure and the name as they are among the others
 
+	// The hardware's names fade in once they are known. The others always are.
+	float NameSeen(const Stat& s) const { return s.lookedUp ? std::clamp<float>(named_, 0.0f, 1.0f) : 1.0f; }
+	// How much brighter the empty bars are while there is nothing to show, as they breathe in and out. It begins at rest,
+	// and comes back to it after a while, in case no numbers ever come.
+	float Breath(double now) {
+		constexpr double kEvery = 1.6;
+		constexpr float kDeep = 0.45f;
+		if (!waits_.Here()) waitsSince_ = now;
+		if (now - waitsSince_ >= 6.0 * kEvery) return 0.0f;
+		KeepAnimatingGently();
+		return kDeep * std::sin(kTau * static_cast<float>(std::fmod(now - waitsSince_, kEvery) / kEvery));
+	}
 	void Bar(const Box& bar, const D2D1_COLOR_F& color, float level, float alpha, float hover = 0.0f) {
-		core_.FillRound(bar, bar.H() * 0.5f, IslandUI::White((Fill::kButton + Fill::kHover * hover) * alpha));
+		core_.FillRound(bar, bar.H() * 0.5f, IslandUI::White((Fill::kButton * (1.0f + breath_) + Fill::kHover * hover) * alpha));
 		if (level > 0.004f) core_.FillRound(bar.Left(FigureUI::Unfolding::BarEnd(bar.W(), level)), bar.H() * 0.5f, SystemColor::A(color, alpha));
 	}
 	// At a low charge, its fill stays a rounded box, cut off by the end of the bar.
@@ -291,7 +326,9 @@ class View {
 	struct AsideSize { float px, room; };
 	static AsideSize AsideOf(IslandUI::Ui& ui, const Stat& s, const Box& cell) {
 		const float room = cell.W() - IslandUI::WidthOf(ui, s.value, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) - 4.0f;
-		return {IslandUI::WidthOf(ui, s.aside, 11, DWRITE_FONT_WEIGHT_NORMAL, true) > room ? 10.0f : 11.0f, room};
+		float px = 11.0f;   // smaller beside a 100%
+		while (px > 9.0f && IslandUI::WidthOf(ui, s.aside, px, DWRITE_FONT_WEIGHT_NORMAL, true) > room) px -= 1.0f;
+		return {px, room};
 	}
 	void DrawAside(IslandUI::Ui& ui, const Stat& s, const Box& cell, const AsideSize& size, float alpha) {
 		if (s.aside.empty() || alpha <= 0.003f) return;
@@ -301,22 +338,20 @@ class View {
 					   SystemColor::A(SystemColor::kSecondaryLabel, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 	}
 	// `was`: what it said before the first numbers, which give way to them as `known` goes to 1.
-	void DrawCell(IslandUI::Ui& ui, const Stat& s, const Stat& was, float known, const Box& cell, float level, float alpha, float hover, float press) {
-		const float light = hover * (1.0f - 0.4f * press);
-		if (light > 0.003f) core_.FillRound(cell.Inset(-8.0f, -3.0f), 12.0f, IslandUI::White(Fill::kCard * light * alpha));
+	void DrawCell(IslandUI::Ui& ui, const Stat& s, const Stat& was, float known, const Box& cell, int stat, float alpha, float hover, float press) {
+		core_.FillRound(CardOf(cell), kRound, IslandUI::White(CardFill(hover, press) * alpha));
 		const auto name = [&](const Stat& of, float seen) {
-			if (seen > 0.003f) IslandUI::Text(ui, of.name, 11.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
+			if (seen > 0.003f) IslandUI::Text(ui, of.name, kNamePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
 		};
-		const auto value = [&](const Stat& of, float seen) {
-			if (seen > 0.003f) IslandUI::Text(ui, of.value, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
+		const auto value = [&](const std::wstring& text, float seen) {
+			if (seen > 0.003f) IslandUI::Text(ui, text, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
 											  DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
 		};
-		const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * Told(known);
-		if (s.name == was.name) name(s, alpha);
-		else name(was, goes), name(s, comes);
-		if (s.value == was.value) value(s, alpha);
-		else value(was, goes), value(s, comes);
-		Bar({cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar}, s.color, level, alpha, hover);
+		const float goes = alpha * (1.0f - SmoothStep01(known * 2.0f)), comes = alpha * (counting_[stat] ? SmoothStep01(known * 2.0f) : Told(known));
+		name(s, alpha * NameSeen(s));
+		if (s.value == was.value) value(s.value, alpha);
+		else value(was.value, goes), value(CountedUp(s.value, stat), comes);
+		Bar({cell.left, cell.top + kBarAt, cell.right, cell.top + kBarAt + kBar}, s.color, fill_[stat], alpha, hover);
 	}
 
 	// From all of them, one grows, and from one to another they change places.
@@ -337,17 +372,24 @@ class View {
 
    public:
 	// The last minute, ending two readings ago: the curve up to a point also depends on the two that follow, and must not
-	// change once it shows. Before the first reading, it lies at 0.
+	// change once it shows. Before the first reading, it lies at 0. Nothing is read out of sight: it stays level until then.
 	FigureUI::GraphShape GraphOf(const Readings& st, int stat, double now) {
 		FigureUI::GraphShape out;
 		const double end = GraphEnd(now);
 		if (stat == kNet) netTop_.To(static_cast<float>(std::max(Busiest(st), 125000.0)), 0.6f, 1.0f, 100.0f);
 		const auto high = [&](float level) { return 1.0f + (kHighest - 1.0f) * std::clamp(stat == kNet ? level / std::max<float>(netTop_, 1.0f) : level / 100.0f, 0.0f, 1.0f); };
-		if (st.past.empty()) return out;
+		// After a while out of sight they are all too old, and it begins anew.
+		const auto from = LineFrom(st.past, now);
+		if (from == st.past.end()) return out;
 		const auto placeOf = [&](double at) { return 1.0f - static_cast<float>((end - at) / kMinute); };
-		const double first = st.past.front().at;
+		const double first = from->at;
 		std::vector<D2D1_POINT_2F> line{{placeOf(first - 2.0), high(0.0f)}, {placeOf(first - 1.0), high(0.0f)}};   // two, so it leaves 0 without a dip
-		for (const Past& p : st.past) line.push_back({placeOf(p.at), high(p.level[static_cast<size_t>(stat)])});
+		const Past* before = nullptr;
+		for (const Past& p : std::ranges::subrange(from, st.past.end())) {
+			if (before && p.at - before->at > 3.0) for (const double ahead : {2.0, 1.0}) line.push_back({placeOf(p.at - ahead), high(before->level[static_cast<size_t>(stat)])});
+			line.push_back({placeOf(p.at), high(p.level[static_cast<size_t>(stat)])});
+			before = &p;
+		}
 		out.alpha = 1.0f, out.areaAlpha = 0.28f;
 		const double steps = end / kMinute * FigureUI::GraphShape::kSteps;
 		out.shift = static_cast<float>(steps - std::floor(steps));
@@ -391,6 +433,7 @@ class View {
 
 	FigureUI::LargeNumber number_;
 	std::wstring figure_, figureFrom_;  // as drawn last, and when it changed
+	Animated column_ = kRight;          // where the dot on the graph is
 
    private:
 	// The time at its right end.
@@ -425,9 +468,11 @@ class View {
 		draw();
 	}
 
-	void DrawOne(IslandUI::Ui& ui, const Readings& st, const std::array<Stat, kStats>& stats, float titleRoom, float open, float mix, double now) {
+	void DrawOne(IslandUI::Ui& ui, const Readings& st, const std::array<Stat, kStats>& stats, float titleRoom, float page, float open, float mix, float told, double now) {
 		const TextCache::Row textRow(this, stat_ - 1);   // the same one as among the others
-		Opening o(open, mix, turn_, stats[static_cast<size_t>(stat_ - 1)], mix < 1.0f ? &stats[static_cast<size_t>(turn_.before - 1)] : nullptr);
+		const Stat& latest = stats[static_cast<size_t>(stat_ - 1)];
+		const Stat then = StepPointing(st, latest, open, now);
+		Opening o(open, mix, turn_, then, mix < 1.0f ? &stats[static_cast<size_t>(turn_.before - 1)] : nullptr);
 		o.cell = PlaceOf(stat_ - 1);
 		o.fill = fill_[stat_ - 1];
 		if (o.old) {
@@ -436,8 +481,11 @@ class View {
 			o.fill = std::lerp(std::lerp(fillBefore_, fillFrom_, onward), o.fill, o.moved);
 		}
 		cellLast_ = std::exchange(cell_, o.cell), levelLast_ = std::exchange(level_, o.fill), drawnFor_ = g_frame.dt;
+		DrawName(ui, o, titleRoom);
+		if (page <= 0.003f) return;
+		const RenderCore::Fade fade(core_, page);
 		DrawOpenGraph(ui, st, o, now);   // under the text: the time lines reach up behind it
-		DrawName(ui, o, titleRoom - kBackIndent * back_);
+		const RenderCore::Fade numbers(core_, told);
 		const float unitEnd = DrawFigure(ui, o);
 		if (o.old) DrawNote(ui, o, *o.old, st.plugged, unitEnd, o.leaving);
 		// The battery status and its remaining-time line have to move together when the status changes rows.
@@ -447,13 +495,47 @@ class View {
 				const Transformed roll(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, dy));
 				DrawNote(ui, o, current ? o.s : batteryFrom_, current ? plugged_ : pluggedFrom_, unitEnd, o.arriving * alpha);
 			});
-		} else DrawNote(ui, o, o.s, st.plugged, unitEnd, o.arriving);
+		} else DrawNote(ui, o, latest, st.plugged, unitEnd, o.arriving * (1.0f - SmoothStep01(pointing_ * 2.0f)));
+		if (const float ago = o.arriving * SmoothStep01(pointing_ * 2.0f - 1.0f); ago > 0.003f) DrawNote(ui, o, {.note = ago_}, false, unitEnd, ago);
+	}
+
+	// What it was at the place on the graph that the pointer is on. Otherwise, what it is.
+	Stat StepPointing(const Readings& st, const Stat& latest, float open, double now) {
+		const bool graph = tab_ > 0 && latest.level >= 0.0f && latest.state.empty() && !st.past.empty() && !heading_.Choosing() && open > 0.5f;
+		const auto timeOf = [&](int point) { return GraphEnd(now) - kMinute * (kPoints - 1 - point) / (kPoints - 1); };
+		const auto xOf = [](int point) { return kLeft + (kRight - kLeft) * static_cast<float>(point) / (kPoints - 1); };
+		const int point = g_store.pointer.Hovered(HitKind::Stat) - PageHit::kPoint;
+		// The reading there. Nothing is read while the tab is out of sight, which leaves a gap.
+		const auto readAt = [&](int point) -> const Past* {
+			constexpr double kNear = 1.5;
+			const Past& nearest = *std::ranges::min_element(st.past, {}, [&](const Past& p) { return std::fabs(p.at - timeOf(point)); });
+			return std::fabs(nearest.at - timeOf(point)) <= kNear ? &nearest : nullptr;
+		};
+		const Past* past = graph && point >= 0 && point < kPoints ? readAt(point) : nullptr;
+		const bool on = past != nullptr;
+		if (on && pointing_ <= 0.01f) column_ = xOf(point);   // out of sight: nothing to come from
+		else if (on) column_.To(xOf(point), Springs::kPick, 0.02f);
+		pointing_.To(on ? 1.0f : 0.0f, Springs::kQuick);
+		for (int i = 0; graph && i < kPoints; ++i) {
+			if (!readAt(i)) continue;
+			const float half = (kRight - kLeft) * 0.5f / (kPoints - 1);
+			core_.AddHit(HitKind::Stat, PageHit::kPoint + i, D2D1::RectF(xOf(i) - half, 102.0f, xOf(i) + half, 172.0f));
+		}
+		if (!on) return latest;
+		const bool last = point == kPoints - 1;   // the graph ends a little earlier than now
+		ago_ = last ? L"Now" : std::format(L"{}s ago", std::lround(now - timeOf(point)));
+		if (last) return latest;
+		Stat then = latest;
+		const float level = past->level[static_cast<size_t>(stat_ - 1)];
+		if (stat_ - 1 == kNet) SplitRate(then, FormatBitRate(level));
+		else then.large = std::format(L"{:.0f}%", level);
+		return then;
 	}
 
 	// The font has a cut of its own for small text, so scaling alone would jump as it lands. Both cuts are drawn to one
 	// width on the way, and cross-fade.
 	void DrawName(IslandUI::Ui& ui, const Opening& o, float room) {
-		constexpr float kSmallPx = 11.5f, kLargePx = 15.0f;
+		constexpr float kSmallPx = kNamePx, kLargePx = 15.0f;
 		const float px = std::lerp(kSmallPx, kLargePx, o.grown);
 		const D2D1_POINT_2F spot{std::lerp(o.cell.left, kLeft + kBackIndent * back_, o.grown), std::lerp(o.cell.top + kNameAt, 36.0f, o.grown)};
 		const auto name = [&](const Stat& of, float alpha) {
@@ -464,7 +546,7 @@ class View {
 				const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(width / own, px / size) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
 				const TextCache::Zoomed words(px / size, TextCache::Zoomed::Words::kGrow);
 				IslandUI::Text(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, -10.0f, most, 10.0f),
-							   SystemColor::A(IslandUI::Mix(of.color, IslandUI::White(1.0f), SmoothStep01(o.grown)), alpha * strength * o.seen));
+							   SystemColor::A(IslandUI::Mix(of.color, IslandUI::White(1.0f), SmoothStep01(o.grown)), alpha * strength * o.seen * NameSeen(of)));
 			};
 			cut(kSmallPx, small, o.cell.W(), std::min(1.0f, 2.0f * (1.0f - o.grown)));
 			cut(kLargePx, large, room, std::min(1.0f, 2.0f * o.grown));
@@ -482,6 +564,7 @@ class View {
 		std::wstring counted;   // on its way, if it counts
 		if (o.old && !o.still) counted = FigureUI::LargeNumber::On(figureFrom_, goal, o.mix, width);
 		else if (!o.old && o.grown < 1.0f && o.s.value != goal) counted = FigureUI::Counted(o.s.value, goal, o.grown);
+		else if (!o.old && !o.still && counting_[stat_ - 1]) counted = CountedUp(last, stat_ - 1);
 		if (std::exchange(unitTurns_, false) && o.old) number_.Changes(sign == signOf(o.old->large) && o.s.unit == o.old->unit);
 		// The unit is there at once without motion, and while nothing changes.
 		std::optional<float> put;
@@ -593,7 +676,13 @@ class View {
 		const Box band = Between(small, Box{kLeft, kGraphTop, kRight, kGraphBottom}, o.grown);
 		// The pointer is often still on the bar that opens: its light goes along with that of the cell.
 		const float light = hover_[kCells + stat_ - 1].value * (1.0f - SmoothStep01(o.grown * 2.0f));
-		FigureUI::DrawUnfolding(ui, graph_, band, {isLevel(o.s) ? 1.0f : o.grown, o.fill, Fill::kButton + Fill::kHover * light}, o.seen,
+		const FigureUI::Unfolding shape{isLevel(o.s) ? 1.0f : o.grown, o.fill, Fill::kButton + Fill::kHover * light};
+		const float dot = std::clamp<float>(pointing_, 0.0f, 1.0f) * o.late * (1.0f - level) * std::min(1.0f, graph_.alpha), at = (column_ - kLeft) / (kRight - kLeft);
+		const D2D1_POINT_2F spot{std::lerp(band.left, band.right, at), band.bottom - std::lerp(kBar * 0.5f, FigureUI::HeightAt(graph_, at), shape.Bend())};
+		if (dot > 0.003f) core_.FillCircle(spot, 4.5f * dot, SystemColor::A(graph_.colors[0], dot * o.seen));
+		std::optional<RenderCore::CutOut> gap;   // keeps the dot clear of the line
+		if (dot > 0.003f) gap.emplace(core_, Around(spot, 7.0f * dot), 7.0f * dot);
+		FigureUI::DrawUnfolding(ui, graph_, band, shape, o.seen,
 								[&] { DrawTimeLines(st, o.late * (1.0f - level) * o.seen, now); });
 	}
 
@@ -627,8 +716,13 @@ class View {
 	float drawnFor_ = 0.0f, frame_ = 0.0f;     // how long the last frame was, and what it was when another one was picked on the way
 	Box cell_{}, cellFrom_{};           // where the open one grew from, as drawn last and when another one was picked
 	float level_ = 0.0f, fillFrom_ = 0.0f;   // of the bar there
-	Animated open_, netTop_, loaded_;
-	FigureUI::GlidingSwitch switch_;
+	Animated open_, netTop_, loaded_, named_;
+	Presence waits_;                    // for the first numbers
+	double waitsSince_ = 0.0;
+	float breath_ = 0.0f;
+	PageHeading heading_;
+	Animated pointing_;        // the pointer is on the graph, and the dot with it
+	std::wstring ago_;
 	struct Place {
 		Animated left, top, width, seen;
 		bool passes = false;            // it has come or gone, and the others may still make way
@@ -643,6 +737,7 @@ class View {
 	bool plugged_ = false, pluggedFrom_ = false;
 	bool unitTurns_ = false;   // another one was picked, with a figure and unit of its own
 	Animated hover_[kBack + 1], press_[kBack + 1];
+	std::array<bool, kStats> counting_{};   // up from 0, with the first numbers
 	Animated fill_[kStats];             // carried on from where they were, so the bars slide to their new places
 	// One frame earlier: how fast they were going.
 	Box cellLast_{}, cellBefore_{};
