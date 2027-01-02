@@ -653,6 +653,7 @@ class IslandLoop {
 			NoteIslandOpen();
 		} else if (scene.main.height < 80.0f * SizeScale(SettingsHere()) && std::fabs(springs_.Size().height - scene.main.height) < 3.0f) {
 			Tools::SettleClosedPage();
+			Clock::g_monthsAway = 0;
 			if (SettleClosedTab(SettingsHere(), now_)) Tools::g_ui.page = Tools::ToolPage::kGrid;
 		}
 	}

@@ -373,6 +373,7 @@ void TabGoesThroughTheReminders() {
     GoToTab(Tab::Calendar);
     draw();
     g_store.keys.on = Spot{};
+    step(VK_TAB), step(VK_TAB);   // the arrows of the month come first
     for (int i = 0; i < 3; ++i) CHECK(step(VK_TAB) == kUpcoming + i && step(VK_TAB) == kReminderTick + i);
     IslandKeys::active = g_store.keys.browsing = false;
     g_store.keys.on = Spot{};

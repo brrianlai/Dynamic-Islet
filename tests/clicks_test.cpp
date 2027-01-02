@@ -89,6 +89,7 @@ void TheMenusAndTheWindow() {
     TheSystemTabWaitsForItsNumbers();
     TheSystemGraphAnswers();
     TheSystemGraphBeginsAnew();
+    TheCalendarShowsOtherMonths();
     TheWeatherPagesOpen();
     TheGridCloses();
     TheGridGoesWithItsPages();

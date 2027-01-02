@@ -1046,6 +1046,17 @@ int GetDaysInMonth(int year, int month) {
 int GetDayOfWeek(int year, int month, int day) {
 	return static_cast<int>(std::chrono::weekday(std::chrono::sys_days(std::chrono::year(year) / month / day)).c_encoding());
 }
+// Any month, counted on from year to year.
+struct MonthOfYear {
+	int count = 0;
+	static MonthOfYear Of(const SYSTEMTIME& day) { return {day.wYear * 12 + day.wMonth - 1}; }
+	int Year() const { return count / 12; }
+	int Month() const { return count % 12 + 1; }
+	int Days() const { return GetDaysInMonth(Year(), Month()); }
+	SYSTEMTIME Day(int day) const {
+		return {.wYear = static_cast<WORD>(Year()), .wMonth = static_cast<WORD>(Month()), .wDayOfWeek = static_cast<WORD>(GetDayOfWeek(Year(), Month(), day)), .wDay = static_cast<WORD>(day)};
+	}
+};
 // How many places its first week leaves empty, when weeks begin on that day.
 int DaysBeforeMonth(int year, int month, int firstWeekday) { return (GetDayOfWeek(year, month, 1) - firstWeekday + 7) % 7; }
 // @source src/util/words.cpp
@@ -3417,7 +3428,7 @@ Away AwayAfterShrink(const ScreenFacts& facts, bool open, bool gone, bool held) 
 // The draw code records each control's click area as it draws it, in client pixels and through its transform. The frame
 // publishes the list once it is on the screen. So click areas always match the picture, and a control that isn't on screen
 // has none.
-enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, Weather, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
+enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, Weather, Calendar, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
 struct HitRegion {
 	HitKind kind = HitKind::None;
 	int index = -1;            // which one: transport 0 prev / 1 play / 2 next, dock slot, and a page or a PageHit on the weather and system tabs
@@ -15541,6 +15552,20 @@ void DrawBackArrow(RenderCore& core, D2D1_POINT_2F c, float hover, float press) 
 	core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 20.0f * size, IslandUI::White(0.9f + 0.1f * hover));
 }
 
+// One of a pair of arrows, to the page or the month beside this one: a round button of its own. `there`: how much of it
+// shows. `enabled`: 0 is as dim as one that leads nowhere.
+namespace StepArrows {
+	constexpr float kRadius = 14.0f, kGap = 8.0f, kWidth = 4.0f * kRadius + kGap;
+	// The middle of one, of a pair that ends at `right`.
+	constexpr D2D1_POINT_2F Middle(float right, float y, bool next) { return {right - kRadius - (next ? 0.0f : 2.0f * kRadius + kGap), y}; }
+	void Draw(RenderCore& core, D2D1_POINT_2F c, bool next, float hover, float press, float there = 1.0f, float enabled = 1.0f) {
+		const float size = 1.0f - PointerMotion::kSink * press;
+		core.FillCircle(c, kRadius * size, IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hover * enabled) * (0.4f + 0.6f * enabled) * there));
+		const Transformed mirrored(core.target_.Get(), D2D1::Matrix3x2F::Scale(next ? -1.0f : 1.0f, 1.0f, c));
+		core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 16.0f * size, IslandUI::White((0.25f + (Ink::kPrimary - 0.25f) * enabled) * there));
+	}
+}
+
 // The progress ring: an arc that grows and shrinks while it goes round. By the clock alone, so it turns evenly
 // while it comes and goes. `much`: how much of it there is, 0..1.
 void DrawSpinner(RenderCore& core, D2D1_RECT_F rect, float alpha, float much, double now, float scale = 1.0f) {
@@ -15562,7 +15587,7 @@ class PageHeading {
 	PageHeading(RenderCore& core, HitKind kind) : core_(core), kind_(kind) {}
 
 	static constexpr float kLeft = IslandSpacing::kEdge, kRight = kIslandWidth - IslandSpacing::kEdge;
-	static constexpr float kHeight = 28.0f, kArrowsLeft = kRight - 2.0f * kHeight;
+	static constexpr float kHeight = 28.0f, kArrowsLeft = kRight - StepArrows::kWidth;
 	static constexpr float kChevronRoom = 28.0f;   // after the name
 	// How long a name can be that begins at `left`. `end`: where the next thing in the row is.
 	static float Room(float left, float end = kArrowsLeft) { return end - 8.0f - kChevronRoom - left; }
@@ -15597,17 +15622,12 @@ class PageHeading {
 	void DrawArrows(float y) {
 		const float seen = std::clamp<float>(arrows_, 0.0f, 1.0f);
 		if (seen <= 0.003f) return;
-		core_.FillRound(D2D1::RectF(kArrowsLeft, y - kHeight * 0.5f, kRight, y + kHeight * 0.5f), kHeight * 0.5f, IslandUI::White(Fill::kCard * seen));
 		for (const int hit : {PageHit::kPrevious, PageHit::kNext}) {
 			const bool next = hit == PageHit::kNext;
-			const D2D1_POINT_2F c{kArrowsLeft + kHeight * (next ? 1.5f : 0.5f), y};
+			const D2D1_POINT_2F c = StepArrows::Middle(kRight, y, next);
 			const Touch touch = TouchOf(hit);
-			if (touch.hover > 0.003f) core_.FillCircle(c, kHeight * 0.5f - 2.0f, IslandUI::White(Fill::kCard * touch.hover * seen));
-			{
-				const Transformed mirrored(core_.target_.Get(), D2D1::Matrix3x2F::Scale(next ? -1.0f : 1.0f, 1.0f, c));
-				core_.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 16.0f * (1.0f - PointerMotion::kSink * touch.press), IslandUI::White(Ink::kPrimary * seen));
-			}
-			if (steps_) core_.AddHit(kind_, hit, Around(c, kHeight * 0.5f, kHeight * 0.5f + 4.0f), 0, RenderCore::Round(c, kHeight * 0.5f - 2.0f));
+			StepArrows::Draw(core_, c, next, touch.hover, touch.press, seen);
+			if (steps_) core_.AddHit(kind_, hit, Around(c, StepArrows::kRadius + 0.5f * StepArrows::kGap), 0, RenderCore::Round(c, StepArrows::kRadius));
 		}
 	}
 	// All of `pages`, three in a row from `top` down. One that comes or goes, by a setting, fades,
@@ -15663,6 +15683,47 @@ class PageHeading {
 	std::map<int, Place> cells_;
 	Animated high_;   // each of them
 	std::map<int, std::pair<Animated, Animated>> feels_;
+};
+// @source src/render/month_turn.cpp
+// A month that makes way for another: the next one comes in from the right, and the one before from the left.
+class MonthTurn {
+   public:
+	// Once a frame. `month` counts on from year to year. `draw(month, now)` draws one; `now`: it is the one that stays.
+	template <class Draw>
+	void Show(RenderCore& core, int month, const Draw& draw) {
+		const bool here = seen_.Here();
+		if (month != shown_) {
+			const Look was = In();   // it may not have quite arrived itself
+			way_ = month > shown_ ? 1.0f : -1.0f;
+			before_ = std::exchange(shown_, month);
+			from_ = was;
+			at_ = here ? g_frame.now : -10.0;
+		} else if (!here) {
+			at_ = -10.0;
+		}
+		if (MotionSince(at_, g_frame.now) >= kSec) return draw(month, true);
+		KeepAnimating();
+		const Look out = Out(), in = In();
+		DrawFaded(core, out.alpha, Shift(out.dx), [&] { draw(before_, false); });
+		DrawFaded(core, in.alpha, Shift(in.dx), [&] { draw(month, true); });
+	}
+
+   private:
+	static constexpr float kSlide = 14.0f, kSec = 0.6f;
+	struct Look { float alpha, dx; };
+	Look In() const {
+		const float since = MotionSince(at_, g_frame.now);
+		return {FadeIn(since, Fades::kFollow), kSlide * way_ * (1.0f - SpringCurve(since, Springs::kSlide))};
+	}
+	Look Out() const {
+		const float since = MotionSince(at_, g_frame.now);
+		return {from_.alpha * FadeOut(since, Fades::kOut), from_.dx - kSlide * way_ * SpringCurve(since, Springs::kSlide)};
+	}
+	int shown_ = 0, before_ = 0;
+	float way_ = 1.0f;
+	Look from_{1.0f, 0.0f};
+	double at_ = -10.0;
+	Presence seen_;
 };
 // @source src/ui/figures.cpp
 // Figures and graphs
@@ -16286,34 +16347,44 @@ class RollingText {
 // @source src/clock/calendar_view.cpp
 namespace Clock {
 
+// How many months the calendar is from this one. Closing the island brings it back.
+Drawn<int> g_monthsAway{0};
+
+// The day and the month side by side. The arrows lead to the other months, and the name of one back to this month.
 class CalendarView {
    public:
-	explicit CalendarView(RenderCore& core) : core_(core) {}
+	explicit CalendarView(RenderCore& core) : core_(core), heading_(core, HitKind::Calendar) {}
 
 	// `room`: how far the day has shrunk and moved up for the reminders under it, 0..1.
 	void Draw(D2D1_RECT_F rect, const Settings& settings, const SYSTEMTIME& today, float room) {
 		Name(today, settings);
 		IslandUI::Ui& ui = core_.IslandUiFor(settings, 1.0f);
-		Month month;
-		month.first = DaysBeforeMonth(today.wYear, today.wMonth, firstDay_);
-		month.days = GetDaysInMonth(today.wYear, today.wMonth);
-		// Even rows: the month's name, the weekdays, and 4 to 6 weeks. The weekday on the left shares the first one.
-		const int weeks = (month.first + month.days + 6) / 7;
-		const float top = rect.top + IslandSpacing::kEdge - IslandSpacing::kTextLead;
-		month.grid = {rect.left + kMonthLeft, top, rect.right - IslandSpacing::kEdge, rect.bottom - IslandSpacing::kEdge + 2.0f};
-		month.column = month.grid.W() / 7.0f;
+		const RenderCore::CardSpace card(core_.target_.Get(), rect);
+		DrawDay(ui, Around({0.5f * (IslandSpacing::kEdge + kDayRight), kHeadingY}, 0.5f * (kDayRight - IslandSpacing::kEdge), 9.0f), today.wDay, room);
+
+		const int now = MonthOfYear::Of(today).count;
+		const Month month = Layout({now + g_monthsAway}, today);
 		const bool starts = std::exchange(shownFirstDay_, firstDay_) != firstDay_;   // on another day of the week
-		const float row = month.grid.H() / static_cast<float>(weeks + 2);
-		const bool moves = days_.Step(Days(month, row, today.wDay), starts);
-		if (!moves) row_ = row;
-		month.row = row_.To(row, Springs::kSlide, 0.05f);
-		DrawDay(ui, {rect.left + IslandSpacing::kEdge, top, rect.left + 132.0f, top + month.row}, today.wDay, room);
-		DrawMonth(ui, month, today.wDay);
+		const bool moves = days_.Step(Days(month), starts);
+		if (!moves) row_ = month.row;
+		const float row = row_.To(month.row, Springs::kSlide, 0.05f);
+		turn_.Show(core_, month.of.count, [&](int count, bool stays) {
+			Month one = stays ? month : Layout({count}, today);
+			if (stays) one.row = row;
+			DrawName(ui, one.of, now, stays);
+			if (stays) return days_.Draw(core_.target_.Get(), [&](const GlidingText& day, D2D1_POINT_2F at, float px, float alpha) { DrawText(ui, one, day, at, px, alpha); });
+			for (const GlidingText& day : Days(one)) DrawText(ui, one, day, day.at, day.px, 1.0f);
+		});
+		heading_.Step(false, true);
+		heading_.DrawArrows(kHeadingY);
 	}
 
    private:
+	static constexpr float kHeadingY = 36.0f, kDayRight = 132.0f;
 	struct Month {
+		MonthOfYear of;
 		int first = 0, days = 0;   // the column the 1st is in
+		int today = 0;             // 0: in another month
 		Box grid;
 		float column = 0.0f, row = 0.0f;
 		Box Cell(int x, int y) const {
@@ -16321,6 +16392,15 @@ class CalendarView {
 			return {left, top, left + column, top + row};
 		}
 	};
+
+	// Even rows: the weekdays, and 4 to 6 weeks.
+	Month Layout(MonthOfYear of, const SYSTEMTIME& today) const {
+		Month month{.of = of, .first = DaysBeforeMonth(of.Year(), of.Month(), firstDay_), .days = of.Days(),
+					.today = of.count == MonthOfYear::Of(today).count ? today.wDay : 0, .grid = {kMonthLeft, 52.0f, kIslandWidth - IslandSpacing::kEdge, 166.0f}};
+		month.column = month.grid.W() / 7.0f;
+		month.row = month.grid.H() / static_cast<float>((month.first + month.days + 6) / 7 + 1);
+		return month;
+	}
 
 	// Asks Windows for the names once a day.
 	void Name(const SYSTEMTIME& today, const Settings& settings) {
@@ -16330,7 +16410,6 @@ class CalendarView {
 			GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &today, format, text, ARRAYSIZE(text), nullptr);
 			return Capitals(text);
 		};
-		month_ = name(L"MMMM");
 		weekday_ = name(L"dddd");
 		for (int weekday = 0; weekday < 7; ++weekday) initials_[weekday] = WeekdayInitial(weekday);
 		firstDay_ = FirstWeekday(settings);
@@ -16342,44 +16421,54 @@ class CalendarView {
 		IslandUI::Text(ui, weekday_, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, row, SystemColor::kRed);
 		const float top = row.top + 12.0f + (row.H() - 16.0f) * 0.5f, size = std::lerp(1.0f, kSmallDay, room);
 		// Scaled about the figure's own top left corner, just under the weekday.
-		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(size, size, {row.left, top + 32.0f}) * D2D1::Matrix3x2F::Translation(0.0f, -19.0f * room));
+		const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(size, size, {row.left, top + 32.0f}) * D2D1::Matrix3x2F::Translation(0.0f, -24.0f * room));
 		const TextCache::Zoomed words(TextCache::FromNearest(size, 1.0f, kSmallDay), TextCache::Zoomed::Words::kGrow);
 		IslandUI::Text(ui, std::to_wstring(day), 80, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{row.left - 3.0f, top + 2.0f, row.right, top + 108.0f}, IslandUI::White(1.0f));
 	}
 	// The weekdays' letters, from Sunday = 0, and the days by their number. A column that changes ends fades there.
 	static constexpr int kDay = 10;
-	std::vector<GlidingText> Days(Month month, float row, int today) const {
-		month.row = row;
+	std::vector<GlidingText> Days(const Month& month) const {
 		std::vector<GlidingText> out;
 		const auto add = [&](int key, const std::wstring& text, int column, int line, float px, bool white) {
 			out.push_back({.key = key, .text = text, .at = month.Cell(column, line).Center(), .px = px, .ink = white ? IslandUI::White(1.0f) : SystemColor::kSecondaryLabel,
 						   .longest = {3.0f * month.column, kIslandHeight}, .aside = month.column});
 		};
 		const auto weekend = [this](int column) { return IsWeekend((firstDay_ + column) % 7); };
-		for (int x = 0; x < 7; ++x) add((firstDay_ + x) % 7, initials_[(firstDay_ + x) % 7], x, 1, kWeekdayPx, !weekend(x));
+		for (int x = 0; x < 7; ++x) add((firstDay_ + x) % 7, initials_[(firstDay_ + x) % 7], x, 0, kWeekdayPx, !weekend(x));
 		for (int day = 1; day <= month.days; ++day) {
 			const int at = month.first + day - 1;
-			add(kDay + day, std::to_wstring(day), at % 7, 2 + at / 7, kMonthDayPx, day == today || !weekend(at % 7));
+			add(kDay + day, std::to_wstring(day), at % 7, 1 + at / 7, kMonthDayPx, day == month.today || !weekend(at % 7));
 		}
 		return out;
 	}
-	void DrawMonth(IslandUI::Ui& ui, const Month& month, int today) {
-		const Box& grid = month.grid;
-		IslandUI::Text(ui, month_, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{grid.left + 6.0f, grid.top, grid.right, grid.top + month.row}, SystemColor::kRed);
-		days_.Draw(core_.target_.Get(), [&](const GlidingText& day, D2D1_POINT_2F at, float px, float alpha) {
-			const TextCache::Row textRow(this, day.key);
-			if (day.key == kDay + today) core_.FillCircle(at, std::min(month.column, month.row) * 0.5f - 0.5f, SystemColor::A(SystemColor::kRed, alpha));
-			IslandUI::Text(ui, day.text, px, day.weight, Around(at, month.column * 0.5f, month.row * 0.5f), SystemColor::A(day.ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
-		});
+	// With its year, if that is another one.
+	void DrawName(IslandUI::Ui& ui, MonthOfYear month, int now, bool live) {
+		const std::wstring name = Capitals(FormatIslandDate(month.Day(1), L"", month.Year() == MonthOfYear{now}.Year() ? L"MMMM" : L"MMMM yyyy"));
+		const Box room{kMonthLeft + 6.0f, kHeadingY - 9.0f, PageHeading::kArrowsLeft - 8.0f, kHeadingY + 9.0f};
+		const bool back = live && month.count != now;
+		const Box all{room.left - 8.0f, kHeadingY - 12.0f, std::min(room.right, room.left + IslandUI::WidthOf(ui, name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD)) + 8.0f, kHeadingY + 12.0f};
+		if (live) {
+			const PageHeading::Touch touch = heading_.TouchOf(PageHit::kChoose);
+			if (const float light = touch.hover + 0.5f * touch.press; back && light > 0.003f) core_.FillRound(all, 0.5f * all.H(), IslandUI::White(Fill::kCard * light));
+		}
+		IslandUI::Text(ui, name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, room, SystemColor::kRed);
+		if (back) core_.AddHit(HitKind::Calendar, PageHit::kChoose, all, 0, RenderCore::Pill(all));
+	}
+	void DrawText(IslandUI::Ui& ui, const Month& month, const GlidingText& day, D2D1_POINT_2F at, float px, float alpha) {
+		const TextCache::Row textRow(this, day.key);
+		if (day.key > kDay && day.key == kDay + month.today) core_.FillCircle(at, std::min(month.column, month.row) * 0.5f - 0.5f, SystemColor::A(SystemColor::kRed, alpha));
+		IslandUI::Text(ui, day.text, px, day.weight, Around(at, month.column * 0.5f, month.row * 0.5f), SystemColor::A(day.ink, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
 	}
 
 	RenderCore& core_;
 	SYSTEMTIME day_{};                       // the day the names are for
-	std::wstring month_, weekday_;
+	std::wstring weekday_;
 	std::array<std::wstring, 7> initials_;   // from Sunday
 	int firstDay_ = 0;                       // 0 is Sunday
 	int firstDaySetting_ = -2;
 	int shownFirstDay_ = 0;
+	PageHeading heading_;
+	MonthTurn turn_;
 	GlidingTexts days_;
 	Animated row_;                           // how high one is
 };
@@ -23853,7 +23942,7 @@ class RemindersPage : ToolPart {
 		constexpr size_t kMost = ToolHit::kUpcomingCount;
 		// The rows share the room between the day and the foot of the month.
 		const size_t rows = std::min(list.size(), kMost);
-		constexpr float kFrom = 76.0f, kTo = 171.0f, kPad = 6.0f;
+		constexpr float kFrom = 78.0f, kTo = 171.0f, kPad = 6.0f;
 		const float high = std::min(kWords + 2.0f * kPad, (kTo - kFrom - 1.0f * (std::max<size_t>(rows, 1) - 1)) / std::max<size_t>(rows, 1));
 		const float gap = std::clamp((kTo - kFrom - high * rows) / (rows + 1), rows > 2 ? 1.0f : 0.0f, kApart), before = rows > 2 ? 0.0f : gap;
 		for (size_t i = 0; i < rows; ++i) {
@@ -25916,8 +26005,14 @@ const struct NotificationActivity : PassingAlert {
 
 }
 // @source src/clock/module.cpp
-// The Clock and Calendar tabs. They have no state: they show the time as it is.
+// The Clock and Calendar tabs. They show the time as it is, and keep only the month that was gone to.
 namespace Clock {
+
+// An arrow of the calendar, or the month's name.
+void Click(int hit) {
+	constexpr int kMost = 12 * 100;
+	g_monthsAway = hit == PageHit::kChoose ? 0 : std::clamp(g_monthsAway + (hit == PageHit::kNext ? 1 : -1), -kMost, kMost);
+}
 
 const struct ClockTab : TabProvider {
 	ClockTab() : TabProvider(Tab::Clock, L"clock") {}
@@ -27266,6 +27361,7 @@ class PointerInput {
 		switch (on.kind) {
 			case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
 			case HitKind::Weather: Weather::Click(on.index); break;
+			case HitKind::Calendar: Clock::Click(on.index); break;
 			case HitKind::Stat: System::Click(on.index); break;
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
 			case HitKind::SourceSlot: PickSource(on.item, x, y); break;
@@ -28512,6 +28608,7 @@ class IslandLoop {
 			NoteIslandOpen();
 		} else if (scene.main.height < 80.0f * SizeScale(SettingsHere()) && std::fabs(springs_.Size().height - scene.main.height) < 3.0f) {
 			Tools::SettleClosedPage();
+			Clock::g_monthsAway = 0;
 			if (SettleClosedTab(SettingsHere(), now_)) Tools::g_ui.page = Tools::ToolPage::kGrid;
 		}
 	}

@@ -121,6 +121,20 @@ void DrawBackArrow(RenderCore& core, D2D1_POINT_2F c, float hover, float press) 
 	core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 20.0f * size, IslandUI::White(0.9f + 0.1f * hover));
 }
 
+// One of a pair of arrows, to the page or the month beside this one: a round button of its own. `there`: how much of it
+// shows. `enabled`: 0 is as dim as one that leads nowhere.
+namespace StepArrows {
+	constexpr float kRadius = 14.0f, kGap = 8.0f, kWidth = 4.0f * kRadius + kGap;
+	// The middle of one, of a pair that ends at `right`.
+	constexpr D2D1_POINT_2F Middle(float right, float y, bool next) { return {right - kRadius - (next ? 0.0f : 2.0f * kRadius + kGap), y}; }
+	void Draw(RenderCore& core, D2D1_POINT_2F c, bool next, float hover, float press, float there = 1.0f, float enabled = 1.0f) {
+		const float size = 1.0f - PointerMotion::kSink * press;
+		core.FillCircle(c, kRadius * size, IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hover * enabled) * (0.4f + 0.6f * enabled) * there));
+		const Transformed mirrored(core.target_.Get(), D2D1::Matrix3x2F::Scale(next ? -1.0f : 1.0f, 1.0f, c));
+		core.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 16.0f * size, IslandUI::White((0.25f + (Ink::kPrimary - 0.25f) * enabled) * there));
+	}
+}
+
 // The progress ring: an arc that grows and shrinks while it goes round. By the clock alone, so it turns evenly
 // while it comes and goes. `much`: how much of it there is, 0..1.
 void DrawSpinner(RenderCore& core, D2D1_RECT_F rect, float alpha, float much, double now, float scale = 1.0f) {

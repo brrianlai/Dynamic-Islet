@@ -3,7 +3,7 @@
 // The draw code records each control's click area as it draws it, in client pixels and through its transform. The frame
 // publishes the list once it is on the screen. So click areas always match the picture, and a control that isn't on screen
 // has none.
-enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, Weather, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
+enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, Weather, Calendar, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
 struct HitRegion {
 	HitKind kind = HitKind::None;
 	int index = -1;            // which one: transport 0 prev / 1 play / 2 next, dock slot, and a page or a PageHit on the weather and system tabs

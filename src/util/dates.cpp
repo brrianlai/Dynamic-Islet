@@ -53,5 +53,16 @@ int GetDaysInMonth(int year, int month) {
 int GetDayOfWeek(int year, int month, int day) {
 	return static_cast<int>(std::chrono::weekday(std::chrono::sys_days(std::chrono::year(year) / month / day)).c_encoding());
 }
+// Any month, counted on from year to year.
+struct MonthOfYear {
+	int count = 0;
+	static MonthOfYear Of(const SYSTEMTIME& day) { return {day.wYear * 12 + day.wMonth - 1}; }
+	int Year() const { return count / 12; }
+	int Month() const { return count % 12 + 1; }
+	int Days() const { return GetDaysInMonth(Year(), Month()); }
+	SYSTEMTIME Day(int day) const {
+		return {.wYear = static_cast<WORD>(Year()), .wMonth = static_cast<WORD>(Month()), .wDayOfWeek = static_cast<WORD>(GetDayOfWeek(Year(), Month(), day)), .wDay = static_cast<WORD>(day)};
+	}
+};
 // How many places its first week leaves empty, when weeks begin on that day.
 int DaysBeforeMonth(int year, int month, int firstWeekday) { return (GetDayOfWeek(year, month, 1) - firstWeekday + 7) % 7; }

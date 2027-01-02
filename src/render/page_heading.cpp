@@ -6,7 +6,7 @@ class PageHeading {
 	PageHeading(RenderCore& core, HitKind kind) : core_(core), kind_(kind) {}
 
 	static constexpr float kLeft = IslandSpacing::kEdge, kRight = kIslandWidth - IslandSpacing::kEdge;
-	static constexpr float kHeight = 28.0f, kArrowsLeft = kRight - 2.0f * kHeight;
+	static constexpr float kHeight = 28.0f, kArrowsLeft = kRight - StepArrows::kWidth;
 	static constexpr float kChevronRoom = 28.0f;   // after the name
 	// How long a name can be that begins at `left`. `end`: where the next thing in the row is.
 	static float Room(float left, float end = kArrowsLeft) { return end - 8.0f - kChevronRoom - left; }
@@ -41,17 +41,12 @@ class PageHeading {
 	void DrawArrows(float y) {
 		const float seen = std::clamp<float>(arrows_, 0.0f, 1.0f);
 		if (seen <= 0.003f) return;
-		core_.FillRound(D2D1::RectF(kArrowsLeft, y - kHeight * 0.5f, kRight, y + kHeight * 0.5f), kHeight * 0.5f, IslandUI::White(Fill::kCard * seen));
 		for (const int hit : {PageHit::kPrevious, PageHit::kNext}) {
 			const bool next = hit == PageHit::kNext;
-			const D2D1_POINT_2F c{kArrowsLeft + kHeight * (next ? 1.5f : 0.5f), y};
+			const D2D1_POINT_2F c = StepArrows::Middle(kRight, y, next);
 			const Touch touch = TouchOf(hit);
-			if (touch.hover > 0.003f) core_.FillCircle(c, kHeight * 0.5f - 2.0f, IslandUI::White(Fill::kCard * touch.hover * seen));
-			{
-				const Transformed mirrored(core_.target_.Get(), D2D1::Matrix3x2F::Scale(next ? -1.0f : 1.0f, 1.0f, c));
-				core_.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 16.0f * (1.0f - PointerMotion::kSink * touch.press), IslandUI::White(Ink::kPrimary * seen));
-			}
-			if (steps_) core_.AddHit(kind_, hit, Around(c, kHeight * 0.5f, kHeight * 0.5f + 4.0f), 0, RenderCore::Round(c, kHeight * 0.5f - 2.0f));
+			StepArrows::Draw(core_, c, next, touch.hover, touch.press, seen);
+			if (steps_) core_.AddHit(kind_, hit, Around(c, StepArrows::kRadius + 0.5f * StepArrows::kGap), 0, RenderCore::Round(c, StepArrows::kRadius));
 		}
 	}
 	// All of `pages`, three in a row from `top` down. One that comes or goes, by a setting, fades,

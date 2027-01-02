@@ -8,6 +8,7 @@
 - LIVE badge in the player for live streams
 - A finished timer shows how long ago it ended, and can be started again
 - Clicking a timer or reminder alert opens its page
+- Arrows to change months on the calendar
 
 ### Changed
 

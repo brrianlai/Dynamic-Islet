@@ -37,7 +37,7 @@ class RemindersPage : ToolPart {
 		constexpr size_t kMost = ToolHit::kUpcomingCount;
 		// The rows share the room between the day and the foot of the month.
 		const size_t rows = std::min(list.size(), kMost);
-		constexpr float kFrom = 76.0f, kTo = 171.0f, kPad = 6.0f;
+		constexpr float kFrom = 78.0f, kTo = 171.0f, kPad = 6.0f;
 		const float high = std::min(kWords + 2.0f * kPad, (kTo - kFrom - 1.0f * (std::max<size_t>(rows, 1) - 1)) / std::max<size_t>(rows, 1));
 		const float gap = std::clamp((kTo - kFrom - high * rows) / (rows + 1), rows > 2 ? 1.0f : 0.0f, kApart), before = rows > 2 ? 0.0f : gap;
 		for (size_t i = 0; i < rows; ++i) {

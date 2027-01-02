@@ -20,7 +20,7 @@ The mod is one file when Windhawk compiles it and many files when you work on it
 
 Indent `src/` with tabs at four columns, and changed blocks in `tests/` too. Keep alignment spaces. The build recognizes test-only markers indented with tabs or spaces. Check and test runs verify that every source and both generated settings fragments occur once in the manifest. Compilation checks dependency order.
 
-A malformed saved menu value leaves the Windhawk setting in place. Weather and System share their hits: the pages come first, and a `PageHit` is a button of their heading or a place on a graph, which is only pointed at. System converts hits to pages before changing selection. Its overview is page zero and each detail page is one above its statistic index. Menu rows carry callbacks. Windows hotkey IDs use the scoped `Shortcut` type at dispatch.
+A malformed saved menu value leaves the Windhawk setting in place. Weather, System, and Calendar share their hits: the pages come first, and a `PageHit` is a button of their heading or a place on a graph, which is only pointed at. System converts hits to pages before changing selection. Its overview is page zero and each detail page is one above its statistic index. Menu rows carry callbacks. Windows hotkey IDs use the scoped `Shortcut` type at dispatch.
 
 ## One state
 

@@ -990,6 +990,10 @@ void TheTools() {
     g_store.pointer.hovered = Spot{HitKind::Tool, Tools::ToolHit::kUpcoming};
     Shot("tab_calendar_reminder_hovered", Open());
     g_store.pointer.hovered = Spot{};
+    Clock::g_monthsAway = 10;
+    Shot("tab_calendar_other_month_turning", Open(), std::nullopt, 6);
+    Shot("tab_calendar_other_month", Open());
+    Clock::g_monthsAway = 0;
     GoToTab(Tab::Control);
     ToolsNow().reminders = {{1, UnixNowSeconds() + 86400, L"Call the bank"},
                             {.id = 2, .dueUnix = UnixNowSeconds() + 86400 * 2, .message = L"Take out the bins"},

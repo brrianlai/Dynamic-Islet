@@ -438,6 +438,18 @@ void TheSystemGraphBeginsAnew() {
     const auto later = FigureUI::HeightAt(g_testRenderer->system_.GraphOf(*app.system, System::kCpu, 1100.0), 0.02f);
     CHECK(later > 20.0f);   // at about 1039
 }
+// The arrows lead to the months beside this one, and the name of another one back.
+void TheCalendarShowsOtherMonths() {
+    PageClicks on(HitKind::Calendar);
+    GoToTab(Tab::Calendar);
+    Clock::g_monthsAway = 0;
+    CHECK(!on.Click(PageHit::kChoose));   // it is this month already
+    CHECK(on.Click(PageHit::kNext) && on.Click(PageHit::kNext) && Clock::g_monthsAway == 2);
+    CHECK(on.Click(PageHit::kPrevious) && Clock::g_monthsAway == 1);
+    CHECK(on.Click(PageHit::kChoose) && Clock::g_monthsAway == 0);
+    CHECK(on.Click(PageHit::kPrevious) && Clock::g_monthsAway == -1);
+    Clock::g_monthsAway = 0;
+}
 // The weather's pages: from the grid, with the arrows, and the days. Pointing at an hour shows its number until it leaves.
 void TheWeatherPagesOpen() {
     PageClicks on(HitKind::Weather);
