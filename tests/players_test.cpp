@@ -132,9 +132,10 @@ Session SessionFrom(const wchar_t* id, bool plays) {
     return made.as<Session>();
 }
 // Snipping Tool has a session for the recording it shows. It is no source, also when it is the one Windows calls current.
-void SnippingToolIsNoPlayer() {
+void SomeAppsAreNoPlayers() {
     const wchar_t* const kSnip = L"Microsoft.ScreenSketch_8wekyb3d8bbwe!App";
     CHECK(!IsPlayer(kSnip) && !IsPlayer(L"C:\\Windows\\System32\\SnippingTool.exe"));
+    CHECK(!IsPlayer(L"com.riotgames.RiotGames.RiotClient") && !IsPlayer(L"C:\\Riot Games\\Riot Client\\RiotClientElectron\\Riot Client.exe"));
     CHECK(IsPlayer(L"Spotify.exe") && IsPlayer(L"Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic") && IsPlayer(L"Clipchamp.Clipchamp_yxz26nhyzhsrt!App"));
     CHECK(IsPlayer(L""));   // one that doesn't say
     const Session snip = SessionFrom(kSnip, true), music = SessionFrom(L"Spotify.exe", false);
@@ -244,7 +245,7 @@ int main() {
     IgnoredAppsAreRead();
     WindowsAreAsked();
     APlayerThatIsClosingIsNoPlayer();
-    SnippingToolIsNoPlayer();
+    SomeAppsAreNoPlayers();
     AnIgnoredAppTakesNothingOver();
     OnlyTheNamedPlayersArePaused();
     TheSameSessionsAreAskedAgain();

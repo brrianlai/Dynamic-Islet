@@ -9793,8 +9793,9 @@ bool IsBrowser(const std::wstring& id) {
 	return known && known->browser;
 }
 
-// Snipping Tool has a media session for the recording it shows, but it isn't a player.
-constexpr std::wstring_view kNoPlayers[] = {L"screensketch", L"snippingtool"};
+// These have a media session, but are no players: Snipping Tool for the recording it shows, and Riot Client for its own
+// sounds and videos.
+constexpr std::wstring_view kNoPlayers[] = {L"screensketch", L"snippingtool", L"riotclient", L"riot client"};
 bool IsPlayer(const std::wstring& id) {
 	const std::wstring lower = ToLowerCopy(id);
 	return std::ranges::none_of(kNoPlayers, [&](std::wstring_view name) { return lower.contains(name); });
