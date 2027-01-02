@@ -12,7 +12,7 @@ bool PillTakesClicks(int x, const Settings& settings) {
 const wchar_t* CursorOver(int x, int y, const Settings& settings) {
 	const HitRegion hit = HitAt(x, y);
 	if (hit.kind == HitKind::Tool && Tools::ToolHit::IsTextField(hit.index)) return IDC_IBEAM;
-	const bool control = hit.kind != HitKind::None && hit.kind != HitKind::LyricsList && !(hit.kind == HitKind::Tool && Tools::ToolHit::IsPlainArea(hit.index));
+	const bool control = hit.kind != HitKind::None && !IsGraphPoint(hit) && hit.kind != HitKind::LyricsList && !(hit.kind == HitKind::Tool && Tools::ToolHit::IsPlainArea(hit.index));
 	return control || PillTakesClicks(x, settings) ? IDC_HAND : nullptr;
 }
 
@@ -247,7 +247,7 @@ class PointerInput {
 		if (!Same(on, hit)) return;
 		switch (on.kind) {
 			case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
-			case HitKind::WeatherSegment: Weather::mode = on.index; break;
+			case HitKind::Weather: Weather::Click(on.index); break;
 			case HitKind::Stat: System::shown = static_cast<int>(System::PageForHit(on.index)); break;
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
 			case HitKind::SourceSlot: PickSource(on.item, x, y); break;

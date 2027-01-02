@@ -244,7 +244,7 @@ void DecimalsComeSmoothly() {
     w.hours[0].precipMm = 0.57f * 25.4f, w.windKmph = 9 * 1.609f, w.lastUpdated += 1.0;
     Weather::mode = 1;
     Shot(nullptr, Open());
-    const std::wstring& figure = g_renderer->weather_.wxFigure_;
+    const std::wstring& figure = g_renderer->weather_.figure_.shown;
     const std::wstring rain = figure;
     bool good = rain.find(L'.') != rain.npos;
     for (const int to : {2, 1, 2, 1}) {
@@ -252,7 +252,7 @@ void DecimalsComeSmoothly() {
         float seen = to == 2 ? 1.0f : 0.0f, part = 0.0f;
         for (int i = 0; i < 45; ++i) {
             Shot(nullptr, Open(), std::nullopt, 1);
-            const FigureUI::Decimals& d = g_renderer->weather_.wxNumber_.decimals;
+            const FigureUI::Decimals& d = g_renderer->weather_.figure_.number.decimals;
             const float now = to == 2 ? (d.Apart() ? d.Place().Goes() : 0.0f) : d.Place().Comes();
             good = good && std::fabs(now - seen) < 0.35f;                     // no digit pops up or away
             seen = now;
@@ -289,7 +289,7 @@ void NoNumberRunsIntoTheUnitBefore() {
     Shot(nullptr, Open());
     for (int to = 1; to <= 6; ++to) {
         Weather::mode = to;
-        follow("weather", to - 1, to, g_renderer->weather_.wxNumber_.unit, g_renderer->weather_.wxFigure_);
+        follow("weather", to - 1, to, g_renderer->weather_.figure_.number.unit, g_renderer->weather_.figure_.shown);
         Shot(nullptr, Open());
     }
     Weather::mode = 0;
@@ -368,6 +368,16 @@ void TheFullTabs() {
         Weather::mode = 1 + i;
         Shot(kGraphs[i], Open());
     }
+    g_store.pointer.hovered = Spot{HitKind::Weather, PageHit::kPoint + 3};
+    for (const auto& [mode, name] : {std::pair{0, "tab_weather_hour"}, {1, "tab_weather_precipitation_hour"}, {2, "tab_weather_wind_hour"}}) Weather::mode = mode, Shot(name, Open());
+    g_store.pointer.hovered = Spot{};
+    Weather::mode = 0, Weather::threeDays = true;
+    Shot("tab_weather_days", Open());
+    Weather::threeDays = false;
+    g_store.tabs.choosing = true;
+    for (const char* name : {"tab_weather_pages_1", "tab_weather_pages_2"}) Shot(name, Open(), std::nullopt, 6);
+    Shot("tab_weather_pages", Open());
+    g_store.tabs.choosing = false;
     Weather::mode = 2;                                    // the numbers count to the next page's as the graph bends
     Shot(nullptr, Open());
     Weather::mode = 4;
@@ -399,6 +409,8 @@ void TheFullTabs() {
     Weather::mode = 0;
     Reading() = {.requestFailed = true};
     Shot("tab_weather_failed", Open());
+    Reading().unknownPlace = true, Reading().city = L"Vancuver";
+    Shot("tab_weather_unknown_place", Open());
     // No answer for hours: the last reading stays with its age, without the hours that have passed.
     Reading() = plain;
     AddForecast();

@@ -120,46 +120,6 @@ void TheDialHasNoMinutesPastItsEnds() {
     CHECK(Tools::TimerPage::OnItsWay(ToolMs(30000), 0.5f, 120.0f) == ToolMs(30000));   // less than a minute is left
 }
 
-// The hours' numbers go on from what was on screen, however fast the modes change, also through one without a number there.
-void TheHoursNumbersDoNotJump() {
-    AppState state;
-    Weather::Snapshot& w = state.weather.Edit();
-    w = {.hasData = true, .windKmph = 24, .humidityPct = 61, .visibilityKm = 10, .uvIndex = 4, .pressureHpa = 1013};
-    w.hourCount = 6;
-    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = 720 + 180 * i, .code = 113, .temp = {13.0f}, .chanceRain = 10, .chanceSnow = 0, .precipMm = 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0,
-                                              .uvIndex = i < 3 ? 5.0 : -1.0, .humidityPct = 80.0, .visibilityKm = 9.0, .pressureHpa = 1013.0};
-    Settings settings = g_testSettings;
-    settings.weather = true, settings.weatherPages = {0, 1, 2, 3, 4, 5, 6};
-    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
-    GoToTab(Tab::Weather);
-    Weather::View& view = g_testRenderer->weather_;
-    Weather::HourFigures before;
-    float faded = 0.0f, moved = 0.0f;
-    const auto frame = [&] {
-        g_testNow += 1.0 / 144.0;
-        w.lastUpdated = g_testNow;
-        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
-        for (size_t i = 0; i < 6; ++i) {
-            const Weather::HourFigure &now = view.wxHours_[i], &was = before[i];
-            faded = std::max(faded, std::fabs(now.seen - was.seen));
-            const auto value = [](std::wstring s) { std::erase(s, L','); return std::wcstof(s.c_str(), nullptr); };
-            if (now.seen > 0.05f && was.seen > 0.05f) moved = std::max(moved, std::fabs(value(now.digits) - value(was.digits)));
-        }
-        before = view.wxHours_;
-    };
-    Weather::mode = 6;
-    for (int i = 0; i < 90; ++i) frame();
-    faded = moved = 0.0f;
-    for (const int wait : {4, 9, 17, 30}) {
-        for (const int to : {4, 3, 5, 6, 3, 2, 0, 6, 1, 4, 6, 3, 6}) {
-            Weather::mode = to;
-            for (int i = 0; i < wait; ++i) frame();
-        }
-    }
-    CHECK(faded < 0.2f && moved < 110.0f);   // of 1,013
-    Weather::mode = 0;
-    for (int i = 0; i < 90; ++i) frame();
-}
 // A tool's page, like the reminders, has no dots: the wheel stays on it and the arrow leads back.
 void AToolPageKeepsTheWheel() {
     const std::shared_ptr<const Settings> before = g_publishedSettings;

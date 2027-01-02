@@ -1265,7 +1265,7 @@ void TheForecastSurvivesMidnight() {
         for (int i = 0; i < 6; ++i) w.hours[static_cast<size_t>(i)] = {.minutes = 1440 + 180 * i, .code = 113, .temp = {10.0f}, .chanceRain = i == 1 ? 90 : 0};
         state.weather.Set(w);
         std::wstring strip;
-        for (const Weather::HourView& h : view.BuildCard(state, s, true, 0.0).hours) strip += (h.event ? h.temp : h.time) + L" ";
+        for (const Weather::HourView& h : view.BuildCard(state, s, 0.0).hours) strip += (h.event ? h.temp : h.time) + L" ";
         return strip + L"| " + view.RainAlertLabel(w, s, NowSeconds());
     };
     CHECK(at(1410, 0) == L"00:00 03:00 06:00 Sunrise 09:00 12:00 15:00 | Rain 03:00");

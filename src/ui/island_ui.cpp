@@ -46,6 +46,7 @@ namespace Accent {
 	const D2D1_COLOR_F kHumidity = D2D1::ColorF(0x88C9FF);
 	const D2D1_COLOR_F kVisibility = D2D1::ColorF(0xAECFFF);
 	const D2D1_COLOR_F kPressure = D2D1::ColorF(0xC6ACFF);
+	const D2D1_COLOR_F kCool = kWind, kWarm = kUv;   // the ends of a day's temperatures
 }
 
 namespace IslandUI {
@@ -153,6 +154,9 @@ struct Ui {
 inline D2D1_COLOR_F Rgb(uint32_t rgb, float a = 1.0f) {
 	return D2D1::ColorF(float((rgb >> 16) & 0xFF) / 255.0f, float((rgb >> 8) & 0xFF) / 255.0f, float(rgb & 0xFF) / 255.0f, a);
 }
+// Notes, times, and labels. Headings, large numbers, and names are semibold.
+constexpr DWRITE_FONT_WEIGHT kQuietWeight = DWRITE_FONT_WEIGHT_MEDIUM;
+
 inline D2D1_COLOR_F White(float a) { return D2D1::ColorF(1, 1, 1, a); }
 inline D2D1_COLOR_F Black(float a) { return D2D1::ColorF(0, 0, 0, a); }
 inline D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {

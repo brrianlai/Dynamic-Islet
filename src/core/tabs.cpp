@@ -51,6 +51,7 @@ int CurrentTabIndex(const Settings& settings) { return std::max(0, FindTab(TabLi
 void GoToTab(Tab tab) {
 	g_store.tabs.visitedFrom = -1;
 	g_store.tabs.backTo = -1;
+	g_store.tabs.choosing = false;
 	g_store.tabs.playerSetAside = false;
 	g_store.tabs.playerChosen = tab == Tab::Media && Media::g_ui.idle;
 	g_store.tabs.current = static_cast<int>(tab);
@@ -75,7 +76,7 @@ void VisitTab(Tab tab) {
 	const int from = g_store.tabs.current;
 	if (from == static_cast<int>(tab)) return;
 	if (g_store.tabs.visitedFrom < 0) g_store.tabs.visitedFrom = from;
-	g_store.tabs.usedThere = false;
+	g_store.tabs.usedThere = g_store.tabs.choosing = false;
 	g_store.tabs.current = static_cast<int>(tab);
 }
 // It starts forgetting only once it has closed.
@@ -96,6 +97,7 @@ bool SettleClosedTab(const Settings& settings, double now) {
 	if (t.visitedFrom >= 0) t.current = std::exchange(t.visitedFrom, -1);
 	if (t.closedAt < 0.0) t.closedAt = now;
 	t.backTo = -1;
+	t.choosing = false;
 	const bool forget = settings.rememberTabMin >= 0 && !t.forgotten && now - t.closedAt >= settings.rememberTabMin * 60.0;
 	if (forget) {
 		t.forgotten = true;

@@ -8,6 +8,7 @@ std::vector<HitRegion> KeyStops() {
 		switch (r.kind) {
 			case HitKind::None: case HitKind::SourceBadge: case HitKind::SourceSlot: case HitKind::LyricLine: case HitKind::LyricsList: return false;
 			case HitKind::Volume: return r.index == 0;
+			case HitKind::Stat: return !IsGraphPoint(r);   // too many to step through
 			case HitKind::Tool: return !Tools::ToolHit::IsPlainArea(r.index);
 			default: return true;
 		}
@@ -103,6 +104,10 @@ bool PlayPauseWithKeys(const Settings& settings) {
 // The mouse's back button and Esc leave a page inside a tab. False if it is on none.
 bool LeavePage(const Settings& settings) {
 	if (!g_store.view.open || g_onIsland.Covered()) return false;
+	if (g_store.tabs.choosing) {   // first, what lies on the page
+		g_store.tabs.choosing = false;
+		return true;
+	}
 	const TabProvider* page = ProviderFor(CurrentTab(settings));
 	if (!page || !page->CanGoBack()) return false;
 	page->GoBack();

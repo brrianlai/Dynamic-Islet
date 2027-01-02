@@ -594,7 +594,7 @@ class IslandLoop {
 		if (!scene.Opened() && !g_menu.Open() && !opens) g_store.keys.ready = false;
 		const bool ready = g_store.keys.ready && scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active && scene.provider->HasTabs();
 		if (!Tools::g_tabKeys.Want(ready)) g_store.keys.ready = false;   // another program has it: no use in asking each time
-		Tools::g_escapeKey.Want(ready && tab && tab->CanGoBack());   // goes back (a form sees its own Esc)
+		Tools::g_escapeKey.Want(ready && tab && (g_store.tabs.choosing || tab->CanGoBack()));   // goes back (a form sees its own Esc)
 		Tools::g_pageKeys.Want(ready && tab && !tab->HidesDots());   // a page inside a tab stays where it is
 		Tools::g_spaceKey.Want(ready && CanPlayPause(*state_, SettingsHere()));
 		if (g_store.keys.armed.exchange(ready) != ready) NotifyInputThreadSettingChanged();   // it listens for the other keys meanwhile

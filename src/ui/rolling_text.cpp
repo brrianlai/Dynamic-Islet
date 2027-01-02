@@ -23,6 +23,7 @@ class RollingText {
 		if (from_ * turn.goneAlpha > 0.003f) draw(before_, from_ * turn.goneAlpha, turn.goneDy);
 		if (turn.alpha > 0.003f) draw(text_, turn.alpha, turn.dy);
 	}
+	const std::wstring& Text() const { return text_; }
 	const std::wstring& Before() const { return before_; }
 	// How far what is beside it has come to its new place, 0..1.
 	float Slid() const { return ReduceMotion() ? 1.0f : SpringCurve(MotionSince(at_, g_frame.now), Springs::kSlide); }

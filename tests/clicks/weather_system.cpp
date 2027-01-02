@@ -142,8 +142,8 @@ void TheForecastKnowsTheMidnightSun() {
     Weather::Snapshot& w = state.weather.Edit();
     w.hasData = true, w.hourCount = 6;
     for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = 720 + 180 * i, .code = 113, .temp = {-20.0f, -3.0f}};
-    w.high = {24.0f, 76.0f}, w.low = {12.0f, 53.0f};
-    const auto card = [&] { return g_testRenderer->weather_.BuildCard(state, settings, true, 0.0); };
+    w.days[0] = {{24.0f, 76.0f}, {12.0f, 53.0f}}, w.dayCount = 1;
+    const auto card = [&] { return g_testRenderer->weather_.BuildCard(state, settings, 0.0); };
     for (const bool up : {true, false}) {   // in March it is up at one of them, and down at the other
         w.lat = up ? -89.0 : 89.0, w.lon = 0.0;
         const auto hours = card().hours;
@@ -156,7 +156,9 @@ void TheForecastKnowsTheMidnightSun() {
     const auto dark = card().hours;
     CHECK(dark.size() == 7 && dark[5].event == 2 && dark[5].minutes == 1445 && !dark[6].event);
     settings.weatherFahrenheit = true;   // as wttr.in rounds it, like the temperature now
-    CHECK(card().highLow == L"High: 76\x00B0 \x00B7 Low: 53\x00B0" && card().hours[0].temp == L"-3\x00B0");
+    CHECK(card().highLow == L"H 76\x00B0 \x00B7 L 53\x00B0" && card().hours[0].temp == L"-3\x00B0");
+    w.day = Weather::TimeThere(w.utcOffsetMin).day + 3;   // the PC's date was set back since
+    CHECK(card().days.size() == 1 && card().days[0].name == L"Today");
 }
 
 // From one weather graph to the next, the line bends, and a click on the way there carries on from where it is.
@@ -172,7 +174,7 @@ void TheWeatherGraphBends() {
         g_testNow += after;
         w.lastUpdated = g_testNow;
         g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
-        return g_testRenderer->weather_.wxGraph_.line[Weather::GraphShape::kSteps / 2];
+        return g_testRenderer->weather_.graph_.shape.line[Weather::GraphShape::kSteps / 2];
     };
     GoToTab(Tab::Weather);
     Weather::mode = 3;
@@ -193,10 +195,13 @@ void TheWeatherGraphBends() {
     on(40);
     Weather::mode = 4;
     on(60);
-    CHECK(jump < 4.0f && last > low + 15.0f);
-    Weather::mode = 0;          // no graph here: it sinks away
+    CHECK(jump < 5.5f && last > low + 15.0f);
+    Weather::mode = 0;          // no graph here: it fades as it is, and the next one begins anew
+    jump = 0.0f;
+    on(4);
+    CHECK(jump < 0.01f && g_testRenderer->weather_.graph_.shape.alpha == 1.0f);
     on(60);
-    CHECK(jump < 4.0f && g_testRenderer->weather_.wxGraph_.alpha == 0.0f);
+    CHECK(g_testRenderer->weather_.graph_.shape.alpha == 0.0f);
 }
 
 // The precipitation bars rise on a spring, glide to a new reading, and stay as high as they are while they fade out.
@@ -215,7 +220,7 @@ void ThePrecipitationBarsRise() {
         g_testNow += 1.0 / 60.0;
         w.lastUpdated = g_testNow;
         g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
-        return g_testRenderer->weather_.wxHourBars_[0].value;
+        return g_testRenderer->weather_.bars_[1].value;
     };
     // The most it moves in a frame. It never turns back or goes past.
     const auto glide = [&](float from, float to) {
@@ -261,35 +266,73 @@ void AUnitStaysInItsPlace() {
     };
     Weather::View& view = g_testRenderer->weather_;
     const auto length = [&] {
-        const std::wstring figure = view.wxFigure_;
+        const std::wstring figure = view.figure_.shown;
         return IslandUI::WidthOf(g_testRenderer->IslandUiFor(settings, 1.0f), figure.substr(0, FigureUI::NumberEnd(figure)), kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
     };
     for (const auto& [from, to] : {std::pair{6, 5}, {5, 6}, {6, 2}, {4, 2}, {6, 4}}) {
         Weather::mode = from;
         for (int i = 0; i < 90; ++i) frame();
-        const float was = view.wxNumber_.unit.At();
+        const float was = view.figure_.number.unit.At();
         Weather::mode = to;
         int moved = 0, over = 0, late = 0;
         frame();
-        const float place = view.wxNumber_.unit.At();
+        const float place = view.figure_.number.unit.At();
         for (int i = 1; i < 120; ++i) {
             frame();
-            const FigureUI::UnitPlace& unit = view.wxNumber_.unit;
+            const FigureUI::UnitPlace& unit = view.figure_.number.unit;
             moved += unit.At() != place || (place < was && unit.Before() != was);
             over += unit.Comes() > 0.02f && place < was && length() > place + 2.0f;
             over += unit.Comes() > 0.02f && place > was && length() < 0.8f * place;   // nor before the number is about there
             late += i > 100 && unit.Comes() < 1.0f;
         }
-        CHECK(!moved && !over && !late && std::fabs(place - length()) < 0.1f && view.wxNumber_.unit.Goes() == 0.0f);
+        CHECK(!moved && !over && !late && std::fabs(place - length()) < 0.1f && view.figure_.number.unit.Goes() == 0.0f);
         // Another mode before it has come up: what isn't to be seen yet doesn't flash.
         Weather::mode = from;
         for (int i = 0; i < 6; ++i) frame();
         Weather::mode = to;
         frame();
-        CHECK(view.wxNumber_.unit.Goes() < 0.2f);
+        CHECK(view.figure_.number.unit.Goes() < 0.2f);
     }
     Weather::mode = 0;
 }
+
+// A click in the middle of a region, and the frames after it.
+struct PageClicks {
+    AppState state;
+    Settings settings = g_testSettings;
+    HitKind kind;
+    std::shared_ptr<const Settings> kept = CurrentSettings();
+    std::shared_ptr<AppState> keptState = std::make_shared<AppState>(StateStore::app);
+
+    explicit PageClicks(HitKind of) : kind(of) { g_store.tabs.choosing = false; }
+    ~PageClicks() {
+        g_publishedSettings = kept;
+        StateStore::app = *keptState;
+        PublishState();
+        g_store.tabs.choosing = false;
+        g_store.pointer.hovered = Spot{};
+    }
+    void Use() {
+        g_publishedSettings = std::make_shared<const Settings>(settings);
+        StateStore::app.system = state.system;
+        PublishState();
+    }
+    void Frames(int count = 60) {
+        const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+        for (int i = 0; i < count; ++i) g_testNow += 0.02, g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
+    }
+    const HitRegion* Find(int index) const { return RegionOf(g_store.hits.regions, {kind, index}); }
+    bool Click(int index) {
+        Use();
+        Frames();
+        const HitRegion* r = Find(index);
+        if (!r) return false;
+        const LPARAM at = MAKELPARAM(static_cast<int>((r->l + r->r) * 0.5f), static_cast<int>((r->t + r->b) * 0.5f));
+        OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at);
+        OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at);
+        return true;
+    }
+};
 
 // A click on one of the stats opens it, and the first segment of the switch goes back to all of them.
 void AStatOpensAndCloses() {
@@ -322,4 +365,80 @@ void AStatOpensAndCloses() {
     CHECK(!click(3) && !click(System::kBack) && !click(System::kCells + 2));
     settings.systemPages = {0, 1, 2, 3, 4, 5};
     CHECK(click(System::kCells + 3) && System::shown == 4 && click(System::kBack) && System::shown == 0);
+}
+// The weather's pages: from the grid, with the arrows, and the days. Pointing at an hour shows its number until it leaves.
+void TheWeatherPagesOpen() {
+    PageClicks on(HitKind::Weather);
+    Weather::Snapshot& w = on.state.weather.Edit();
+    w.hasData = true, w.hourCount = 6, w.dayCount = 3, w.temperature = {12.0f}, w.humidityPct = 61, w.lastUpdated = g_testNow, w.city = L"Oslo";
+    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60 * (i + 1), .temp = {13.0f + i}, .humidityPct = 70.0 + i};
+    w.days.fill({{15.0f}, {7.0f}, 116, 30});
+    on.settings.weather = true, on.settings.weatherPages = {0, 1, 4};
+    GoToTab(Tab::Weather);
+    Weather::mode = 0, Weather::threeDays = false;
+    CHECK(on.Click(PageHit::kChoose) && g_store.tabs.choosing);
+    CHECK(!on.Click(3) && !on.Click(PageHit::kNext) && !on.Click(PageHit::kPoint));   // hidden, and what lies under it
+    CHECK(on.Click(4) && Weather::mode == 4 && !g_store.tabs.choosing);
+    CHECK(on.Click(PageHit::kNext) && Weather::mode == 0 && on.Click(PageHit::kPrevious) && Weather::mode == 4);   // round
+    const std::wstring& figure = g_testRenderer->weather_.figure_.shown;
+    const auto point = [&](int at) {
+        g_store.pointer.hovered = at < 0 ? Spot{} : Spot{HitKind::Weather, PageHit::kPoint + at};
+        on.Frames();
+    };
+    point(3);
+    CHECK(figure == L"72%" && on.Click(PageHit::kPoint + 3) && Weather::mode == 4);   // a click there does nothing
+    point(-1);
+    CHECK(figure == L"61%");
+    // From one to another on the way, the number goes on from where it is.
+    float last = 61.0f, jump = 0.0f;
+    for (const int at : {5, 1, 4, -1}) {
+        g_store.pointer.hovered = at < 0 ? Spot{} : Spot{HitKind::Weather, PageHit::kPoint + at};
+        for (int i = 0; i < 6; ++i) {
+            on.Frames(1);
+            const float value = std::wcstof(figure.c_str(), nullptr);
+            jump = std::max(jump, std::fabs(value - last)), last = value;
+        }
+    }
+    CHECK(jump <= 6.0f);
+    // Of the rain, there is all that is coming, and how hard it falls now.
+    on.settings.weatherPages = {0, 1, 4};
+    Weather::mode = 1, w.precipMm = 4.0;
+    for (int i = 0; i < 6; ++i) w.hours[i].precipMm = 0.0;
+    ++w.lastUpdated;
+    point(-1);
+    CHECK(figure == L"0");
+    point(0);
+    CHECK(figure == L"4");
+    w.hourCount = 0, ++w.lastUpdated;   // without a forecast, it is how hard it falls now
+    point(-1);
+    CHECK(figure == L"4");
+    w.hourCount = 6, ++w.lastUpdated;
+    point(-1);
+    Weather::mode = 0;
+    point(-1);
+    // The light comes up where the pointer is, and from there it glides.
+    const Animated& light = g_testRenderer->weather_.column_;
+    g_store.pointer.hovered = Spot{HitKind::Weather, PageHit::kPoint + 4};
+    on.Frames(1);
+    CHECK(std::fabs(light - Weather::ColumnMiddle(4, 6)) < 0.01f);
+    on.Frames();
+    g_store.pointer.hovered = Spot{HitKind::Weather, PageHit::kPoint + 2};
+    on.Frames(1);
+    CHECK(light > Weather::ColumnMiddle(2, 6) + 1.0f);
+    on.Frames();
+    CHECK(figure == L"15\u00B0");
+    point(-1);
+    CHECK(figure == L"12\u00B0");
+    CHECK(on.Click(PageHit::kThreeDays) && Weather::threeDays && !on.Click(PageHit::kPoint));   // no hours to point at
+    CHECK(on.Click(PageHit::kHourly) && !Weather::threeDays);
+    on.settings.weatherPages = {0};
+    CHECK(!on.Click(PageHit::kChoose) && !on.Click(PageHit::kNext) && on.Click(PageHit::kThreeDays));
+    Weather::threeDays = false;
+    // No weather: there is only the button that asks again.
+    w = {.requestFailed = true};
+    CHECK(!on.Click(PageHit::kThreeDays) && on.Click(PageHit::kReload) && Weather::reloading);
+    on.Frames();
+    CHECK(Weather::reloading);
+    ++on.state.weather.Edit().failures, on.Frames(1);   // it began and ended between two frames
+    CHECK(!Weather::reloading);
 }

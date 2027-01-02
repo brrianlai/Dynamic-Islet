@@ -17,7 +17,7 @@ void TheReadingsComeThrough() {
     CHECK(w.hourCount == 1 && w.hours[0].feels.celsius == 1.0f && w.hours[0].uvIndex == 2 && w.hours[0].humidityPct == 86);
     CHECK(w.hours[0].visibilityKm == 7 && w.hours[0].pressureHpa == 999);
     CHECK(w.Shown(false, true) == 41.0f && w.Shown(true, true) == 38.0f);   // as wttr.in rounds it: 3 is 37.4
-    CHECK(w.high.In(true) == 76.0f && w.hours[0].temp.In(true) == 40.0f && !w.low.Known());
+    CHECK(w.dayCount == 2 && w.days[0].high.In(true) == 76.0f && w.hours[0].temp.In(true) == 40.0f && !w.days[0].low.Known());
 }
 void WhatIsMissingIsUnknown() {
     const Weather::Snapshot w = Read(R"(, "uvIndex": "lots", "pressure": "3")");
@@ -105,6 +105,25 @@ void AFailureKeepsTheLastReading() {
     CHECK(!Send(app, Weather::Failed{0}, 3).changed);
 }
 
+// It only tells that it is asking again after it failed. Whether the place is unknown goes by the last answer.
+void TheReasonIsTold() {
+    AppState app;
+    CHECK(!Send(app, Weather::Asked{0}, 1).changed && !app.weather->checking);
+    CHECK(Send(app, Weather::Failed{0, true}, 2).changed && app.weather->unknownPlace);
+    CHECK(Send(app, Weather::Asked{0}, 3).changed && app.weather->checking);
+    CHECK(Send(app, Weather::Failed{0, true}, 4).changed && !app.weather->checking && app.weather->unknownPlace && app.weather->failures == 2);
+    CHECK(Send(app, Weather::Failed{0}, 5).changed && !app.weather->unknownPlace);
+    Send(app, Weather::Asked{0}, 6);
+    CHECK(Send(app, Weather::Fetched{0, {.hasData = true}}, 7).changed && !app.weather->checking && !app.weather->requestFailed);
+}
+// Three days, each with its weather around noon and the most likely rain or snow of all its hours.
+void TheDaysAreRead() {
+    Weather::Snapshot w;
+    CHECK(Weather::Wttr::Parse(R"({"current_condition": [{"temp_C": "1", "weatherCode": "113"}], "weather": [{"maxtempC": "9", "mintempC": "2", "hourly": [
+        {"time": "300", "weatherCode": "113", "chanceofrain": "10"}, {"time": "1200", "weatherCode": "296", "chanceofrain": "80"}, {"time": "2100", "weatherCode": "122", "chanceofsnow": "90"}]}, {}]})", 0, &w));
+    CHECK(w.dayCount == 2 && w.days[0].code == 296 && w.days[0].chance == 90 && w.days[0].high.celsius == 9.0f && w.days[0].low.celsius == 2.0f);
+    CHECK(!w.days[1].high.Known() && w.days[1].chance == -1);
+}
 // What an old reading said of the hours that have passed since no longer counts.
 void PassedHoursAreForgotten() {
     Weather::Snapshot w;
@@ -137,6 +156,8 @@ int main() {
     TheCityIsWrittenProperly();
     OldAnswersAreDropped();
     AFailureKeepsTheLastReading();
+    TheReasonIsTold();
+    TheDaysAreRead();
     PassedHoursAreForgotten();
     EachDayHasItsOwnSun();
     TheWindAndTheDew();

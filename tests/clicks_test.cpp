@@ -26,7 +26,6 @@ void TheTabsAndControls() {
     TheTogglesAreThereAtOnce();
     AScreenWithoutBrightnessSaysSo();
     TheDialHasNoMinutesPastItsEnds();
-    TheHoursNumbersDoNotJump();
     TheLightGoesWithItsButtonAsTheIslandCloses(), WhatIsOnItGoesWithTheIsland(), AnAlertMeetsAnIslandThatHides(), AnOpenIslandHides();
     TheBatteryStaysForItsAlert();
     ThePretendBatteryRaisesTheRealAlerts();
@@ -87,6 +86,7 @@ void TheMenusAndTheWindow() {
     AUnitStaysInItsPlace();
     ManyRemindersScroll();
     AStatOpensAndCloses();
+    TheWeatherPagesOpen();
     AToolAlertHasItsOwnMenu();
     EachPageHasItsOwnMenu();
     TheScreensAreInTheMenu();

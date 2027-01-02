@@ -17,10 +17,11 @@ Task<> Follow() {
 		const auto settings = CurrentSettings();
 		int wait = Signal::kForGood;   // turned off: until the settings change
 		if (settings->weather) {
-			std::optional<Snapshot> fresh = co_await Fetch(*settings, CurrentState()->weather->utcOffsetMin);
+			PostEvent(Asked{asked});
+			Answer fresh = co_await Fetch(*settings, CurrentState()->weather->utcOffsetMin);
 			const bool ok = fresh.has_value();
 			if (ok) PostEvent(Fetched{asked, std::move(*fresh)});
-			else PostEvent(Failed{asked});
+			else PostEvent(Failed{asked, fresh.error() == NoWeather::UnknownPlace});
 			if (asked != revision) continue;
 			wait = ok ? kRefreshMs : RetryMs(failures, soon);
 			failures = ok ? 0 : failures + 1;
@@ -39,6 +40,20 @@ void SettingsChanged() {
 }
 
 void Refresh() { wake.Set(); }
+void Click(int hit) {
+	const auto settings = CurrentSettings();
+	switch (hit) {
+		case PageHit::kChoose: g_store.tabs.choosing = !g_store.tabs.choosing; return;
+		case PageHit::kPrevious: mode = PageBeside(settings->weatherPages, ShownMode(*settings), -1); return;
+		case PageHit::kNext: mode = PageBeside(settings->weatherPages, ShownMode(*settings), 1); return;
+		case PageHit::kHourly: threeDays = false; return;
+		case PageHit::kThreeDays: threeDays = true; return;
+		case PageHit::kReload: reloading = true; return Refresh();
+	}
+	if (hit < 0 || hit >= kModes) return;   // a place on the graph is only pointed at
+	mode = hit;
+	g_store.tabs.choosing = false;
+}
 void InSight() { inSight.Set(); }
 
 void Woke() {
@@ -55,7 +70,7 @@ const struct WeatherTab : TabProvider {
 		return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(settings), ShowPagesItem(kWeatherPages, settings, all)};
 	}
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
-		c.renderer.weather_.Draw(c.state, rect, c.settings, c.now, 1.0f);
+		c.renderer.weather_.Draw(c.state, rect, c.settings, c.now);
 	}
 } g_tab;
 

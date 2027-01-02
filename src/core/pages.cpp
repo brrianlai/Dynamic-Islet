@@ -27,6 +27,14 @@ std::vector<int> PagesShown(const std::vector<int>& selectedPages, const std::ve
 	return shown.empty() ? availablePages : shown;
 }
 
+// The one before (-1) or after (1). It goes round.
+int PageBeside(const std::vector<int>& pages, int page, int step) {
+	const auto at = std::ranges::find(pages, page);
+	if (at == pages.end()) return pages.front();
+	const int count = static_cast<int>(pages.size());
+	return pages[static_cast<size_t>((static_cast<int>(at - pages.begin()) + step + count) % count)];
+}
+
 // When the page that shows is hidden, the one before it takes over, or the first if there is none.
 int PageAfter(int page, const std::vector<int>& before, const std::vector<int>& now) {
 	auto at = std::ranges::find(before, page);

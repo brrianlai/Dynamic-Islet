@@ -96,6 +96,12 @@ int FirstWeekday(const Settings& settings) {
 						   reinterpret_cast<LPWSTR>(&localeFirstDay), sizeof(localeFirstDay) / sizeof(wchar_t)) > 0
 			   ? static_cast<int>((localeFirstDay + 1) % 7) : 0;
 }
+// 0 = Sunday. "Sat", in Windows' own language.
+std::wstring WeekdayShort(int weekday) {
+	wchar_t text[32] = {};
+	const CALTYPE type = CAL_SABBREVDAYNAME1 + static_cast<CALTYPE>((weekday + 6) % 7);   // 1 is Monday
+	return GetCalendarInfoEx(LOCALE_NAME_USER_DEFAULT, CAL_GREGORIAN, nullptr, type, text, ARRAYSIZE(text), nullptr) > 0 ? text : L"";
+}
 // 0 = Sunday. One letter in English, Windows' own short name in other languages, where one letter can say too little.
 std::wstring WeekdayInitial(int weekday) {
 	static const wchar_t* const kLetters[] = {L"S", L"M", L"T", L"W", L"T", L"F", L"S"};

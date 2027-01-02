@@ -130,7 +130,7 @@ void TheNextFigureMovesEvenly() {
 void TheTimesDoNotGlow() {
     const auto light = [] {
         const Picture p = Capture();
-        const UINT middle = p.height / 2;   // the times are the first line under it
+        const UINT middle = p.height / 2 + static_cast<UINT>(61 * g_size);   // the times are in the last line
         size_t sum = 0;
         for (UINT y = middle; y < middle + static_cast<UINT>(12 * g_size); ++y) for (UINT x = 0; x < p.width; ++x) sum += p.bgra[(static_cast<size_t>(y) * p.width + x) * 4 + 1];
         return static_cast<double>(sum);
@@ -191,6 +191,20 @@ void TheWeatherMovesEvenly() {
     MovesEvenly({"weather_goes_on", {{0, detail(1)}}}, fresh(0));
     MovesEvenly({"weather_goes_on_twice", {{0, detail(2)}, {7, detail(3)}}}, fresh(1));
     MovesEvenly({"weather_goes_on_and_back", {{0, detail(2)}, {8, detail(1)}}}, fresh(1));
+    const auto hour = [](int at) { return [at] { g_store.pointer.hovered = at < 0 ? Spot{} : Spot{HitKind::Weather, PageHit::kPoint + at}; }; };
+    const auto days = [](bool on) { return [on] { Weather::threeDays = on; }; };
+    const auto grid = [](bool on) { return [on] { g_store.tabs.choosing = on; }; };
+    MovesEvenly({"weather_hour_to_hour", {{0, hour(1)}, {5, hour(3)}, {12, hour(4)}, {20, hour(-1)}}}, fresh(4));
+    MovesEvenly({.name = "weather_forecast_hour", .acts = {{0, hour(1)}, {9, hour(4)}, {20, hour(-1)}}, .counts = true}, fresh(0));
+    MovesEvenly({"weather_days_and_back", {{0, days(true)}, {8, days(false)}}}, fresh(0));
+    MovesEvenly({"weather_days", {{0, days(true)}}}, [&] { fresh(0)(), Weather::threeDays = false; });
+    Weather::threeDays = false;
+    const auto goes = [](int to) { return [to] { Weather::mode = to; }; };
+    MovesEvenly({"weather_graph_to_forecast", {{0, goes(0)}}}, fresh(6));
+    MovesEvenly({"weather_graph_to_forecast_and_back", {{0, goes(0)}, {5, goes(6)}}}, fresh(6));
+    MovesEvenly({"weather_grid", {{0, grid(true)}}}, [&] { fresh(0)(), g_store.tabs.choosing = false; });
+    MovesEvenly({"weather_grid_to_a_page", {{0, [] { g_store.tabs.choosing = false, Weather::mode = 4; }}}}, [&] { fresh(0)(), g_store.tabs.choosing = true; });
+    g_store.tabs.choosing = false;
     const Weather::State loaded = *g_state.weather;
     const auto comes = [loaded] { g_state.weather.Edit() = loaded, g_state.weather.Edit().lastUpdated = g_now; };
     MovesEvenly({"weather_loads", {{0, comes}}}, [] { Weather::mode = 0, g_state.weather.Edit() = {}; });
@@ -556,9 +570,11 @@ void TheWeatherPagesKeepUp() {
         const std::vector<int> every{0, 1, 2, 3, 4, 5, 6};
         MovesEvenly({"weather_24_hours", {{3, HoursOnTheClock(true)}}}, page(every));
         MovesEvenly({"weather_24_hours_and_back", {{3, HoursOnTheClock(true)}, {10, HoursOnTheClock(false)}}}, page(every));
-        MovesEvenly({"weather_fewer_pages", {{3, pages({0, 2, 5})}}}, page(every, 2));
-        MovesEvenly({"weather_more_pages", {{3, pages(every)}}}, page({0, 2, 5}, 5));
-        MovesEvenly({"weather_fewer_pages_and_back", {{3, pages({0, 2, 5})}, {10, pages(every)}}}, page(every, 2));
+        const auto grid = [&](std::vector<int> of, int mode) { return [&, of, mode] { page(of, mode)(), g_store.tabs.choosing = true; }; };   // where they show
+        MovesEvenly({"weather_fewer_pages", {{3, pages({0, 2, 5})}}}, grid(every, 2));
+        MovesEvenly({"weather_more_pages", {{3, pages(every)}}}, grid({0, 2, 5}, 5));
+        MovesEvenly({"weather_fewer_pages_and_back", {{3, pages({0, 2, 5})}, {10, pages(every)}}}, grid(every, 2));
+        g_store.tabs.choosing = false;
         MovesEvenly({"weather_shown_page_goes", {{3, pages({0, 1})}}}, page(every, 4));
         MovesEvenly({"weather_one_page", {{3, pages({0})}}}, page(every));
         MovesEvenly({"weather_one_page_and_back", {{3, pages({0})}, {8, pages({0, 1})}}}, page(every));

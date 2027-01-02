@@ -79,7 +79,7 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 - In `src/alerts`, `battery.cpp` follows power changes and `battery_view.cpp` draws battery warnings and charging alerts. Battery and status events have separate state and providers. `TakePlace` in `events.cpp` says which alert a new one replaces. A low battery warning is never replaced by the others: it waits under them, and while the island is open.
 - `NotificationSubscriptions` in `src/alerts/notifications.cpp` owns the three Windows subscriptions for the lifetime of the app. `wnf.cpp` releases each handle automatically. `do_not_disturb.cpp` reads the initial profile and watches for changes. The notification reader polls more often when neither the listener nor Windows reports arrivals reliably.
 - `src/core/time_zones.cpp` resolves zones and converts times. `src/ui/time_format.cpp` formats the dates and times that appear on the island.
-- `src/weather/sun.cpp` works out the sun's position and the time of day. `conditions.cpp` describes the weather.
+- `src/weather/sun.cpp` works out the sun's position and the time of day. `conditions.cpp` describes the weather. `card.cpp` has what a page shows, as `View::BuildCard` prepares it, and the parts that move: `BigFigure`, `BendingGraph`, and the arrow that asks again.
 
 ## Drawing
 
@@ -91,8 +91,9 @@ An activity is what the collapsed island can be, and a tab is a page of the expa
 - A button draws itself and adds its click area from the same box, so the two can't drift apart.
 - `TextCache` (`src/ui/text_cache.cpp`) draws the island's text, and puts it on whole pixels once it rests. Windows fits letters to pixels anew at every size, so whatever scales text says how with `Zoomed`: words keep their size in a small zoom, as in alerts and turning tabs, and are outlines on their way to another size, as on the system pages. At every size they rest at, they are the usual letters.
 - `GlidingTexts` (`src/ui/gliding_texts.cpp`) moves the words of a page that a setting rearranges, as on the clock and the calendar. A view says where each belongs, and whether a setting has changed.
-- `RollingText` (`src/ui/rolling_text.cpp`) rolls a time over when a setting writes it in another way, such as 3 PM and 15:00. Any other change, such as the next minute, is there at once. For a status label, it can roll on every text change.
+- `RollingText` (`src/ui/rolling_text.cpp`) rolls a time over when a setting writes it in another way, such as 3 PM and 15:00. Any other change, such as the next minute, is there at once. For a status label, it can roll on every text change. A view that leaves out the shift only crossfades it, as the weather's texts do.
 - `LargeNumber` (`src/ui/figures.cpp`) is the large number on the weather and system pages: it counts to the next one, and moves its decimals and unit.
+- `PageHeading` (`src/render/page_heading.cpp`) is the heading of the weather tab: the button beside the name, the grid of pages that it opens, and the arrows. `g_store.tabs.choosing` says that the grid is open.
 - `GlidingSwitch` (`src/ui/figures.cpp`) is a page's switch whose segments can come and go, by a setting or with a battery.
 - A page that moves as it gives way to another is drawn inside `OnPage` (`src/render/canvas_hits.cpp`), as `TabStrip` and `PageTurn` do. The light on the button that Tab has reached is drawn last, and goes by that to move and fade with its page.
 - `ReduceMotion()` follows Windows' "Animation effects". With those off, things fade but don't travel.

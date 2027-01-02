@@ -47,6 +47,7 @@ Snapshot::Hour ReadHour(const Json& from, int minutes) {
 			.precipMm = Read(from, "precipMM", 0, 500),
 			.windKmph = Read(from, "windspeedKmph", 0, 400),
 			.gustKmph = Read(from, "WindGustKmph", 0, 500),
+			.windFromDeg = Read(from, "winddirDegree", 0, 360),
 			.uvIndex = Read(from, "uvIndex", 0, 20),
 			.humidityPct = Read(from, "humidity", 0, 100),
 			.visibilityKm = Read(from, "visibility", 0, 100),
@@ -104,6 +105,16 @@ void ReadHours(std::span<const Json> days, int now, Snapshot& w) {
 	w.gustKmph = gusts.value_or(-1);
 }
 
+Day ReadDay(const Json& from) {
+	Day day{.high = ReadTemperature(from, "maxtempC", "maxtempF", -90, 70), .low = ReadTemperature(from, "mintempC", "mintempF", -90, 70)};
+	for (const Json& hour : from.Items("hourly")) {
+		const Snapshot::Hour h = ReadHour(hour, 0);
+		day.chance = std::max({day.chance, h.chanceRain, h.chanceSnow});
+		if (!day.code || Read(hour, "time", 0, 2400) <= 1200) day.code = h.code;
+	}
+	return day;
+}
+
 // `utcOffsetMin`: the place's zone as last known, for when the sun doesn't tell. False if the answer has no weather in
 // it.
 bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc = UnixNowUtc()) {
@@ -121,8 +132,8 @@ bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc
 
 	const std::span<const Json> days = root->Items("weather");
 	if (days.empty()) return true;
-	w->high = ReadTemperature(days[0], "maxtempC", "maxtempF", -90, 70);
-	w->low = ReadTemperature(days[0], "mintempC", "mintempF", -90, 70);
+	w->dayCount = static_cast<int>(std::min(days.size(), w->days.size()));
+	for (size_t day = 0; day < static_cast<size_t>(w->dayCount); ++day) w->days[day] = ReadDay(days[day]);
 	for (size_t day = 0; day < std::min(days.size(), w->sun.size()); ++day) {
 		if (const Json* sun = days[day].First("astronomy")) w->sun[day] = {ClockMinutes(sun->Str("sunrise")), ClockMinutes(sun->Str("sunset"))};
 	}
@@ -173,13 +184,17 @@ std::wstring ShownCity(const std::wstring& typed, const std::wstring& found) {
 
 // Without a city, it is where wttr.in thinks that the PC is. Nothing else in the mod knows where the weather comes
 // from.
-Task<std::optional<Snapshot>> Fetch(const Settings& settings, int utcOffsetMin) {
+enum class NoWeather { Unreachable, UnknownPlace };
+using Answer = std::expected<Snapshot, NoWeather>;
+Task<Answer> Fetch(const Settings& settings, int utcOffsetMin) {
 	const HttpResult answer = co_await HttpGet(L"wttr.in", L"/" + CityInAddress(settings.weatherCity) + L"?format=j1");
 	Snapshot fresh;
 	if (!answer.ok || answer.status != 200 || !Wttr::Parse(answer.body, utcOffsetMin, &fresh)) {
 		Wh_Log(L"Weather: no answer that can be used (%s, status %lu, %zu bytes). The last one stays.", answer.ok ? L"connected" : L"not connected",
 			   answer.status, answer.body.size());
-		co_return std::nullopt;
+		// It says so with a 404, or with an error of its own and these words.
+		const bool unknown = answer.ok && !settings.weatherCity.empty() && (answer.status == 404 || answer.body.starts_with("location not found"));
+		co_return Answer(std::unexpected(unknown ? NoWeather::UnknownPlace : NoWeather::Unreachable));
 	}
 	fresh.city = ShownCity(settings.weatherCity, fresh.city);
 	if (fresh.utcOffsetMin == INT_MIN) fresh.utcOffsetMin = utcOffsetMin;   // the sun doesn't rise or set there today

@@ -10,6 +10,11 @@ Outcome Apply(AppState& app, Weather::Reset&& e, double) {
 	return {.changed = true};
 }
 
+Outcome Apply(AppState& app, Weather::Asked&& e, double) {
+	if (Outdated(app, e.revision) || !app.weather->requestFailed) return {};   // it only tells after a failure
+	return {.changed = !std::exchange(app.weather.Edit().checking, true)};
+}
+
 Outcome Apply(AppState& app, Weather::Fetched&& e, double) {
 	if (Outdated(app, e.revision)) return {};
 	app.weather.Set({std::move(e.weather), app.weather->revision});
@@ -18,7 +23,11 @@ Outcome Apply(AppState& app, Weather::Fetched&& e, double) {
 
 Outcome Apply(AppState& app, Weather::Failed&& e, double) {
 	if (Outdated(app, e.revision)) return {};
-	return {.changed = !std::exchange(app.weather.Edit().requestFailed, true)};
+	Weather::State& w = app.weather.Edit();
+	++w.failures;
+	const bool checked = std::exchange(w.checking, false), other = std::exchange(w.unknownPlace, e.unknownPlace) != e.unknownPlace;
+	const bool first = !std::exchange(w.requestFailed, true);
+	return {.changed = first || checked || other};
 }
 
 Outcome Apply(AppState&, Weather::Awake&&, double) {   // whoever shows the reading hides it when it is too old

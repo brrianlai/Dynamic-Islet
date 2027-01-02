@@ -2,10 +2,15 @@
 
 ### Added
 
+- Highs, lows, and the chance of rain for three days on the weather tab
+- Pointing along a weather graph shows the reading there
+- Button to try again when the weather can't be reached, which also tells when the city isn't known
 - LIVE badge in the player for live streams
 
 ### Changed
 
+- Weather pages open from the name at the top, with arrows to the next one
+- Larger weather graphs
 - Bluetooth, USB, and audio output alerts show what happened under the device's name
 - The player has no timeline for what has no length
 

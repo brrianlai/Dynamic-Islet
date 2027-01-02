@@ -11,8 +11,17 @@ struct Temperature {
 // In local minutes after midnight. -1: not on that day, or unknown.
 struct SunTimes { int rise = -1, set = -1; };
 
+struct Day {
+	Temperature high, low;
+	int code = 0;      // around noon
+	int chance = -1;   // of rain or snow, at its most likely
+};
+
 struct Snapshot {
 	bool requestFailed = false;
+	bool unknownPlace = false;   // that is why: there is no such city
+	bool checking = false;       // it failed, and is being asked for again
+	unsigned failures = 0;       // counts up: one may begin and end between two frames
 	bool hasData = false;
 	Temperature temperature{.celsius = 0.0f}, feelsLike;
 	int weatherCode = 0;
@@ -26,14 +35,15 @@ struct Snapshot {
 	std::array<SunTimes, 3> sun;           // today and the days after
 	int utcOffsetMin = INT_MIN;            // the place's UTC offset; INT_MIN: use this PC's
 	int64_t day = -1;                      // the one that is today here. The next one may have begun since; -1: unknown
-	Temperature high, low;                 // today
+	std::array<Day, 3> days;               // today and the days after
+	int dayCount = 0;
 	struct Hour {
 		int minutes = -1;                  // local minutes after today's midnight (tomorrow: + 1440)
 		int code = 0;
 		Temperature temp, feels;
 		int chanceRain = -1, chanceSnow = -1;
 		double precipMm = -1;              // per hour, though each of these covers three
-		double windKmph = -1, gustKmph = -1;
+		double windKmph = -1, gustKmph = -1, windFromDeg = -1;
 		double uvIndex = -1, humidityPct = -1, visibilityKm = -1, pressureHpa = -1;
 	};
 	std::array<Hour, 6> hours{};           // the next 3-hourly forecasts
@@ -41,10 +51,10 @@ struct Snapshot {
 
 	// `minutes` count on from today's midnight.
 	const SunTimes& SunOn(int minutes) const { return sun[static_cast<size_t>(std::clamp(minutes / kDayMin, 0, static_cast<int>(sun.size()) - 1))]; }
-	// -1: unknown.
-	double ExpectedMm() const {
+	// In the next `most` of the hours. -1: unknown.
+	double ExpectedMm(int most = 6) const {
 		double sum = -1;
-		for (int i = 0; i < hourCount; ++i) {
+		for (int i = 0; i < std::min(hourCount, most); ++i) {
 			if (const double mm = hours[static_cast<size_t>(i)].precipMm; mm >= 0) sum = std::max(sum, 0.0) + 3.0 * mm;
 		}
 		return sum;
@@ -132,9 +142,10 @@ struct State : Snapshot {
 
 struct Reset { unsigned revision = 0; };   // the city changed
 struct Fetched { unsigned revision = 0; Snapshot weather; };
-struct Failed { unsigned revision = 0; };
+struct Asked { unsigned revision = 0; };   // for the weather, once more
+struct Failed { unsigned revision = 0; bool unknownPlace = false; };
 struct Awake {};                           // back from sleep
-using Event = std::variant<Reset, Fetched, Failed, Awake>;
+using Event = std::variant<Reset, Asked, Fetched, Failed, Awake>;
 
 // After sleep, the network takes a few seconds, so that starts sooner. Otherwise, it asks less often each time: wttr.in
 // is a free community service, and asking too much makes it stop answering.
@@ -146,7 +157,9 @@ int RetryMs(size_t failures, bool awake) {
 // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs.
 constexpr int kModes = 7;
 Drawn<int> mode{0};
-constexpr PageName kModeNames[kModes] = {{L"conditions", L"Conditions"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
+Drawn<bool> threeDays{false};   // on the first page: the days instead of the hours
+Drawn<bool> reloading{false};   // the button that asks again was clicked
+constexpr PageName kModeNames[kModes] = {{L"conditions", L"Forecast"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
 										 {L"uv", L"UV index"}, {L"humidity", L"Humidity"}, {L"visibility", L"Visibility"}, {L"pressure", L"Pressure"}};
 
 void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) { mode = PageAfter(mode, before, now); }
@@ -157,5 +170,6 @@ void SettingsChanged();   // another city, or the weather was turned on
 void Woke();              // the PC was asleep
 void InSight();           // the full-screen app is gone
 void Refresh();
+void Click(int hit);      // a page, or a PageHit
 
 }

@@ -3,10 +3,10 @@
 // The draw code records each control's click area as it draws it, in client pixels and through its transform. The frame
 // publishes the list once it is on the screen. So click areas always match the picture, and a control that isn't on screen
 // has none.
-enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, WeatherSegment, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
+enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, Weather, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
 struct HitRegion {
 	HitKind kind = HitKind::None;
-	int index = -1;            // which one: transport 0 prev / 1 play / 2 next, dock slot, weather segment
+	int index = -1;            // which one: transport 0 prev / 1 play / 2 next, dock slot, and a page or a PageHit on the weather and system tabs
 	int priority = 0;          // overlapping regions: the higher wins, then the later drawn
 	float l = 0, t = 0, r = 0, b = 0;
 	D2D1_RECT_F outline{};     // for the keyboard light
@@ -24,6 +24,10 @@ struct Spot {
 	int index = -1;
 	bool operator==(const Spot&) const = default;
 };
+// On a tab with pages, whose own numbers are the first hits. From kPoint on, a place on the graph, by number: it is only
+// pointed at.
+namespace PageHit { enum : int { kChoose = 100, kPrevious, kNext, kHourly, kThreeDays, kReload, kPoint = 200 }; }
+constexpr bool IsGraphPoint(const HitRegion& r) { return (r.kind == HitKind::Weather || r.kind == HitKind::Stat) && r.index >= PageHit::kPoint; }
 constexpr int kSpeaker = 5;   // of HitKind::Transport, after the player's own buttons
 
 enum class Tab : int;
@@ -148,6 +152,7 @@ struct IslandStore {
 		Drawn<int> current{0};
 		int visitedFrom = -1;        // the tab to go back to once the island has closed: it was opened on another one by pointing at the timer. Or -1
 		bool usedThere = false;      // and something has been done there since
+		Drawn<bool> choosing{false}; // all pages of the open tab show as a grid
 		int backTo = -1;             // the tab that Back returns to from the page that something on it led to, or -1
 		double closedAt = -1.0;      // -1 while it is open
 		bool forgotten = false;      // closed for so long that the tab went back to the first one

@@ -1,7 +1,6 @@
 // Figures and graphs
 //
-// For the pages with a large figure: numbers that count to the next one, graphs that bend into each other, and the
-// switch at the top right.
+// For the pages with a large figure: numbers that count to the next one, and graphs that bend into each other.
 namespace FigureUI {
 using namespace IslandUI;
 
@@ -13,13 +12,14 @@ struct GraphShape {
 	std::array<float, kSteps + 1> line{}, area{};
 	std::array<D2D1_COLOR_F, kColors> colors{};
 	float alpha = 0.0f, areaAlpha = 0.34f;   // alpha: 0 when there is none
+	float even = 0.0f;   // 1: its fill is the same all the way down
 };
 // `t` of the way from one to the other, and `colored` for the colors. A graph with nothing before it rises from the bottom, and sinks when nothing
 // comes after it. `still`: it only fades.
 GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool still) {
 	const auto borrow = [still](GraphShape& none, const GraphShape& other) {
 		if (none.alpha > 0.0f) return;
-		none.colors = other.colors, none.areaAlpha = other.areaAlpha;
+		none.colors = other.colors, none.areaAlpha = other.areaAlpha, none.even = other.even;
 		if (still) none.line = other.line, none.area = other.area;
 	};
 	borrow(from, to), borrow(to, from);
@@ -27,7 +27,7 @@ GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool 
 	const auto mix = [t](float a, float b) { return a + (b - a) * t; };
 	for (size_t i = 0; i < to.line.size(); ++i) to.line[i] = mix(from.line[i], to.line[i]), to.area[i] = mix(from.area[i], to.area[i]);
 	for (size_t i = 0; i < to.colors.size(); ++i) to.colors[i] = IslandUI::Mix(from.colors[i], to.colors[i], colored);
-	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha);
+	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha), to.even = mix(from.even, to.even);
 	return to;
 }
 
@@ -287,6 +287,13 @@ std::array<float, GraphShape::kSteps + 1> CurveThrough(std::vector<D2D1_POINT_2F
 	return out;
 }
 
+// How high its line is, `at` 0..1 of the way from left to right.
+float HeightAt(const GraphShape& g, float at) {
+	const float step = std::clamp(std::clamp(at, 0.0f, 1.0f) * GraphShape::kSteps + g.shift, 0.0f, static_cast<float>(GraphShape::kSteps));
+	const size_t i = std::min(static_cast<size_t>(step), static_cast<size_t>(GraphShape::kSteps - 1));
+	return std::lerp(g.line[i], g.line[i + 1], step - static_cast<float>(i));
+}
+
 // One page's texts giving way to another's. Changed again on the way, whichever of the two shows more is the one that
 // leaves.
 struct Handover {
@@ -304,6 +311,24 @@ struct Handover {
 	}
 };
 
+// What fills a graph is strongest at its highest point and fades out down to its foot, unless it is even. Each color is as at that height in
+// the band.
+Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> GraphFill(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
+	constexpr float kStrongest = 1.35f;   // times areaAlpha
+	std::array<D2D1_GRADIENT_STOP, GraphShape::kColors> stops;
+	const float top = std::max(1.0f, *std::ranges::max_element(g.area));
+	for (size_t i = 0; i < stops.size(); ++i) {
+		const float at = static_cast<float>(i) / (GraphShape::kColors - 1);
+		const size_t color = std::min<size_t>(static_cast<size_t>(at * ui.S(top) / std::max(1.0f, band.bottom - band.top) * (GraphShape::kColors - 1)), GraphShape::kColors - 1);
+		stops[i] = {at, SystemColor::A(g.colors[color], std::min(1.0f, g.alpha * g.areaAlpha * std::lerp(kStrongest * at, 1.0f, g.even)))};
+	}
+	Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
+	Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush;
+	if (SUCCEEDED(ui.rt->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors))) {
+		ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(band.left, band.bottom), D2D1::Point2F(band.left, band.bottom - ui.S(top))), colors.Get(), &brush);
+	}
+	return brush;
+}
 void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 	if (g.alpha <= 0.003f || !ui.factory) return;
 	std::array<D2D1_GRADIENT_STOP, GraphShape::kColors> stops;
@@ -313,6 +338,7 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 	if (FAILED(ui.rt->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors)) ||
 		FAILED(ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(band.left, band.bottom), D2D1::Point2F(band.left, band.top)),
 												colors.Get(), &brush))) return;
+	const auto fill = GraphFill(ui, g, band);
 	for (const bool area : {true, false}) {
 		std::array<D2D1_POINT_2F, GraphShape::kSteps + 1> points;
 		for (size_t i = 0; i < points.size(); ++i) {
@@ -326,9 +352,8 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 		if (area) sink->AddLine(D2D1::Point2F(band.right, band.bottom));
 		sink->EndFigure(area ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
 		if (FAILED(sink->Close())) continue;
-		brush->SetOpacity(area ? g.areaAlpha : 1.0f);
-		if (area) ui.rt->FillGeometry(shape.Get(), brush.Get());
-		else ui.rt->DrawGeometry(shape.Get(), brush.Get(), ui.S(2));
+		if (area && fill) ui.rt->FillGeometry(shape.Get(), fill.Get());
+		if (!area) ui.rt->DrawGeometry(shape.Get(), brush.Get(), ui.S(2));
 	}
 }
 
@@ -408,8 +433,10 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 		// Up to the lower edge of the line, and to where its round end begins, until it reaches the end of the band.
 		const float to = std::lerp(std::max(0.01f, end - half), width, SmoothStep01((u.open - 0.9f) * 10.0f));
 		if (const auto shape = shapeOf(points(0.0f, std::min(to, std::max(0.01f, end)), half - 0.2f), true)) {
-			brush->SetOpacity(before * area);
-			ui.rt->FillGeometry(shape.Get(), brush);
+			if (const auto fill = GraphFill(ui, g, band)) {
+				fill->SetOpacity(before * area / std::max(0.001f, g.alpha * g.areaAlpha));
+				ui.rt->FillGeometry(shape.Get(), fill.Get());
+			}
 		}
 	}
 	overFill();

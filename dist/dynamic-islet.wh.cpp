@@ -1089,6 +1089,14 @@ std::vector<int> PagesShown(const std::vector<int>& selectedPages, const std::ve
 	return shown.empty() ? availablePages : shown;
 }
 
+// The one before (-1) or after (1). It goes round.
+int PageBeside(const std::vector<int>& pages, int page, int step) {
+	const auto at = std::ranges::find(pages, page);
+	if (at == pages.end()) return pages.front();
+	const int count = static_cast<int>(pages.size());
+	return pages[static_cast<size_t>((static_cast<int>(at - pages.begin()) + step + count) % count)];
+}
+
 // When the page that shows is hidden, the one before it takes over, or the first if there is none.
 int PageAfter(int page, const std::vector<int>& before, const std::vector<int>& now) {
 	auto at = std::ranges::find(before, page);
@@ -2463,6 +2471,7 @@ namespace Accent {
 	const D2D1_COLOR_F kHumidity = D2D1::ColorF(0x88C9FF);
 	const D2D1_COLOR_F kVisibility = D2D1::ColorF(0xAECFFF);
 	const D2D1_COLOR_F kPressure = D2D1::ColorF(0xC6ACFF);
+	const D2D1_COLOR_F kCool = kWind, kWarm = kUv;   // the ends of a day's temperatures
 }
 
 namespace IslandUI {
@@ -2570,6 +2579,9 @@ struct Ui {
 inline D2D1_COLOR_F Rgb(uint32_t rgb, float a = 1.0f) {
 	return D2D1::ColorF(float((rgb >> 16) & 0xFF) / 255.0f, float((rgb >> 8) & 0xFF) / 255.0f, float(rgb & 0xFF) / 255.0f, a);
 }
+// Notes, times, and labels. Headings, large numbers, and names are semibold.
+constexpr DWRITE_FONT_WEIGHT kQuietWeight = DWRITE_FONT_WEIGHT_MEDIUM;
+
 inline D2D1_COLOR_F White(float a) { return D2D1::ColorF(1, 1, 1, a); }
 inline D2D1_COLOR_F Black(float a) { return D2D1::ColorF(0, 0, 0, a); }
 inline D2D1_COLOR_F Mix(D2D1_COLOR_F a, D2D1_COLOR_F b, float t) {
@@ -3395,10 +3407,10 @@ Away AwayAfterShrink(const ScreenFacts& facts, bool open, bool gone, bool held) 
 // The draw code records each control's click area as it draws it, in client pixels and through its transform. The frame
 // publishes the list once it is on the screen. So click areas always match the picture, and a control that isn't on screen
 // has none.
-enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, WeatherSegment, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
+enum class HitKind : uint8_t { None, MediaArt, Transport, Scrubber, SourceBadge, SourceSlot, LyricsButton, Weather, LyricLine, LyricsList, Toggle, Tool, Volume, Stat };
 struct HitRegion {
 	HitKind kind = HitKind::None;
-	int index = -1;            // which one: transport 0 prev / 1 play / 2 next, dock slot, weather segment
+	int index = -1;            // which one: transport 0 prev / 1 play / 2 next, dock slot, and a page or a PageHit on the weather and system tabs
 	int priority = 0;          // overlapping regions: the higher wins, then the later drawn
 	float l = 0, t = 0, r = 0, b = 0;
 	D2D1_RECT_F outline{};     // for the keyboard light
@@ -3416,6 +3428,10 @@ struct Spot {
 	int index = -1;
 	bool operator==(const Spot&) const = default;
 };
+// On a tab with pages, whose own numbers are the first hits. From kPoint on, a place on the graph, by number: it is only
+// pointed at.
+namespace PageHit { enum : int { kChoose = 100, kPrevious, kNext, kHourly, kThreeDays, kReload, kPoint = 200 }; }
+constexpr bool IsGraphPoint(const HitRegion& r) { return (r.kind == HitKind::Weather || r.kind == HitKind::Stat) && r.index >= PageHit::kPoint; }
 constexpr int kSpeaker = 5;   // of HitKind::Transport, after the player's own buttons
 
 enum class Tab : int;
@@ -3533,6 +3549,7 @@ struct IslandStore {
 		Drawn<int> current{0};
 		int visitedFrom = -1;        // the tab to go back to once the island has closed: it was opened on another one by pointing at the timer. Or -1
 		bool usedThere = false;      // and something has been done there since
+		Drawn<bool> choosing{false}; // all pages of the open tab show as a grid
 		int backTo = -1;             // the tab that Back returns to from the page that something on it led to, or -1
 		double closedAt = -1.0;      // -1 while it is open
 		bool forgotten = false;      // closed for so long that the tab went back to the first one
@@ -4450,8 +4467,17 @@ struct Temperature {
 // In local minutes after midnight. -1: not on that day, or unknown.
 struct SunTimes { int rise = -1, set = -1; };
 
+struct Day {
+	Temperature high, low;
+	int code = 0;      // around noon
+	int chance = -1;   // of rain or snow, at its most likely
+};
+
 struct Snapshot {
 	bool requestFailed = false;
+	bool unknownPlace = false;   // that is why: there is no such city
+	bool checking = false;       // it failed, and is being asked for again
+	unsigned failures = 0;       // counts up: one may begin and end between two frames
 	bool hasData = false;
 	Temperature temperature{.celsius = 0.0f}, feelsLike;
 	int weatherCode = 0;
@@ -4465,14 +4491,15 @@ struct Snapshot {
 	std::array<SunTimes, 3> sun;           // today and the days after
 	int utcOffsetMin = INT_MIN;            // the place's UTC offset; INT_MIN: use this PC's
 	int64_t day = -1;                      // the one that is today here. The next one may have begun since; -1: unknown
-	Temperature high, low;                 // today
+	std::array<Day, 3> days;               // today and the days after
+	int dayCount = 0;
 	struct Hour {
 		int minutes = -1;                  // local minutes after today's midnight (tomorrow: + 1440)
 		int code = 0;
 		Temperature temp, feels;
 		int chanceRain = -1, chanceSnow = -1;
 		double precipMm = -1;              // per hour, though each of these covers three
-		double windKmph = -1, gustKmph = -1;
+		double windKmph = -1, gustKmph = -1, windFromDeg = -1;
 		double uvIndex = -1, humidityPct = -1, visibilityKm = -1, pressureHpa = -1;
 	};
 	std::array<Hour, 6> hours{};           // the next 3-hourly forecasts
@@ -4480,10 +4507,10 @@ struct Snapshot {
 
 	// `minutes` count on from today's midnight.
 	const SunTimes& SunOn(int minutes) const { return sun[static_cast<size_t>(std::clamp(minutes / kDayMin, 0, static_cast<int>(sun.size()) - 1))]; }
-	// -1: unknown.
-	double ExpectedMm() const {
+	// In the next `most` of the hours. -1: unknown.
+	double ExpectedMm(int most = 6) const {
 		double sum = -1;
-		for (int i = 0; i < hourCount; ++i) {
+		for (int i = 0; i < std::min(hourCount, most); ++i) {
 			if (const double mm = hours[static_cast<size_t>(i)].precipMm; mm >= 0) sum = std::max(sum, 0.0) + 3.0 * mm;
 		}
 		return sum;
@@ -4571,9 +4598,10 @@ struct State : Snapshot {
 
 struct Reset { unsigned revision = 0; };   // the city changed
 struct Fetched { unsigned revision = 0; Snapshot weather; };
-struct Failed { unsigned revision = 0; };
+struct Asked { unsigned revision = 0; };   // for the weather, once more
+struct Failed { unsigned revision = 0; bool unknownPlace = false; };
 struct Awake {};                           // back from sleep
-using Event = std::variant<Reset, Fetched, Failed, Awake>;
+using Event = std::variant<Reset, Asked, Fetched, Failed, Awake>;
 
 // After sleep, the network takes a few seconds, so that starts sooner. Otherwise, it asks less often each time: wttr.in
 // is a free community service, and asking too much makes it stop answering.
@@ -4585,7 +4613,9 @@ int RetryMs(size_t failures, bool awake) {
 // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs.
 constexpr int kModes = 7;
 Drawn<int> mode{0};
-constexpr PageName kModeNames[kModes] = {{L"conditions", L"Conditions"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
+Drawn<bool> threeDays{false};   // on the first page: the days instead of the hours
+Drawn<bool> reloading{false};   // the button that asks again was clicked
+constexpr PageName kModeNames[kModes] = {{L"conditions", L"Forecast"}, {L"precipitation", L"Precipitation"}, {L"wind", L"Wind"},
 										 {L"uv", L"UV index"}, {L"humidity", L"Humidity"}, {L"visibility", L"Visibility"}, {L"pressure", L"Pressure"}};
 
 void PagesChanged(const std::vector<int>& before, const std::vector<int>& now) { mode = PageAfter(mode, before, now); }
@@ -4596,6 +4626,7 @@ void SettingsChanged();   // another city, or the weather was turned on
 void Woke();              // the PC was asleep
 void InSight();           // the full-screen app is gone
 void Refresh();
+void Click(int hit);      // a page, or a PageHit
 
 }
 // @source src/core/model.cpp
@@ -6801,6 +6832,11 @@ Outcome Apply(AppState& app, Weather::Reset&& e, double) {
 	return {.changed = true};
 }
 
+Outcome Apply(AppState& app, Weather::Asked&& e, double) {
+	if (Outdated(app, e.revision) || !app.weather->requestFailed) return {};   // it only tells after a failure
+	return {.changed = !std::exchange(app.weather.Edit().checking, true)};
+}
+
 Outcome Apply(AppState& app, Weather::Fetched&& e, double) {
 	if (Outdated(app, e.revision)) return {};
 	app.weather.Set({std::move(e.weather), app.weather->revision});
@@ -6809,7 +6845,11 @@ Outcome Apply(AppState& app, Weather::Fetched&& e, double) {
 
 Outcome Apply(AppState& app, Weather::Failed&& e, double) {
 	if (Outdated(app, e.revision)) return {};
-	return {.changed = !std::exchange(app.weather.Edit().requestFailed, true)};
+	Weather::State& w = app.weather.Edit();
+	++w.failures;
+	const bool checked = std::exchange(w.checking, false), other = std::exchange(w.unknownPlace, e.unknownPlace) != e.unknownPlace;
+	const bool first = !std::exchange(w.requestFailed, true);
+	return {.changed = first || checked || other};
 }
 
 Outcome Apply(AppState&, Weather::Awake&&, double) {   // whoever shows the reading hides it when it is too old
@@ -7850,6 +7890,7 @@ int CurrentTabIndex(const Settings& settings) { return std::max(0, FindTab(TabLi
 void GoToTab(Tab tab) {
 	g_store.tabs.visitedFrom = -1;
 	g_store.tabs.backTo = -1;
+	g_store.tabs.choosing = false;
 	g_store.tabs.playerSetAside = false;
 	g_store.tabs.playerChosen = tab == Tab::Media && Media::g_ui.idle;
 	g_store.tabs.current = static_cast<int>(tab);
@@ -7874,7 +7915,7 @@ void VisitTab(Tab tab) {
 	const int from = g_store.tabs.current;
 	if (from == static_cast<int>(tab)) return;
 	if (g_store.tabs.visitedFrom < 0) g_store.tabs.visitedFrom = from;
-	g_store.tabs.usedThere = false;
+	g_store.tabs.usedThere = g_store.tabs.choosing = false;
 	g_store.tabs.current = static_cast<int>(tab);
 }
 // It starts forgetting only once it has closed.
@@ -7895,6 +7936,7 @@ bool SettleClosedTab(const Settings& settings, double now) {
 	if (t.visitedFrom >= 0) t.current = std::exchange(t.visitedFrom, -1);
 	if (t.closedAt < 0.0) t.closedAt = now;
 	t.backTo = -1;
+	t.choosing = false;
 	const bool forget = settings.rememberTabMin >= 0 && !t.forgotten && now - t.closedAt >= settings.rememberTabMin * 60.0;
 	if (forget) {
 		t.forgotten = true;
@@ -8041,6 +8083,12 @@ int FirstWeekday(const Settings& settings) {
 	return GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_IFIRSTDAYOFWEEK | LOCALE_RETURN_NUMBER,
 						   reinterpret_cast<LPWSTR>(&localeFirstDay), sizeof(localeFirstDay) / sizeof(wchar_t)) > 0
 			   ? static_cast<int>((localeFirstDay + 1) % 7) : 0;
+}
+// 0 = Sunday. "Sat", in Windows' own language.
+std::wstring WeekdayShort(int weekday) {
+	wchar_t text[32] = {};
+	const CALTYPE type = CAL_SABBREVDAYNAME1 + static_cast<CALTYPE>((weekday + 6) % 7);   // 1 is Monday
+	return GetCalendarInfoEx(LOCALE_NAME_USER_DEFAULT, CAL_GREGORIAN, nullptr, type, text, ARRAYSIZE(text), nullptr) > 0 ? text : L"";
 }
 // 0 = Sunday. One letter in English, Windows' own short name in other languages, where one letter can say too little.
 std::wstring WeekdayInitial(int weekday) {
@@ -11001,6 +11049,7 @@ Snapshot::Hour ReadHour(const Json& from, int minutes) {
 			.precipMm = Read(from, "precipMM", 0, 500),
 			.windKmph = Read(from, "windspeedKmph", 0, 400),
 			.gustKmph = Read(from, "WindGustKmph", 0, 500),
+			.windFromDeg = Read(from, "winddirDegree", 0, 360),
 			.uvIndex = Read(from, "uvIndex", 0, 20),
 			.humidityPct = Read(from, "humidity", 0, 100),
 			.visibilityKm = Read(from, "visibility", 0, 100),
@@ -11058,6 +11107,16 @@ void ReadHours(std::span<const Json> days, int now, Snapshot& w) {
 	w.gustKmph = gusts.value_or(-1);
 }
 
+Day ReadDay(const Json& from) {
+	Day day{.high = ReadTemperature(from, "maxtempC", "maxtempF", -90, 70), .low = ReadTemperature(from, "mintempC", "mintempF", -90, 70)};
+	for (const Json& hour : from.Items("hourly")) {
+		const Snapshot::Hour h = ReadHour(hour, 0);
+		day.chance = std::max({day.chance, h.chanceRain, h.chanceSnow});
+		if (!day.code || Read(hour, "time", 0, 2400) <= 1200) day.code = h.code;
+	}
+	return day;
+}
+
 // `utcOffsetMin`: the place's zone as last known, for when the sun doesn't tell. False if the answer has no weather in
 // it.
 bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc = UnixNowUtc()) {
@@ -11075,8 +11134,8 @@ bool Parse(const std::string& body, int utcOffsetMin, Snapshot* w, double nowUtc
 
 	const std::span<const Json> days = root->Items("weather");
 	if (days.empty()) return true;
-	w->high = ReadTemperature(days[0], "maxtempC", "maxtempF", -90, 70);
-	w->low = ReadTemperature(days[0], "mintempC", "mintempF", -90, 70);
+	w->dayCount = static_cast<int>(std::min(days.size(), w->days.size()));
+	for (size_t day = 0; day < static_cast<size_t>(w->dayCount); ++day) w->days[day] = ReadDay(days[day]);
 	for (size_t day = 0; day < std::min(days.size(), w->sun.size()); ++day) {
 		if (const Json* sun = days[day].First("astronomy")) w->sun[day] = {ClockMinutes(sun->Str("sunrise")), ClockMinutes(sun->Str("sunset"))};
 	}
@@ -11127,13 +11186,17 @@ std::wstring ShownCity(const std::wstring& typed, const std::wstring& found) {
 
 // Without a city, it is where wttr.in thinks that the PC is. Nothing else in the mod knows where the weather comes
 // from.
-Task<std::optional<Snapshot>> Fetch(const Settings& settings, int utcOffsetMin) {
+enum class NoWeather { Unreachable, UnknownPlace };
+using Answer = std::expected<Snapshot, NoWeather>;
+Task<Answer> Fetch(const Settings& settings, int utcOffsetMin) {
 	const HttpResult answer = co_await HttpGet(L"wttr.in", L"/" + CityInAddress(settings.weatherCity) + L"?format=j1");
 	Snapshot fresh;
 	if (!answer.ok || answer.status != 200 || !Wttr::Parse(answer.body, utcOffsetMin, &fresh)) {
 		Wh_Log(L"Weather: no answer that can be used (%s, status %lu, %zu bytes). The last one stays.", answer.ok ? L"connected" : L"not connected",
 			   answer.status, answer.body.size());
-		co_return std::nullopt;
+		// It says so with a 404, or with an error of its own and these words.
+		const bool unknown = answer.ok && !settings.weatherCity.empty() && (answer.status == 404 || answer.body.starts_with("location not found"));
+		co_return Answer(std::unexpected(unknown ? NoWeather::UnknownPlace : NoWeather::Unreachable));
 	}
 	fresh.city = ShownCity(settings.weatherCity, fresh.city);
 	if (fresh.utcOffsetMin == INT_MIN) fresh.utcOffsetMin = utcOffsetMin;   // the sun doesn't rise or set there today
@@ -15466,11 +15529,121 @@ void DrawSpinner(RenderCore& core, D2D1_RECT_F rect, float alpha, float much, do
 				 kTurns * t + tail, head - tail + kShortest, IslandUI::White(Ink::kPrimary * alpha));
 	KeepAnimating();
 }
+// @source src/render/page_heading.cpp
+// The heading of a tab with pages: a chevron beside its name, which opens all of them as a grid, and the arrows to the
+// ones beside it. In the card's own 380 x 184.
+class PageHeading {
+   public:
+	// Its clicks are `kind`, with a PageHit or a page's number.
+	PageHeading(RenderCore& core, HitKind kind) : core_(core), kind_(kind) {}
+
+	static constexpr float kLeft = IslandSpacing::kEdge, kRight = kIslandWidth - IslandSpacing::kEdge;
+	static constexpr float kHeight = 28.0f, kArrowsLeft = kRight - 2.0f * kHeight;
+	static constexpr float kChevronRoom = 28.0f;   // after the name
+	// How long a name can be that begins at `left`. `end`: where the next thing in the row is.
+	static float Room(float left, float end = kArrowsLeft) { return end - 8.0f - kChevronRoom - left; }
+
+	// Once a frame. `chooses`: there are other pages. `steps`: the arrows show.
+	void Step(bool chooses, bool steps) {
+		chooses_ = chooses, steps_ = steps;
+		grid_.To(chooses && g_store.tabs.choosing ? 1.0f : 0.0f, Springs::kMenu);
+		turn_.To(chooses && g_store.tabs.choosing ? 1.0f : 0.0f, Springs::kQuick);
+		choice_.To(chooses ? 1.0f : 0.0f, Springs::kChange);
+		arrows_.To(steps ? 1.0f : 0.0f, Springs::kChange);
+	}
+	// The grid covers the page, or is about to.
+	bool Choosing() const { return chooses_ && g_store.tabs.choosing; }
+	float PageShown() const { return 1.0f - SmoothStep01(grid_ * 2.0f); }
+
+	// Behind the name, which begins at `left` and is `width` long. `there`: 0 while the name is elsewhere.
+	void DrawChoice(float left, float width, float y, float there = 1.0f) {
+		const float seen = std::clamp<float>(choice_, 0.0f, 1.0f) * there;
+		if (seen <= 0.003f) return void(width_ = width);
+		const float end = left + width_.Travel(width, Springs::kSlide, 0.05f);
+		const Box all{left - 9.0f, y - kHeight * 0.5f, end + kChevronRoom, y + kHeight * 0.5f};
+		const Touch touch = TouchOf(PageHit::kChoose);
+		if (const float light = touch.hover + 0.5f * touch.press; light > 0.003f) core_.FillRound(all, kHeight * 0.5f, IslandUI::White(Fill::kCard * light * seen));
+		const D2D1_POINT_2F c{end + 16.0f, y};
+		const float size = 1.0f - PointerMotion::kSink * touch.press;
+		core_.FillCircle(c, 9.0f * size, IslandUI::White(Fill::kButton * seen));
+		if (chooses_) core_.AddHit(kind_, PageHit::kChoose, all, 0, RenderCore::Pill(all.Inset(2.0f, 2.0f)));
+		const Transformed turned(core_.target_.Get(), D2D1::Matrix3x2F::Rotation(ReduceMotion() ? -90.0f : std::lerp(-90.0f, 90.0f, turn_.value), c));   // down, and up while the grid is open
+		core_.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 11.0f * size, IslandUI::White(Ink::kPrimary * seen));
+	}
+	void DrawArrows(float y) {
+		const float seen = std::clamp<float>(arrows_, 0.0f, 1.0f);
+		if (seen <= 0.003f) return;
+		core_.FillRound(D2D1::RectF(kArrowsLeft, y - kHeight * 0.5f, kRight, y + kHeight * 0.5f), kHeight * 0.5f, IslandUI::White(Fill::kCard * seen));
+		for (const int hit : {PageHit::kPrevious, PageHit::kNext}) {
+			const bool next = hit == PageHit::kNext;
+			const D2D1_POINT_2F c{kArrowsLeft + kHeight * (next ? 1.5f : 0.5f), y};
+			const Touch touch = TouchOf(hit);
+			if (touch.hover > 0.003f) core_.FillCircle(c, kHeight * 0.5f - 2.0f, IslandUI::White(Fill::kCard * touch.hover * seen));
+			{
+				const Transformed mirrored(core_.target_.Get(), D2D1::Matrix3x2F::Scale(next ? -1.0f : 1.0f, 1.0f, c));
+				core_.glyphs_.DrawIcon(FluentGlyphs::kChevronLeft, c, 16.0f * (1.0f - PointerMotion::kSink * touch.press), IslandUI::White(Ink::kPrimary * seen));
+			}
+			if (steps_) core_.AddHit(kind_, hit, Around(c, kHeight * 0.5f, kHeight * 0.5f + 4.0f), 0, RenderCore::Round(c, kHeight * 0.5f - 2.0f));
+		}
+	}
+	// All of `pages`, three in a row from `top` down. One that comes or goes, by a setting, fades,
+	// and the others glide. `nameOf(page)`, and `icon(page, middle, size, ink)` draws its icon.
+	template <class NameOf, class Icon>
+	void DrawGrid(IslandUI::Ui& ui, const std::vector<int>& pages, int chosen, float top, const NameOf& nameOf, const Icon& icon) {
+		const float seen = SmoothStep01((grid_ - 0.25f) / 0.75f);
+		if (seen <= 0.003f) return;
+		constexpr int kColumns = 3;
+		constexpr float kGap = 6.0f, kBottom = 168.0f, kTallest = 33.0f;
+		const int rows = (static_cast<int>(pages.size()) + kColumns - 1) / kColumns;
+		const float high = std::min(kTallest, (kBottom - top - kGap * static_cast<float>(rows - 1)) / static_cast<float>(rows));
+		const Box area{kLeft, top, kRight, top + high * static_cast<float>(rows) + kGap * static_cast<float>(rows - 1)};
+		const RenderCore::Fade fade(core_, seen);
+		for (const int page : pages) cells_.try_emplace(page);
+		for (auto& [page, place] : cells_) {
+			const auto at = std::ranges::find(pages, page);
+			const bool shows = at != pages.end();
+			if (shows) {
+				const Box to = Cell(area, kColumns, rows, static_cast<int>(at - pages.begin()), kGap);
+				if (place.seen <= 0.0f) place.left = to.left, place.top = to.top;
+				place.left.To(to.left, Springs::kSlide, 0.02f), place.top.To(to.top, Springs::kSlide, 0.02f);
+			}
+			const float there = std::clamp(place.seen.To(shows ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
+			if (there <= 0.003f) continue;
+			const Box cell{place.left, place.top, place.left + (area.W() - 2.0f * kGap) / kColumns, place.top + high_.To(high, Springs::kSlide, 0.02f)};
+			const RenderCore::Fade comes(core_, there);
+			const Touch touch = TouchOf(page);
+			const float grown = ReduceMotion() ? 1.0f : 0.94f + 0.06f * grid_, size = grown * (1.0f - 0.25f * PointerMotion::kSink * touch.press);
+			const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(size, size, cell.Center()));
+			const TextCache::Zoomed words(size, TextCache::Zoomed::Words::kKeep);
+			const float on = page == chosen ? 1.0f : 0.0f;
+			core_.FillRound(cell, 12.0f, IslandUI::White(std::lerp(Fill::kCard, 0.22f, on) + Fill::kHover * touch.hover));
+			icon(page, D2D1::Point2F(cell.left + 16.0f, cell.Center().y), 14.0f, Ink::kPrimary);
+			IslandUI::Text(ui, nameOf(page), 12, IslandUI::kQuietWeight, D2D1::RectF(cell.left + 28.0f, cell.top, cell.right - 3.0f, cell.bottom), IslandUI::White(Ink::kPrimary));
+			if (Choosing() && shows) core_.AddHit(kind_, page, cell, 0, RenderCore::Outline{cell, 12.0f});
+		}
+	}
+
+	struct Touch { float hover, press; };
+	// How a button of this kind answers the pointer.
+	Touch TouchOf(int index) {
+		auto& [hover, press] = feels_[index];
+		return {PointerMotion::Hover(hover, g_store.pointer.Hovered(kind_) == index), PointerMotion::Press(press, g_store.pointer.Pressed(kind_) == index)};
+	}
+
+   private:
+	RenderCore& core_;
+	const HitKind kind_;
+	bool chooses_ = false, steps_ = false;
+	Animated grid_, turn_, choice_, arrows_, width_;
+	struct Place { Animated left, top, seen; };
+	std::map<int, Place> cells_;
+	Animated high_;   // each of them
+	std::map<int, std::pair<Animated, Animated>> feels_;
+};
 // @source src/ui/figures.cpp
 // Figures and graphs
 //
-// For the pages with a large figure: numbers that count to the next one, graphs that bend into each other, and the
-// switch at the top right.
+// For the pages with a large figure: numbers that count to the next one, and graphs that bend into each other.
 namespace FigureUI {
 using namespace IslandUI;
 
@@ -15482,13 +15655,14 @@ struct GraphShape {
 	std::array<float, kSteps + 1> line{}, area{};
 	std::array<D2D1_COLOR_F, kColors> colors{};
 	float alpha = 0.0f, areaAlpha = 0.34f;   // alpha: 0 when there is none
+	float even = 0.0f;   // 1: its fill is the same all the way down
 };
 // `t` of the way from one to the other, and `colored` for the colors. A graph with nothing before it rises from the bottom, and sinks when nothing
 // comes after it. `still`: it only fades.
 GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool still) {
 	const auto borrow = [still](GraphShape& none, const GraphShape& other) {
 		if (none.alpha > 0.0f) return;
-		none.colors = other.colors, none.areaAlpha = other.areaAlpha;
+		none.colors = other.colors, none.areaAlpha = other.areaAlpha, none.even = other.even;
 		if (still) none.line = other.line, none.area = other.area;
 	};
 	borrow(from, to), borrow(to, from);
@@ -15496,7 +15670,7 @@ GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool 
 	const auto mix = [t](float a, float b) { return a + (b - a) * t; };
 	for (size_t i = 0; i < to.line.size(); ++i) to.line[i] = mix(from.line[i], to.line[i]), to.area[i] = mix(from.area[i], to.area[i]);
 	for (size_t i = 0; i < to.colors.size(); ++i) to.colors[i] = IslandUI::Mix(from.colors[i], to.colors[i], colored);
-	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha);
+	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha), to.even = mix(from.even, to.even);
 	return to;
 }
 
@@ -15756,6 +15930,13 @@ std::array<float, GraphShape::kSteps + 1> CurveThrough(std::vector<D2D1_POINT_2F
 	return out;
 }
 
+// How high its line is, `at` 0..1 of the way from left to right.
+float HeightAt(const GraphShape& g, float at) {
+	const float step = std::clamp(std::clamp(at, 0.0f, 1.0f) * GraphShape::kSteps + g.shift, 0.0f, static_cast<float>(GraphShape::kSteps));
+	const size_t i = std::min(static_cast<size_t>(step), static_cast<size_t>(GraphShape::kSteps - 1));
+	return std::lerp(g.line[i], g.line[i + 1], step - static_cast<float>(i));
+}
+
 // One page's texts giving way to another's. Changed again on the way, whichever of the two shows more is the one that
 // leaves.
 struct Handover {
@@ -15773,6 +15954,24 @@ struct Handover {
 	}
 };
 
+// What fills a graph is strongest at its highest point and fades out down to its foot, unless it is even. Each color is as at that height in
+// the band.
+Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> GraphFill(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
+	constexpr float kStrongest = 1.35f;   // times areaAlpha
+	std::array<D2D1_GRADIENT_STOP, GraphShape::kColors> stops;
+	const float top = std::max(1.0f, *std::ranges::max_element(g.area));
+	for (size_t i = 0; i < stops.size(); ++i) {
+		const float at = static_cast<float>(i) / (GraphShape::kColors - 1);
+		const size_t color = std::min<size_t>(static_cast<size_t>(at * ui.S(top) / std::max(1.0f, band.bottom - band.top) * (GraphShape::kColors - 1)), GraphShape::kColors - 1);
+		stops[i] = {at, SystemColor::A(g.colors[color], std::min(1.0f, g.alpha * g.areaAlpha * std::lerp(kStrongest * at, 1.0f, g.even)))};
+	}
+	Microsoft::WRL::ComPtr<ID2D1GradientStopCollection> colors;
+	Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> brush;
+	if (SUCCEEDED(ui.rt->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors))) {
+		ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(band.left, band.bottom), D2D1::Point2F(band.left, band.bottom - ui.S(top))), colors.Get(), &brush);
+	}
+	return brush;
+}
 void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 	if (g.alpha <= 0.003f || !ui.factory) return;
 	std::array<D2D1_GRADIENT_STOP, GraphShape::kColors> stops;
@@ -15782,6 +15981,7 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 	if (FAILED(ui.rt->CreateGradientStopCollection(stops.data(), UINT32(stops.size()), &colors)) ||
 		FAILED(ui.rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(D2D1::Point2F(band.left, band.bottom), D2D1::Point2F(band.left, band.top)),
 												colors.Get(), &brush))) return;
+	const auto fill = GraphFill(ui, g, band);
 	for (const bool area : {true, false}) {
 		std::array<D2D1_POINT_2F, GraphShape::kSteps + 1> points;
 		for (size_t i = 0; i < points.size(); ++i) {
@@ -15795,9 +15995,8 @@ void DrawGraph(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band) {
 		if (area) sink->AddLine(D2D1::Point2F(band.right, band.bottom));
 		sink->EndFigure(area ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
 		if (FAILED(sink->Close())) continue;
-		brush->SetOpacity(area ? g.areaAlpha : 1.0f);
-		if (area) ui.rt->FillGeometry(shape.Get(), brush.Get());
-		else ui.rt->DrawGeometry(shape.Get(), brush.Get(), ui.S(2));
+		if (area && fill) ui.rt->FillGeometry(shape.Get(), fill.Get());
+		if (!area) ui.rt->DrawGeometry(shape.Get(), brush.Get(), ui.S(2));
 	}
 }
 
@@ -15877,8 +16076,10 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 		// Up to the lower edge of the line, and to where its round end begins, until it reaches the end of the band.
 		const float to = std::lerp(std::max(0.01f, end - half), width, SmoothStep01((u.open - 0.9f) * 10.0f));
 		if (const auto shape = shapeOf(points(0.0f, std::min(to, std::max(0.01f, end)), half - 0.2f), true)) {
-			brush->SetOpacity(before * area);
-			ui.rt->FillGeometry(shape.Get(), brush);
+			if (const auto fill = GraphFill(ui, g, band)) {
+				fill->SetOpacity(before * area / std::max(0.001f, g.alpha * g.areaAlpha));
+				ui.rt->FillGeometry(shape.Get(), fill.Get());
+			}
 		}
 	}
 	overFill();
@@ -16129,6 +16330,7 @@ class RollingText {
 		if (from_ * turn.goneAlpha > 0.003f) draw(before_, from_ * turn.goneAlpha, turn.goneDy);
 		if (turn.alpha > 0.003f) draw(text_, turn.alpha, turn.dy);
 	}
+	const std::wstring& Text() const { return text_; }
 	const std::wstring& Before() const { return before_; }
 	// How far what is beside it has come to its new place, 0..1.
 	float Slid() const { return ReduceMotion() ? 1.0f : SpringCurve(MotionSince(at_, g_frame.now), Springs::kSlide); }
@@ -16264,436 +16466,246 @@ class CalendarView {
 
 }
 // @source src/weather/card.cpp
-// The weather card, drawn from a prepared view whose texts are already formatted.
+// What the weather page shows, already put into words and numbers, and the parts that it draws with.
 namespace Weather {
 using namespace IslandUI;
 using namespace FigureUI;
 
-struct Reading { std::wstring text; float level = -1.0f; };   // level: 0..1 up its graph; < 0: unknown, and then there is no text
+// The large number, and what comes after it: "15" "km/h" "SW". Its value can end in a sign.
+struct Figure {
+	std::wstring value, unit, aside;
+	bool operator==(const Figure&) const = default;
+	std::wstring Sign() const { return value.substr(NumberEnd(value)); }
+};
+// A page's reading, now or at one of the hours.
+struct Detail {
+	Figure figure;
+	std::wstring over, note;             // the quiet line and the one under it: "9 PM", "Gusts 33 km/h"
+	float level = -1.0f, area = -1.0f;   // 0..1 up its graph, and that of the gusts; < 0: unknown
+	bool snow = false;
+};
+// An hour of the forecast, or a sunrise or sunset between two.
 struct HourView {
-	std::wstring time, temp, chance, amount;   // chance: "40%" or empty. amount: of rain or snow in its three hours, "3.6"
+	std::wstring time, temp, chance, words;   // chance: "40%" or empty. An event has its name for a temperature
 	IslandWeather::Look look;
 	int minutes = 0;                   // local minutes after today's midnight (tomorrow: + 1440)
-	int chanceRain = -1, chanceSnow = -1;
-	double precipMm = -1, windKmph = -1, gustKmph = -1;
-	int event = 0;                     // 1 sunrise, 2 sunset: time, symbol and the word instead of a forecast
-	std::array<Reading, 4> readings;   // UV index, humidity, visibility, pressure
+	int event = 0;                     // 1 sunrise, 2 sunset
 };
+struct DayView {
+	std::wstring name, low, high, chance;
+	IslandWeather::Look look;
+	float from = 0.0f, to = 1.0f;      // on the scale of all the days
+};
+
+constexpr int kColumns = 6;
+constexpr float kLeft = IslandSpacing::kEdge, kRight = kIslandWidth - IslandSpacing::kEdge;
+// The same width for each, so what is in them is evenly spaced.
+constexpr float ColumnMiddle(size_t i, size_t count) { return kLeft + (kRight - kLeft) * (static_cast<float>(i) + 0.5f) / static_cast<float>(count); }
 
 struct Card {
 	bool hasData = false;
-	bool imperial = false;   // wind in mph
-	std::wstring city, temp, headline, highLow, waiting;   // waiting: why there is no data, or empty while it loads
-	std::wstring age;        // "Updated 2h ago" for an old reading, or empty
+	std::wstring city, headline, highLow;
+	std::wstring age;                  // "Updated 2h ago" for an old reading, or empty
+	Figure temp;
 	IslandWeather::Look look;
-	std::vector<HourView> hours;
-	// What the modes after the first are about now: "Wind", "15" "km/h" "SW", "Gusts 28 km/h".
-	struct Detail { std::wstring name, value, unit, aside, note; };
-	std::array<Detail, 6> details;   // precipitation, wind, then in the order of HourView::readings
-};
-
-// As drawn last, and how much there was to see of each.
-struct HourFigure { std::wstring digits, sign; float seen = 0.0f, signSeen = 0.0f; };
-using HourFigures = std::array<HourFigure, 6>;
-// Sunrise and sunset in the strip, below its top. They stay from mode to mode and move to their new place.
-struct EventSpot {
-	Animated y, half, wordY, wordPx;   // the middle of the symbol, half its size, the middle of the word under it, and that word's size
-};
-
-// The switch above the hourly strip: conditions, precipitation, wind, then a graph for each of HourView::readings.
-struct Chrome {
-	SwitchLook modes;             // the switch
-	int mode = 0, prevMode = 0;   // 0 conditions, 1 precipitation, 2 wind, 3.. the graphs
-	float mix = 1.0f;             // 0..1: how far the strip has crossed from prevMode to mode
-	Handover turn;
-	float countMix = 1.0f;        // the same for the numbers, which also count from one unit to the other
-	bool recounts = false;        // they do, on one page
-	bool leaves = false;          // this is the card with the unit before
-	float hover[kModes] = {};     // by mode, like press
-	float press[kModes] = {};
-	GraphShape graphFrom;         // when the mode changed
-	GraphShape graph;             // out: what it looks like now
-	std::wstring figureFrom, figure;   // the same for the large number
-	HourFigures hoursFrom, hoursNow;   // and for the hours'
-	LargeNumber* number = nullptr;  // what moves in the large one
-	std::array<Animated, 6>* hourEnds = nullptr;   // how far right of its column's middle each hour's number ends
-	std::array<Animated, 6>* hourBars = nullptr;   // 0..1
-	const std::array<RollingText, 6>* hourTimes = nullptr;
-	EventSpot* eventAt = nullptr;
+	std::vector<HourView> hours;       // as they show on the first page
+	std::vector<DayView> days;
+	std::vector<std::wstring> times;   // under the graphs: "Now", and the hours after
+	std::vector<std::pair<int, size_t>> suns;    // the events (as in HourView) and the column they come after
+	std::array<std::vector<Detail>, kModes> details;   // by page, for each of the times
+	Detail expected;                   // of rain or snow in all of them, while none is pointed at
 };
 
 // On three bands: light (< 2.5 mm/h), moderate (< 7.6), heavy.
+constexpr double kModerate = 2.5, kHeavy = 7.6;
 inline float PrecipLevel(double mm) {
 	if (!(mm > 0.05)) return 0.0f;
-	const float v = float(mm);
-	const float f = v < 2.5f ? v / 2.5f / 3.0f : v < 7.6f ? (1.0f + (v - 2.5f) / 5.1f) / 3.0f : (2.0f + std::min(1.0f, (v - 7.6f) / 12.4f)) / 3.0f;
+	const float v = static_cast<float>(mm);
+	const float f = mm < kModerate ? v / 2.5f / 3.0f : mm < kHeavy ? (1.0f + (v - 2.5f) / 5.1f) / 3.0f : (2.0f + std::min(1.0f, (v - 7.6f) / 12.4f)) / 3.0f;
 	return std::clamp(f, 0.08f, 1.0f);
 }
 
-constexpr float kGraphBand = 29.0f;
-constexpr float kSwitchY = 10.5f;   // the middle of the switch, from the top of the text
+D2D1_COLOR_F AccentOf(int page) {
+	static const D2D1_COLOR_F kColors[kModes] = {White(1.0f), Accent::kPrecipitation, Accent::kWind, Accent::kUv, Accent::kHumidity, Accent::kVisibility, Accent::kPressure};
+	return kColors[page];
+}
+
+// The graph stands on this line, and is so high.
+constexpr float kFootY = 146.0f, kGraphHigh = 41.0f;
+constexpr float HeightOf(float level) { return 1.0f + (kGraphHigh - 1.0f) * level; }
 
 // Wind has the speed over the gusts, the others an area under a line.
-GraphShape GraphOf(const Card& v, int which) {
+GraphShape GraphOf(const Card& v, int page) {
 	GraphShape out;
-	if (which < 2) return out;
-	const size_t n = std::min<size_t>(v.hours.size(), 6);
-	float fastest = 10.0f;
-	for (size_t i = 0; i < n; ++i) fastest = std::max({fastest, float(v.hours[i].windKmph), float(v.hours[i].gustKmph)});
+	if (page < 2) return out;
+	const std::vector<Detail>& all = v.details[static_cast<size_t>(page)];
 	std::vector<D2D1_POINT_2F> line, area;
-	for (size_t i = 0; i < n; ++i) {
-		const HourView& h = v.hours[i];
-		const float at = (float(i) + 0.5f) / float(n);
-		if (which == 2) {
-			if (h.windKmph < 0) continue;
-			line.push_back({at, 1.0f + (kGraphBand - 1.0f) * float(h.windKmph) / fastest});
-			area.push_back({at, 1.0f + (kGraphBand - 1.0f) * float(std::max(h.gustKmph, h.windKmph)) / fastest});
-		} else if (const float level = h.event ? -1.0f : h.readings[which - 3].level; level >= 0.0f) {
-			line.push_back({at, 1.0f + (kGraphBand - 1.0f) * level});
-		}
+	for (size_t i = 0; i < all.size(); ++i) {
+		if (all[i].level < 0.0f) continue;
+		const float at = (static_cast<float>(i) + 0.5f) / static_cast<float>(all.size());
+		line.push_back({at, HeightOf(all[i].level)});
+		area.push_back({at, HeightOf(std::max(all[i].level, all[i].area))});
 	}
 	if (line.size() < 2) return out;
 	out.alpha = 1.0f;
-	out.areaAlpha = which == 2 ? 0.28f : 0.34f;
+	out.areaAlpha = 0.3f;
+	out.even = page == 2 ? 1.0f : 0.0f;   // that of the gusts has an edge of its own, above the line
 	out.line = CurveThrough(line, 1.0f);
-	out.area = area.empty() ? out.line : CurveThrough(area, 1.0f);
-
-	// By mode, from wind on.
-	const D2D1_COLOR_F colors[] = {Accent::kWind, Accent::kUv, Accent::kHumidity, Accent::kVisibility, Accent::kPressure};
-	out.colors.fill(colors[which - 2]);
+	out.area = CurveThrough(area, 1.0f);
+	out.colors.fill(AccentOf(page));
 	return out;
 }
 
-// Draws the card in the island's open content, 380 x 184 at a scale of 1. In a mode after the first, the left has its
-// name and reading, and the right what to make of it.
-//
-// An hour's cloud is about twice as wide as the temperature's digits are tall. The other symbols share its scale.
-class CardPainter {
+// A graph that bends into the next one, from wherever it is.
+class BendingGraph {
    public:
-	CardPainter(Ui& ui, D2D1_RECT_F rect, const Card& card, Chrome& chrome)
-		: ui_(ui), v_(card), c_(chrome),
-		  left_(rect.left + ui.S(IslandSpacing::kEdge)), right_(rect.right - ui.S(IslandSpacing::kEdge)), middle_((rect.left + rect.right) * 0.5f),
-		  top_(rect.top + ui.S(IslandSpacing::kEdge - IslandSpacing::kTextLead)),
-		  rowTop_(rect.bottom - ui.S(IslandSpacing::kEdge - IslandSpacing::kTextLead) - ui.S(70)),
-		  hours_(std::span(card.hours).first(std::min<size_t>(card.hours.size(), 6))),
-		  changing_(chrome.mix < 1.0f && chrome.prevMode != chrome.mode), counting_(changing_ || chrome.recounts),
-		  moved_(Change::MovedAt(chrome.mix)),
-		  leaving_(chrome.turn.Leaving(chrome.mix)), arriving_(changing_ ? chrome.turn.Arriving(chrome.mix) : 1.0f),
-		  unitLeaving_(1.0f - SmoothStep01(chrome.countMix * 5.0f)), unitArriving_(counting_ ? SmoothStep01((chrome.countMix - 0.15f) * 2.5f) : 1.0f) {}
+	void Step(const GraphShape& to) {
+		const double now = g_frame.now;
+		if (!seen_.Here()) {
+			shape = goal_ = last_ = to;
+			at_ = -10.0;
+		} else if (to.line != goal_.line || to.area != goal_.area || to.alpha != goal_.alpha || to.colors[0].r != goal_.colors[0].r) {
+			frame_ = Mix(now) < 1.0f ? drawnFor_ : 0.0f;   // at rest there is no speed to keep
+			before_ = last_, from_ = shape, goal_ = to;
+			at_ = now;
+		}
+		const float mix = Mix(now);
+		last_ = shape;
+		shape = mix < 1.0f ? Between(Further(from_, before_, Change::Onward(mix, frame_)), goal_, Change::MovedAt(mix), SmoothStep01(mix * 1.6f), ReduceMotion()) : goal_;
+		drawnFor_ = g_frame.dt;
+		if (mix < 1.0f) KeepAnimating();
+	}
+	// The next one rises from nothing.
+	void Clear() {
+		shape = goal_ = last_ = {};
+		at_ = -10.0;
+	}
+	GraphShape shape;   // as drawn last
 
-	void Draw() {
-		DrawModes();
-		StepLargeNumber();
-		if (changing_) DrawNow(c_.prevMode, leaving_);
-		DrawNow(c_.mode, arriving_);
+   private:
+	float Mix(double now) const { return std::clamp(MotionSince(at_, now) / Change::kSec, 0.0f, 1.0f); }
+	Presence seen_;
+	GraphShape goal_, from_, last_, before_;   // the last two: one frame earlier, for how fast it was going
+	float drawnFor_ = 0.0f, frame_ = 0.0f;     // how long the last frame was, and what it was when the goal changed on the way
+	double at_ = -10.0;
+};
 
-		if (changing_) DrawHours(c_.prevMode, leaving_);
-		DrawHours(c_.mode, arriving_);
-		for (size_t i = 0; i < hours_.size(); ++i) DrawHourFigure(i);
-		DrawEvents();
+// The large number at the left. It counts to the next one in its place; its sign and unit go, and the new ones come up
+// where they belong. Without a number to count to, or without motion, it fades.
+class BigFigure {
+   public:
+	LargeNumber number;
+	std::wstring shown;   // as drawn last
 
-		c_.graph = GraphOf(v_, c_.mode);
-		if (changing_) c_.graph = Between(c_.graphFrom, c_.graph, moved_, SmoothStep01(c_.mix * 1.6f), ReduceMotion());
-		DrawGraph(ui_, c_.graph, D2D1::RectF(left_, rowTop_ + S(70) - S(kGraphBand), right_, rowTop_ + S(70)));
+	// `of`: the page and the reading. Within one, what comes after the number changes at once.
+	void Step(Ui& ui, const Figure& to, int of) {
+		const bool same = std::exchange(of_, of) == of;
+		if (!seen_.Here()) {
+			now_ = before_ = to;
+			at_ = -10.0;
+		} else if (to != now_) {
+			from_ = shown, before_ = std::exchange(now_, to);
+			at_ = g_frame.now;
+			atOnce_ = same;
+			number.Changes(to.Sign() == before_.Sign() && to.unit == before_.unit && to.aside == before_.aside);
+		}
+		mix_ = std::clamp(MotionSince(at_, g_frame.now) / Change::kSec, 0.0f, 1.0f);
+		const bool changes = mix_ < 1.0f;
+		if (changes) KeepAnimating();
+		const auto width = [&](const std::wstring& text) { return WidthOf(ui, text, kFigurePx, kBold, true); };
+		shown = changes && !ReduceMotion() ? LargeNumber::On(from_, now_.value, mix_, width) : std::wstring();
+		counts_ = !shown.empty();
+		if (!counts_) shown = now_.value;
+		const float length = LengthOf(ui, now_.value);
+		const std::wstring whole = number.Step(from_, now_.value, mix_, counts_, length, changes && (atOnce_ || !counts_) ? std::optional(LengthOf(ui, shown)) : std::nullopt, width);
+		if (number.decimals.Apart()) counts_ = true, shown = whole + number.decimals.Now();
+		glides_ = counts_ || (!changes && number.unit.Comes() < 1.0f);
+	}
+	// Returns where it ends.
+	float Draw(Ui& ui, float y) const {
+		const float start = kLeft - 2.0f;
+		const auto figure = [&](const std::wstring& text, float at, float alpha) {
+			Text(ui, text, kFigurePx, kBold, D2D1::RectF(at, y - 37.0f, kRight, y + 37.0f), White(alpha), DWRITE_TEXT_ALIGNMENT_LEADING,
+				 DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);   // digits of one width, so it doesn't wobble as it counts
+		};
+		// What comes after the number.
+		const auto tail = [&](const Figure& of, float at, float alpha) {
+			const std::wstring sign = of.Sign();
+			if (NumberEnd(of.value) && !sign.empty()) {
+				figure(sign, at, alpha);
+				at += WidthOf(ui, sign, kFigurePx, kBold, true);
+			}
+			const float low = y + BaselineFromMiddle(ui, kFigurePx, kBold) - BaselineFromMiddle(ui, kFigureUnitPx, kBold);
+			for (const auto& [text, color] : {std::pair{&of.unit, White(alpha)}, {&of.aside, SystemColor::A(SystemColor::kSecondaryLabel, alpha)}}) {
+				if (text->empty()) continue;
+				at += 4.0f;
+				Text(ui, *text, kFigureUnitPx, kBold, D2D1::RectF(at, low - 20.0f, kRight, low + 20.0f), color);
+				at += WidthOf(ui, *text, kFigureUnitPx, kBold);
+			}
+			return at;
+		};
+		const auto all = [&](const Figure& of, float alpha) {
+			const size_t end = NumberEnd(of.value);
+			figure(end ? of.value.substr(0, end) : of.value, start, alpha);
+			return tail(of, start + LengthOf(ui, of.value), alpha);
+		};
+		if (!glides_) {
+			if (mix_ >= 1.0f || atOnce_) return all(now_, 1.0f);
+			all(before_, Handover{}.Leaving(mix_));
+			return all(now_, Handover{}.Arriving(mix_));
+		}
+		// On its way, a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
+		// narrower then, so it stays clear of the unit.
+		const UnitPlace& place = number.unit;
+		const std::wstring digits = number.decimals.Apart() ? Decimals::Whole(shown) : shown.substr(0, NumberEnd(shown));
+		{
+			const float width = LengthOf(ui, digits), clear = place.Comes() > 0.0f ? place.At() : place.Goes() > 0.0f ? place.Before() : width, room = width < clear * 1.2f ? clear : width;
+			const Transformed fits(ui.rt, D2D1::Matrix3x2F::Scale(std::min(1.0f, room / std::max(width, 1.0f)), 1.0f, {start, 0.0f}));
+			figure(digits, start, 1.0f);
+			number.decimals.Draw([&](const std::wstring& text, float at, float alpha) { figure(text, start + at, alpha); });
+		}
+		tail(before_, start + place.Before(), place.Goes());
+		return tail(now_, start + place.At(), place.Comes());
 	}
 
    private:
-	using Id = WeatherSymbols::Id;
 	static constexpr DWRITE_FONT_WEIGHT kBold = DWRITE_FONT_WEIGHT_SEMI_BOLD;
-	static int Symbol(Id id) { return static_cast<int>(id); }
-	float S(float x) const { return ui_.S(x); }
-
-	void DrawModes() {
-		if (c_.modes.alpha <= 0.003f) return;
-		switchWidth_ = (c_.modes.width + 10.0f) * c_.modes.alpha;
-		// For a 24 px capsule (the 70 px one scaled).
-		static constexpr std::pair<Id, float> kGlyphs[kModes] = {{Id::CloudSunPlain, 15.6f}, {Id::Drop, 12.3f}, {Id::Wind, 12.0f}, {Id::SunMax, 15.2f},
-																 {Id::Humidity, 14.0f}, {Id::Eye, 15.6f}, {Id::Gauge, 13.6f}};
-		DrawSwitch(ui_, right_, top_ + S(kSwitchY), c_.modes, [&](int mode) { return c_.hover[mode]; }, [&](int mode, D2D1_POINT_2F at, float ink) {
-			const auto& [glyph, box] = kGlyphs[mode];
-			const D2D1_COLOR_F white = White(ink);
-			const float half = S(box * kSwitchHeight / 24.0f) * 0.5f * (1.0f - PointerMotion::kSink * c_.press[mode]);
-			SymbolById(ui_, Around(at, half, half), Symbol(glyph), 1.0f, &white);
-		});
-	}
-
-	float LengthOf(const std::wstring& text) {
+	// Of its digits.
+	static float LengthOf(Ui& ui, const std::wstring& text) {
 		const size_t end = NumberEnd(text);
-		return WidthOf(ui_, end ? text.substr(0, end) : text, kFigurePx, kBold, true);
+		return WidthOf(ui, end ? text.substr(0, end) : text, kFigurePx, kBold, true);
 	}
-	void StepLargeNumber() {
-		const std::wstring& goal = c_.mode > 0 ? v_.details[c_.mode - 1].value : v_.temp;
-		const float length = LengthOf(goal);
-		const std::wstring& from = c_.figureFrom;
-		numberChanges_ = changing_ || (c_.recounts && from != goal);
-		const auto width = [&](const std::wstring& text) { return WidthOf(ui_, text, kFigurePx, kBold, true); };
-		// On a change of mode or unit, the number counts to the next one in its place. Without one there, or without
-		// motion, it fades.
-		c_.figure = numberChanges_ && !ReduceMotion() ? LargeNumber::On(from, goal, c_.countMix, width) : std::wstring();
-		valueCounts_ = !c_.figure.empty();
-		if (!valueCounts_) c_.figure = goal;
-		const std::optional<float> put = numberChanges_ && !valueCounts_ ? std::optional(length) : std::nullopt;
-		const std::wstring whole = c_.number->Step(from, goal, c_.countMix, valueCounts_, length, put, width);
-		if (c_.number->decimals.Apart()) valueCounts_ = true, c_.figure = whole + c_.number->decimals.Now();
-		glides_ = valueCounts_ || (!numberChanges_ && c_.number->unit.Comes() < 1.0f);
-	}
-
-	// The name and the large value at the left, and what goes with them under the switch.
-	void DrawNow(int which, float alpha) {
-		if (alpha <= 0.003f && !(valueCounts_ && which == c_.mode)) return;
-		const Card::Detail* detail = which > 0 ? &v_.details[which - 1] : nullptr;
-		Text(ui_, detail ? detail->name : v_.city, 15, kBold, D2D1::RectF(left_, top_, right_ - S(switchWidth_), top_ + S(20)), White(alpha));
-		const std::wstring& value = detail ? detail->value : v_.temp;
-		const size_t end = NumberEnd(value);
-		const std::wstring sign = end ? value.substr(end) : std::wstring();
-		const bool unitStays = which == c_.mode && !c_.leaves;
-		const UnitPlace& place = c_.number->unit;
-		const float unitAlpha = !glides_ ? alpha : unitStays ? place.Comes() : place.Goes(), start = left_ - S(2);
-		const float unit = unitStays ? place.At() : place.Before();
-		const auto figure = [&](const std::wstring& text, float at, float a) {
-			Text(ui_, text, kFigurePx, kBold, D2D1::RectF(at, top_ + S(6), right_, top_ + S(80)), White(a), DWRITE_TEXT_ALIGNMENT_LEADING,
-				 DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);   // digits of one width, so it doesn't wobble as it counts
-		};
-		if (!glides_) {
-			figure(value, start, alpha);
-		} else {
-			if (which == c_.mode) {
-				// On its way, a number can be a little wider than where it ends: "1,008" and "1,013". It is drawn that much
-				// narrower then, so it stays clear of the unit.
-				const Decimals& decimals = c_.number->decimals;
-				const std::wstring digits = decimals.Apart() ? Decimals::Whole(c_.figure) : c_.figure.substr(0, NumberEnd(c_.figure));
-				const float width = LengthOf(digits), clear = place.Comes() > 0.0f ? unit : place.Goes() > 0.0f ? place.Before() : width, room = width < clear * 1.2f ? clear : width;
-				const Transformed fits(ui_.rt, D2D1::Matrix3x2F::Scale(std::min(1.0f, room / std::max(width, 1.0f)), 1.0f, {start, 0.0f}));
-				figure(digits, start, 1.0f);
-				decimals.Draw([&](const std::wstring& text, float at, float a) { figure(text, start + at, a); });
-			}
-			if (!sign.empty()) figure(sign, start + unit, unitAlpha);
-		}
-		if (!detail) return DrawInWords(alpha);
-		const float valueEnd = glides_ ? unit + (sign.empty() ? 0.0f : WidthOf(ui_, sign, kFigurePx, kBold, true)) : WidthOf(ui_, value, kFigurePx, kBold, true);
-		DrawAfterValue(*detail, start + valueEnd, unitAlpha, alpha);
-	}
-	// On the value's baseline.
-	void DrawAfterValue(const Card::Detail& detail, float at, float unitAlpha, float alpha) {
-		const float base = top_ + S(43) + BaselineFromMiddle(ui_, kFigurePx, kBold), y = base - BaselineFromMiddle(ui_, kFigureUnitPx, kBold);
-		for (const auto& [text, color] : {std::pair{&detail.unit, White(unitAlpha)}, {&detail.aside, SystemColor::A(SystemColor::kSecondaryLabel, unitAlpha)}}) {
-			if (text->empty()) continue;
-			at += S(4);
-			Text(ui_, *text, kFigureUnitPx, kBold, D2D1::RectF(at, y - S(20), right_, y + S(20)), color);
-			at += WidthOf(ui_, *text, kFigureUnitPx, kBold);
-		}
-		const float noteY = NoteY();
-		Text(ui_, detail.note, 13, kBold, D2D1::RectF(at + S(10), noteY - S(9), right_, noteY + S(9)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
-		DrawOverNote(v_.age, at + S(10), alpha);
-	}
-	// On the large value's baseline.
-	float NoteY() const { return top_ + S(43) + BaselineFromMiddle(ui_, kFigurePx, kBold) - BaselineFromMiddle(ui_, 13, kBold); }
-	// The quiet line over the note, as on the system pages.
-	void DrawOverNote(const std::wstring& text, float from, float alpha) {
-		Text(ui_, text, 12, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(from, NoteY() - S(27), right_, NoteY() - S(9)), SystemColor::A(SystemColor::kSecondaryLabel, alpha),
-			 DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
-	}
-	// "Light rain" with its symbol, under the high and low. An old reading has its age instead: that day may be over.
-	void DrawInWords(float alpha) {
-		const float from = middle_ - S(20), y = NoteY();
-		Text(ui_, v_.headline, 13, kBold, D2D1::RectF(from, y - S(8.5f), right_, y + S(8.5f)), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
-		DrawOverNote(v_.age.empty() ? v_.highLow : v_.age, middle_ - S(40), alpha);
-		const float words = std::min(WidthOf(ui_, v_.headline, 13, kBold), right_ - from), box = S(22);
-		const int symbol = SymbolFor(v_.look);
-		const float width = symbol >= 0 ? SymbolSize(symbol, box).width : box * 0.8f;
-		SymbolById(ui_, Around({right_ - words - S(6) - width * 0.5f, y}, box * 0.5f, box * 0.5f), symbol, alpha);
-	}
-
-	// From the wind on, the hours have their number in the same place.
-	std::wstring FigureOf(const HourView& h, int which) const {
-		if (which < 2 || h.event) return {};
-		if (which > 2) return h.readings[which - 3].text;
-		return h.windKmph >= 0 ? std::to_wstring(static_cast<int>(std::lround(h.windKmph * (v_.imperial ? kMilesPerKm : 1.0)))) : std::wstring();
-	}
-	struct Column { float left, right, middle; };
-	Column ColumnOf(size_t i) const {
-		const float width = (right_ - left_) / static_cast<float>(hours_.size()), from = left_ + width * static_cast<float>(i);
-		return {from, from + width, (from + from + width) * 0.5f};
-	}
-	void DrawHours(int which, float alpha) {
-		if (alpha <= 0.003f && which != c_.mode) return;   // the current mode always draws the times
-		for (size_t i = 0; i < hours_.size(); ++i) {
-			const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
-			const HourView& h = hours_[i];
-			const Column at = ColumnOf(i);
-			// The times are the same in every mode, so they stay put while the rest crossfades. Drawn twice, they would
-			// seem to glow.
-			if (which == c_.mode) DrawHourTime(i, at);
-			if (h.event) continue;   // DrawEvents
-			if (which == 0) DrawHourWeather(h, at, alpha);
-			if (which == 1) DrawHourRain(i, at, alpha);
-		}
-		ID2D1SolidColorBrush* line = which >= 3 && !hours_.empty() ? ui_.Color(White(Fill::kLine * alpha)) : nullptr;
-		for (int k = 0; line && k <= 2; ++k) {
-			const float y = rowTop_ + S(70) - S(29) * static_cast<float>(k) * 0.5f;
-			ui_.rt->FillRectangle(D2D1::RectF(left_, y - S(0.35f), right_, y + S(0.35f)), line);
-		}
-	}
-	void DrawHourTime(size_t i, const Column& at) {
-		constexpr float kPx = 11.5f;
-		const auto draw = [&](const std::wstring& text, float alpha, float dy) { InColumn(at, text, kPx, dy, 15.0f + dy, SystemColor::A(SystemColor::kSecondaryLabel, alpha)); };
-		const RollingText& rolling = (*c_.hourTimes)[i];
-		if (rolling.Rolls()) rolling.Draw(kPx, draw);
-		else draw(hours_[i].time, 1.0f, 0.0f);
-	}
-	void InColumn(const Column& at, const std::wstring& text, float px, float from, float to, D2D1_COLOR_F color) {
-		Text(ui_, text, px, kBold, D2D1::RectF(at.left, rowTop_ + S(from), at.right, rowTop_ + S(to)), color, DWRITE_TEXT_ALIGNMENT_CENTER);
-	}
-	// The digits grow to the left of the last one. That glides to where it ends up, and the sign goes with it. In a
-	// mode without a number here, the old one fades. All of it goes on from what was on screen, also in the middle of a
-	// change.
-	void DrawHourFigure(size_t i) {
-		const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
-		const Column column = ColumnOf(i);
-		const std::wstring figure = FigureOf(hours_[i], c_.mode);
-		const size_t length = NumberEnd(figure);
-		const std::wstring digits = figure.substr(0, length), sign = figure.substr(length);
-		const HourFigure& from = c_.hoursFrom[i];
-		HourFigure& now = c_.hoursNow[i];
-		Animated& end = (*c_.hourEnds)[i];
-		const bool changes = changing_ || (c_.recounts && from.digits != digits);
-		const auto draw = [&](const std::wstring& text, float x, float seen, bool before) {
-			if (text.empty() || seen <= 0.003f) return;
-			Text(ui_, text, 13, kBold, D2D1::RectF(before ? column.left - S(10) : x, rowTop_ + S(16), before ? x : column.right + S(10), rowTop_ + S(33)), White(seen),
-				 before ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
-		};
-		const float goes = changing_ ? Handover{}.Leaving(c_.mix) : 0.0f;   // of what there was to see of it, which `from` knows
-		const float goal = WidthOf(ui_, figure, 13, kBold) * 0.5f - WidthOf(ui_, sign, 13, kBold);
-		const std::wstring counted = changes && !ReduceMotion() ? Counted(from.digits, digits, Change::MovedAt(c_.countMix)) : std::wstring();
-		if (counted.empty()) {
-			if (!from.digits.empty() && goes > 0.0f) {   // before `end` goes to the next one's place
-				const float split = column.middle + end;
-				draw(from.digits, split, from.seen * goes, true);
-				draw(from.sign, split, from.signSeen * goes, false);
-			}
-			if (digits.empty()) {
-				now = {from.digits, from.sign, from.seen * goes, from.signSeen * goes};
-				if (now.seen <= 0.003f) now = {};
-				return;
-			}
-		}
-		now = {counted.empty() ? digits : counted, sign, arriving_, arriving_};
-		if (changing_ && counted.empty()) end = goal;
-		else end.To(goal, 0.26f, 1.0f, 0.05f);
-		if (counted.empty() && std::fabs(end - goal) <= 0.05f) return InColumn(column, figure, 13, 16, 33, White(arriving_));
-		const float split = column.middle + end;
-		if (!counted.empty()) now.seen = std::lerp(from.seen, 1.0f, unitArriving_), now.signSeen = unitArriving_;
-		draw(now.digits, split, now.seen, true);
-		draw(sign, split, now.signSeen, false);
-		const float signGoes = counted.empty() ? 0.0f : from.signSeen * unitLeaving_;
-		draw(from.sign, split, signGoes, false);
-		if (signGoes > now.signSeen) now.sign = from.sign, now.signSeen = signGoes;
-	}
-	// The symbol is centered between time and temperature, together with the chance of rain if there is one.
-	void DrawHourWeather(const HourView& h, const Column& at, float alpha) {
-		const float box = S(25);
-		const int symbol = SymbolFor(h.look);
-		const float height = symbol >= 0 ? SymbolSize(symbol, box).height : box * 0.6f;
-		float y = rowTop_ + S(33.5f);
-		if (!h.chance.empty()) {
-			const float chanceHeight = S(7.5f), gap = S(3.5f), blockTop = y - (height + gap + chanceHeight) * 0.5f;
-			y = blockTop + height * 0.5f;
-			const float chanceY = blockTop + height + gap + chanceHeight * 0.5f;
-			Text(ui_, h.chance, 10.5f, kBold, D2D1::RectF(at.left, chanceY - S(7), at.right, chanceY + S(7)), SystemColor::A(kRainBlue, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
-		}
-		SymbolById(ui_, Around({at.middle, y}, box * 0.5f, box * 0.5f), symbol, alpha);
-		InColumn(at, h.temp, 14, 52, 70, SystemColor::A(White(1), alpha));
-	}
-	// A bar on a track marked in thirds (light, moderate, heavy), white for snow and blue for rain, over how much it
-	// is. It rises as the page fades in and glides to a new reading. Leaving, it only fades.
-	void DrawHourRain(size_t i, const Column& at, float alpha) {
-		const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
-		const HourView& h = hours_[i];
-		Animated& full = (*c_.hourBars)[i];
-		const float level = PrecipLevel(h.precipMm);
-		if (c_.mode == 1) {
-			if (ReduceMotion()) full = level;
-			else if (changing_ && alpha <= 0.003f) full = 0.0f;   // still out of sight
-			else full.To(level, Springs::kLevel);
-		}
-		const bool snow = h.chanceSnow > std::max(h.chanceRain, 0);
-		const D2D1_COLOR_F tint = snow ? White(1) : Accent::kPrecipitation;
-		const float round = S(5);
-		const D2D1_RECT_F track = D2D1::RectF(at.middle - S(18) * 0.5f, rowTop_ + S(19), at.middle + S(18) * 0.5f, rowTop_ + S(51));
-		const float height = track.bottom - track.top;
-		if (ID2D1SolidColorBrush* b = ui_.Color(White(Fill::kLine * alpha))) ui_.rt->FillRoundedRectangle(D2D1::RoundedRect(track, round, round), b);
-		ID2D1SolidColorBrush* dots = ui_.Color(White(0.26f * alpha));
-		for (int k = 1; dots && k <= 2; ++k) {
-			const float y = track.bottom - height * static_cast<float>(k) / 3.0f;
-			for (float x = track.left + S(2.5f); x < track.right - S(2.5f); x += S(2.6f)) ui_.rt->FillRectangle(D2D1::RectF(x, y - S(0.4f), x + S(1.2f), y + S(0.4f)), dots);
-		}
-		if (full > 0.0f) {
-			const float bar = std::max(S(3) * std::min(full / 0.08f, 1.0f), height * full), ends = std::min(round, bar * 0.5f);
-			if (ID2D1SolidColorBrush* b = ui_.Color(SystemColor::A(tint, alpha)))
-				ui_.rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(track.left, track.bottom - bar, track.right, track.bottom), ends, ends), b);
-		}
-
-		if (h.amount == L"0" || h.precipMm < 0) return InColumn(at, h.amount, 10.5f, 55, 69, SystemColor::A(SystemColor::kSecondaryLabel, alpha));
-		// The symbol leads the number, the pair centered.
-		const int glyph = Symbol(snow ? Id::Snowflake : Id::Drop);
-		const float box = S(snow ? 11.0f : 10.0f), width = SymbolSize(glyph, box).width, gap = S(2.5f), y = rowTop_ + S(62);
-		const float x = at.middle - (width + gap + WidthOf(ui_, h.amount, 10.5f, kBold)) * 0.5f;
-		SymbolById(ui_, Around({x + width * 0.5f, y}, box * 0.5f, box * 0.5f), glyph, alpha, &tint);
-		Text(ui_, h.amount, 10.5f, kBold, D2D1::RectF(x + width + gap, y - S(7), at.right + S(20), y + S(7)), White(alpha));
-	}
-
-	// Sunrise and sunset have a symbol where the others have their reading, and a word under it. Both only move and
-	// change size. Over a graph, there is no room for the word, so it fades.
-	void DrawEvents() {
-		const auto hasWord = [](int mode) { return mode < 2; };
-		EventSpot& at = *c_.eventAt;
-		at.y.To(c_.mode < 2 ? 33.5f : 25.0f, Springs::kSlide, 0.05f);
-		at.half.To(c_.mode < 2 ? 12.5f : 9.0f, Springs::kSlide, 0.05f);
-		const bool comes = changing_ && !hasWord(c_.prevMode), goes = changing_ && hasWord(c_.prevMode);
-		if (hasWord(c_.mode)) {
-			const float y = 61.5f, px = c_.mode == 0 ? kWord : kSmallWord;
-			if (comes && arriving_ <= 0.003f) at.wordY = y, at.wordPx = px;   // out of sight: nothing to come from
-			at.wordY.To(y, Springs::kSlide, 0.05f);
-			at.wordPx.To(px, Springs::kSlide, 0.02f);
-		}
-		const float word = hasWord(c_.mode) ? (comes ? arriving_ : 1.0f) : goes ? leaving_ : 0.0f;
-		for (size_t i = 0; i < hours_.size(); ++i) {
-			const TextCache::Row textRow(c_.hourEnds, static_cast<int64_t>(i));
-			const HourView& h = hours_[i];
-			if (!h.event) continue;
-			const Column column = ColumnOf(i);
-			const float half = S(at.half);
-			SymbolById(ui_, Around({column.middle, rowTop_ + S(at.y)}, half, half), Symbol(h.event == 1 ? Id::Sunrise : Id::Sunset), 1.0f);
-			if (word > 0.003f) DrawEventWord(h.temp, column, at, word);
-		}
-	}
-	// On its way, it is the large word made smaller. At rest, it is the font's own cut for that size.
-	void DrawEventWord(const std::wstring& text, const Column& column, const EventSpot& at, float alpha) {
-		const float y = rowTop_ + S(at.wordY), room = (column.right - column.left) * 0.5f + S(4), px = at.wordPx;
-		const float cut = std::fabs(px - kSmallWord) < 0.03f ? kSmallWord : kWord, zoom = cut == kSmallWord ? 1.0f : px / kWord;
-		const Transformed zoomed(ui_.rt, D2D1::Matrix3x2F::Scale(zoom, zoom, {column.middle, y}));
-		const TextCache::Zoomed words(zoom == 1.0f ? 1.0f : TextCache::FromNearest(zoom, kSmallWord / kWord, 1.0f), TextCache::Zoomed::Words::kGrow);
-		Text(ui_, text, cut, kBold, D2D1::RectF(column.middle - room / zoom, y - S(9), column.middle + room / zoom, y + S(9)), White(alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
-	}
-
-	static constexpr float kWord = 14.0f, kSmallWord = 10.5f;
-	Ui& ui_;
-	const Card& v_;
-	Chrome& c_;
-	const float left_, right_, middle_, top_, rowTop_;   // rowTop_: the hours'. Their last line ends kEdge above the bottom
-	const std::span<const HourView> hours_;
-	const bool changing_;                                // from one mode to another
-	const bool counting_;                                // that, or from one unit to the other
-	const float moved_;                                  // sets off at once and eases into place
-	const float leaving_, arriving_, unitLeaving_, unitArriving_;
-	float switchWidth_ = 0.0f;                           // design px
-	bool numberChanges_ = false, valueCounts_ = false, glides_ = false;   // the large number
+	Presence seen_;
+	Figure now_, before_;
+	std::wstring from_;
+	int of_ = -1;
+	double at_ = -10.0;
+	float mix_ = 1.0f;
+	bool counts_ = false, glides_ = false, atOnce_ = false;
 };
 
-void DrawCard(Ui& ui, D2D1_RECT_F rect, const Card& card, Chrome& chrome) {
-	if (card.hasData) CardPainter(ui, rect, card, chrome).Draw();
-	else Text(ui, card.waiting, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, rect, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_CENTER);
-}
+// The arrow of a button that asks again. It goes round while that takes, and always ends its turn.
+class TurningArrow {
+   public:
+	// In degrees.
+	float Step(bool turns) {
+		constexpr float kPace = 400.0f, kPicksUp = 0.12f;   // degrees a second, and seconds
+		if (ReduceMotion()) return angle_ = goal_ = 0.0f;
+		if (turns) {
+			angle_.velocity += (kPace - angle_.velocity) * (1.0f - std::exp(-g_frame.dt / kPicksUp));
+			angle_.value += angle_.velocity * g_frame.dt;
+			goal_ = 360.0f * std::ceil((angle_ + 90.0f) / 360.0f);   // far enough to slow down
+		} else if (!angle_.Step(goal_, g_frame.dt, 0.55f, 1.0f, 0.1f)) {
+			return angle_ = goal_ = 0.0f;
+		}
+		KeepAnimating();
+		return angle_;
+	}
+
+   private:
+	SpringFloat angle_;
+	float goal_ = 0.0f;
+};
 
 }
 // @source src/weather/view.cpp
@@ -16701,7 +16713,7 @@ namespace Weather {
 
 class View {
    public:
-	explicit View(RenderCore& core) : core_(core) {}
+	explicit View(RenderCore& core) : core_(core), heading_(core, HitKind::Weather) {}
 	RenderCore& core_;
 	std::wstring ClockLabel(int minutes, const Settings& settings) {
 		if (minutes < 0) return {};
@@ -16745,49 +16757,7 @@ class View {
 		IslandUI::Symbol(core_.IslandUiFor(settings, 1.0f), box, in);
 	}
 
-	// As they come from wttr.in (< 0: unknown): what to write, and how high it sits on its graph.
-	static std::array<Reading, 4> Readings(const std::array<double, 4>& in, bool imperial) {
-		std::array<Reading, 4> out;
-		for (size_t i = 0; i < in.size(); ++i) {
-			const double x = in[i];
-			if (x < 0) continue;
-			const long whole = std::lround(i == 2 && imperial ? x * kMilesPerKm : x);
-			out[i].text = i == 1                ? std::format(L"{}%", whole)
-						: i == 3 && imperial    ? std::format(L"{:.2f}", x / 33.8639)
-						: whole >= 1000         ? std::format(L"{},{:03}", whole / 1000, whole % 1000)
-												: std::to_wstring(whole);
-			const double at = i == 0 ? x / 11.0 : i == 1 ? x / 100.0 : i == 2 ? x / 20.0 : (x - 980.0) / 60.0;
-			out[i].level = static_cast<float>(std::clamp(at, 0.0, 1.0));
-		}
-		return out;
-	}
-
-	// What is expected in the hours of the strip, and when most of it falls if one of them stands out.
-	Card::Detail RainOrSnow(const Snapshot& w, const Settings& settings) {
-		const double total = w.ExpectedMm();
-		Card::Detail d{.name = L"Precipitation", .value = RainAmount(total, settings.weatherFahrenheit)};
-		if (total < 0) {
-			d.note = kUnknown;
-			return d;
-		}
-		d.unit = settings.weatherFahrenheit ? L"in" : L"mm";
-		const auto hours = std::span(w.hours).first(static_cast<size_t>(w.hourCount));
-		const Snapshot::Hour& most = *std::ranges::max_element(hours, {}, [](const Snapshot::Hour& h) { return std::pair{h.precipMm, std::max(h.chanceRain, h.chanceSnow)}; });
-		const std::wstring what = most.chanceSnow > most.chanceRain ? L"Snow" : L"Rain";
-		if (total > 0) {
-			bool alike = false, wet = false;   // another hour has about as much
-			int spells = 0;
-			for (const Snapshot::Hour& h : hours) {
-				alike |= &h != &most && most.precipMm < 1.25 * h.precipMm + 0.05;
-				const bool was = std::exchange(wet, h.precipMm > 0.05);
-				spells += wet && !was;
-			}
-			d.note = !alike ? what + L" heaviest at " + HourLabel(most.minutes, settings) : spells > 1 ? what + L" at times" : L"Steady " + ToLowerCopy(what);
-		} else d.note = std::max(most.chanceRain, most.chanceSnow) < 20 ? L"None expected" : what + L" possible";
-		return d;
-	}
-
-	static constexpr const wchar_t* kUnknown = L"Not available";   // beside a detail's name, in place of its number
+	static constexpr const wchar_t* kUnknown = L"Not available";   // beside a page's name, in place of its number
 
 	// An old reading stays, with its age, when no newer one can be had. Some of its forecast is still to come.
 	static constexpr double kOldSec = kHourSec, kTooOldSec = 12 * kHourSec;
@@ -16805,32 +16775,30 @@ class View {
 		return std::abs(m - sun.set) <= 30 ? DayPhase::Sunset : DayPhase::Day;
 	}
 	// `look`: of the weather now.
-	HourView HourOf(const Snapshot& w, const Snapshot::Hour& h, const IslandWeather::Look& look, const Settings& settings) {
+	static IslandWeather::Look LookAt(const Snapshot& w, int code, double precipMm, int minutes, const IslandWeather::Look& look) {
 		IslandWeather::Conditions c;
-		c.code = h.code;
-		c.precipMm = h.precipMm;
+		c.code = code;
+		c.precipMm = precipMm;
+		IslandWeather::Look out = look;
+		out.phase = PhaseAt(w, minutes);
+		out.condition = IslandWeather::Classify(c);
+		return out;
+	}
+	HourView HourOf(const Snapshot& w, const Snapshot::Hour& h, const IslandWeather::Look& look, const Settings& settings) {
 		HourView hv;
-		hv.look = look;
-		hv.look.phase = PhaseAt(w, h.minutes);
-		hv.look.condition = IslandWeather::Classify(c);
+		hv.look = LookAt(w, h.code, h.precipMm, h.minutes, look);
+		hv.words = Widen(IslandWeather::Headline(hv.look.condition, hv.look.phase));
 		hv.time = HourLabel(h.minutes, settings);
 		hv.temp = DegreesIn(settings.weatherFeelsLike && h.feels.Known() ? h.feels : h.temp, settings.weatherFahrenheit);
-		hv.readings = Readings({h.uvIndex, h.humidityPct, h.visibilityKm, h.pressureHpa}, settings.weatherFahrenheit);
-		const int chance = std::max(h.chanceRain, h.chanceSnow);
-		if (chance >= 20) hv.chance = std::to_wstring(chance) + L"%";
+		if (const int chance = std::max(h.chanceRain, h.chanceSnow); chance >= 20) hv.chance = std::to_wstring(chance) + L"%";
 		hv.minutes = h.minutes;
-		hv.chanceRain = h.chanceRain;
-		hv.chanceSnow = h.chanceSnow;
-		hv.precipMm = h.precipMm;
-		hv.amount = RainAmount(h.precipMm < 0 ? -1 : 3.0 * h.precipMm, settings.weatherFahrenheit);   // these add up to the total
-		hv.windKmph = h.windKmph;
-		hv.gustKmph = h.gustKmph;
 		return hv;
 	}
 	// Sunrise and sunset fall between the hours: their exact time, the symbol, and the word where the temperature goes.
 	// In the far north, the sun may set after midnight, before it rises, and on some days do only one of the two.
-	void AddSunTimes(Card& v, const Snapshot& w, const Settings& settings) {
-		if (v.hours.empty()) return;
+	std::vector<HourView> SunTimesOf(const Card& v, const Snapshot& w, const Settings& settings) {
+		std::vector<HourView> out;
+		if (v.hours.empty()) return out;
 		const int nowMin = MinutesOf(w);
 		const int lastMin = v.hours.back().minutes;
 		for (int day = 0; day < static_cast<int>(w.sun.size()); ++day) {
@@ -16843,214 +16811,560 @@ class View {
 				ev.minutes = at;
 				ev.event = e;
 				ev.time = ClockLabel(at % kDayMin, settings);
-				ev.temp = e == 1 ? L"Sunrise" : L"Sunset";
-				v.hours.push_back(ev);
+				ev.temp = ev.words = e == 1 ? L"Sunrise" : L"Sunset";
+				out.push_back(ev);
 			}
 		}
-		std::ranges::stable_sort(v.hours, {}, &HourView::minutes);
+		return out;
+	}
+	static std::vector<DayView> DaysOf(const Snapshot& w, const IslandWeather::Look& look, bool imperial) {
+		std::vector<DayView> out;
+		const int first = std::max(0, MinutesOf(w) / kDayMin);   // it may be past midnight since, or the PC's date was set back
+		const int64_t today = w.day < 0 ? TimeThere(w.utcOffsetMin).day : w.day;   // when it was read
+		float coldest = 1e9f, warmest = -1e9f;
+		for (int i = first; i < w.dayCount; ++i) {
+			const Day& day = w.days[static_cast<size_t>(i)];
+			if (!day.high.Known() || !day.low.Known()) break;
+			coldest = std::min(coldest, day.low.celsius), warmest = std::max(warmest, day.high.celsius);
+			DayView v{.low = DegreesIn(day.low, imperial), .high = DegreesIn(day.high, imperial)};
+			v.name = i == first ? L"Today" : WeekdayShort(static_cast<int>((today + i + 1) % 7));   // days are counted from a Monday
+			if (day.chance >= 20) v.chance = std::to_wstring(day.chance) + L"%";
+			v.look = LookAt(w, day.code, -1, i * kDayMin + kDayMin / 2, look);
+			v.look.phase = IslandWeather::DayPhase::Day;
+			v.from = day.low.celsius, v.to = day.high.celsius;
+			out.push_back(std::move(v));
+		}
+		const float range = std::max(1.0f, warmest - coldest);
+		for (DayView& v : out) v.from = (v.from - coldest) / range, v.to = (v.to - coldest) / range;
+		return out;
+	}
+
+	// What is expected in the hours that show, and when most of it falls if one of them stands out.
+	Detail RainOrSnow(const Snapshot& w, const Settings& settings) {
+		const double total = w.ExpectedMm(kColumns - 1);
+		Detail d{.figure = {.value = RainAmount(total, settings.weatherFahrenheit)}};
+		if (total < 0) return d;
+		d.figure.unit = settings.weatherFahrenheit ? L"in" : L"mm";
+		const auto hours = std::span(w.hours).first(static_cast<size_t>(std::min(w.hourCount, kColumns - 1)));
+		d.over = std::format(L"Next {} hours", 3 * hours.size());
+		const Snapshot::Hour& most = *std::ranges::max_element(hours, {}, [](const Snapshot::Hour& h) { return std::pair{h.precipMm, std::max(h.chanceRain, h.chanceSnow)}; });
+		const std::wstring what = most.chanceSnow > most.chanceRain ? L"Snow" : L"Rain";
+		if (total > 0) {
+			bool alike = false, wet = false;   // another hour has about as much
+			int spells = 0;
+			for (const Snapshot::Hour& h : hours) {
+				alike |= &h != &most && most.precipMm < 1.25 * h.precipMm + 0.05;
+				const bool was = std::exchange(wet, h.precipMm > 0.05);
+				spells += wet && !was;
+			}
+			d.note = !alike ? what + L" heaviest at " + HourLabel(most.minutes, settings) : spells > 1 ? what + L" at times" : L"Steady " + ToLowerCopy(what);
+		} else d.note = std::max(most.chanceRain, most.chanceSnow) < 20 ? L"None expected" : what + L" possible";
+		return d;
+	}
+	// Every page's reading at an hour. `rises`: by how much the pressure goes up after it, or NAN.
+	static std::array<Detail, kModes> DetailsAt(const Snapshot::Hour& h, double rises, bool imperial) {
+		std::array<Detail, kModes> out;
+		const auto whole = [](double x) { return std::to_wstring(std::lround(x)); };
+		const auto speed = [&](double kmph) { return whole(imperial ? kmph * kMilesPerKm : kmph); };
+		const std::wstring perHour = imperial ? L"mph" : L"km/h";
+		if (h.precipMm >= 0) {
+			Detail& d = out[1];
+			d.snow = h.chanceSnow > std::max(h.chanceRain, 0);
+			d.figure = {.value = RainAmount(3.0 * h.precipMm, imperial), .unit = imperial ? L"in" : L"mm"};   // these add up to the total
+			d.level = PrecipLevel(h.precipMm);
+			d.note = d.level <= 0.0f ? L"Dry" : std::wstring(h.precipMm < kModerate ? L"Light " : h.precipMm < kHeavy ? L"Moderate " : L"Heavy ") + (d.snow ? L"snow" : L"rain");
+		}
+		if (h.windKmph >= 0) {
+			out[2].figure = {speed(h.windKmph), perHour, Widen(IslandWeather::WindFrom(h.windFromDeg))};
+			out[2].level = static_cast<float>(h.windKmph), out[2].area = static_cast<float>(h.gustKmph);   // AddDetails fits them to the graph
+		}
+		if (h.gustKmph >= 0) out[2].note = L"Gusts " + speed(h.gustKmph) + L" " + perHour;
+		const auto level = [](double x) { return static_cast<float>(std::clamp(x, 0.0, 1.0)); };
+		if (const double uv = h.uvIndex; uv >= 0) {
+			out[3] = {.figure = {.value = whole(uv)}, .note = uv < 3 ? L"Low" : uv < 6 ? L"Moderate" : uv < 8 ? L"High" : uv < 11 ? L"Very high" : L"Extreme", .level = level(uv / 11.0)};
+		}
+		if (h.humidityPct >= 0) {
+			out[4] = {.figure = {.value = whole(h.humidityPct) + L"%"}, .level = level(h.humidityPct / 100.0)};
+			if (h.temp.Known()) out[4].note = L"Dew point " + DegreesIn({static_cast<float>(IslandWeather::DewPointC(h.temp.celsius, h.humidityPct))}, imperial);
+		}
+		if (const double km = h.visibilityKm; km >= 0) {
+			out[5] = {.figure = {whole(imperial ? km * kMilesPerKm : km), imperial ? L"mi" : L"km"},
+					  .note = km < 1 ? L"Very poor" : km < 4 ? L"Poor" : km < 10 ? L"Fairly clear" : L"Clear", .level = level(km / 20.0)};
+		}
+		if (const double hpa = h.pressureHpa; hpa >= 0) {
+			const long round = std::lround(hpa);
+			out[6] = {.figure = {imperial ? std::format(L"{:.2f}", hpa / 33.8639) : round >= 1000 ? std::format(L"{},{:03}", round / 1000, round % 1000) : std::to_wstring(round), imperial ? L"inHg" : L"hPa"},
+					  .level = level((hpa - 980.0) / 60.0)};
+			if (!std::isnan(rises)) out[6].note = rises >= 1.0 ? L"Rising" : rises <= -1.0 ? L"Falling" : L"Steady";
+		}
+		return out;
+	}
+	void AddDetails(Card& v, const Snapshot& w, const Settings& settings) {
+		std::vector<Snapshot::Hour> hours{{.minutes = MinutesOf(w), .temp = w.temperature, .precipMm = w.precipMm, .windKmph = w.windKmph, .gustKmph = w.gustKmph,
+										   .windFromDeg = w.windFromDeg, .uvIndex = w.uvIndex, .humidityPct = w.humidityPct, .visibilityKm = w.visibilityKm, .pressureHpa = w.pressureHpa}};
+		for (int i = 0; i < std::min(w.hourCount, kColumns - 1); ++i) hours.push_back(w.hours[static_cast<size_t>(i)]);
+		hours[0].chanceSnow = v.look.condition.scene == IslandWeather::Scene::Snow ? 100 : -1;
+		const auto rise = [&](size_t from, size_t to) {
+			return to < hours.size() && hours[from].pressureHpa > 0 && hours[to].pressureHpa > 0 ? hours[to].pressureHpa - hours[from].pressureHpa : NAN;
+		};
+		for (size_t i = 0; i < hours.size(); ++i) {
+			v.times.push_back(i ? HourLabel(hours[i].minutes, settings) : L"Now");
+			// Over the next hours, and at the end over the last ones.
+			const double rises = i == 0 && hours.size() > 2 ? rise(0, 2) : i + 1 < hours.size() ? rise(i, i + 1) : i ? rise(i - 1, i) : NAN;
+			std::array<Detail, kModes> at = DetailsAt(hours[i], rises, settings.weatherFahrenheit);
+			for (size_t page = 1; page < at.size(); ++page) {
+				at[page].over = i || v.age.empty() ? v.times[i] : v.age;
+				if (at[page].figure.value.empty()) at[page].note = kUnknown;
+				v.details[page].push_back(std::move(at[page]));
+			}
+		}
+		// How hard it rains now, and not how much falls in three hours.
+		if (Detail& at = v.details[1][0]; w.precipMm >= 0) at.figure = {.value = RainAmount(w.precipMm, settings.weatherFahrenheit), .unit = settings.weatherFahrenheit ? L"in/h" : L"mm/h"};
+		v.expected = RainOrSnow(w, settings);
+		if (v.expected.figure.value.empty()) v.expected = v.details[1][0];   // without a forecast, there is only now
+		if (!v.age.empty()) v.expected.over = v.age;
+		float fastest = 10.0f;
+		for (const Detail& d : v.details[2]) fastest = std::max({fastest, d.level, d.area});
+		for (Detail& d : v.details[2]) {
+			if (d.level >= 0.0f) d.level /= fastest;
+			if (d.area >= 0.0f) d.area /= fastest;
+		}
+		for (const HourView& sun : SunTimesOf(v, w, settings)) {
+			const size_t after = static_cast<size_t>(std::ranges::upper_bound(hours, sun.minutes, {}, &Snapshot::Hour::minutes) - hours.begin()) - 1;
+			if (after + 1 < hours.size()) v.suns.emplace_back(sun.event, after);
+		}
 	}
 
 	// `age`: of the reading, in seconds.
-	Card BuildCard(const AppState& state, const Settings& settings, bool hasWeather, double age) {
+	Card BuildCard(const AppState& state, const Settings& settings, double age) {
 		Card v;
-		v.waiting = state.weather->requestFailed ? L"Weather unavailable. Retrying..." : ReduceMotion() ? L"Loading weather" : L"";   // a spinner that stands still would look stuck
-		v.hasData = hasWeather;
-		if (!hasWeather) return v;
+		v.hasData = true;
 		Snapshot w = *state.weather;
 		if (age >= kOldSec) {
 			v.age = std::format(L"Updated {}h ago", static_cast<int>(age / kHourSec));
 			w.ForgetHoursUntil(MinutesOf(w));
 		}
 		const bool imperial = settings.weatherFahrenheit;
-		v.imperial = imperial;
 		const IslandWeather::Look in = LookFor(w);
 		v.look = in;
 		v.city = w.city;
-		v.temp = Degrees(w, settings.weatherFeelsLike, imperial);
+		v.temp.value = Degrees(w, settings.weatherFeelsLike, imperial);
 		v.headline = Widen(IslandWeather::Headline(in.condition, in.phase));
-		for (const auto& [name, at] : {std::pair{L"High: ", w.high}, {L"Low: ", w.low}}) {
-			if (at.Known()) v.highLow += (v.highLow.empty() ? L"" : L" \x00B7 ") + (name + DegreesIn(at, imperial));
-		}
-
-		// What each of the other modes is about, as it is now.
-		const auto now4 = Readings({w.uvIndex, w.humidityPct, w.visibilityKm, w.pressureHpa}, imperial);
-		const auto speed = [imperial](double kmph) { return std::to_wstring(std::lround(imperial ? kmph * kMilesPerKm : kmph)); };
-		const std::wstring perHour = imperial ? L"mph" : L"km/h";
-		v.details[0] = RainOrSnow(w, settings);
-		v.details[1] = {.name = L"Wind"};
-		if (w.windKmph >= 0) {
-			v.details[1].value = speed(w.windKmph);
-			v.details[1].unit = perHour;
-			v.details[1].aside = Widen(IslandWeather::WindFrom(w.windFromDeg));
-		}
-		if (w.gustKmph >= 0) v.details[1].note = L"Gusts " + speed(w.gustKmph) + L" " + perHour;
-
-		const double uv = w.uvIndex, km = w.visibilityKm;
-		v.details[2] = {.name = L"UV index", .value = now4[0].text,
-						.note = uv < 0 ? L"" : uv < 3 ? L"Low" : uv < 6 ? L"Moderate" : uv < 8 ? L"High" : uv < 11 ? L"Very high" : L"Extreme"};
-		v.details[3] = {.name = L"Humidity", .value = now4[1].text};
-		if (w.humidityPct >= 0) {
-			v.details[3].note = L"Dew point " + DegreesIn({static_cast<float>(IslandWeather::DewPointC(w.temperature.celsius, w.humidityPct))}, imperial);
-		}
-		v.details[4] = {.name = L"Visibility", .value = now4[2].text, .unit = km < 0 ? L"" : imperial ? L"mi" : L"km",
-						.note = km < 0 ? L"" : km < 1 ? L"Very poor" : km < 4 ? L"Poor" : km < 10 ? L"Fairly clear" : L"Clear"};
-		v.details[5] = {.name = L"Pressure", .value = now4[3].text, .unit = w.pressureHpa < 0 ? L"" : imperial ? L"inHg" : L"hPa"};
-		if (w.pressureHpa > 0 && w.hourCount > 1 && w.hours[1].pressureHpa > 0) {   // over the next hours
-			const double change = w.hours[1].pressureHpa - w.pressureHpa;
-			v.details[5].note = change >= 1.0 ? L"Rising" : change <= -1.0 ? L"Falling" : L"Steady";
-		}
-
-		for (Card::Detail& d : v.details) if (d.value.empty() && d.note.empty()) d.note = kUnknown;
-
-		for (int i = 0; i < w.hourCount; ++i) v.hours.push_back(HourOf(w, w.hours[size_t(i)], in, settings));
-		AddSunTimes(v, w, settings);
+		v.days = DaysOf(w, in, imperial);
+		// That day may be over, in an old one.
+		v.highLow = !v.age.empty() ? v.age : v.days.empty() ? L"" : L"H " + v.days[0].high + L" \x00B7 L " + v.days[0].low;
+		for (int i = 0; i < w.hourCount; ++i) v.hours.push_back(HourOf(w, w.hours[static_cast<size_t>(i)], in, settings));
+		AddDetails(v, w, settings);
+		v.hours.append_range(SunTimesOf(v, w, settings));
+		std::ranges::stable_sort(v.hours, {}, &HourView::minutes);
 		return v;
 	}
 
-	// On the way from one unit or kind of temperature to the other, both cards show the same numbers. The large ones and
-	// those in the strip count by themselves, as from page to page.
-	static void ShareNumbers(Card& from, Card& to, float t) {
-		CountNumbers(from.temp, to.temp, t), CountNumbers(from.highLow, to.highLow, t);
-		for (size_t i = 0; i < to.details.size(); ++i) {
-			CountNumbers(from.details[i].note, to.details[i].note, t);
-			from.details[i].value = to.details[i].value;
-		}
-		from.imperial = to.imperial;
-		for (size_t i = 0; i < std::min(from.hours.size(), to.hours.size()); ++i) {
-			CountNumbers(from.hours[i].temp, to.hours[i].temp, t), CountNumbers(from.hours[i].amount, to.hours[i].amount, t);
-			from.hours[i].readings = to.hours[i].readings;
-		}
-	}
+	BigFigure figure_;
+	BendingGraph graph_;
+	std::array<Animated, kColumns> bars_;   // of the precipitation, 0..1
+	Animated column_;                       // where the dot or the light is
 
-	Presence wxSeen_;
-	FigureUI::GlidingSwitch wxModes_;
-	Animated wxHover_[kModes], wxPress_[kModes];
-	int wxMode_ = 0, wxPrev_ = 0;
-	Handover wxTurn_;
-	double wxSwapAt_ = -10.0;
-	GraphShape wxGraphLast_, wxGraphBefore_;   // one frame earlier: how fast it was going
-	float wxDrawnFor_ = 0.0f, wxFrame_ = 0.0f;   // how long the last frame was, and what it was when the mode changed on the way
-	GraphShape wxGraph_, wxGraphFrom_;   // as drawn last, and when the mode changed
-	std::wstring wxFigure_, wxFigureFrom_;
-	HourFigures wxHours_, wxHoursFrom_;
-	LargeNumber wxNumber_;
-	std::array<Animated, 6> wxHourEnds_, wxHourBars_;
-	std::array<RollingText, 6> wxHourTimes_;
-	EventSpot wxEventAt_;
-	Card wxCard_, wxCardFrom_;   // as drawn last, and before the newest reading came
-	std::tuple<bool, bool, double, bool, bool, std::wstring> wxReading_;
-	double wxReadAt_ = -10.0;
-	bool wxCounts_ = false;      // it is the same reading, in the other unit or as it feels
-	bool wxRecounts_ = false;    // the numbers last changed with the unit, and not with the page
-	double wxCountAt_ = -10.0;
+	void Draw(const AppState& state, const D2D1_RECT_F& rect, const Settings& settings, double now) {
+		const Snapshot& w = *state.weather;
+		const double age = now - w.lastUpdated;
+		const bool has = w.hasData && age < kTooOldSec, failed = !has && w.requestFailed;
+		if (has) DrawAgainAt(now + kOldSec - std::fmod(std::max(age, 0.0), kOldSec));   // when its age changes
+		const RenderCore::CardSpace space(core_.target_.Get(), rect);
+		Ui& ui = core_.IslandUiFor(settings, 1.0f);
+		if (has) TakeReading(state, settings, age, now);
 
-	// The numbers go on from what they are now. `unit`: the one after the large number changes.
-	void CountFrom(double now, bool unit) {
-		wxCountAt_ = now;
-		wxFigureFrom_ = wxFigure_;
-		wxHoursFrom_ = wxHours_;
-		if (unit) wxNumber_.Changes();
-	}
-
-	void Draw(const AppState& state, D2D1_RECT_F rect, const Settings& settings, double now, float scale) {
-		const double age = now - state.weather->lastUpdated;
-		const bool hasWeather = state.weather->hasData && age < kTooOldSec;
-		if (hasWeather) DrawAgainAt(now + kOldSec - std::fmod(std::max(age, 0.0), kOldSec));   // when its age changes
-		rect.right = std::max(rect.right, rect.left + MediaLayout::kExpandedWidth * scale);
-		rect.bottom = std::max(rect.bottom, rect.top + MediaLayout::kExpandedHeight * scale);
-		Card view = BuildCard(state, settings, hasWeather, age);
-
-		// The capsule springs to the chosen segment, the numbers count, the other texts crossfade, and the graph bends.
-		const bool here = wxSeen_.Here();
-		// A new reading while it is on screen fades in over the old one. In the other unit, or as it feels, its numbers count there.
-		const std::tuple reading{hasWeather, state.weather->requestFailed && !hasWeather, state.weather->lastUpdated, settings.weatherFahrenheit, settings.weatherFeelsLike, view.age};
-		if (const auto before = std::exchange(wxReading_, reading); before != reading) {
-			const bool otherUnit = settings.weatherFahrenheit != std::get<3>(before);
-			wxCounts_ = !ReduceMotion() && state.weather->lastUpdated == std::get<2>(before) && (otherUnit || settings.weatherFeelsLike != std::get<4>(before));
-			if (here && wxCounts_ && otherUnit) {
-				wxRecounts_ = true;
-				CountFrom(now, wxMode_ > 0 && wxFigure_ != view.details[static_cast<size_t>(wxMode_) - 1].value);
-			}
-			wxCardFrom_ = std::move(wxCard_);
-			wxReadAt_ = here ? now : -10.0;
-		}
-		const int chosen = ShownMode(settings);
-		if (chosen != wxMode_) {
-			const float mix = wxPrev_ == wxMode_ ? 1.0f : std::clamp(MotionSince(wxSwapAt_, now) / Change::kSec, 0.0f, 1.0f);
-			wxTurn_.Turn(wxMode_, chosen, mix);
-			wxFrame_ = here && mix < 1.0f ? wxDrawnFor_ : 0.0f;   // at rest there is no speed to keep
-			wxGraphBefore_ = wxGraphLast_;
-			wxPrev_ = here ? wxTurn_.before : chosen;
-			wxMode_ = chosen;
-			wxSwapAt_ = now;
-			wxRecounts_ = false;
-			CountFrom(now, here);
-			wxGraphFrom_ = wxGraph_;   // it bends on from here, also when the last change was still under way
-		}
-		Chrome chrome;
-		chrome.mode = wxMode_;
-		wxModes_.Step(settings.weatherPages, chosen);
-		chrome.modes = wxModes_.Look();
-		chrome.prevMode = wxPrev_;
-		chrome.turn = wxTurn_;
-		chrome.figureFrom = wxFigureFrom_;
-		chrome.hoursFrom = wxHoursFrom_;
-		chrome.number = &wxNumber_;
-		chrome.hourEnds = &wxHourEnds_;
-		chrome.hourBars = &wxHourBars_;
-		for (size_t i = 0; i < std::min(view.hours.size(), wxHourTimes_.size()); ++i) wxHourTimes_[i].Step(view.hours[i].time, TimeStyle(settings));
-		chrome.hourTimes = &wxHourTimes_;
-		chrome.eventAt = &wxEventAt_;
-		chrome.mix = std::clamp(MotionSince(wxSwapAt_, now) / Change::kSec, 0.0f, 1.0f);
-		chrome.countMix = std::clamp(MotionSince(wxCountAt_, now) / Change::kSec, 0.0f, 1.0f);
-		chrome.recounts = wxRecounts_ && wxMode_ > 0 && chrome.countMix < 1.0f;
-		chrome.graphFrom = Further(wxGraphFrom_, wxGraphBefore_, Change::Onward(chrome.mix, wxFrame_));
-		if (std::min(chrome.mix, chrome.countMix) < 1.0f) KeepAnimating();
-		const int hovered = g_store.pointer.Hovered(HitKind::WeatherSegment);
-		const int pressed = g_store.pointer.Pressed(HitKind::WeatherSegment);
-		for (int i = 0; i < kModes; ++i) {
-			chrome.hover[i] = PointerMotion::Hover(wxHover_[i], hovered == i);
-			chrome.press[i] = PointerMotion::Press(wxPress_[i], pressed == i);
-		}
-
-		const auto draw = [&](const Card& card, Chrome& with, float much) {
-			if (card.hasData || !card.waiting.empty()) DrawCard(core_.IslandUiFor(settings, scale), rect, card, with);
-			else if (!ReduceMotion()) DrawSpinner(core_, rect, 1.0f, much, now, scale);
+		const int page = ShownMode(settings);
+		const bool others = has && settings.weatherPages.size() > 1;
+		heading_.Step(others, others && !g_store.tabs.choosing);
+		const bool choosing = heading_.Choosing(), hasViews = has && page == 0 && !choosing && !card_.days.empty();
+		const float views = Seen(views_, hasViews);
+		viewsLeft_.Travel((settings.weatherPages.size() > 1 ? PageHeading::kArrowsLeft - 8.0f : kRight) - kViewsWidth, Springs::kSlide, 0.02f);
+		name_.Step(has ? (page == 0 ? card_.city : kModeNames[page].label) : failed ? L"Weather" : L"");
+		const float end = hasViews ? viewsLeft_.goal : others && !choosing ? PageHeading::kArrowsLeft : kRight + 8.0f, room = PageHeading::Room(kLeft, end);
+		const auto name = [&](const std::wstring& text, float alpha, float) {
+			Text(ui, text, kHeadingPx, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(kLeft, kHeadingY - 12.0f, kLeft + room, kHeadingY + 12.0f), White(alpha));
 		};
-		const float read = FadeIn(MotionSince(wxReadAt_, now), Fades::kSlowIn);
-		if (read < 1.0f) {
-			KeepAnimating();
-			Chrome old = chrome;   // with copies of what moves, which is only to move once in a frame
-			LargeNumber number = wxNumber_;
-			std::array<Animated, 6> hourEnds = wxHourEnds_, hourBars = wxHourBars_;
-			EventSpot eventAt = wxEventAt_;
-			old.number = &number, old.hourEnds = &hourEnds, old.hourBars = &hourBars, old.eventAt = &eventAt;
-			Card from = wxCardFrom_;
-			old.leaves = wxRecounts_ && wxMode_ > 0;
-			if (wxCounts_) ShareNumbers(from, view, SpringCurve(MotionSince(wxReadAt_, now), Change::kSpring));
-			const RenderCore::Fade fade(core_, 1.0f - read);
-			draw(from, old, 1.0f - read);
+		heading_.DrawChoice(kLeft, std::min(room, WidthOf(ui, name_.Text(), kHeadingPx, DWRITE_FONT_WEIGHT_SEMI_BOLD)), kHeadingY);
+		name_.Draw(kHeadingPx, name);
+		if (views > 0.003f) DrawViews(ui, views, hasViews);
+		heading_.DrawArrows(kHeadingY);
+
+		const float shown = Seen(shown_, has), open = heading_.PageShown();
+		if (shown * open > 0.003f && card_.hasData) {
+			const RenderCore::Fade fade(core_, shown * open);
+			DrawPage(ui, page, has && !choosing, now);
+		}
+		heading_.DrawGrid(ui, settings.weatherPages, page, kHeadingY + 22.0f, [](int i) { return std::wstring(kModeNames[i].label); },
+						  [&](int i, D2D1_POINT_2F at, float size, float ink) { DrawPageIcon(ui, i, at, size, ink); });
+
+		const float waiting = Seen(waiting_, !has && !failed), lost = Seen(lost_, failed);
+		if (waiting > 0.003f) {
+			if (ReduceMotion()) Text(ui, L"Loading weather", 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, kWhole, SystemColor::A(SystemColor::kSecondaryLabel, waiting), DWRITE_TEXT_ALIGNMENT_CENTER);   // a spinner that stands still would look stuck
+			else DrawSpinner(core_, kWhole, waiting, waiting, now);
+		}
+		StepReload(w, now);
+		if (lost > 0.003f) {
+			const RenderCore::Fade fade(core_, lost);
+			DrawReload(ui, w, settings, failed, age, now);
+		}
+	}
+
+   private:
+	static constexpr float kHeadingPx = 15.0f, kHeadingY = 29.5f, kFigureY = 65.0f;
+	static constexpr float kViewsWidth = 118.0f;
+	static constexpr D2D1_RECT_F kWhole{0.0f, 0.0f, kIslandWidth, kIslandHeight};
+
+	// What comes and goes with a page: out first, and then in.
+	static float Seen(Animated& a, bool on) { return SmoothStep01((a.To(on ? 1.0f : 0.0f, Springs::kChange) - 0.25f) / 0.75f); }
+
+	// A new reading fades in over the old one. In the other unit, or as it feels, its numbers count there.
+	void TakeReading(const AppState& state, const Settings& settings, double age, double now) {
+		Card next = BuildCard(state, settings, age);
+		const bool here = reads_.Here();
+		const std::tuple reading{state.weather->lastUpdated, settings.weatherFahrenheit, settings.weatherFeelsLike, next.age};
+		if (const auto before = std::exchange(reading_, reading); before != reading) {
+			counts_ = !ReduceMotion() && std::get<0>(before) == std::get<0>(reading) && std::get<3>(before) == std::get<3>(reading);
+			cardFrom_ = card_;
+			++readings_;
+			readAt_ = here && card_.hasData ? now : -10.0;
+		}
+		card_ = std::move(next);
+	}
+	// `draw(card)`: with what belongs to a reading.
+	template <class DrawOne>
+	void InReading(double now, const DrawOne& draw) {
+		const float read = FadeIn(MotionSince(readAt_, now), Fades::kSlowIn);
+		if (read >= 1.0f) return draw(card_);
+		KeepAnimating();
+		Card from = cardFrom_, to = card_;
+		if (counts_) {
+			const float t = SpringCurve(MotionSince(readAt_, now), Change::kSpring);
+			CountNumbers(from.highLow, to.highLow, t);
+			for (size_t i = 0; i < std::min(from.hours.size(), to.hours.size()); ++i) CountNumbers(from.hours[i].temp, to.hours[i].temp, t);
+			for (size_t i = 0; i < std::min(from.days.size(), to.days.size()); ++i) CountNumbers(from.days[i].low, to.days[i].low, t), CountNumbers(from.days[i].high, to.days[i].high, t);
 		}
 		{
-			const RenderCore::FadeOver fade(core_, read);
-			draw(view, chrome, read);
+			const RenderCore::Fade fade(core_, 1.0f - read);
+			draw(from);
 		}
-		wxCard_ = std::move(view);
-		wxGraphLast_ = std::exchange(wxGraph_, chrome.graph), wxDrawnFor_ = g_frame.dt;
-		wxFigure_ = chrome.figure;
-		wxHours_ = chrome.hoursNow;
+		const RenderCore::FadeOver fade(core_, read);
+		draw(to);
+	}
 
-		// The switch's segments, with a little slop above and below the capsule.
-		if (!wxCard_.hasData || settings.weatherPages.size() < 2) return;
-		const float right = rect.right - IslandSpacing::kEdge * scale, half = 0.5f * chrome.modes.segment * scale;
-		const float middle = rect.top + (IslandSpacing::kEdge - IslandSpacing::kTextLead + kSwitchY) * scale, high = (0.5f * FigureUI::kSwitchHeight + 4.0f) * scale;
-		for (const auto& [mode, place, seen] : chrome.modes.segments) {
-			if (!std::ranges::contains(settings.weatherPages, mode)) continue;   // it is on its way out
-			const D2D1_POINT_2F at{right - place * scale, middle};
-			core_.AddHit(HitKind::WeatherSegment, mode, D2D1::RectF(at.x - half, at.y - high, at.x + half, at.y + high), 0, RenderCore::Round(at, half - 2.0f * scale));
+	// The words of another page, or of a new reading, fade in. Those of another hour are there at once, to keep up with the pointer.
+	int PageOfReading(int page) const { return page + kModes * readings_; }
+
+	// Which of the hours the pointer or the keys are on. -1: none.
+	static int Pointed(size_t count) {
+		const int hovered = g_store.pointer.Hovered(HitKind::Weather);
+		const Spot keys = g_store.keys.browsing ? g_store.keys.on.Value() : Spot{};
+		const int hit = hovered >= 0 || keys.kind != HitKind::Weather ? hovered : keys.index;
+		return hit >= PageHit::kPoint && hit < PageHit::kPoint + static_cast<int>(count) ? hit - PageHit::kPoint : -1;
+	}
+
+	void DrawPage(Ui& ui, int page, bool live, double now) {
+		const bool strip = page == 0 && (!threeDays || card_.days.empty());
+		const size_t count = page == 0 ? std::min<size_t>(card_.hours.size(), kColumns) : card_.times.size();
+		const int pointed = live && (strip || page > 0) ? Pointed(count) : -1;
+		const size_t at = static_cast<size_t>(std::max(pointed, 0));
+		const HourView* hour = page == 0 && pointed >= 0 ? &card_.hours[at] : nullptr;
+		const Detail* detail = page == 0 ? nullptr : page == 1 && pointed < 0 ? &card_.expected : &card_.details[static_cast<size_t>(page)][at];
+		figure_.Step(ui, detail ? detail->figure : hour && !hour->event ? Figure{.value = hour->temp} : card_.temp, PageOfReading(page));
+
+		const float there = ColumnMiddle(at, std::max<size_t>(count, 1));
+		if (page == 0 && glow_ <= 0.01f) column_ = there;   // out of sight: nothing to come from
+		else if (page > 0 || hour) column_.To(there, Springs::kPick, 0.02f);
+		const float glow = std::clamp(glow_.To(hour ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
+		if (glow > 0.003f) core_.FillRound(D2D1::RectF(column_ - 27.0f, 95.0f, column_ + 27.0f, 168.0f), 12.0f, White(Fill::kHover * glow));
+
+		DrawGraphs(ui, page, static_cast<int>(at), now);
+		const float end = figure_.Draw(ui, kFigureY);
+		if (const float seen = Seen(nowSeen_, page == 0); seen > 0.003f) {
+			const RenderCore::Fade fade(core_, seen);
+			DrawWords(ui, hour, now);
+		}
+		if (const float seen = Seen(stripSeen_, strip); seen > 0.003f) {
+			const RenderCore::Fade fade(core_, seen);
+			DrawStrip(ui, now);
+		}
+		if (const float seen = Seen(daysSeen_, page == 0 && !strip); seen > 0.003f) {
+			const RenderCore::Fade fade(core_, seen);
+			InReading(now, [&](const Card& card) { DrawDays(ui, card); });
+		}
+		DrawNote(ui, page, detail, end);
+		for (size_t i = 0; live && (strip || page > 0) && count > 1 && i < count; ++i) {
+			const float half = (kRight - kLeft) * 0.5f / static_cast<float>(count), x = ColumnMiddle(i, count);
+			core_.AddHit(HitKind::Weather, PageHit::kPoint + static_cast<int>(i), D2D1::RectF(x - half, 92.0f, x + half, 172.0f), 0, RenderCore::Outline{{x - 26.0f, 96.0f, x + 26.0f, 167.0f}, 11.0f});
 		}
 	}
 
+	// What it is like, now or at the hour that is pointed at.
+	void DrawWords(Ui& ui, const HourView* hour, double now) {
+		constexpr float kBox = 22.0f, kGap = 6.0f;
+		const float line = NoteY(ui);
+		InReading(now, [&](const Card& card) {
+			Text(ui, card.highLow, 12, kQuietWeight, D2D1::RectF(kRight - 180.0f, line - 27.0f, kRight, line - 9.0f), SystemColor::kSecondaryLabel,
+				 DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+		});
+		const int symbol = hour ? SymbolOf(*hour) : SymbolFor(card_.look);
+		const std::wstring words = !hour ? card_.headline : hour->words + L" · " + hour->time;   // the time keeps its place at the right
+		const std::wstring before = words_.Before();
+		const int was = std::exchange(symbol_, symbol);
+		words_.Step(words, readings_);
+		if (words_.Before() != before) symbolBefore_ = was;
+		words_.Draw(13.0f, [&](const std::wstring& text, float alpha, float) {
+			const int which = text == words_.Text() ? symbol_ : symbolBefore_;
+			Text(ui, text, 13, kQuietWeight, D2D1::RectF(kRight - 200.0f, line - 9.0f, kRight, line + 9.0f), White(alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
+			SymbolById(ui, Around({kRight - WidthOf(ui, text, 13, kQuietWeight) - kGap - SymbolSize(which, kBox).width * 0.5f, line}, kBox * 0.5f), which, alpha);
+		});
+	}
+	static int SymbolOf(const HourView& h) {
+		return h.event ? static_cast<int>(h.event == 1 ? WeatherSymbols::Id::Sunrise : WeatherSymbols::Id::Sunset) : SymbolFor(h.look);
+	}
+	// The middle of a line of 13 px on the large number's baseline.
+	static float NoteY(Ui& ui) { return kFigureY + BaselineFromMiddle(ui, kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD) - BaselineFromMiddle(ui, 13, kQuietWeight); }
+	void DrawNote(Ui& ui, int page, const Detail* detail, float end) {
+		over_.Step(detail ? detail->over : L"", PageOfReading(page));
+		note_.Step(detail ? detail->note : L"", PageOfReading(page));
+		if (std::exchange(notePage_, page) != page) {
+			noteBefore_ = noteColor_, noteTint_ = 0.0f;
+			if (page > 0) noteColor_ = AccentOf(page);
+		}
+		// The one that leaves keeps its color. If both say the same, it turns into the next.
+		const float tint = std::clamp(noteTint_.To(1.0f, Springs::kChange), 0.0f, 1.0f);
+		const float y = NoteY(ui), from = std::min(end + 10.0f, kRight - 60.0f);
+		over_.Draw(12.0f, [&](const std::wstring& text, float alpha, float) {
+			Text(ui, text, 12, kQuietWeight, D2D1::RectF(from, y - 27.0f, kRight, y - 9.0f), SystemColor::A(SystemColor::kSecondaryLabel, alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
+		});
+		note_.Draw(13.0f, [&](const std::wstring& text, float alpha, float) {
+			Text(ui, text, 13, kQuietWeight, D2D1::RectF(from, y - 9.0f, kRight, y + 9.0f), SystemColor::A(text != note_.Text() ? noteBefore_ : note_.Rolls() ? noteColor_ : IslandUI::Mix(noteBefore_, noteColor_, tint), alpha), DWRITE_TEXT_ALIGNMENT_TRAILING);
+		});
+	}
+
+	void DrawTime(Ui& ui, RollingText& rolling, const std::wstring& time, size_t i, size_t count, float y) {
+		const TextCache::Row row(&rolling, static_cast<int64_t>(i));
+		const float x = ColumnMiddle(i, count);
+		rolling.Step(time);
+		rolling.Draw(11.5f, [&](const std::wstring& text, float alpha, float dy) {
+			Text(ui, text, 11.5f, kQuietWeight, D2D1::RectF(x - 28.0f, y - 8.0f + dy, x + 28.0f, y + 8.0f + dy), SystemColor::A(SystemColor::kSecondaryLabel, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
+		});
+	}
+	// The hours: the symbol is centered between time and temperature, together with the chance of rain if there is one.
+	void DrawStrip(Ui& ui, double now) {
+		const size_t count = std::min<size_t>(card_.hours.size(), kColumns);
+		for (size_t i = 0; i < count; ++i) DrawTime(ui, stripTimes_[i], card_.hours[i].time, i, count, 106.0f);
+		InReading(now, [&](const Card& card) {
+			const size_t columns = std::min<size_t>(card.hours.size(), kColumns);
+			for (size_t i = 0; i < columns; ++i) {
+				const TextCache::Row row(&stripTimes_, static_cast<int64_t>(i));
+				const HourView& h = card.hours[i];
+				const float x = ColumnMiddle(i, columns), box = h.event ? 24.0f : 25.0f;
+				const int symbol = SymbolOf(h);
+				float y = 131.0f;
+				if (!h.chance.empty()) {
+					constexpr float kChanceHigh = 7.5f, kGap = 3.0f;
+					const float height = SymbolSize(symbol, box).height, top = y - (height + kGap + kChanceHigh) * 0.5f, chance = top + height + kGap + kChanceHigh * 0.5f;
+					y = top + height * 0.5f;
+					Text(ui, h.chance, 10.5f, kQuietWeight, D2D1::RectF(x - 28.0f, chance - 7.0f, x + 28.0f, chance + 7.0f), kRainBlue, DWRITE_TEXT_ALIGNMENT_CENTER);
+				}
+				SymbolById(ui, Around({x, y}, box * 0.5f), symbol);
+				Text(ui, h.temp, h.event ? 12.0f : 14.0f, h.event ? kQuietWeight : DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(x - 30.0f, 146.0f, x + 30.0f, 164.0f), White(1.0f), DWRITE_TEXT_ALIGNMENT_CENTER);
+			}
+		});
+	}
+	// A bar for each goes from its low to its high, on the scale of all three.
+	void DrawDays(Ui& ui, const Card& card) {
+		constexpr float kBarLeft = 198.0f, kBarRight = 324.0f, kThick = 4.0f;
+		for (size_t i = 0; i < card.days.size(); ++i) {
+			const TextCache::Row row(&dayFill_, static_cast<int64_t>(i));
+			const DayView& day = card.days[i];
+			const float y = 108.0f + 24.5f * static_cast<float>(i);
+			const auto text = [&](const std::wstring& s, float px, DWRITE_FONT_WEIGHT weight, float left, float right, const D2D1_COLOR_F& color, DWRITE_TEXT_ALIGNMENT to = DWRITE_TEXT_ALIGNMENT_LEADING) {
+				Text(ui, s, px, weight, D2D1::RectF(left, y - 9.0f, right, y + 9.0f), color, to, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, true);
+			};
+			text(day.name, 13, kQuietWeight, kLeft, 92.0f, White(Ink::kPrimary));
+			SymbolById(ui, Around({111.0f, y}, 11.0f), SymbolFor(day.look));
+			text(day.chance, 10.5f, kQuietWeight, 130.0f, 158.0f, kRainBlue);
+			text(day.low, 13, kQuietWeight, 154.0f, 188.0f, SystemColor::kSecondaryLabel, DWRITE_TEXT_ALIGNMENT_TRAILING);
+			text(day.high, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, 326.0f, kRight, White(1.0f), DWRITE_TEXT_ALIGNMENT_TRAILING);
+			const Box track{kBarLeft, y - kThick * 0.5f, kBarRight, y + kThick * 0.5f};
+			core_.FillRound(track, kThick * 0.5f, White(Fill::kButton));
+			const D2D1_GRADIENT_STOP stops[] = {{0.0f, Accent::kCool}, {1.0f, Accent::kWarm}};
+			Box bar = track;
+			bar.left = std::min(std::lerp(track.left, track.right, day.from), track.right - kThick), bar.right = std::max(std::lerp(track.left, track.right, day.to), bar.left + kThick);
+			if (ID2D1LinearGradientBrush* brush = core_.UseLinearGradient(dayFill_, stops, 2, {track.left, y}, {track.right, y})) {
+				core_.target_->FillRoundedRectangle(D2D1::RoundedRect(bar, kThick * 0.5f, kThick * 0.5f), brush);
+			}
+		}
+	}
+
+	// `at`: the time that the dot or the light is on.
+	void DrawGraphs(Ui& ui, int page, int at, double now) {
+		// It bends from page to page. On the way to the first page, it fades as it is, with what is around it.
+		const float seen = Seen(graphsSeen_, page > 0), rain = Seen(rainSeen_, page == 1);
+		if (page > 0) graph_.Step(GraphOf(card_, graphPage_ = page));
+		else if (seen > 0.003f) graph_.Step(GraphOf(card_, graphPage_));
+		else graph_.Clear();
+		// The bars stand on their own, without the line that the graphs have.
+		if (seen <= 0.003f) {
+			lineSeen_ = page > 1 ? 1.0f : 0.0f;
+			for (Animated& bar : bars_) if (page == 1) bar = 0.0f;
+			return;
+		}
+		if (page > 0) lineSeen_.To(page > 1 ? 1.0f : 0.0f, Springs::kChange);
+		const RenderCore::Fade fade(core_, seen);
+		const float dot = std::clamp(dot_.To((page > 1 || page == 0) && graph_.shape.alpha > 0.0f ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f) * std::min(1.0f, graph_.shape.alpha * 2.0f);
+		if (graph_.shape.alpha > 0.0f) {
+			const D2D1_POINT_2F on{column_, kFootY - HeightAt(graph_.shape, (column_ - kLeft) / (kRight - kLeft))};
+			{
+				std::optional<RenderCore::CutOut> gap;   // keeps the dot clear of the line
+				if (dot > 0.0f) gap.emplace(core_, Around(on, 7.0f * dot), 7.0f * dot);
+				DrawGraph(ui, graph_.shape, D2D1::RectF(kLeft, kFootY - kGraphHigh, kRight, kFootY));
+			}
+			if (dot > 0.003f) core_.FillCircle(on, 4.5f * dot, SystemColor::A(graph_.shape.colors[0], dot));
+		}
+		if (ID2D1SolidColorBrush* line = core_.AcquireBrush(White(Fill::kLine * std::clamp<float>(lineSeen_, 0.0f, 1.0f)))) core_.target_->FillRectangle(D2D1::RectF(kLeft, kFootY - 0.35f, kRight, kFootY + 0.35f), line);
+		const size_t count = card_.times.size();
+		for (size_t i = 0; i < count; ++i) DrawTime(ui, times_[i], card_.times[i], i, count, 159.0f);
+		InReading(now, [&](const Card& card) {
+			for (const auto& [event, after] : card.suns) {
+				const float x = (ColumnMiddle(after, card.times.size()) + ColumnMiddle(after + 1, card.times.size())) * 0.5f;
+				SymbolById(ui, Around({x, 158.5f}, 7.0f), static_cast<int>(event == 1 ? WeatherSymbols::Id::Sunrise : WeatherSymbols::Id::Sunset));
+			}
+		});
+		DrawBars(page, at, rain);
+		DrawPeak(ui, at, rain);
+	}
+	// On tracks with a dot at each third (light, moderate, heavy), white for snow and blue for rain. They rise as the page fades
+	// in and glide to a new reading. Leaving, they only fade. The one that is pointed at, or now, is lit.
+	void DrawBars(int page, int at, float alpha) {
+		const std::vector<Detail>& all = card_.details[1];
+		constexpr float kHalf = 9.0f, kRound = 6.0f;
+		// With the island's own corners.
+		const auto fill = [&](const Box& box, float round, const D2D1_COLOR_F& color) {
+			if (ID2D1SolidColorBrush* brush = core_.AcquireBrush(color)) core_.FillIslandShape(box, round, brush);
+		};
+		for (size_t i = 0; i < all.size(); ++i) {
+			Animated& full = bars_[i];
+			const float level = std::max(all[i].level, 0.0f);
+			if (page == 1) {
+				if (ReduceMotion()) full = level;
+				else if (alpha <= 0.003f) full = 0.0f;   // still out of sight
+				else full.To(level, Springs::kLevel);
+			}
+			const float lit = std::clamp(lit_[i].To(static_cast<int>(i) == at ? 1.0f : 0.0f, Springs::kQuick), 0.0f, 1.0f);
+			if (alpha <= 0.003f) continue;
+			const float x = ColumnMiddle(i, all.size());
+			const Box track{x - kHalf, kFootY - kGraphHigh, x + kHalf, kFootY};
+			fill(track, kRound, White((Fill::kCard + 0.09f * lit) * alpha));
+			for (int k = 1; k <= 2; ++k) core_.FillCircle({x, track.bottom - track.H() * static_cast<float>(k) / 3.0f}, 1.2f, White(0.34f * alpha));
+			if (full <= 0.0f) continue;
+			const float high = std::max(3.0f * std::min(full / 0.08f, 1.0f), track.H() * full);
+			fill(track.Bottom(high), std::min(kRound, high * 0.5f), SystemColor::A(all[i].snow ? White(1.0f) : Accent::kPrecipitation, (0.62f + 0.38f * lit) * alpha));
+		}
+	}
+	// The highest bar's number stands over it, if there is one that is higher than the others. Not when that one is lit:
+	// it is the large number then.
+	void DrawPeak(Ui& ui, int at, float alpha) {
+		const std::vector<Detail>& all = card_.details[1];
+		const auto from = all.begin() + 1;   // now is a rate, and the others are amounts
+		const auto most = std::max_element(from, all.end(), [](const Detail& a, const Detail& b) { return a.level < b.level; });
+		const bool stands = most != all.end() && most->level > 0.0f && most - all.begin() != at && std::ranges::any_of(from, all.end(), [&](const Detail& d) { return d.level >= 0.0f && d.level < most->level - 0.02f; });
+		if (stands) {
+			const float x = ColumnMiddle(static_cast<size_t>(most - all.begin()), all.size()), y = kFootY - HeightOf(most->level) - 10.0f;
+			if (peakSeen_ <= 0.003f) peakX_ = x, peakY_ = y;
+			peakX_.Travel(x, Springs::kSlide, 0.05f), peakY_.Travel(y, Springs::kSlide, 0.05f);
+			peak_.Step(most->figure.value);
+		}
+		const float seen = std::clamp(peakSeen_.To(stands ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f) * alpha;
+		if (seen <= 0.003f) return;
+		peak_.Draw(10.5f, [&](const std::wstring& text, float mix, float) {
+			Text(ui, text, 10.5f, kQuietWeight, D2D1::RectF(peakX_ - 28.0f, peakY_ - 7.0f, peakX_ + 28.0f, peakY_ + 7.0f), White(Ink::kPrimary * mix * seen), DWRITE_TEXT_ALIGNMENT_CENTER);
+		});
+	}
+
+	static void DrawPageIcon(Ui& ui, int page, D2D1_POINT_2F at, float size, float ink) {
+		using Id = WeatherSymbols::Id;
+		// How large each is to be to look as large as the others, for 14 px.
+		static constexpr std::pair<Id, float> kIcons[kModes] = {{Id::CloudSunPlain, 18.2f}, {Id::Drop, 14.4f}, {Id::Wind, 14.0f}, {Id::SunMax, 17.7f},
+																{Id::Humidity, 16.3f}, {Id::Eye, 18.2f}, {Id::Gauge, 15.9f}};
+		const D2D1_COLOR_F white = White(ink);
+		SymbolById(ui, Around(at, kIcons[page].second * size / 28.0f), static_cast<int>(kIcons[page].first), 1.0f, &white);
+	}
+
+	// "Hourly" or "3 days".
+	void DrawViews(Ui& ui, float alpha, bool live) {
+		const Box all{viewsLeft_, kHeadingY - PageHeading::kHeight * 0.5f, viewsLeft_ + kViewsWidth, kHeadingY + PageHeading::kHeight * 0.5f};
+		core_.FillRound(all, all.H() * 0.5f, White(Fill::kCard * alpha));
+		const float half = kViewsWidth * 0.5f, at = all.left + half * view_.To(threeDays ? 1.0f : 0.0f, Springs::kPick);
+		core_.FillRound(D2D1::RectF(at + 2.0f, all.top + 2.0f, at + half - 2.0f, all.bottom - 2.0f), 12.0f, White(0.22f * alpha));
+		for (const auto& [hit, label, left] : {std::tuple{PageHit::kHourly, L"Hourly", all.left}, {PageHit::kThreeDays, L"3 days", all.left + half}}) {
+			const PageHeading::Touch touch = heading_.TouchOf(hit);
+			const bool on = (hit == PageHit::kThreeDays) == threeDays;
+			const Box box{left, all.top, left + half, all.bottom};
+			if (!on && touch.hover > 0.003f) core_.FillRound(box.Inset(2.0f, 2.0f), 12.0f, White(Fill::kHover * touch.hover * alpha));
+			Text(ui, label, 11.5f, kQuietWeight, box, White(Ink::kPrimary * (1.0f - Ink::kPressed * touch.press) * alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
+			if (live) core_.AddHit(HitKind::Weather, hit, box, 0, RenderCore::Pill(box.Inset(2.0f, 2.0f)));
+		}
+	}
+
+	// After the button was clicked, it says for a moment that nothing has changed.
+	void StepReload(const Snapshot& w, double now) {
+		if (std::exchange(failures_, w.failures) != w.failures && reloading) {
+			reloading = false;
+			if (w.requestFailed) stillUntil_ = now + 3.0;
+		}
+		if (!w.requestFailed && reloading) reloading = false;
+	}
+	void DrawReload(Ui& ui, const Snapshot& w, const Settings& settings, bool live, double age, double now) {
+		const D2D1_POINT_2F c{kIslandWidth * 0.5f, 74.0f};
+		const PageHeading::Touch touch = heading_.TouchOf(PageHit::kReload);
+		core_.FillCircle(c, 24.0f, White(Fill::kCard + (Fill::kLit - Fill::kCard) * touch.hover));
+		const bool checking = live && (w.checking || reloading);
+		{
+			const Transformed turned(core_.target_.Get(), D2D1::Matrix3x2F::Rotation(arrow_.Step(checking), c));
+			const float dims = reloadDims_.To(checking && ReduceMotion() ? 1.0f : 0.0f, Springs::kChange);
+			core_.glyphs_.DrawIcon(FluentGlyphs::kReset, c, 24.0f * (1.0f - PointerMotion::kSink * touch.press), White(Ink::kPrimary * (1.0f - 0.52f * dims)));
+		}
+		if (live) core_.AddHit(HitKind::Weather, PageHit::kReload, Around(c, 24.0f), 0, RenderCore::Round(c, 20.0f));
+
+		const std::wstring city = w.city.empty() ? ShownCity(settings.weatherCity, L"") : w.city;
+		const bool still = now < stillUntil_;
+		if (still) DrawAgainAt(stillUntil_);
+		why_.Step(checking ? L"Checking..." : w.unknownPlace ? (still ? L"Still not found" : L"No place called “" + city + L"”") : still ? L"Still no connection" : L"Can't reach the weather");
+		const std::wstring old = w.hasData ? std::format(L"Updated {}h ago", static_cast<int>(age / kHourSec)) : std::wstring();
+		where_.Step(w.unknownPlace ? L"Check its name in the settings" : city + (city.empty() || old.empty() ? L"" : L" · ") + old);
+		why_.Draw(15.0f, [&](const std::wstring& text, float alpha, float) {
+			Text(ui, text, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(kLeft, 108.0f, kRight, 128.0f), White(alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
+		});
+		where_.Draw(13.0f, [&](const std::wstring& text, float alpha, float) {
+			Text(ui, text, 13, kQuietWeight, D2D1::RectF(kLeft, 130.0f, kRight, 148.0f), SystemColor::A(SystemColor::kSecondaryLabel, alpha), DWRITE_TEXT_ALIGNMENT_CENTER);
+		});
+	}
+
+	PageHeading heading_;
+	RollingText name_, words_, over_, note_, peak_, why_, where_;
+	std::array<RollingText, kColumns> stripTimes_, times_;
+	Animated views_, view_, shown_, waiting_, lost_, nowSeen_, stripSeen_, daysSeen_, graphsSeen_, rainSeen_, lineSeen_, peakSeen_;   // how much there is to see of each
+	Animated viewsLeft_, glow_, dot_, peakX_, peakY_;
+	std::array<Animated, kColumns> lit_;
+	int readings_ = 0;       // counts up with each new one
+	int graphPage_ = 1;      // the last one with a graph
+	int notePage_ = 0;
+	D2D1_COLOR_F noteColor_ = White(1.0f), noteBefore_ = noteColor_;
+	Animated noteTint_ = 1.0f;
+	int symbol_ = -1, symbolBefore_ = -1;   // beside the words
+	Card card_, cardFrom_;       // as drawn last, and before the newest reading came
+	Presence reads_;
+	std::tuple<double, bool, bool, std::wstring> reading_;
+	double readAt_ = -10.0;
+	bool counts_ = false;        // it is the same reading, in the other unit or as it feels
+	TurningArrow arrow_;
+	Animated reloadDims_;
+	unsigned failures_ = 0;   // as of the last frame
+	double stillUntil_ = -10.0;
+	RenderCore::LinearGradientSlot dayFill_;
 };
 
 }
@@ -25607,10 +25921,11 @@ Task<> Follow() {
 		const auto settings = CurrentSettings();
 		int wait = Signal::kForGood;   // turned off: until the settings change
 		if (settings->weather) {
-			std::optional<Snapshot> fresh = co_await Fetch(*settings, CurrentState()->weather->utcOffsetMin);
+			PostEvent(Asked{asked});
+			Answer fresh = co_await Fetch(*settings, CurrentState()->weather->utcOffsetMin);
 			const bool ok = fresh.has_value();
 			if (ok) PostEvent(Fetched{asked, std::move(*fresh)});
-			else PostEvent(Failed{asked});
+			else PostEvent(Failed{asked, fresh.error() == NoWeather::UnknownPlace});
 			if (asked != revision) continue;
 			wait = ok ? kRefreshMs : RetryMs(failures, soon);
 			failures = ok ? 0 : failures + 1;
@@ -25629,6 +25944,20 @@ void SettingsChanged() {
 }
 
 void Refresh() { wake.Set(); }
+void Click(int hit) {
+	const auto settings = CurrentSettings();
+	switch (hit) {
+		case PageHit::kChoose: g_store.tabs.choosing = !g_store.tabs.choosing; return;
+		case PageHit::kPrevious: mode = PageBeside(settings->weatherPages, ShownMode(*settings), -1); return;
+		case PageHit::kNext: mode = PageBeside(settings->weatherPages, ShownMode(*settings), 1); return;
+		case PageHit::kHourly: threeDays = false; return;
+		case PageHit::kThreeDays: threeDays = true; return;
+		case PageHit::kReload: reloading = true; return Refresh();
+	}
+	if (hit < 0 || hit >= kModes) return;   // a place on the graph is only pointed at
+	mode = hit;
+	g_store.tabs.choosing = false;
+}
 void InSight() { inSight.Set(); }
 
 void Woke() {
@@ -25645,7 +25974,7 @@ const struct WeatherTab : TabProvider {
 		return {{.label = L"Refresh", .icon = FluentGlyphs::kReset, .run = Refresh}, MenuLine(), UnitsItem(settings), ShowPagesItem(kWeatherPages, settings, all)};
 	}
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override {
-		c.renderer.weather_.Draw(c.state, rect, c.settings, c.now, 1.0f);
+		c.renderer.weather_.Draw(c.state, rect, c.settings, c.now);
 	}
 } g_tab;
 
@@ -26490,7 +26819,7 @@ bool PillTakesClicks(int x, const Settings& settings) {
 const wchar_t* CursorOver(int x, int y, const Settings& settings) {
 	const HitRegion hit = HitAt(x, y);
 	if (hit.kind == HitKind::Tool && Tools::ToolHit::IsTextField(hit.index)) return IDC_IBEAM;
-	const bool control = hit.kind != HitKind::None && hit.kind != HitKind::LyricsList && !(hit.kind == HitKind::Tool && Tools::ToolHit::IsPlainArea(hit.index));
+	const bool control = hit.kind != HitKind::None && !IsGraphPoint(hit) && hit.kind != HitKind::LyricsList && !(hit.kind == HitKind::Tool && Tools::ToolHit::IsPlainArea(hit.index));
 	return control || PillTakesClicks(x, settings) ? IDC_HAND : nullptr;
 }
 
@@ -26725,7 +27054,7 @@ class PointerInput {
 		if (!Same(on, hit)) return;
 		switch (on.kind) {
 			case HitKind::Toggle: Devices::RunToggleHit(on.index); break;
-			case HitKind::WeatherSegment: Weather::mode = on.index; break;
+			case HitKind::Weather: Weather::Click(on.index); break;
 			case HitKind::Stat: System::shown = static_cast<int>(System::PageForHit(on.index)); break;
 			case HitKind::LyricsButton: Media::g_ui.lyricsOpen = !Media::g_ui.lyricsOpen; break;
 			case HitKind::SourceSlot: PickSource(on.item, x, y); break;
@@ -26899,6 +27228,7 @@ std::vector<HitRegion> KeyStops() {
 		switch (r.kind) {
 			case HitKind::None: case HitKind::SourceBadge: case HitKind::SourceSlot: case HitKind::LyricLine: case HitKind::LyricsList: return false;
 			case HitKind::Volume: return r.index == 0;
+			case HitKind::Stat: return !IsGraphPoint(r);   // too many to step through
 			case HitKind::Tool: return !Tools::ToolHit::IsPlainArea(r.index);
 			default: return true;
 		}
@@ -26994,6 +27324,10 @@ bool PlayPauseWithKeys(const Settings& settings) {
 // The mouse's back button and Esc leave a page inside a tab. False if it is on none.
 bool LeavePage(const Settings& settings) {
 	if (!g_store.view.open || g_onIsland.Covered()) return false;
+	if (g_store.tabs.choosing) {   // first, what lies on the page
+		g_store.tabs.choosing = false;
+		return true;
+	}
 	const TabProvider* page = ProviderFor(CurrentTab(settings));
 	if (!page || !page->CanGoBack()) return false;
 	page->GoBack();
@@ -27911,7 +28245,7 @@ class IslandLoop {
 		if (!scene.Opened() && !g_menu.Open() && !opens) g_store.keys.ready = false;
 		const bool ready = g_store.keys.ready && scene.hover && scene.Opened() && !g_menu.Open() && !IslandKeys::active && scene.provider->HasTabs();
 		if (!Tools::g_tabKeys.Want(ready)) g_store.keys.ready = false;   // another program has it: no use in asking each time
-		Tools::g_escapeKey.Want(ready && tab && tab->CanGoBack());   // goes back (a form sees its own Esc)
+		Tools::g_escapeKey.Want(ready && tab && (g_store.tabs.choosing || tab->CanGoBack()));   // goes back (a form sees its own Esc)
 		Tools::g_pageKeys.Want(ready && tab && !tab->HidesDots());   // a page inside a tab stays where it is
 		Tools::g_spaceKey.Want(ready && CanPlayPause(*state_, SettingsHere()));
 		if (g_store.keys.armed.exchange(ready) != ready) NotifyInputThreadSettingChanged();   // it listens for the other keys meanwhile

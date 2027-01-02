@@ -86,7 +86,7 @@ void ATabStaysPutWhileTheIslandOpens() {
             const float middle = (g_pillClientRect.left + g_pillClientRect.right) * 0.5f;
             bool found = false;
             for (const HitRegion& r : std::vector<HitRegion>(g_store.hits.regions)) {
-                if (r.kind != HitKind::WeatherSegment || r.index != 0) continue;
+                if (r.kind != HitKind::Weather || r.index != PageHit::kNext) continue;
                 const D2D1_POINT_2F at{r.l - middle, r.t - g_pillClientRect.top};
                 if (!first) first = at;
                 CHECK(std::fabs(at.x - first->x) < 0.1f && std::fabs(at.y - first->y) < 0.1f);
