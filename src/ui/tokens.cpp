@@ -31,8 +31,8 @@ constexpr float kFigureUnitPx = 22.0f;   // the unit after it
 constexpr float kIslandWidth = 380.0f, kIslandHeight = 184.0f;
 constexpr float kCardRound = 18.0f;
 
-// On the calendar and where a reminder's day is picked.
-constexpr float kMonthLeft = 146.0f, kMonthDayPx = 11.5f, kWeekdayPx = 10.5f;
+// The calendar's month, and the days there and where a reminder's day is picked.
+constexpr float kMonthLeft = 178.0f, kMonthDayPx = 11.5f, kWeekdayPx = 10.5f;
 
 constexpr float kPillTextPx = 13.0f;   // the time and the weather on the closed island
 

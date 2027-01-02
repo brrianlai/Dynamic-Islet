@@ -18,6 +18,7 @@
 - Larger weather graphs
 - System graphs begin at the first reading
 - The disk page shows the busiest drive and its name
+- More room for reminders beside the calendar
 - Cards on the system tab, with numbers that count up as they load
 - Bluetooth, USB, and audio output alerts show what happened under the device's name
 - The player has no timeline for what has no length

@@ -47,7 +47,7 @@ class RemindersPage : ToolPart {
 			const auto [ticked, shown] = Ticking(tools, r, row, now);
 			const float a = shown * room;
 			const int tickId = ToolHit::kReminderTick + static_cast<int>(i);
-			const Box line{IslandSpacing::kEdge, row.place, 148.0f, row.place + high};
+			const Box line{IslandSpacing::kEdge, row.place, kMonthLeft + 2.0f, row.place + high};
 			const Box words = Box{line.left + 20.0f, line.top, line.right, line.bottom}.MiddleRow(kWords);
 			const int id = ToolHit::kUpcoming + static_cast<int>(i);
 			// Clear of the month beside it and of the other rows.

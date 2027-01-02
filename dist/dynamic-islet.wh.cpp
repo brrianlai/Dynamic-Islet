@@ -1899,8 +1899,8 @@ constexpr float kFigureUnitPx = 22.0f;   // the unit after it
 constexpr float kIslandWidth = 380.0f, kIslandHeight = 184.0f;
 constexpr float kCardRound = 18.0f;
 
-// On the calendar and where a reminder's day is picked.
-constexpr float kMonthLeft = 146.0f, kMonthDayPx = 11.5f, kWeekdayPx = 10.5f;
+// The calendar's month, and the days there and where a reminder's day is picked.
+constexpr float kMonthLeft = 178.0f, kMonthDayPx = 11.5f, kWeekdayPx = 10.5f;
 
 constexpr float kPillTextPx = 13.0f;   // the time and the weather on the closed island
 
@@ -16432,7 +16432,7 @@ class CalendarView {
 	}
 
    private:
-	static constexpr float kHeadingY = 36.0f, kDayRight = 132.0f;
+	static constexpr float kHeadingY = 36.0f, kDayRight = kMonthLeft - 14.0f;
 	struct Month {
 		MonthOfYear of;
 		int first = 0, days = 0;   // the column the 1st is in
@@ -24381,7 +24381,7 @@ class RemindersPage : ToolPart {
 			const auto [ticked, shown] = Ticking(tools, r, row, now);
 			const float a = shown * room;
 			const int tickId = ToolHit::kReminderTick + static_cast<int>(i);
-			const Box line{IslandSpacing::kEdge, row.place, 148.0f, row.place + high};
+			const Box line{IslandSpacing::kEdge, row.place, kMonthLeft + 2.0f, row.place + high};
 			const Box words = Box{line.left + 20.0f, line.top, line.right, line.bottom}.MiddleRow(kWords);
 			const int id = ToolHit::kUpcoming + static_cast<int>(i);
 			// Clear of the month beside it and of the other rows.

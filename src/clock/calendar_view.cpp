@@ -33,7 +33,7 @@ class CalendarView {
 	}
 
    private:
-	static constexpr float kHeadingY = 36.0f, kDayRight = 132.0f;
+	static constexpr float kHeadingY = 36.0f, kDayRight = kMonthLeft - 14.0f;
 	struct Month {
 		MonthOfYear of;
 		int first = 0, days = 0;   // the column the 1st is in
