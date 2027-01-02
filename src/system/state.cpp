@@ -4,7 +4,8 @@ enum { kCpu, kGpu, kMem, kDisk, kNet, kBattery, kStats };
 constexpr int kCells = 10, kBack = kCells + kStats;   // what can be clicked besides a PageHit: the pages from 0, the stats from kCells, the arrow back
 constexpr double kMinute = 60.0;   // in a graph
 constexpr double kPastSec = kMinute + 5.0;   // how long readings are kept: a little more, so the line runs on to the edge
-struct Past { double at = 0.0; std::array<float, kStats> level{}; float diskRate = 0.0f; };   // %, and the network and the disk's rate in bytes/s
+// %, and in bytes/s what the network brings and the rates of the disk and the upload. `drive`: whose reading the disk's is.
+struct Past { double at = 0.0; std::array<float, kStats> level{}; float diskRate = 0.0f, netUp = 0.0f; std::wstring drive; };
 // Where the line of a graph begins: with the last one that is too old, because the line comes from there. At the end if all
 // of them are.
 auto LineFrom(const std::vector<Past>& past, double now) {
@@ -20,9 +21,11 @@ struct Readings {
 	double memUsedGB = 0, memTotalGB = 0;
 	std::optional<float> gpuTempC;             // not every driver reports it
 	double vramUsedGB = -1, vramTotalGB = 0;
-	std::optional<int> diskTempC;              // the system drive's
-	double diskReadBps = 0, diskWriteBps = 0;  // bytes/s, all drives
-	double netDownBps = 0;                     // bytes/s on the busiest adapter
+	std::wstring drive;                        // the busiest one, which the disk's readings are of: "C:"
+	bool severalDrives = false;
+	std::optional<int> diskTempC;
+	double diskReadBps = 0, diskWriteBps = 0;  // bytes/s
+	double netDownBps = 0, netUpBps = 0;       // bytes/s on the busiest adapter
 	int battery = -1;                          // %, -1 = no battery (desktop)
 	bool plugged = false, charging = false, saver = false;   // plugged in, it need not be charging
 	int batterySecondsLeft = -1;

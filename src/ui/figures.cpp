@@ -13,13 +13,14 @@ struct GraphShape {
 	std::array<D2D1_COLOR_F, kColors> colors{};
 	float alpha = 0.0f, areaAlpha = 0.34f;   // alpha: 0 when there is none
 	float even = 0.0f;   // 1: its fill is the same all the way down
+	float begin = 0.0f;  // how far from the left it begins, 0..1. Only an Unfolding goes by it
 };
 // `t` of the way from one to the other, and `colored` for the colors. A graph with nothing before it rises from the bottom, and sinks when nothing
 // comes after it. `still`: it only fades.
 GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool still) {
 	const auto borrow = [still](GraphShape& none, const GraphShape& other) {
 		if (none.alpha > 0.0f) return;
-		none.colors = other.colors, none.areaAlpha = other.areaAlpha, none.even = other.even;
+		none.colors = other.colors, none.areaAlpha = other.areaAlpha, none.even = other.even, none.begin = other.begin;
 		if (still) none.line = other.line, none.area = other.area;
 	};
 	borrow(from, to), borrow(to, from);
@@ -27,7 +28,7 @@ GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool 
 	const auto mix = [t](float a, float b) { return a + (b - a) * t; };
 	for (size_t i = 0; i < to.line.size(); ++i) to.line[i] = mix(from.line[i], to.line[i]), to.area[i] = mix(from.area[i], to.area[i]);
 	for (size_t i = 0; i < to.colors.size(); ++i) to.colors[i] = IslandUI::Mix(from.colors[i], to.colors[i], colored);
-	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha), to.even = mix(from.even, to.even);
+	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha), to.even = mix(from.even, to.even), to.begin = mix(from.begin, to.begin);
 	return to;
 }
 
@@ -374,6 +375,8 @@ struct Unfolding {
 		return t * t * (2.0f - t);
 	}
 	float ColorEnd(float width) const { return std::lerp(BarEnd(width, level), width, open); }
+	// The bar is there from the left. Its end goes to where the graph begins.
+	float Begin(float width, const GraphShape& g) const { return width * g.begin * open; }
 	// The rest of the bar goes once there is little left of it.
 	float Track() const { return track * (1.0f - SmoothStep01((open - 0.85f) / 0.15f)); }
 };
@@ -385,7 +388,7 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 	const float line = alpha * std::lerp(1.0f, g.alpha, SmoothStep01(u.open * 4.0f));
 	if (!ui.factory || width <= thick || line <= 0.003f) return;
 	const D2D1_COLOR_F color = g.colors.front();
-	const float end = u.ColorEnd(width);
+	const float end = u.ColorEnd(width), begin = u.Begin(width, g);
 
 	const auto heightOf = [&](size_t i) { return std::lerp(Unfolding::kBar * 0.5f, g.line[i], bend); };
 	const auto at = [&](float x, float height) { return D2D1::Point2F(band.left + ui.S(x), band.bottom - ui.S(height)); };
@@ -415,7 +418,9 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 	};
 	// Its ends are round, and lie within the band.
 	const auto stroke = [&](float to, ID2D1Brush* brush) {
-		if (const auto shape = shapeOf(points(half, std::max(half + 0.01f, std::min(to, width) - half), 0.0f), false)) {
+		const float from = begin + half;
+		if (from >= width - half) return;
+		if (const auto shape = shapeOf(points(from, std::max(from + 0.01f, std::min(to, width) - half), 0.0f), false)) {
 			ui.rt->DrawGeometry(shape.Get(), brush, ui.S(thick), ui.Round());
 		}
 	};
@@ -424,15 +429,14 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 		if (ID2D1SolidColorBrush* b = ui.Color(White(left))) stroke(width, b);
 	}
 	// At 0%, there is no dot to start from: it comes along with the color.
-	const float ink = line * std::clamp(end / Unfolding::kBar, 0.0f, 1.0f);
-	if (ink <= 0.003f) return;
-	ID2D1SolidColorBrush* brush = ui.Color(color);
-	if (!brush) return;
+	const float ink = line * std::clamp((end - begin) / Unfolding::kBar, 0.0f, 1.0f);
+	ID2D1SolidColorBrush* brush = ink > 0.003f ? ui.Color(color) : nullptr;
+	if (!brush) return overFill();
 	const float before = brush->GetOpacity(), area = g.areaAlpha * SmoothStep01(u.open * 6.0f) * alpha * g.alpha;
 	if (area > 0.003f) {
 		// Up to the lower edge of the line, and to where its round end begins, until it reaches the end of the band.
 		const float to = std::lerp(std::max(0.01f, end - half), width, SmoothStep01((u.open - 0.9f) * 10.0f));
-		if (const auto shape = shapeOf(points(0.0f, std::min(to, std::max(0.01f, end)), half - 0.2f), true)) {
+		if (const auto shape = shapeOf(points(begin, std::max(begin + 0.01f, std::min(to, end)), half - 0.2f), true)) {
 			if (const auto fill = GraphFill(ui, g, band)) {
 				fill->SetOpacity(before * area / std::max(0.001f, g.alpha * g.areaAlpha));
 				ui.rt->FillGeometry(shape.Get(), fill.Get());
@@ -440,6 +444,7 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 		}
 	}
 	overFill();
+	brush->SetColor(color);   // it is the one that everything here draws with
 	brush->SetOpacity(before * ink);
 	stroke(end, brush);
 	brush->SetOpacity(before);

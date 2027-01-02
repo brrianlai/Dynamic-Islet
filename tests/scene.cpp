@@ -126,7 +126,7 @@ void AddForecast() {
 void ALaptop() {
     g_state.system.Edit() = {.named = true, .valid = true, .cpu = 23, .cpuGhz = 4.2f, .gpu = 61, .mem = 48, .disk = 7, .net = 12, .memUsedGB = 15.3, .memTotalGB = 32,
                       .gpuTempC = 58, .vramUsedGB = 5.1, .vramTotalGB = 8, .diskTempC = 41, .diskReadBps = 124e6, .diskWriteBps = 0.4e6,
-                      .netDownBps = 3.2e6, .battery = 76, .charging = false, .batterySecondsLeft = 3 * 3600 + 1200,
+                      .netDownBps = 3.2e6, .netUpBps = 0.4e6, .battery = 76, .charging = false, .batterySecondsLeft = 3 * 3600 + 1200,
                       .cpuName = L"Ultra 7 356H", .gpuName = L"RTX 5070"};
 }
 // As if the system tab had been open for so long.
@@ -137,7 +137,7 @@ void FillTheGraphs(double sec) {
     for (double ago = sec; ago >= 0.0; ago -= 1.0) {
         const auto wave = [&](float level, float by, float every) { return std::clamp(level + by * static_cast<float>(std::sin(ago / every) + 0.5 * std::sin(ago / every * 2.7)), 0.0f, 100.0f); };
         now.past.push_back({g_now - ago, {wave(now.cpu, 12, 4), wave(now.gpu, 20, 6), wave(now.mem, 2, 9), wave(now.disk, 4, 3),
-                                          wave(50, 32, 5) / 70.0f * static_cast<float>(now.netDownBps), static_cast<float>(now.battery)}, wave(50, 32, 5) * 5.6e6f});
+                                          wave(50, 32, 5) / 70.0f * static_cast<float>(now.netDownBps), static_cast<float>(now.battery)}, wave(50, 32, 5) * 5.6e6f, wave(40, 24, 3) * 1.6e4f});
     }
 }
 void SomeDevices() {

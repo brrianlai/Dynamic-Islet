@@ -462,6 +462,11 @@ void TheFullTabs() {
     for (int k = 1; k <= 5; ++k) Shot(std::format("tab_system_opening_{}", k).c_str(), Open(), std::nullopt, 5);
     FillTheGraphs(6);
     Shot("tab_system_first_seconds", Open());
+    System::shown = 5;
+    Shot(nullptr, Open());
+    g_store.pointer.hovered = Spot{HitKind::Stat, PageHit::kPoint + 23};
+    Shot("tab_system_network_pointed", Open());
+    g_store.pointer.hovered = Spot{};
     System::shown = 0;
     {   // the first numbers come
         const double before = g_now;

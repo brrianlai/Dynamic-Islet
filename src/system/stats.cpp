@@ -111,18 +111,10 @@ struct GpuSensors {
 // NVMe and most SATA SSDs, in °C.
 struct DriveThermometer {
 	wil::unique_hfile drive;
-	DriveThermometer() {
-		wchar_t sysDir[MAX_PATH] = {};
-		if (!GetSystemDirectoryW(sysDir, MAX_PATH)) return;
-		const std::wstring volPath = std::format(L"\\\\.\\{}:", sysDir[0]);
-		const wil::unique_hfile vol(CreateFileW(volPath.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
-		if (!vol) return;
-		STORAGE_DEVICE_NUMBER dn = {};
-		DWORD got = 0;
-		const BOOL ok = DeviceIoControl(vol.get(), IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &dn, sizeof(dn), &got, nullptr);
-		if (!ok) return;
-		const std::wstring path = std::format(L"\\\\.\\PhysicalDrive{}", dn.DeviceNumber);
-		drive.reset(CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
+	int number = -1;   // as Windows counts the drives
+	void Bind(int which) {
+		if (std::exchange(number, which) == which) return;
+		drive.reset(CreateFileW(std::format(L"\\\\.\\PhysicalDrive{}", which).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
 	}
 	std::optional<int> ReadC() const {
 		if (!drive) return {};
@@ -139,6 +131,26 @@ struct DriveThermometer {
 	}
 };
 
+// A drive, as the counters name it: "0 C:", or "1 D: E:" with two partitions.
+struct DriveUse {
+	std::wstring counter;
+	double busy = 0.0;   // %
+	int Number() const { return _wtoi(counter.c_str()); }
+	// "C:", or its number if it has no letter.
+	std::wstring Name() const {
+		const size_t space = counter.find(L' ');
+		return space == counter.npos ? counter : counter.substr(space + 1);
+	}
+};
+// The one that shows stays until another is clearly busier, or two that are as busy would take turns.
+const DriveUse* BusiestDrive(const std::vector<DriveUse>& drives, const std::wstring& shown) {
+	constexpr double kClearly = 5.0;
+	if (drives.empty()) return nullptr;
+	const DriveUse& most = *std::ranges::max_element(drives, {}, &DriveUse::busy);
+	const auto now = std::ranges::find(drives, shown, &DriveUse::counter);
+	return now != drives.end() && most.busy < now->busy + kClearly ? &*now : &most;
+}
+
 // The counters that Task Manager shows.
 class Counters {
    public:
@@ -147,9 +159,9 @@ class Counters {
 		cpu = Add(L"\\Processor Information(_Total)\\% Processor Time");   // not "Utility", which turbo boost inflates
 		cpuSpeed = Add(L"\\Processor Information(_Total)\\% Processor Performance");
 		cpuMhz = Add(L"\\Processor Information(_Total)\\Processor Frequency");
-		diskIdle = Add(L"\\PhysicalDisk(_Total)\\% Idle Time");
-		diskRead = Add(L"\\PhysicalDisk(_Total)\\Disk Read Bytes/sec");
-		diskWrite = Add(L"\\PhysicalDisk(_Total)\\Disk Write Bytes/sec");
+		diskIdle = Add(L"\\PhysicalDisk(*)\\% Idle Time");
+		diskRead = Add(L"\\PhysicalDisk(*)\\Disk Read Bytes/sec");
+		diskWrite = Add(L"\\PhysicalDisk(*)\\Disk Write Bytes/sec");
 		gpu = Add(L"\\GPU Engine(*)\\Utilization Percentage");
 		gpuMemory = Add(L"\\GPU Adapter Memory(*)\\Dedicated Usage");
 		netDown = Add(L"\\Network Interface(*)\\Bytes Received/sec");
@@ -260,11 +272,23 @@ class Sampler {
 		r.memUsedGB = static_cast<double>(memory.ullTotalPhys - memory.ullAvailPhys) / kGiB;
 		r.memTotalGB = installedKB_ ? std::round(static_cast<double>(installedKB_) / (1024.0 * 1024.0)) : static_cast<double>(memory.ullTotalPhys) / kGiB;
 	}
-	void ReadDisk(Readings& r) const {
-		r.disk = Percent(100.0 - Counters::Value(counters_.diskIdle, 100.0));
-		r.diskReadBps = Counters::Value(counters_.diskRead, 0.0);
-		r.diskWriteBps = Counters::Value(counters_.diskWrite, 0.0);
-		r.diskTempC = drive_.ReadC();
+	// The busiest drive. All of them together would hide one that is at its limit.
+	void ReadDisk(Readings& r) {
+		std::vector<DriveUse> drives;
+		counters_.Each(counters_.diskIdle, [&](std::wstring_view name, double idle) {
+			if (name != L"_Total") drives.push_back({std::wstring(name), Percent(100.0 - idle)});
+		});
+		const DriveUse* busiest = BusiestDrive(drives, shownDrive_);
+		if (!busiest) return;
+		shownDrive_ = busiest->counter;
+		r.drive = busiest->Name(), r.severalDrives = drives.size() > 1;
+		r.disk = static_cast<float>(busiest->busy);
+		const auto rateOf = [&](PDH_HCOUNTER counter, double& rate) {
+			counters_.Each(counter, [&](std::wstring_view name, double value) { if (name == shownDrive_) rate = value; });
+		};
+		rateOf(counters_.diskRead, r.diskReadBps), rateOf(counters_.diskWrite, r.diskWriteBps);
+		thermometer_.Bind(busiest->Number());
+		r.diskTempC = thermometer_.ReadC();
 	}
 	// The busiest adapter, against the speed of its link.
 	void ReadNetwork(Readings& r) {
@@ -277,7 +301,7 @@ class Sampler {
 			const double total = down + up[adapter], link = speed[adapter];
 			if (total <= most) return;
 			most = total;
-			r.netDownBps = down;
+			r.netDownBps = down, r.netUpBps = up[adapter];
 			r.net = link > 0.0 ? Percent(total * 8.0 / link * 100.0) : 0.0f;
 		});
 	}
@@ -302,7 +326,8 @@ class Sampler {
 	std::optional<std::wstring> wantedGpu_;   // as in the settings; empty until it was looked for
 	std::optional<Gpu> gpu_;
 	GpuSensors sensors_;
-	DriveThermometer drive_;
+	std::wstring shownDrive_;   // as its counters name it
+	DriveThermometer thermometer_;
 };
 
 Task<> Follow() {

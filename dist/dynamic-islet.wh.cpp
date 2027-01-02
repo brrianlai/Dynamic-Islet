@@ -4288,7 +4288,8 @@ enum { kCpu, kGpu, kMem, kDisk, kNet, kBattery, kStats };
 constexpr int kCells = 10, kBack = kCells + kStats;   // what can be clicked besides a PageHit: the pages from 0, the stats from kCells, the arrow back
 constexpr double kMinute = 60.0;   // in a graph
 constexpr double kPastSec = kMinute + 5.0;   // how long readings are kept: a little more, so the line runs on to the edge
-struct Past { double at = 0.0; std::array<float, kStats> level{}; float diskRate = 0.0f; };   // %, and the network and the disk's rate in bytes/s
+// %, and in bytes/s what the network brings and the rates of the disk and the upload. `drive`: whose reading the disk's is.
+struct Past { double at = 0.0; std::array<float, kStats> level{}; float diskRate = 0.0f, netUp = 0.0f; std::wstring drive; };
 // Where the line of a graph begins: with the last one that is too old, because the line comes from there. At the end if all
 // of them are.
 auto LineFrom(const std::vector<Past>& past, double now) {
@@ -4304,9 +4305,11 @@ struct Readings {
 	double memUsedGB = 0, memTotalGB = 0;
 	std::optional<float> gpuTempC;             // not every driver reports it
 	double vramUsedGB = -1, vramTotalGB = 0;
-	std::optional<int> diskTempC;              // the system drive's
-	double diskReadBps = 0, diskWriteBps = 0;  // bytes/s, all drives
-	double netDownBps = 0;                     // bytes/s on the busiest adapter
+	std::wstring drive;                        // the busiest one, which the disk's readings are of: "C:"
+	bool severalDrives = false;
+	std::optional<int> diskTempC;
+	double diskReadBps = 0, diskWriteBps = 0;  // bytes/s
+	double netDownBps = 0, netUpBps = 0;       // bytes/s on the busiest adapter
 	int battery = -1;                          // %, -1 = no battery (desktop)
 	bool plugged = false, charging = false, saver = false;   // plugged in, it need not be charging
 	int batterySecondsLeft = -1;
@@ -6552,7 +6555,7 @@ Outcome Apply(AppState& app, System::Sampled&& e, double now) {
 	r.past = app.system->past;
 	r.past.erase(r.past.begin(), LineFrom(r.past, now));
 	if (r.valid) r.past.push_back({now, {r.cpu, std::max(r.gpu, 0.0f), r.mem, r.disk, static_cast<float>(r.netDownBps), static_cast<float>(std::max(r.battery, 0))},
-									static_cast<float>(r.diskReadBps + r.diskWriteBps)});
+									static_cast<float>(r.diskReadBps + r.diskWriteBps), static_cast<float>(r.netUpBps), r.drive});
 	app.system.Set(std::move(r));
 	return {.changed = true};
 }
@@ -8097,6 +8100,12 @@ std::wstring FormatIslandTimeRaw(const SYSTEMTIME& local, bool followSystem, boo
 		return buffer;
 	}
 	return L"--:--";
+}
+
+// "45m", "3h", "2h 55m".
+std::wstring FormatSpan(int minutes) {
+	if (minutes < 60) return std::format(L"{}m", minutes);
+	return minutes % 60 == 0 ? std::format(L"{}h", minutes / 60) : std::format(L"{}h {}m", minutes / 60, minutes % 60);
 }
 
 // As above, with the AM/PM marker kept or taken out (the locale's own markers,
@@ -15779,13 +15788,14 @@ struct GraphShape {
 	std::array<D2D1_COLOR_F, kColors> colors{};
 	float alpha = 0.0f, areaAlpha = 0.34f;   // alpha: 0 when there is none
 	float even = 0.0f;   // 1: its fill is the same all the way down
+	float begin = 0.0f;  // how far from the left it begins, 0..1. Only an Unfolding goes by it
 };
 // `t` of the way from one to the other, and `colored` for the colors. A graph with nothing before it rises from the bottom, and sinks when nothing
 // comes after it. `still`: it only fades.
 GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool still) {
 	const auto borrow = [still](GraphShape& none, const GraphShape& other) {
 		if (none.alpha > 0.0f) return;
-		none.colors = other.colors, none.areaAlpha = other.areaAlpha, none.even = other.even;
+		none.colors = other.colors, none.areaAlpha = other.areaAlpha, none.even = other.even, none.begin = other.begin;
 		if (still) none.line = other.line, none.area = other.area;
 	};
 	borrow(from, to), borrow(to, from);
@@ -15793,7 +15803,7 @@ GraphShape Between(GraphShape from, GraphShape to, float t, float colored, bool 
 	const auto mix = [t](float a, float b) { return a + (b - a) * t; };
 	for (size_t i = 0; i < to.line.size(); ++i) to.line[i] = mix(from.line[i], to.line[i]), to.area[i] = mix(from.area[i], to.area[i]);
 	for (size_t i = 0; i < to.colors.size(); ++i) to.colors[i] = IslandUI::Mix(from.colors[i], to.colors[i], colored);
-	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha), to.even = mix(from.even, to.even);
+	to.alpha = mix(from.alpha, to.alpha), to.areaAlpha = mix(from.areaAlpha, to.areaAlpha), to.even = mix(from.even, to.even), to.begin = mix(from.begin, to.begin);
 	return to;
 }
 
@@ -16140,6 +16150,8 @@ struct Unfolding {
 		return t * t * (2.0f - t);
 	}
 	float ColorEnd(float width) const { return std::lerp(BarEnd(width, level), width, open); }
+	// The bar is there from the left. Its end goes to where the graph begins.
+	float Begin(float width, const GraphShape& g) const { return width * g.begin * open; }
 	// The rest of the bar goes once there is little left of it.
 	float Track() const { return track * (1.0f - SmoothStep01((open - 0.85f) / 0.15f)); }
 };
@@ -16151,7 +16163,7 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 	const float line = alpha * std::lerp(1.0f, g.alpha, SmoothStep01(u.open * 4.0f));
 	if (!ui.factory || width <= thick || line <= 0.003f) return;
 	const D2D1_COLOR_F color = g.colors.front();
-	const float end = u.ColorEnd(width);
+	const float end = u.ColorEnd(width), begin = u.Begin(width, g);
 
 	const auto heightOf = [&](size_t i) { return std::lerp(Unfolding::kBar * 0.5f, g.line[i], bend); };
 	const auto at = [&](float x, float height) { return D2D1::Point2F(band.left + ui.S(x), band.bottom - ui.S(height)); };
@@ -16181,7 +16193,9 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 	};
 	// Its ends are round, and lie within the band.
 	const auto stroke = [&](float to, ID2D1Brush* brush) {
-		if (const auto shape = shapeOf(points(half, std::max(half + 0.01f, std::min(to, width) - half), 0.0f), false)) {
+		const float from = begin + half;
+		if (from >= width - half) return;
+		if (const auto shape = shapeOf(points(from, std::max(from + 0.01f, std::min(to, width) - half), 0.0f), false)) {
 			ui.rt->DrawGeometry(shape.Get(), brush, ui.S(thick), ui.Round());
 		}
 	};
@@ -16190,15 +16204,14 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 		if (ID2D1SolidColorBrush* b = ui.Color(White(left))) stroke(width, b);
 	}
 	// At 0%, there is no dot to start from: it comes along with the color.
-	const float ink = line * std::clamp(end / Unfolding::kBar, 0.0f, 1.0f);
-	if (ink <= 0.003f) return;
-	ID2D1SolidColorBrush* brush = ui.Color(color);
-	if (!brush) return;
+	const float ink = line * std::clamp((end - begin) / Unfolding::kBar, 0.0f, 1.0f);
+	ID2D1SolidColorBrush* brush = ink > 0.003f ? ui.Color(color) : nullptr;
+	if (!brush) return overFill();
 	const float before = brush->GetOpacity(), area = g.areaAlpha * SmoothStep01(u.open * 6.0f) * alpha * g.alpha;
 	if (area > 0.003f) {
 		// Up to the lower edge of the line, and to where its round end begins, until it reaches the end of the band.
 		const float to = std::lerp(std::max(0.01f, end - half), width, SmoothStep01((u.open - 0.9f) * 10.0f));
-		if (const auto shape = shapeOf(points(0.0f, std::min(to, std::max(0.01f, end)), half - 0.2f), true)) {
+		if (const auto shape = shapeOf(points(begin, std::max(begin + 0.01f, std::min(to, end)), half - 0.2f), true)) {
 			if (const auto fill = GraphFill(ui, g, band)) {
 				fill->SetOpacity(before * area / std::max(0.001f, g.alpha * g.areaAlpha));
 				ui.rt->FillGeometry(shape.Get(), fill.Get());
@@ -16206,6 +16219,7 @@ void DrawUnfolding(Ui& ui, const GraphShape& g, const D2D1_RECT_F& band, const U
 		}
 	}
 	overFill();
+	brush->SetColor(color);   // it is the one that everything here draws with
 	brush->SetOpacity(before * ink);
 	stroke(end, brush);
 	brush->SetOpacity(before);
@@ -19667,18 +19681,10 @@ struct GpuSensors {
 // NVMe and most SATA SSDs, in °C.
 struct DriveThermometer {
 	wil::unique_hfile drive;
-	DriveThermometer() {
-		wchar_t sysDir[MAX_PATH] = {};
-		if (!GetSystemDirectoryW(sysDir, MAX_PATH)) return;
-		const std::wstring volPath = std::format(L"\\\\.\\{}:", sysDir[0]);
-		const wil::unique_hfile vol(CreateFileW(volPath.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
-		if (!vol) return;
-		STORAGE_DEVICE_NUMBER dn = {};
-		DWORD got = 0;
-		const BOOL ok = DeviceIoControl(vol.get(), IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &dn, sizeof(dn), &got, nullptr);
-		if (!ok) return;
-		const std::wstring path = std::format(L"\\\\.\\PhysicalDrive{}", dn.DeviceNumber);
-		drive.reset(CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
+	int number = -1;   // as Windows counts the drives
+	void Bind(int which) {
+		if (std::exchange(number, which) == which) return;
+		drive.reset(CreateFileW(std::format(L"\\\\.\\PhysicalDrive{}", which).c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
 	}
 	std::optional<int> ReadC() const {
 		if (!drive) return {};
@@ -19695,6 +19701,26 @@ struct DriveThermometer {
 	}
 };
 
+// A drive, as the counters name it: "0 C:", or "1 D: E:" with two partitions.
+struct DriveUse {
+	std::wstring counter;
+	double busy = 0.0;   // %
+	int Number() const { return _wtoi(counter.c_str()); }
+	// "C:", or its number if it has no letter.
+	std::wstring Name() const {
+		const size_t space = counter.find(L' ');
+		return space == counter.npos ? counter : counter.substr(space + 1);
+	}
+};
+// The one that shows stays until another is clearly busier, or two that are as busy would take turns.
+const DriveUse* BusiestDrive(const std::vector<DriveUse>& drives, const std::wstring& shown) {
+	constexpr double kClearly = 5.0;
+	if (drives.empty()) return nullptr;
+	const DriveUse& most = *std::ranges::max_element(drives, {}, &DriveUse::busy);
+	const auto now = std::ranges::find(drives, shown, &DriveUse::counter);
+	return now != drives.end() && most.busy < now->busy + kClearly ? &*now : &most;
+}
+
 // The counters that Task Manager shows.
 class Counters {
    public:
@@ -19703,9 +19729,9 @@ class Counters {
 		cpu = Add(L"\\Processor Information(_Total)\\% Processor Time");   // not "Utility", which turbo boost inflates
 		cpuSpeed = Add(L"\\Processor Information(_Total)\\% Processor Performance");
 		cpuMhz = Add(L"\\Processor Information(_Total)\\Processor Frequency");
-		diskIdle = Add(L"\\PhysicalDisk(_Total)\\% Idle Time");
-		diskRead = Add(L"\\PhysicalDisk(_Total)\\Disk Read Bytes/sec");
-		diskWrite = Add(L"\\PhysicalDisk(_Total)\\Disk Write Bytes/sec");
+		diskIdle = Add(L"\\PhysicalDisk(*)\\% Idle Time");
+		diskRead = Add(L"\\PhysicalDisk(*)\\Disk Read Bytes/sec");
+		diskWrite = Add(L"\\PhysicalDisk(*)\\Disk Write Bytes/sec");
 		gpu = Add(L"\\GPU Engine(*)\\Utilization Percentage");
 		gpuMemory = Add(L"\\GPU Adapter Memory(*)\\Dedicated Usage");
 		netDown = Add(L"\\Network Interface(*)\\Bytes Received/sec");
@@ -19816,11 +19842,23 @@ class Sampler {
 		r.memUsedGB = static_cast<double>(memory.ullTotalPhys - memory.ullAvailPhys) / kGiB;
 		r.memTotalGB = installedKB_ ? std::round(static_cast<double>(installedKB_) / (1024.0 * 1024.0)) : static_cast<double>(memory.ullTotalPhys) / kGiB;
 	}
-	void ReadDisk(Readings& r) const {
-		r.disk = Percent(100.0 - Counters::Value(counters_.diskIdle, 100.0));
-		r.diskReadBps = Counters::Value(counters_.diskRead, 0.0);
-		r.diskWriteBps = Counters::Value(counters_.diskWrite, 0.0);
-		r.diskTempC = drive_.ReadC();
+	// The busiest drive. All of them together would hide one that is at its limit.
+	void ReadDisk(Readings& r) {
+		std::vector<DriveUse> drives;
+		counters_.Each(counters_.diskIdle, [&](std::wstring_view name, double idle) {
+			if (name != L"_Total") drives.push_back({std::wstring(name), Percent(100.0 - idle)});
+		});
+		const DriveUse* busiest = BusiestDrive(drives, shownDrive_);
+		if (!busiest) return;
+		shownDrive_ = busiest->counter;
+		r.drive = busiest->Name(), r.severalDrives = drives.size() > 1;
+		r.disk = static_cast<float>(busiest->busy);
+		const auto rateOf = [&](PDH_HCOUNTER counter, double& rate) {
+			counters_.Each(counter, [&](std::wstring_view name, double value) { if (name == shownDrive_) rate = value; });
+		};
+		rateOf(counters_.diskRead, r.diskReadBps), rateOf(counters_.diskWrite, r.diskWriteBps);
+		thermometer_.Bind(busiest->Number());
+		r.diskTempC = thermometer_.ReadC();
 	}
 	// The busiest adapter, against the speed of its link.
 	void ReadNetwork(Readings& r) {
@@ -19833,7 +19871,7 @@ class Sampler {
 			const double total = down + up[adapter], link = speed[adapter];
 			if (total <= most) return;
 			most = total;
-			r.netDownBps = down;
+			r.netDownBps = down, r.netUpBps = up[adapter];
 			r.net = link > 0.0 ? Percent(total * 8.0 / link * 100.0) : 0.0f;
 		});
 	}
@@ -19858,7 +19896,8 @@ class Sampler {
 	std::optional<std::wstring> wantedGpu_;   // as in the settings; empty until it was looked for
 	std::optional<Gpu> gpu_;
 	GpuSensors sensors_;
-	DriveThermometer drive_;
+	std::wstring shownDrive_;   // as its counters name it
+	DriveThermometer thermometer_;
 };
 
 Task<> Follow() {
@@ -19930,6 +19969,7 @@ class View {
 			battery_ = stats[kBattery];
 			plugged_ = st.plugged;
 		} else stats[kBattery] = battery_;   // it leaves with its last numbers
+		NameDisk(st, stats[kDisk], here);
 		// The names come first. The bars breathe until the first numbers fade in, and then they grow.
 		named_.Ramp(st.named ? 1.0f : 0.0f, Fades::kIn.sec);
 		const float known = loaded_.Ramp(st.valid ? 1.0f : 0.0f, Fades::kLight.sec);
@@ -20047,8 +20087,12 @@ class View {
 		std::wstring above;          // over the note, quieter
 		std::wstring state;          // the battery: which of the two its symbol goes beside
 		bool lookedUp = false;       // the name is that of the hardware
+		std::wstring nameFrom;       // what it was called before, and how far its name has taken over
+		float nameMix = 1.0f;
 	};
 
+	// The only drive needs no name.
+	static std::wstring DiskName(const Readings& st, const std::wstring& drive) { return st.severalDrives || drive != st.drive ? L"Disk " + drive : L"Disk"; }
 	// "1.9 / 8 GB", "15.3 / 32 GB".
 	static std::wstring UsedOf(double used, double total) { return std::format(L"{:.1f} / {:.0f} GB", used, total); }
 	// `layout`: those that show, as in CellOf.
@@ -20088,9 +20132,8 @@ class View {
 		}
 		Stat& disk = out[kDisk];
 		disk.note = std::format(L"Read {} · Write {} MB/s", FormatMegabytes(st.diskReadBps), FormatMegabytes(st.diskWriteBps));
-		float fastest = 0.0f;
-		for (const Past& p : st.past) fastest = std::max(fastest, p.diskRate);
-		disk.above = std::format(L"Peak {} MB/s", FormatMegabytes(fastest));
+		disk.name = DiskName(st, st.drive);
+		disk.above = std::format(L"Peak {} MB/s", FormatMegabytes(DiskPeak(st)));
 		if (st.diskTempC) {
 			disk.aside = std::format(L"{}°C", *st.diskTempC);
 			disk.above += L" · " + disk.aside;
@@ -20099,13 +20142,14 @@ class View {
 		Stat& net = out[kNet];
 		net.aside = FormatBitRate(st.netDownBps);
 		SplitRate(net, net.aside);
-		if (const double most = Busiest(st); most > 0.0) net.note = L"Peak " + FormatBitRate(most);
+		net.note = UploadNote(st.netUpBps);
+		if (const float most = Most(st, Download); most > 0.0f) net.above = L"Peak " + FormatBitRate(most);
 
 		Stat& battery = out[kBattery];
 		battery.color = st.plugged ? Accent::kBattery : Glyphs::BatteryColor(st.battery, false, st.saver, Accent::kBattery);
 		battery.state = st.charging ? L"Charging" : st.plugged ? (st.battery >= 100 ? L"Charged" : L"Plugged in") : st.saver ? L"Low power mode" : L"On battery";
 		if (const int minutes = st.batterySecondsLeft / 60; minutes > 0 && !st.plugged) {
-			battery.aside = minutes < 60 ? std::format(L"{}m", minutes) : minutes % 60 == 0 ? std::format(L"{}h", minutes / 60) : std::format(L"{}h {}m", minutes / 60, minutes % 60);
+			battery.aside = FormatSpan(minutes);
 			battery.note = battery.aside + L" left";
 			battery.above = battery.state;
 		} else {
@@ -20129,10 +20173,40 @@ class View {
 		const size_t space = rate.find(L' ');
 		net.large = rate.substr(0, space), net.unit = rate.substr(space + 1);
 	}
-	static double Busiest(const Readings& st) {
-		double most = 0.0;
-		for (const Past& p : st.past) most = std::max(most, static_cast<double>(p.level[kNet]));
+	static std::wstring UploadNote(double bytesPerSec) { return L"\u2191 " + FormatBitRate(bytesPerSec); }
+	static float Download(const Past& p) { return p.level[kNet]; }
+	static float Upload(const Past& p) { return p.netUp; }
+	// The highest of the last minute.
+	template <class RateOf>
+	static float Most(const Readings& st, const RateOf& of) {
+		float most = 0.0f;
+		for (const Past& p : st.past) most = std::max(most, of(p));
 		return most;
+	}
+
+	// Once a frame. With the pointer on the graph, it is the drive that was the busiest there.
+	void NameDisk(const Readings& st, Stat& disk, bool here) {
+		if (!here) pointedDrive_.reset();
+		if (pointedDrive_) disk.name = DiskName(st, *pointedDrive_);
+		if (!here) diskName_ = disk.name, diskNameMix_ = 1.0f;
+		else if (disk.name != diskName_) {
+			const float from = disk.name == diskNameFrom_ ? 1.0f - diskNameMix_ : 0.0f;   // back on the way
+			diskNameFrom_ = std::exchange(diskName_, disk.name);
+			diskNameMix_ = from;
+		}
+		disk.nameFrom = diskNameFrom_;
+		disk.nameMix = diskNameMix_.Ramp(1.0f, Fades::kIn.sec);
+	}
+	// `draw(name)`. What the two names begin with stays as it is.
+	template <class DrawOne>
+	void InName(const Stat& s, const DrawOne& draw) {
+		if (s.nameMix >= 1.0f) return draw(s.name);
+		{
+			const RenderCore::Fade fade(core_, 1.0f - s.nameMix);
+			draw(s.nameFrom);
+		}
+		const RenderCore::FadeOver fade(core_, s.nameMix);
+		draw(s.name);
 	}
 
 	// What is in a card, and the card around it.
@@ -20244,7 +20318,10 @@ class View {
 	void DrawCell(IslandUI::Ui& ui, const Stat& s, const Stat& was, float known, const Box& cell, int stat, float alpha, float hover, float press) {
 		core_.FillRound(CardOf(cell), kRound, IslandUI::White(CardFill(hover, press) * alpha));
 		const auto name = [&](const Stat& of, float seen) {
-			if (seen > 0.003f) IslandUI::Text(ui, of.name, kNamePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
+			if (seen <= 0.003f) return;
+			InName(of, [&](const std::wstring& text) {
+				IslandUI::Text(ui, text, kNamePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kNameAt}, cell.W() * 0.5f, 8.0f), SystemColor::A(s.color, seen));
+			});
 		};
 		const auto value = [&](const std::wstring& text, float seen) {
 			if (seen > 0.003f) IslandUI::Text(ui, text, kValuePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({cell.Center().x, cell.top + kValueAt}, cell.W() * 0.5f, 14.0f), IslandUI::White(seen),
@@ -20274,23 +20351,31 @@ class View {
 	float MixAt(double now) const { return std::clamp(MotionSince(swapAt_, now) / FigureUI::Change::kSec, 0.0f, 1.0f); }
 
    public:
+	// That of the drive that shows, and not of one that was the busiest before.
+	static float DiskPeak(const Readings& st) {
+		return Most(st, [&](const Past& p) { return p.drive == st.drive ? p.diskRate : 0.0f; });
+	}
 	// The last minute, ending two readings ago: the curve up to a point also depends on the two that follow, and must not
-	// change once it shows. Before the first reading, it lies at 0. Nothing is read out of sight: it stays level until then.
+	// change once it shows. It begins at the first reading. Nothing is read out of sight: it stays level until the next.
 	FigureUI::GraphShape GraphOf(const Readings& st, int stat, double now) {
+		return GraphOf(st, now, [stat](const Past& p) { return p.level[static_cast<size_t>(stat)]; }, stat == kNet);
+	}
+	// `rate`: in bytes a second, on the scale that download and upload share, and not in %.
+	template <class LevelOf>
+	FigureUI::GraphShape GraphOf(const Readings& st, double now, const LevelOf& levelOf, bool rate) {
 		FigureUI::GraphShape out;
 		const double end = GraphEnd(now);
-		if (stat == kNet) netTop_.To(static_cast<float>(std::max(Busiest(st), 125000.0)), 0.6f, 1.0f, 100.0f);
-		const auto high = [&](float level) { return 1.0f + (kHighest - 1.0f) * std::clamp(stat == kNet ? level / std::max<float>(netTop_, 1.0f) : level / 100.0f, 0.0f, 1.0f); };
+		const auto high = [&](float level) { return 1.0f + (kHighest - 1.0f) * std::clamp(rate ? level / std::max<float>(netTop_, 1.0f) : level / 100.0f, 0.0f, 1.0f); };
 		// After a while out of sight they are all too old, and it begins anew.
 		const auto from = LineFrom(st.past, now);
 		if (from == st.past.end()) return out;
 		const auto placeOf = [&](double at) { return 1.0f - static_cast<float>((end - at) / kMinute); };
-		const double first = from->at;
-		std::vector<D2D1_POINT_2F> line{{placeOf(first - 2.0), high(0.0f)}, {placeOf(first - 1.0), high(0.0f)}};   // two, so it leaves 0 without a dip
+		out.begin = std::clamp(placeOf(from->at), 0.0f, 1.0f);
+		std::vector<D2D1_POINT_2F> line{{placeOf(from->at - 1.0), high(levelOf(*from))}};   // out of sight, for how the curve sets off
 		const Past* before = nullptr;
 		for (const Past& p : std::ranges::subrange(from, st.past.end())) {
-			if (before && p.at - before->at > 3.0) for (const double ahead : {2.0, 1.0}) line.push_back({placeOf(p.at - ahead), high(before->level[static_cast<size_t>(stat)])});
-			line.push_back({placeOf(p.at), high(p.level[static_cast<size_t>(stat)])});
+			if (before && p.at - before->at > 3.0) for (const double ahead : {2.0, 1.0}) line.push_back({placeOf(p.at - ahead), high(levelOf(*before))});
+			line.push_back({placeOf(p.at), high(levelOf(p))});
 			before = &p;
 		}
 		out.alpha = 1.0f, out.areaAlpha = 0.28f;
@@ -20337,6 +20422,8 @@ class View {
 	FigureUI::LargeNumber number_;
 	std::wstring figure_, figureFrom_;  // as drawn last, and when it changed
 	Animated column_ = kRight;          // where the dot on the graph is
+	std::wstring diskName_, diskNameFrom_;   // another drive is the busiest: its name fades in over the last
+	Animated diskNameMix_ = 1.0f;
 
    private:
 	// The time at its right end.
@@ -20398,8 +20485,17 @@ class View {
 				const Transformed roll(core_.target_.Get(), D2D1::Matrix3x2F::Translation(0.0f, dy));
 				DrawNote(ui, o, current ? o.s : batteryFrom_, current ? plugged_ : pluggedFrom_, unitEnd, o.arriving * alpha);
 			});
-		} else DrawNote(ui, o, latest, st.plugged, unitEnd, o.arriving * (1.0f - SmoothStep01(pointing_ * 2.0f)));
-		if (const float ago = o.arriving * SmoothStep01(pointing_ * 2.0f - 1.0f); ago > 0.003f) DrawNote(ui, o, {.note = ago_}, false, unitEnd, ago);
+		} else if (stat_ - 1 == kNet) {   // the upload stays, as it was there, and how long ago that is takes the line above it
+			Stat rate = then;
+			rate.above.clear();
+			DrawNote(ui, o, rate, false, unitEnd, o.arriving);
+			const float ago = SmoothStep01(pointing_ * 2.0f - 1.0f), peak = 1.0f - SmoothStep01(pointing_ * 2.0f);
+			DrawNote(ui, o, {.above = latest.above}, false, unitEnd, o.arriving * peak);
+			DrawNote(ui, o, {.above = ago_}, false, unitEnd, o.arriving * ago);
+		} else {
+			DrawNote(ui, o, latest, st.plugged, unitEnd, o.arriving * (1.0f - SmoothStep01(pointing_ * 2.0f)));
+			DrawNote(ui, o, {.note = ago_}, false, unitEnd, o.arriving * SmoothStep01(pointing_ * 2.0f - 1.0f));
+		}
 	}
 
 	// What it was at the place on the graph that the pointer is on. Otherwise, what it is.
@@ -20424,13 +20520,15 @@ class View {
 			const float half = (kRight - kLeft) * 0.5f / (kPoints - 1);
 			core_.AddHit(HitKind::Stat, PageHit::kPoint + i, D2D1::RectF(xOf(i) - half, 102.0f, xOf(i) + half, 172.0f));
 		}
+		pointedDrive_.reset();
 		if (!on) return latest;
 		const bool last = point == kPoints - 1;   // the graph ends a little earlier than now
 		ago_ = last ? L"Now" : std::format(L"{}s ago", std::lround(now - timeOf(point)));
 		if (last) return latest;
 		Stat then = latest;
 		const float level = past->level[static_cast<size_t>(stat_ - 1)];
-		if (stat_ - 1 == kNet) SplitRate(then, FormatBitRate(level));
+		if (stat_ - 1 == kDisk) pointedDrive_ = past->drive;
+		if (stat_ - 1 == kNet) SplitRate(then, FormatBitRate(level)), then.note = UploadNote(past->netUp);
 		else then.large = std::format(L"{:.0f}%", level);
 		return then;
 	}
@@ -20441,21 +20539,21 @@ class View {
 		constexpr float kSmallPx = kNamePx, kLargePx = 15.0f;
 		const float px = std::lerp(kSmallPx, kLargePx, o.grown);
 		const D2D1_POINT_2F spot{std::lerp(o.cell.left, kLeft + kBackIndent * back_, o.grown), std::lerp(o.cell.top + kNameAt, 36.0f, o.grown)};
-		const auto name = [&](const Stat& of, float alpha) {
-			const auto widthAt = [&](float size, float most) { return std::max(1.0f, std::min(most, IslandUI::WidthOf(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD))); };
+		const auto name = [&](const Stat& of, const std::wstring& text, float alpha) {
+			const auto widthAt = [&](float size, float most) { return std::max(1.0f, std::min(most, IslandUI::WidthOf(ui, text, size, DWRITE_FONT_WEIGHT_SEMI_BOLD))); };
 			const float small = widthAt(kSmallPx, o.cell.W()), large = widthAt(kLargePx, room), width = std::lerp(small, large, o.grown);
 			const auto cut = [&](float size, float own, float most, float strength) {
 				if (strength <= 0.003f) return;
 				const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(width / own, px / size) * D2D1::Matrix3x2F::Translation(spot.x, spot.y));
 				const TextCache::Zoomed words(px / size, TextCache::Zoomed::Words::kGrow);
-				IslandUI::Text(ui, of.name, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, -10.0f, most, 10.0f),
+				IslandUI::Text(ui, text, size, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(0.0f, -10.0f, most, 10.0f),
 							   SystemColor::A(IslandUI::Mix(of.color, IslandUI::White(1.0f), SmoothStep01(o.grown)), alpha * strength * o.seen * NameSeen(of)));
 			};
 			cut(kSmallPx, small, o.cell.W(), std::min(1.0f, 2.0f * (1.0f - o.grown)));
 			cut(kLargePx, large, room, std::min(1.0f, 2.0f * o.grown));
 		};
-		if (o.old) name(*o.old, o.leaving);
-		name(o.s, o.arriving);
+		if (o.old) InName(*o.old, [&](const std::wstring& text) { name(*o.old, text, o.leaving); });
+		InName(o.s, [&](const std::wstring& text) { name(o.s, text, o.arriving); });
 	}
 
 	// The figure, its sign, and its unit. Returns where that ends.
@@ -20571,6 +20669,16 @@ class View {
 			Level(Between(from, Box{kLeft, kLevelTop, kRight, kLevelBottom}, o.old ? 1.0f : o.grown), (isLevel(o.s) ? o.s : *o.old).color, fill_[kBattery], level * o.seen);
 		}
 
+		// The upload has no bar to come from: it fades in once the graph is there.
+		const bool isNet = stat_ - 1 == kNet, wasNet = o.old && turn_.before - 1 == kNet;
+		const float upload = isNet || wasNet ? o.late * o.seen * (isNet ? o.arriving : o.leaving) : 0.0f;
+		if (isNet || wasNet) netTop_.To(std::max({125000.0f, Most(st, Download), Most(st, Upload)}), 0.6f, 1.0f, 100.0f);
+		if (upload > 0.003f) {
+			upload_ = GraphOf(st, now, Upload, true);
+			upload_.areaAlpha = 0.0f;
+			upload_.colors.fill(IslandUI::White(Ink::kPrimary));
+		}
+
 		graphLast_ = graph_;
 		graph_ = isLevel(o.s) ? FigureUI::GraphShape{} : GraphOf(st, stat_ - 1, now);
 		graph_.colors.fill(o.s.color);
@@ -20583,10 +20691,17 @@ class View {
 		const float dot = std::clamp<float>(pointing_, 0.0f, 1.0f) * o.late * (1.0f - level) * std::min(1.0f, graph_.alpha), at = (column_ - kLeft) / (kRight - kLeft);
 		const D2D1_POINT_2F spot{std::lerp(band.left, band.right, at), band.bottom - std::lerp(kBar * 0.5f, FigureUI::HeightAt(graph_, at), shape.Bend())};
 		if (dot > 0.003f) core_.FillCircle(spot, 4.5f * dot, SystemColor::A(graph_.colors[0], dot * o.seen));
-		std::optional<RenderCore::CutOut> gap;   // keeps the dot clear of the line
+		std::optional<RenderCore::CutOut> gap, uploadGap;   // keep the dots clear of the lines
 		if (dot > 0.003f) gap.emplace(core_, Around(spot, 7.0f * dot), 7.0f * dot);
-		FigureUI::DrawUnfolding(ui, graph_, band, shape, o.seen,
-								[&] { DrawTimeLines(st, o.late * (1.0f - level) * o.seen, now); });
+		if (dot * upload > 0.003f) {
+			const D2D1_POINT_2F on{spot.x, band.bottom - FigureUI::HeightAt(upload_, at)};
+			core_.FillCircle(on, 4.5f * dot, SystemColor::A(upload_.colors[0], dot * upload));
+			uploadGap.emplace(core_, Around(on, 7.0f * dot), 7.0f * dot);
+		}
+		FigureUI::DrawUnfolding(ui, graph_, band, shape, o.seen, [&] {
+			DrawTimeLines(st, o.late * (1.0f - level) * o.seen, now);
+			if (upload > 0.003f) FigureUI::DrawUnfolding(ui, upload_, band, {.level = 1.0f}, upload, [] {});
+		});
 	}
 
 	// From the line at the foot of the graph to a little above it, fading on the way up, and toward both ends. They only
@@ -20626,6 +20741,7 @@ class View {
 	PageHeading heading_;
 	Animated pointing_;        // the pointer is on the graph, and the dot with it
 	std::wstring ago_;
+	std::optional<std::wstring> pointedDrive_;   // the one the disk's reading there is of
 	struct Place {
 		Animated left, top, width, seen;
 		bool passes = false;            // it has come or gone, and the others may still make way
@@ -20646,7 +20762,7 @@ class View {
 	Box cellLast_{}, cellBefore_{};
 	float levelLast_ = 0.0f, fillBefore_ = 0.0f;
 	FigureUI::GraphShape graphLast_, graphBefore_;
-	FigureUI::GraphShape graph_, graphFrom_;
+	FigureUI::GraphShape graph_, graphFrom_, upload_;
 	RenderCore::LinearGradientSlot timeLine_;   // fades on the way up
 };
 

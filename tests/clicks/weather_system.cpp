@@ -46,26 +46,25 @@ void TheGraphKeepsItsShape() {
     CHECK(high - low < 0.1f && moved < 0.01f);
     if (high - low >= 0.1f || moved >= 0.01f) std::printf("  the peak goes from %.2f to %.2f, and a new reading moves it by %.2f\n", low, high, moved);
 }
-// It covers a minute from the first reading on: it lies at 0 up to there, and moves as fast as it does later.
+// It covers a minute, with nothing before the first reading, and moves as fast as it does later.
 void TheGraphKeepsItsPace() {
-    constexpr int kSteps = FigureUI::GraphShape::kSteps;
     for (const double seconds : {5.0, 20.0, 50.0}) {
         System::Readings st;
         st.valid = true;
         for (double at = 1000.0; at <= 1000.0 + seconds; at += 1.0) st.past.push_back({at, {0, 0, 0, 50.0f, 0, 0}});
-        // Where it has come halfway up from 0, in seconds before its end.
-        const auto rises = [&](double now) {
+        // Where it begins, in seconds before its end.
+        const auto begins = [&](double now) {
             const auto graph = g_testRenderer->system_.GraphOf(st, System::kDisk, now);
-            const float half = 0.5f * (graph.line.front() + graph.line.back());
-            const auto at = std::ranges::find_if(graph.line, [&](float y) { return y > half; }) - graph.line.begin();
-            CHECK(graph.line.front() == 1.0f && graph.line.back() > 20.0f);
-            CHECK(std::ranges::min(graph.line) > 0.999f && std::is_sorted(graph.line.begin(), graph.line.begin() + at, [](float a, float b) { return a < b - 0.001f; }));
-            return (1.0f - FigureUI::PlaceOf(static_cast<size_t>(at), graph.shift)) * 60.0f;
+            CHECK(std::ranges::min(graph.line) > 20.0f);   // it is at its level from there on
+            return (1.0f - graph.begin) * 60.0f;
         };
-        const float before = rises(1000.0 + seconds), after = rises(1001.0 + seconds);
-        CHECK(std::fabs(before - (static_cast<float>(seconds) - 1.8f)) < 60.0f / kSteps + 0.1f);
-        CHECK(std::fabs(after - before - 1.0f) < 60.0f / kSteps + 0.01f);
+        const float before = begins(1000.0 + seconds), after = begins(1001.0 + seconds);
+        CHECK(std::fabs(before - (static_cast<float>(seconds) - 2.3f)) < 0.01f);
+        CHECK(std::fabs(after - before - 1.0f) < 0.01f);
     }
+    System::Readings first;
+    first.past.push_back({1000.0, {}});
+    CHECK(g_testRenderer->system_.GraphOf(first, System::kDisk, 1001.0).begin == 1.0f);   // it hasn't come in yet
 }
 // As a bar opens, its color fills it from its level to the end, wherever the level goes on the way.
 void TheColorFillsTheOpeningBar() {
@@ -414,6 +413,40 @@ void TheSystemGraphAnswers() {
     std::erase_if(past, [](const System::Past& p) { return p.at > g_testNow - 20.0 && p.at < g_testNow - 5.0; });
     on.Frames(1);
     CHECK(!on.Find(PageHit::kPoint + 20) && on.Find(PageHit::kPoint + 24) && on.Find(PageHit::kPoint + 15));
+    System::shown = 0;
+}
+// Another drive is the busiest: its name fades in over the last. Pointing at an earlier reading names the drive it is of.
+void TheBusiestDriveIsNamed() {
+    PageClicks on(HitKind::Stat);
+    on.settings.systemTab = true;
+    on.state.system.Edit() = {.valid = true, .drive = L"C:", .severalDrives = true};
+    for (int i = 0; i <= 30; ++i) on.state.system.Edit().past.push_back({.at = g_testNow - 30.0 + i + 1.2, .drive = i < 25 ? L"D:" : L"C:"});
+    GoToTab(Tab::System);
+    System::shown = System::kDisk + 1;
+    on.Frames();
+    const System::View& view = g_testRenderer->system_;
+    CHECK(view.diskName_ == L"Disk C:" && view.diskNameMix_ == 1.0f);
+    on.state.system.Edit().drive = L"D:";
+    on.Frames(2);
+    CHECK(view.diskName_ == L"Disk D:" && view.diskNameFrom_ == L"Disk C:" && view.diskNameMix_ > 0.0f && view.diskNameMix_ < 1.0f);
+    const float way = view.diskNameMix_;
+    on.state.system.Edit().drive = L"C:";   // and back, from where it is
+    on.Frames(1);
+    CHECK(view.diskName_ == L"Disk C:" && view.diskNameMix_ > 1.0f - way - 0.001f);
+    on.Frames();
+    g_store.pointer.hovered = Spot{HitKind::Stat, PageHit::kPoint + 18};
+    on.Frames();
+    CHECK(view.diskName_ == L"Disk D:");
+    g_store.pointer.hovered = Spot{};
+    on.Frames();
+    CHECK(view.diskName_ == L"Disk C:");
+    // The peak is its own, and not that of the other.
+    for (System::Past& p : on.state.system.Edit().past) p.diskRate = p.drive == L"C:" ? 20e6f : 500e6f;
+    CHECK(System::View::DiskPeak(*on.state.system) == 20e6f);
+    // Unplugged, the other leaves the one that is left without a name, and with its peak.
+    on.state.system.Edit().severalDrives = false;
+    on.Frames();
+    CHECK(view.diskName_ == L"Disk" && System::View::DiskPeak(*on.state.system) == 20e6f);
     System::shown = 0;
 }
 // Back after a while, the old line is gone from the first frame on. After a short break, it goes on level until the next reading.

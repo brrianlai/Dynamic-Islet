@@ -45,6 +45,12 @@ std::wstring FormatIslandTimeRaw(const SYSTEMTIME& local, bool followSystem, boo
 	return L"--:--";
 }
 
+// "45m", "3h", "2h 55m".
+std::wstring FormatSpan(int minutes) {
+	if (minutes < 60) return std::format(L"{}m", minutes);
+	return minutes % 60 == 0 ? std::format(L"{}h", minutes / 60) : std::format(L"{}h {}m", minutes / 60, minutes % 60);
+}
+
 // As above, with the AM/PM marker kept or taken out (the locale's own markers,
 // wherever it puts them).
 std::wstring FormatIslandTime(const SYSTEMTIME& local, bool followSystem, bool use24Hour,

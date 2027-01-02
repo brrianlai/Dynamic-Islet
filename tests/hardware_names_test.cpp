@@ -14,12 +14,23 @@ bool TheOutputCanBeListenedTo() {
     return heard;
 }
 
+// The drive that shows stays until another is clearly busier, and is named by its letters.
+void TheBusiestDriveShows() {
+    using System::BusiestDrive, System::DriveUse;
+    const DriveUse c{L"0 C:", 30.0}, d{L"1 D: E:", 33.0}, bare{L"2", 90.0};
+    CHECK(c.Name() == L"C:" && d.Name() == L"D: E:" && bare.Name() == L"2" && d.Number() == 1);
+    const auto shows = [](const std::vector<DriveUse>& drives, const wchar_t* shown) { return BusiestDrive(drives, shown)->counter; };
+    CHECK(shows({c, d}, L"") == d.counter && shows({c, d}, L"0 C:") == c.counter && shows({c, d}, L"1 D: E:") == d.counter);
+    CHECK(shows({c, d, bare}, L"0 C:") == bare.counter);
+    CHECK(shows({c, d}, L"2") == d.counter);   // it was unplugged
+    CHECK(!BusiestDrive({}, L"0 C:"));
+}
 int main() {
-    int failures = 0;
-    if (!TheOutputCanBeListenedTo()) ++failures, std::puts("  FAILED: the sound output can't be listened to");
+    TheBusiestDriveShows();
+    if (!TheOutputCanBeListenedTo()) ++g_failures, std::puts("  FAILED: the sound output can't be listened to");
     auto check = [&](const wchar_t* given, std::wstring_view expected) {
         const std::wstring got = System::ShortHardwareName(given);
-        if (got != expected) { ++failures; std::printf("  FAILED %ls: %ls\n", given, got.c_str()); }
+        if (got != expected) { ++g_failures; std::printf("  FAILED %ls: %ls\n", given, got.c_str()); }
     };
     check(L"13th Gen Intel(R) Core(TM) i5-13600K", L"i5-13600K");
     check(L"Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz", L"i7-8700K");
@@ -35,6 +46,6 @@ int main() {
     check(L"Intel(R) UHD Graphics 770", L"UHD 770");
     check(L"", L"");
     std::printf("this computer: %ls\n", System::ProcessorName().c_str());
-    std::puts(failures ? "hardware name tests failed" : "all hardware name tests passed");
-    return failures ? 1 : 0;
+    std::puts(g_failures ? "hardware name tests failed" : "all hardware name tests passed");
+    return g_failures ? 1 : 0;
 }

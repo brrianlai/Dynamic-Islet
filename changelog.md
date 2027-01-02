@@ -10,11 +10,14 @@
 - Clicking a timer or reminder alert opens its page
 - Arrows to change months on the calendar
 - Reminders without a time or a date
+- Upload speed on the network page
 
 ### Changed
 
 - Weather and system pages open from the name at the top, with arrows to the next one
 - Larger weather graphs
+- System graphs begin at the first reading
+- The disk page shows the busiest drive and its name
 - Cards on the system tab, with numbers that count up as they load
 - Bluetooth, USB, and audio output alerts show what happened under the device's name
 - The player has no timeline for what has no length
