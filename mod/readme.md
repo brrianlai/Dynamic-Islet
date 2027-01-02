@@ -13,9 +13,9 @@ Requires Windows 11.
 ### Collapsed
 
 - **Music**: album art, a live waveform, and the song title or current lyric.
-- **Weather**: the temperature next to the clock, and a note when rain or snow is on the way.
+- **Weather**: the temperature beside the clock, and a note when rain or snow is on the way.
 - **Date and battery**: shown beside the clock. Both are off by default.
-- **Timers**: a running timer or stopwatch gets its own small pill next to the island. Hover to open it.
+- **Timers**: a running timer or stopwatch gets its own small pill beside the island. Hover to open it.
 
 ![The date, the weather, a rain note, and the battery appearing beside the clock one by one](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/closed-everything.webp)
 
@@ -34,7 +34,7 @@ Requires Windows 11.
 
 ### Keyboard navigation
 
-Click the expanded island first, then use these keys:
+Click the expanded island first, or set a shortcut in the settings to expand it, then use these keys:
 
 | Key                   | What it does                                        |
 | :-------------------- | :-------------------------------------------------- |
@@ -108,11 +108,11 @@ Monitor CPU, GPU, memory, disk, network, and battery usage.
 - **Reminders and timers**: these stay on screen until answered.
 - **Battery**: low, charging, fully charged, and low power mode.
 - **Devices**: a new audio output, or a Bluetooth or USB device connecting.
-- **Caps Lock, Do Not Disturb, and airplane mode alerts**
+- **Caps Lock, Num Lock, Do Not Disturb, and airplane mode alerts**
 
 ![Alerts arriving one after another](https://raw.githubusercontent.com/brrianlai/Dynamic-Islet/main/docs/images/alerts.webp)
 
-Drag an alert to the edge of the screen to dismiss it. Alerts (besides reminders and timers) can be turned off, and alert duration can be changed.
+Drag an alert to the edge of the screen to dismiss it. A dismissed notification leaves Windows too. Alerts (except reminders and timers) can be turned off, and alert duration can be changed.
 
 **To see Windows notifications**, go to **Settings > Privacy & security > Notifications** in Windows and turn on **Let apps access your notifications**.
 
@@ -125,11 +125,11 @@ These can be changed in the mod's settings:
 - **Position and size**: top or bottom of the screen, centered or in a corner, on any monitor.
 - **Tabs**: reorder them or turn off unused ones. Reminders don't go off while the control center is off.
 - **Collapsed island**: show or hide the date, weather, battery, seconds, lyrics, and song title.
-- **Music and lyrics**: ignore certain apps, expand the player when the song changes, and adjust lyric timing.
-- **Weather**: set your city, choose actual or "feels like" temperatures, and pick which weather pages to show.
-- **Timers and reminders**: choose their sounds, volume, and snooze duration.
+- **Music and lyrics**: ignore certain apps and sites, and expand the player when the song changes.
+- **Weather**: set your city and choose actual or "feels like" temperatures.
+- **Timers and reminders**: choose their sounds, volume, alarm length, and snooze duration.
 - **Formats**: 12- or 24-hour time, date formats, the first day of the week, and metric or imperial units.
-- **Appearance**: font, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
+- **Appearance**: font, border, animation speed, and frame rate. Animations fade instead of moving when Windows' animation effects are off.
 - **Hiding**: hide the island in full screen, in certain apps, or with a keyboard shortcut.
 - **When idle**: dim the island, hide it, or both, after a period of inactivity.
 
@@ -146,8 +146,6 @@ Dynamic Islet doesn't collect telemetry. The island connects to two online servi
 
 To block both connections, turn on **Block network access** under **Privacy**.
 
-## Credits
+## License
 
-- Original mod by Himanshu ([devcode90](https://github.com/devcode90)) and contributors, MIT license.
-- Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons), MIT license, copyright (c) Microsoft Corporation.
-- Weather is from [wttr.in](https://wttr.in), and lyrics are from [LRCLIB](https://lrclib.net).
+Dynamic Islet is available under the [MIT license](https://github.com/brrianlai/Dynamic-Islet/blob/main/license). Based on [Dynamic Island for Windows](https://windhawk.net/mods/dynamic-island-for-windows) (MIT, Himanshu). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft). Weather is from [wttr.in](https://wttr.in), and lyrics are from [LRCLIB](https://lrclib.net).

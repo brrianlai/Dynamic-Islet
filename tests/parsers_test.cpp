@@ -17,6 +17,12 @@ void TheClosestSongWins() {
     CHECK(pick && pick.synced && pick.lines.size() == 2);
     CHECK(pick.lines[0].timeMs == 1500 && pick.lines[0].text == L"first" && pick.lines[1].timeMs == 12345);
 }
+// What isn't from LRCLIB says nothing about the song. An empty list does.
+void OnlyItsOwnAnswersCount() {
+    const auto counts = [](const char* body) { Lyrics::Found best; return Consider(body, {.title = L"Night Bus", .artist = L"The Band"}, false, best); };
+    CHECK(counts("[]") && counts(R"({"trackName": "Night Bus"})") && counts(R"([{"trackName": "Another"}])"));
+    for (const char* other : {"<!DOCTYPE html><html></html>", "", "{}", R"({"message": "Down for maintenance"})", "[1, 2]", "null", R"([{"trackName": "Night B)"}) CHECK(!counts(other));
+}
 // Another song of the same name can be just as long. No lyrics are better than somebody else's.
 void SomebodyElsesSongIsNotIt() {
     const char* theirs = R"([{"trackName": "Night Bus", "artistName": "Other People feat. A Drummer", "duration": 199, "syncedLyrics": "[00:01.00] theirs"}])";
@@ -245,6 +251,7 @@ int main() {
     AnotherLengthHasOtherTimes();
     AnInstrumentalSaysSo();
     TheClosestSongWins();
+    OnlyItsOwnAnswersCount();
     SomebodyElsesSongIsNotIt();
     NamesInsideTextAreText();
     EveryCharacterSurvives();

@@ -12,6 +12,7 @@
     python build/build.py --shots    draw the pictures in tests/shots, which stay on this PC, before the first change. After that:
                                      list the ones that look different, with before and after, and keep none of them.
                                      Names after it (--shots alert_comes_1 "volume_*") keep those as they were last drawn
+    python build/build.py --wakes    count how often the island's loop wakes and draws while nothing happens
     python build/build.py --readmes  draw the readmes' pictures in docs/images again (the moving ones need ffmpeg).
                                      Names after it (--readmes tabs weather-pages) draw only those
     python build/build.py --fuzz 60  feed the lyrics and weather parsers made-up input, for 60 seconds each
@@ -22,6 +23,8 @@ amalgamation. A "// @source" line marks where each piece starts. What sits betwe
 "// @testing" and "// @end testing" is only in the test build, never in the published mod.
 """
 import argparse
+from collections import Counter
+from pathlib import Path
 import concurrent.futures
 import ctypes
 import fnmatch
@@ -112,10 +115,42 @@ def check_drawing(sources):
             for name in ("D2D1::ColorF(", "StepSpring(") if name in line.split("//")[0]]
 
 
+def check_manifest(entries, files):
+    """The compiler checks dependency order. Also catch a source silently missing from the build."""
+    expected = set(files) | {"generated/setting_values.cpp", "generated/read_settings.cpp"}
+    counts = Counter(entries)
+    return ([f"{path}: missing from build/manifest.txt" for path in sorted(expected - counts.keys())]
+            + [f"{path}: unknown manifest entry" for path in sorted(counts.keys() - expected)]
+            + [f"{path}: duplicate manifest entry" for path, n in counts.items() if n > 1])
+
+
+# Keep line numbers when ignoring comments and quoted examples, including multiline C++ raw strings.
+_NON_CODE = re.compile(r'//[^\n]*|/\*.*?\*/|R"([^\s()\\]{0,16})\(.*?\)\1"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.S)
+
+
+def check_state(sources):
+    """Keep direct mutable state access in the store and work dispatch outside reducers."""
+    found = []
+    for path, text in sources.items():
+        code = _NON_CODE.sub(lambda m: " " + "\n" * m[0].count("\n"), text)
+        if path != "src/core/state_store.cpp":
+            for match in re.finditer(r"\bStateStore\s*::\s*app\b", code):
+                line = code.count("\n", 0, match.start()) + 1
+                found.append(f"{path}:{line}: use CurrentState() or StateStore::OnWindowThread() for reads, events for changes")
+        if path == "src/core/reducer.cpp" or path.endswith("/events.cpp"):
+            for match in re.finditer(r"\b(PostEvent|Send|RunEffect|Tasks\s*::\s*Run|Wh_Set\w+|g_\w+Work\s*\.\s*Post)\s*\(", code):
+                line = code.count("\n", 0, match.start()) + 1
+                found.append(f"{path}:{line}: {match[1]} in a reducer; return an effect instead")
+    return found
+
+
 def keeps_rules():
-    """Whether the sources keep to both. Says where they don't."""
-    sources = {rel: read(rel) for rel in manifest() if rel.startswith("src/")}
-    found = check_modules(sources) + check_drawing(sources)
+    """Report source, module, state and drawing violations together."""
+    entries = manifest()
+    root = Path(ROOT)
+    files = {path.relative_to(root).as_posix() for path in (root / "src").rglob("*.cpp")}
+    sources = {rel: read(rel) for rel in entries if rel in files}
+    found = check_manifest(entries, files) + check_modules(sources) + check_state(sources) + check_drawing(sources)
     print("\n".join(found), end="\n" if found else "")
     return not found
 
@@ -123,24 +158,22 @@ def keeps_rules():
 def pick(text, testing):
     """Leaves out the parts for the test build, or keeps them without the lines that mark them."""
     if not testing:
-        text = re.sub(r"^ *// @testing\n.*?^ *// @end testing\n", "", text, flags=re.M | re.S)
-    return re.sub(r"^ *// @(end )?testing\n", "", text, flags=re.M)
+        text = re.sub(r"^[ \t]*// @testing\n.*?^[ \t]*// @end testing\n", "", text, flags=re.M | re.S)
+    return re.sub(r"^[ \t]*// @(end )?testing\n", "", text, flags=re.M)
 
 
-def stitch(markers=True, sources=None, testing=False):
-    return header() + joined(sources or manifest(), markers, testing)
+def stitch(testing=False):
+    return header() + joined(manifest(), testing)
 
 
-def joined(sources, markers=True, testing=False):
+def joined(sources, testing=False):
     """The sources one after the other, without the mod's header."""
     parts = []
     for rel in sources:
         text = pick(read(rel), testing)
         if not text.strip():
             continue
-        if markers:
-            parts.append(f"// @source {rel}\n")
-        parts.append(text)
+        parts.append(f"// @source {rel}\n{text}")
     return "".join(parts)
 
 
@@ -228,16 +261,17 @@ def install(text):
 
 # Each test file and the last source it needs: the manifest up to there goes in front of it.
 TESTS = {
+    "tests/text_motion_test.cpp": "src/weather/module.cpp",
     "tests/tasks_test.cpp": "src/core/tasks.cpp",
     "tests/http_test.cpp": "src/core/settings_load.cpp",
     "tests/settings_test.cpp": "src/core/settings_load.cpp",
     "tests/part_test.cpp": "src/core/part.cpp",
     "tests/readings_test.cpp": "src/platform/power.cpp",
-    "tests/reducer_test.cpp": "src/weather/events.cpp",
-    "tests/devices_test.cpp": "src/weather/events.cpp",
+    "tests/reducer_test.cpp": "src/core/playback_position.cpp",
+    "tests/devices_test.cpp": "src/audio/output_device.cpp",
     "tests/state_store_test.cpp": "src/core/state_store.cpp",
     "tests/source_picker_test.cpp": "src/media/source_picker.cpp",
-    "tests/players_test.cpp": "src/media/session_task.cpp",
+    "tests/players_test.cpp": "src/media/commands.cpp",
     "tests/window_choice_test.cpp": "src/media/window_choice.cpp",
     "tests/covers_test.cpp": "src/media/covers.cpp",
     "tests/cover_stack_test.cpp": "src/render/cover_stack.cpp",
@@ -246,6 +280,7 @@ TESTS = {
     "tests/tools_test.cpp": "src/weather/module.cpp",
     "tests/activities_test.cpp": "src/weather/module.cpp",
     "tests/island_test.cpp": "src/weather/module.cpp",
+    "tests/shortcuts_test.cpp": "src/window/hide_show.cpp",
     "tests/loop_test.cpp": "src/island/loop.cpp",
     "tests/waits_test.cpp": "src/lyrics/task.cpp",
     "tests/exit_test.cpp": "src/app/lifecycle.cpp",
@@ -261,19 +296,27 @@ TESTS = {
     "tests/motion_test.cpp": "src/weather/module.cpp",
 }
 # The slow ones, and how many parts they can run in at the same time. They draw, on a desktop of their own.
-PARTS = {"tests/shots_test.cpp": 8, "tests/motion_test.cpp": 17, "tests/loop_test.cpp": 64, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+PARTS = {"tests/text_motion_test.cpp": 1, "tests/shots_test.cpp": 8, "tests/motion_test.cpp": 20, "tests/loop_test.cpp": 89, "tests/clicks_test.cpp": 10, "tests/random_test.cpp": 4}
+# These count frames and wait for animations, so they run once the others are done: next to them, a frame can take a second.
+TIMED = {"tests/loop_test.cpp"}
 # Up to here the sources are compiled ahead, each on top of the one before, and every test starts from the last it can use.
 STAGES = ("src/weather/events.cpp", "src/lyrics/task.cpp", "src/weather/module.cpp")
 # Those that look at what is drawn, which has the time on it: tests/fixed_clock.cpp stops the clock under the sources.
 FIXED_CLOCK = {"tests/shots_test.cpp", "tests/motion_test.cpp", "tests/clicks_test.cpp"}
+# Those that pick from the menu and read it back: tests/fake_storage.cpp keeps it, where Windhawk would.
+STORAGE = {"tests/clicks_test.cpp", "tests/settings_test.cpp"}
 # What goes in front of the tests that draw the same made-up things.
 SCENE = {"tests/shots_test.cpp", "tests/motion_test.cpp"}
+# Tests in several files, which are compiled as one with the file they are listed under, in front of it.
+TOGETHER = {"tests/clicks_test.cpp": [f"tests/clicks/{name}.cpp" for name in
+                                      ("common", "pointer", "keyboard", "alerts", "closed_island", "tabs", "tools", "media",
+                                       "weather_system", "menus", "window")]}
 # Seconds until a test that is still running counts as stuck. The longest takes about a minute.
 PATIENCE = 180
 # Bad indexes and arithmetic stop these at once.
 CHECKED = {"tests/random_test.cpp"}
 # What is compiled ahead has neither that clock nor those checks.
-WHOLE = FIXED_CLOCK | CHECKED
+WHOLE = FIXED_CLOCK | STORAGE | CHECKED
 CHECKS = ["-fsanitize=undefined", "-fno-sanitize=vptr,function,alignment", "-fsanitize-trap=undefined",
           "-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG"]
 
@@ -309,11 +352,13 @@ def stage_for(test):
 
 def test_text(test):
     """The test, with CHECK in front of it unless it has one of its own."""
-    text = read(test)
+    files = ["tests/scene.cpp"] if test in SCENE else []
+    text = "".join(read(file) for file in [*TOGETHER.get(test, []), test])
     if "CHECK(" in text and "#define CHECK" not in text:
-        text = read("tests/check.cpp") + text
-    scene = f"// @source tests/scene.cpp\n{read('tests/scene.cpp')}" if test in SCENE else ""
-    return f"{scene}// @source {test}\n{text}"
+        files.append("tests/check.cpp")
+    files += TOGETHER.get(test, [])
+    # With #line, a failed check and the compiler name the line in the test's own file.
+    return "".join(f'#line 1 "{file}"\n{read(file)}' for file in [*files, test])
 
 
 def sources_for(test, last, stage=None):
@@ -322,8 +367,9 @@ def sources_for(test, last, stage=None):
     sources = sources[: sources.index(last) + 1]
     if stage:
         return f"namespace {{\n{joined(sources[sources.index(stage) + 1:], testing=True)}{test_text(test)}"
-    if test in FIXED_CLOCK:
-        sources.insert(sources.index("src/prelude/includes.cpp") + 1, "tests/fixed_clock.cpp")
+    for stand_in, tests in (("tests/fixed_clock.cpp", FIXED_CLOCK), ("tests/fake_storage.cpp", STORAGE)):
+        if test in tests:
+            sources.insert(sources.index("src/prelude/includes.cpp") + 1, stand_in)
     return f"{joined(sources, testing=True)}{test_text(test)}"
 
 
@@ -446,7 +492,22 @@ def keep_shots(patterns):
     return True
 
 
-def run_tests(names=None, args=(), x86=False):
+def part_name(test, i):
+    """What that part of a test is called: the function it runs, where the test lists them."""
+    name = os.path.basename(test).removesuffix(".cpp")
+    if listed := re.search(r"kParts\[\].*? = \{(.*?)\};", read(test), re.DOTALL):
+        return f"{name}, " + listed[1].split(",")[i].strip("[]{}; \n")
+    return f"{name}, part {i}" if test in PARTS else name
+
+
+def seconds_run(process):
+    """How long a program that has ended ran. Windows keeps the times, so nothing has to watch for the end."""
+    made, ended, kernel, user = (ctypes.c_uint64() for _ in range(4))
+    ctypes.windll.kernel32.GetProcessTimes(ctypes.c_void_p(int(process._handle)), *map(ctypes.byref, (made, ended, kernel, user)))
+    return (ended.value - made.value) / 1e7
+
+
+def run_tests(names=None, args=(), x86=False, times=False):
     tools = toolchain()
     if not tools:
         return False
@@ -485,6 +546,8 @@ def run_tests(names=None, args=(), x86=False):
         text = joined(order[order.index(before) + 1 if before else 0: order.index(stage) + 1], testing=True)
         return compile_ahead(f"stage{STAGES.index(stage)}", ("namespace {\n" if before else "") + text + "}  // namespace\n", under)
 
+    others = []   # those that aren't TIMED, as futures
+    ran = ([], [])   # how long each part took, and its name: of the others, and of those that are TIMED
     stages = {}   # the .pch of each, as a future. None: only the headers, "checked": those with CHECKS
 
     def ends(dll):
@@ -537,9 +600,14 @@ def run_tests(names=None, args=(), x86=False):
                 return False
         if library:
             return ends(program)
+        if test in TIMED:
+            concurrent.futures.wait(others)
         parts = [subprocess.Popen([program, *args, f"--part={i}"], cwd=ROOT) for i in range(PARTS.get(test, 1))]
         until = time.monotonic() + PATIENCE   # for all of them, since they run at the same time
-        return all([went_well(test, i, part, until) for i, part in enumerate(parts)])
+        well = all([went_well(test, i, part, until) for i, part in enumerate(parts)])
+        if times:
+            ran[test in TIMED].extend((seconds_run(part), part_name(test, i)) for i, part in enumerate(parts))
+        return well
 
     # With the display off, the island sleeps, and what counts frames would fail.
     awake = ctypes.windll.kernel32.SetThreadExecutionState
@@ -557,7 +625,14 @@ def run_tests(names=None, args=(), x86=False):
                 stages["checked"] = pool.submit(compile_ahead, "checked", includes, checks=CHECKS)
             for before, stage in zip((None, *STAGES), STAGES[: max(map(STAGES.index, needed), default=-1) + 1]):
                 stages[stage] = pool.submit(compile_stage, stage, before)
-            return all(list(pool.map(run, sorted(names or TESTS, key=lambda test: test not in PARTS))))
+            wanted = sorted(names or TESTS, key=lambda test: test not in PARTS)
+            others += [pool.submit(run, test) for test in wanted if test not in TIMED]
+            timed = [pool.submit(run, test) for test in wanted if test in TIMED]
+            well = all([test.result() for test in [*others, *timed]])
+        for title, parts in (("The slowest parts", ran[0]), ("The slowest of those that run after them", ran[1])):
+            if parts:
+                print(f"\n{title}, in seconds:", *(f"{seconds:6.1f}  {name}" for seconds, name in sorted(parts, reverse=True)[:8]), "", sep="\n", flush=True)
+        return well
     finally:
         awake(0x80000000)
 
@@ -616,6 +691,12 @@ def draw_readmes(names=()):
     return run_tests(["tests/shots_test.cpp"], ["--readmes", *([f"--only={','.join(names)}"] if names else [])]) and join_films(films)
 
 
+def count_wakes():
+    """How often the loop wakes and draws in each of the quiet moments in tests/loop_test.cpp, one after the other."""
+    PARTS["tests/loop_test.cpp"] = 1
+    return run_tests(["tests/loop_test.cpp"], ["--wakes"])
+
+
 def join_films(films):
     if not os.path.isdir(films):
         return True   # only still ones were drawn
@@ -636,18 +717,20 @@ def main():
     ap.add_argument("--verify", action="store_true", help="fail if dist/ doesn't match the sources")
     ap.add_argument("--test", nargs="*", metavar="NAME", help="build and run the unit tests: those named, or all")
     ap.add_argument("--quick", action="store_true", help="with --test: only the tests that need no screen")
+    ap.add_argument("--times", action="store_true", help="with --test: list the parts that took longest, and those of the loop tests on their own")
     ap.add_argument("--x86", action="store_true", help="with --test: as 32-bit programs")
     ap.add_argument("--shots", nargs="*", metavar="NAME", help="list the pictures that look different, or keep those named")
+    ap.add_argument("--wakes", action="store_true", help="count how often the loop wakes and draws while nothing happens")
     ap.add_argument("--readmes", nargs="*", metavar="NAME", help="draw the readmes' pictures in docs/images again: those named, or all")
     ap.add_argument("--fuzz", type=int, metavar="SECONDS", help="fuzz the parsers that read from the internet")
     args = ap.parse_args()
     # Without these, it would write dist/ and leave the rest of what was asked for out.
-    modes = {"--test": args.test is not None, "--shots": args.shots is not None, "--readmes": args.readmes is not None, "--fuzz": args.fuzz is not None,
+    modes = {"--test": args.test is not None, "--shots": args.shots is not None, "--wakes": args.wakes, "--readmes": args.readmes is not None, "--fuzz": args.fuzz is not None,
              "--install": args.install, "--verify": args.verify, "--check or --testing": args.check or (args.testing and not args.install)}
     if len(asked := [name for name, on in modes.items() if on]) > 1:
         ap.error(f"one at a time: {', '.join(asked)}")
-    if (args.quick or args.x86) and args.test is None:
-        ap.error("--quick and --x86 go with --test")
+    if (args.quick or args.x86 or args.times) and args.test is None:
+        ap.error("--quick, --x86, and --times go with --test")
     if args.quick and args.test:
         ap.error("--quick chooses the tests itself: leave out the names")
     if args.fuzz is not None and args.fuzz < 1:
@@ -660,11 +743,13 @@ def main():
             return 1
         began = time.time()
         sources_ok = subprocess.run([sys.executable, os.path.join(ROOT, "tests", "build_test.py")]).returncode == 0 and keeps_rules()
-        passed = run_tests(names or (quick_tests() if args.quick else None), x86=args.x86) and sources_ok
+        passed = run_tests(names or (quick_tests() if args.quick else None), x86=args.x86, times=args.times) and sources_ok
         print(f"{'Everything passed' if passed else 'SOMETHING FAILED'}, in {time.time() - began:.0f} seconds.")
         return 0 if passed else 1
     if args.shots is not None:
         return 0 if (keep_shots(args.shots) if args.shots else show_shots()) else 1
+    if args.wakes:
+        return 0 if count_wakes() else 1
     if args.readmes is not None:
         return 0 if draw_readmes(args.readmes) else 1
     if args.fuzz:

@@ -27,6 +27,5 @@ desktop.ini
 
 # Prototypes, notes, and logs
 /prototypes/
-/.superpowers/
 *.log
 *.tmp

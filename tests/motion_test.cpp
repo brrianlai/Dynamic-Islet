@@ -1,16 +1,17 @@
 // Plays the island's transitions picture by picture, also with another pick half way (see build/build.py --test).
 // What moves does so evenly: no picture on the way may differ from the last one far more than those around it do. Also when
-// something else is picked half way there. And it all ends where it does when nothing moves.
+// something else is picked half way there. And something does move, and it all ends where it does when nothing moves.
 struct Transition {
     const char* name;
     std::vector<std::pair<int, std::function<void()>>> acts;   // the picture before which each happens
     IslandKind kind = IslandKind::Idle;
     bool closed = false;
     int frames = 70;
-    bool counts = false;  // its numbers go step by step, and only where it ends is looked at
+    bool counts = false;  // its numbers go step by step: only how it looks before the last act and at the end is looked at
     bool lands = false;   // its letters may hop by a quarter of a pixel once the closed pill has its size: that can lie right between two places for them
     bool tool = false;    // with the timer or stopwatch beside it
 };
+// How much each picture differs from the one before it. With animations off only the last picture counts, so nothing is compared.
 std::vector<float> Play(const Transition& t, Picture& last) {
     IslandSprings springs;
     const auto step = [&] {
@@ -39,11 +40,12 @@ std::vector<float> Play(const Transition& t, Picture& last) {
     for (int i = 0; i < t.frames; ++i) {
         for (const auto& [at, act] : t.acts) if (at == i) act();
         step();
+		if (ReduceMotion() || (t.counts && !keep && i + 1 != t.acts.back().first && i + 1 != t.frames)) continue;
         Picture now = whole();
         int64_t changed = 0;
         for (size_t k = 0; k < now.bgra.size(); ++k) changed += std::abs(int(now.bgra[k]) - int(before.bgra[k]));
         changes.push_back(static_cast<float>(changed) / 1000.0f);
-        if (keep && !ReduceMotion()) Save(std::format(L"{}\\{}_{:02}.png", std::wstring(folder), std::wstring(t.name, t.name + strlen(t.name)), i), now);
+        if (keep) Save(std::format(L"{}\\{}_{:02}.png", std::wstring(folder), std::wstring(t.name, t.name + strlen(t.name)), i), now);
         before = std::move(now);
     }
     for (int i = 0; i < 120; ++i) step();
@@ -55,6 +57,8 @@ void MovesEvenly(const Transition& t, const std::function<void()>& reset) {
     Picture moved, still;
     const std::vector<float> c = Play(t, moved);
     const float all = std::ranges::fold_left(c, 0.0f, std::plus());
+	if (all < 50.0f) ++g_failures, std::printf("  FAILED %s: nothing moves\n", t.name);
+	// A picture shows the frame before the last one, as the window has two buffers. So the first is from before anything changes.
     for (size_t i = 1; i + 1 < c.size(); ++i) {
         const float beside = std::max(c[i - 1], c[i + 1]);
         if (t.counts || c[i] <= 0.08f * all || c[i] < 3.0f * beside) continue;
@@ -63,6 +67,13 @@ void MovesEvenly(const Transition& t, const std::function<void()>& reset) {
         ++g_failures;
         std::printf("  FAILED %s: picture %zu changes by %.0f, those beside it by %.0f, all by %.0f\n", t.name, i, c[i], beside, all);
     }
+	// A flash of a single picture changes it twice, there and back, and above, each of the two hides the other.
+	for (size_t i = 1; !t.counts && i + 2 < c.size(); ++i) {
+		const float both = std::min(c[i], c[i + 1]), beside = std::max(c[i - 1], c[i + 2]);
+		if (both <= 0.08f * all || both < 2.0f * beside) continue;
+		++g_failures;
+		std::printf("  FAILED %s: picture %zu flashes, by %.0f, those beside it change by %.0f, all by %.0f\n", t.name, i, both, beside, all);
+	}
     if (GetEnvironmentVariableW(L"ISLAND_FRAMES", nullptr, 0)) {
         std::printf("%s:", t.name);
         for (const float change : c) std::printf(" %.0f", change);
@@ -79,23 +90,40 @@ void FillTheGraphsOnTheQuarter() {
     g_now = std::ceil(g_now / 15.0) * 15.0;
     FillTheGraphs(63);
 }
+// What makes a figure of the system tab the one that is open, and what starts with one open.
+std::function<void()> Opens(int which) { return [which] { System::shown = which; }; }
+std::function<void()> FromFigure(int which) { return [which] { System::shown = which, g_store.pointer.hovered = Spot{}, FillTheGraphsOnTheQuarter(); }; }
 void TheSystemMovesEvenly() {
     g_now = 1997.0;
     ALaptop();
     GoToTab(Tab::System);
-    const auto stat = [](int which) { return [which] { System::shown = which; }; };
-    const auto system = [&](int from) { return [from] { System::shown = from, g_store.pointer.hovered = Spot{}, FillTheGraphsOnTheQuarter(); }; };
-    MovesEvenly({"system_opens", {{0, stat(2)}}}, system(0));
+    MovesEvenly({"system_opens", {{0, Opens(2)}}}, FromFigure(0));
     MovesEvenly({"system_opens_hovered", {{0, [] { System::shown = 2, g_store.pointer.hovered = Spot{}; }}}}, [] { System::shown = 0, FillTheGraphsOnTheQuarter(), g_store.pointer.hovered = Spot{HitKind::Stat, System::kCells + 1}; });
-    MovesEvenly({"system_closes", {{0, stat(0)}}}, system(2));
-    MovesEvenly({"system_closes_battery", {{0, stat(0)}}}, system(6));
-    MovesEvenly({"system_opens_and_closes", {{0, stat(2)}, {9, stat(0)}}}, system(0));
-    MovesEvenly({"system_closes_and_opens", {{0, stat(0)}, {9, stat(2)}}}, system(2));
-    MovesEvenly({"system_closes_and_opens_another", {{0, stat(0)}, {9, stat(4)}}}, system(2));
-    MovesEvenly({"system_goes_on", {{0, stat(3)}}}, system(2));
-    MovesEvenly({"system_goes_on_twice", {{0, stat(3)}, {6, stat(4)}}}, system(2));
-    MovesEvenly({"system_goes_on_thrice", {{0, stat(3)}, {12, stat(4)}, {18, stat(6)}}}, system(2));
-    MovesEvenly({"system_goes_on_and_back", {{0, stat(3)}, {8, stat(2)}}}, system(2));
+    MovesEvenly({"system_closes", {{0, Opens(0)}}}, FromFigure(2));
+    MovesEvenly({"system_closes_battery", {{0, Opens(0)}}}, FromFigure(6));
+    MovesEvenly({"system_opens_and_closes", {{0, Opens(2)}, {9, Opens(0)}}}, FromFigure(0));
+    MovesEvenly({"system_closes_and_opens", {{0, Opens(0)}, {9, Opens(2)}}}, FromFigure(2));
+    MovesEvenly({"system_closes_and_opens_another", {{0, Opens(0)}, {9, Opens(4)}}}, FromFigure(2));
+    System::shown = 0;
+}
+void TheNextFigureMovesEvenly() {
+	g_now = 1997.0;
+	ALaptop();
+	GoToTab(Tab::System);
+    MovesEvenly({"system_goes_on", {{0, Opens(3)}}}, FromFigure(2));
+    MovesEvenly({"system_goes_on_twice", {{0, Opens(3)}, {6, Opens(4)}}}, FromFigure(2));
+    MovesEvenly({"system_goes_on_thrice", {{0, Opens(3)}, {12, Opens(4)}, {18, Opens(6)}}}, FromFigure(2));
+    MovesEvenly({"system_goes_on_and_back", {{0, Opens(3)}, {8, Opens(2)}}}, FromFigure(2));
+    const auto charging = [](bool on) {
+        return [on] {
+            auto& readings = g_state.system.Edit();
+            readings.plugged = readings.charging = on;
+        };
+    };
+    const auto battery = [&](bool on) { return [&, on] { ALaptop(); FromFigure(6)(); charging(on)(); }; };
+    MovesEvenly({"battery_starts_charging", {{0, charging(true)}}}, battery(false));
+    MovesEvenly({"battery_stops_charging", {{0, charging(false)}}}, battery(true));
+    MovesEvenly({"battery_charge_reverses", {{0, charging(true)}, {10, charging(false)}}}, battery(false));
     System::shown = 0;
 }
 // The hours' times are the same in every mode. Drawn twice while it changes, their edges would get brighter for a moment.
@@ -183,7 +211,7 @@ void SomeReminders(size_t count) {
     ToolsNow().reminders.clear();
     for (size_t i = 0; i < count; ++i) ToolsNow().reminders.push_back({static_cast<int64_t>(i) + 1, UnixNowSeconds() + 86400 * (static_cast<int64_t>(i) + 1), std::format(L"Reminder {}", i + 1)});
 }
-void TheTimerAndPickerMoveEvenly() {
+void TheTimerMovesEvenly() {
     g_now = 1997.0;
     GoToTab(Tab::Control);
     using namespace Tools;
@@ -196,8 +224,33 @@ void TheTimerAndPickerMoveEvenly() {
     MovesEvenly({"timer_glides", {{0, [] { SetTimerMinutes(45.0f); }}}}, timer);
     MovesEvenly({"timer_glides_to_the_end", {{0, [] { SetTimerMinutes(120.0f); }}}}, timer);
     MovesEvenly({"timer_glides_from_beyond", {{0, [] { SetTimerMinutes(60.0f); }}}}, [&] { timer(), SetTimerMinutes(180.0f); });
+    // On its card, what it is doing rolls over.
+    const auto card = [=] { timer(), g_ui.page = ToolPage::kGrid, start(); };
+    MovesEvenly({"card_timer_pauses", {{0, [] { ToggleTimer(); }}}}, card);
+    MovesEvenly({"card_timer_pauses_and_resumes", {{0, [] { ToggleTimer(); }}, {8, start}}}, card);
+	g_eachFrame = nullptr;
+	timer();
+}
+void TheLapsAndPickerMoveEvenly() {
+	g_now = 1997.0;
+	GoToTab(Tab::Control);
+	using namespace Tools;
+    // A new lap moves into place also while its page leaves, and when it comes back halfway.
+    const auto laps = [] { ResetTimer(), g_ui.page = ToolPage::kStopwatch, g_ui.lapScroll = {}, ToolsNow().stopwatch = {.running = true, .laps = {ToolMs(20000), ToolMs(45000)}}; };
+    const auto lap = [] { ToolsNow().stopwatch.laps.push_back(ToolMs(70000)); };
+    const auto back = [] { g_ui.page = ToolPage::kGrid; };
+    const auto lapAndBack = [=] { lap(), back(); };
+    g_eachFrame = [] { ToolsNow().stopwatch.startedAt = ToolClock::now() - ToolMs(83100); };
+    MovesEvenly({"lap_then_back", {{0, lap}, {4, back}}}, laps);
+    MovesEvenly({"lap_and_back", {{0, lapAndBack}}}, laps);
+    MovesEvenly({"lap_and_back_and_there_again", {{0, lapAndBack}, {8, [] { g_ui.page = ToolPage::kStopwatch; }}}}, laps);
+    laps();
+    for (int i = 0; i < 60; ++i) Draw(Open(), std::nullopt, 1);
+    lapAndBack();
+    Draw(Open(), std::nullopt, 1);
+    if (const float left = g_ui.lapScroll.at.value; left < 10.0f) ++g_failures, std::printf("  FAILED: a lap in the frame that its page leaves is there at once (%.1f)\n", left);
+    ToolsNow().stopwatch = {};
     g_eachFrame = nullptr;
-    timer();
     const auto month = [](int by) { return [by] { MovePickerMonth(by); }; };
     const auto picker = [] { g_ui.page = ToolPage::kDatePicker, g_form.day = {2026, 4, 0, 14, 0, 0, 0, 0}, g_form.picking = {2026, 4, 0, 14, 0, 0, 0, 0}, g_form.pickingByKeys = false; };
     MovesEvenly({"month_five_to_six_weeks", {{0, month(1)}}}, picker);
@@ -241,6 +294,12 @@ void TheRemindersMoveEvenly() {
     };
     const auto go = [] { std::erase_if(ToolsNow().reminders, [](const Reminder& r) { return r.tickedAt > 0.0; }); };
     constexpr int kFaded = 22;
+    // Checked off, how long until it is due fades out.
+    const auto tick = [] { ToolsNow().reminders[0].tickedAt = g_now; };
+    const auto untick = [] { ToolsNow().reminders[0].tickedAt = 0.0; };
+    const auto soon = [] { g_ui.page = ToolPage::kReminders, SomeReminders(2), ToolsNow().reminders[0].dueUnix = UnixNowSeconds() + 720; };
+    MovesEvenly({"reminder_checked", {{0, tick}}}, soon);
+    MovesEvenly({"reminder_checked_and_unchecked", {{0, tick}, {8, untick}}}, soon);
     const auto full = holds(kMaxReminders), almost = holds(kMaxReminders - 1);
     MovesEvenly({"reminders_fill_up", {{0, full}}}, almost);
     MovesEvenly({"reminders_fill_up_hovered", {{0, full}}}, [&] { almost(), g_store.pointer.hovered = Spot{HitKind::Tool, ToolHit::kReminderNew}; });
@@ -368,7 +427,7 @@ void NothingIsPaintedBlack() {
 void TheCountPopsIn() {
     WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
         const auto arrives = [](const wchar_t* text) {
-            return [text] { Reducer::Apply(g_state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .title = L"Somebody", .body = text}}}, g_now); };
+            return [text] { Reducer::Apply(g_state, Alerts::NotificationsArrived{{{.active = true, .app = L"Mail", .aumid = L"Mail", .title = L"Somebody", .body = text}}}, g_now); };
         };
         const auto first = [&] { base(), g_state.alerts.Edit().notification = {}, arrives(L"The first message")(); };
         MovesEvenly({.name = "count_second", .acts = {{3, arrives(L"The second one")}}, .kind = IslandKind::Notification, .closed = true}, first);
@@ -409,6 +468,34 @@ void TheSystemKeepsUp() {
         g_state.system.Edit() = {};
     });
 }
+// Hidden and shown again from the right-click menu.
+void TheStatsKeepUp() {
+    WhileSettingsChange([](const Settings&, const std::function<void()>& base) {
+        GoToTab(Tab::System);
+        using Stats = std::vector<int>;
+        const auto show = [](Stats to) { return [to] { System::PagesChanged(g_shown.systemPages, to), g_shown.systemPages = to; }; };
+        const auto page = [&](int shown, Stats pages) {
+            return [&, shown, pages] {
+                base();
+                ALaptop();
+                System::shown = shown, g_shown.systemPages = pages;
+                FillTheGraphsOnTheQuarter();
+            };
+        };
+        const Stats every{0, 1, 2, 3, 4, 5};
+        MovesEvenly({"system_hides_graphics", {{3, show({0, 2, 3, 4, 5})}}}, page(0, every));
+        MovesEvenly({"system_shows_graphics", {{3, show(every)}}}, page(0, {0, 2, 3, 4, 5}));
+        MovesEvenly({"system_hides_two", {{3, show({1, 2, 3, 4, 5})}, {10, show({1, 2, 4, 5})}}}, page(0, every));
+        MovesEvenly({"system_hides_and_shows", {{3, show({0, 1, 3})}, {9, show({0, 1, 2, 3})}}}, page(0, {0, 1, 2, 3}));
+        MovesEvenly({"system_three_to_two", {{3, show({0, 4})}}}, page(0, {0, 2, 4}));
+        MovesEvenly({"system_hides_the_open_one", {{3, show({0, 1, 3, 4, 5})}}}, page(3, every));
+        MovesEvenly({"system_only_one_left", {{3, show({2})}}}, page(0, {0, 2}));
+        MovesEvenly({"system_no_longer_the_only_one", {{3, show({0, 2})}}}, page(0, {2}));
+        MovesEvenly({"system_one_left_on_its_page", {{3, show({2})}}}, page(3, {0, 2}));
+        System::shown = 0;
+        g_state.system.Edit() = {};
+    });
+}
 void TheMusicKeepsUp() {
     WhileSettingsChange([](const Settings& kept, const std::function<void()>& base) {
         const auto seconds = [](bool on) { return [on] { g_shown.secondsCollapsed = on; }; };
@@ -442,16 +529,18 @@ void TheOutlineStays(const char* name, const std::function<void()>& act) {
         const Activity open = Open(IslandKind::Media);
         g_now += 1.0 / 60.0;
         g_renderer->Render(g_state, g_shown, open, std::nullopt, 0.0f, open.width, open.height, false, false, g_now);
-        return Capture();
     };
-    for (int i = 0; i < 90; ++i) step();
-    const Picture rest = step();
+	for (int i = 0; i < 91; ++i) step();
+	const Picture rest = Capture();
+	if (rest.bgra.empty()) ++g_failures, std::printf("  FAILED %s: nothing is drawn\n", name);
     act();
     size_t most = 0;
     for (int i = 0; i < 40; ++i) {
-        const Picture now = step();
-        size_t out = now.bgra.size() == rest.bgra.size() ? 0 : now.bgra.size();
-        for (size_t k = 3; k < std::min(now.bgra.size(), rest.bgra.size()); k += 4) out += std::abs(int(now.bgra[k]) - int(rest.bgra[k])) > 2;
+		step();
+		const Picture now = Capture();
+		const bool sameSize = now.width == rest.width && now.height == rest.height;
+		size_t out = sameSize ? 0 : rest.bgra.size() / 4;
+        for (size_t k = 3; sameSize && k < now.bgra.size(); k += 4) out += std::abs(int(now.bgra[k]) - int(rest.bgra[k])) > 2;
         most = std::max(most, out);
     }
     if (most) ++g_failures, std::printf("  FAILED %s: %zu pixels of its outline change\n", name, most);
@@ -461,9 +550,9 @@ void TheWeatherPagesKeepUp() {
         AddForecast();
         GoToTab(Tab::Weather);
         const auto page = [&](std::vector<int> pages, int mode = 0) {
-            return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherTabs = pages, g_state.weather.Edit().lastUpdated = g_now; };
+            return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherPages = pages, g_state.weather.Edit().lastUpdated = g_now; };
         };
-        const auto pages = [](std::vector<int> to) { return [to] { Weather::PagesChanged(g_shown.weatherTabs, to), g_shown.weatherTabs = to; }; };
+        const auto pages = [](std::vector<int> to) { return [to] { Weather::PagesChanged(g_shown.weatherPages, to), g_shown.weatherPages = to; }; };
         const std::vector<int> every{0, 1, 2, 3, 4, 5, 6};
         MovesEvenly({"weather_24_hours", {{3, HoursOnTheClock(true)}}}, page(every));
         MovesEvenly({"weather_24_hours_and_back", {{3, HoursOnTheClock(true)}, {10, HoursOnTheClock(false)}}}, page(every));
@@ -481,9 +570,9 @@ void TheUnitsKeepUp() {
         AddForecast();
         GoToTab(Tab::Weather);
         const auto page = [&](std::vector<int> pages, int mode = 0) {
-            return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherTabs = pages, g_state.weather.Edit().lastUpdated = g_now; };
+            return [&, pages, mode] { base(), Weather::mode = mode, g_shown.weatherPages = pages, g_state.weather.Edit().lastUpdated = g_now; };
         };
-        const auto pages = [](std::vector<int> to) { return [to] { Weather::PagesChanged(g_shown.weatherTabs, to), g_shown.weatherTabs = to; }; };
+        const auto pages = [](std::vector<int> to) { return [to] { Weather::PagesChanged(g_shown.weatherPages, to), g_shown.weatherPages = to; }; };
         const std::vector<int> every{0, 1, 2, 3, 4, 5, 6};
         const auto units = [](bool imperial) { return [imperial] { g_shown.weatherFahrenheit = imperial; }; };
         for (const auto& [name, mode] : {std::pair{"rain_other_units", 1}, {"wind_other_units", 2}, {"humidity_other_units", 4}, {"visibility_other_units", 5}, {"pressure_other_units", 6}}) {
@@ -572,9 +661,9 @@ int main() {
     Renderer renderer;
     if (!SetTheScene(renderer)) return 2;
     // Each group has a run of its own, so they can be checked at the same time (see PARTS in build.py).
-    constexpr void (*kParts[])() = {TheSystemMovesEvenly, TheWeatherMovesEvenly, TheTimerAndPickerMoveEvenly, TheFormMovesEvenly, TheRemindersMoveEvenly,
+    constexpr void (*kParts[])() = {TheSystemMovesEvenly, TheNextFigureMovesEvenly, TheWeatherMovesEvenly, TheTimerMovesEvenly, TheLapsAndPickerMoveEvenly, TheFormMovesEvenly, TheRemindersMoveEvenly,
                                     TheClockMovesEvenly, TheVolumeMovesEvenly, TheLyricsMoveEvenly, TheClosedIslandKeepsUp, TheSystemKeepsUp, NothingIsPaintedBlack,
-                                    TheCountPopsIn, TheMusicKeepsUp, TheWeatherPagesKeepUp, TheUnitsKeepUp, TheToolsKeepUp, TheTypingKeepsUp};
+                                    TheCountPopsIn, TheMusicKeepsUp, TheWeatherPagesKeepUp, TheUnitsKeepUp, TheToolsKeepUp, TheTypingKeepsUp, TheStatsKeepUp};
     const wchar_t* part = wcsstr(GetCommandLineW(), L"--part=");
     for (int i = 0; i < static_cast<int>(std::size(kParts)); ++i) {
         if (!part || _wtoi(part + 7) == i) kParts[i]();

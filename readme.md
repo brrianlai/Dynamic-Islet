@@ -4,8 +4,6 @@ Dynamic Islet is a [Windhawk](https://windhawk.net) mod that adds a small island
 
 ![A message, a song with its lyrics, and the weather](docs/images/island.webp)
 
-Based on [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) by Himanshu and contributors (MIT), with a redesigned interface, new animations, and a largely rewritten codebase.
-
 ## Features
 
 - Hover over the island to expand it, then scroll or swipe to switch tabs
@@ -29,7 +27,7 @@ Settings control the island's position, size, and animation speed, the order of 
 
 ## Alerts
 
-The island shows Windows notifications, reminders, timers, battery changes, new audio outputs, Bluetooth and USB connections, Caps Lock, Do Not Disturb, and airplane mode. Alerts (except reminders and timers) can be turned off.
+The island shows Windows notifications, reminders, timers, battery changes, new audio outputs, Bluetooth and USB connections, Caps Lock, Num Lock, Do Not Disturb, and airplane mode. Alerts (except reminders and timers) can be turned off.
 
 ## Privacy
 
@@ -78,7 +76,7 @@ Windhawk loads each mod from a single source file. To keep the code manageable, 
 | `src/` | The source code |
 | `build/` | The build scripts, and `manifest.txt`, which sets the order the files are combined in |
 | `tests/` | The tests |
-| `docs/` | The architecture guide and the images used in the readmes |
+| `docs/` | The architecture guide, plans, and the images used in the readmes |
 | `dist/` | The built mod, ready to download |
 
 Python and Windhawk need to be installed, since the checks and tests use Windhawk's compiler.
@@ -105,4 +103,4 @@ For how it all fits together, see the [architecture guide](docs/architecture.md)
 
 ## License
 
-Dynamic Islet is available under the [MIT license](LICENSE). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft).
+Dynamic Islet is available under the [MIT license](https://github.com/brrianlai/Dynamic-Islet/blob/main/license). Based on [Dynamic Island for Windows](https://github.com/devcode90/Dynamic-Island-for-Windows) (MIT, Himanshu). Icons are from [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT, Microsoft). Weather is from [wttr.in](https://wttr.in), and lyrics are from [LRCLIB](https://lrclib.net).

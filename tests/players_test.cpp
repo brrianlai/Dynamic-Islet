@@ -44,15 +44,15 @@ void SomeAppsHideTheIsland() {
     CHECK(HidesFor(apps, {L"", L"Rainbow Six Siege"}) && !HidesFor(apps, {L"", L"abc player"}) && !HidesFor(apps, {}));   // only its title is known
 }
 void IgnoredAppsAreRead() {
-    CHECK((ParseIgnoredApps(L" Firefox.exe, C:\\Apps\\VLC.exe ,,tiktok, ") == std::vector<std::wstring>{L"firefox", L"vlc", L"tiktok"}));
-    CHECK(ParseIgnoredApps(L"").empty());
+    CHECK((ParseAppNames(L" Firefox.exe, C:\\Apps\\VLC.exe ,,tiktok, ") == std::vector<std::wstring>{L"firefox", L"vlc", L"tiktok"}));
+    CHECK(ParseAppNames(L"").empty());
 }
 // Real programs and windows, on a desktop with none: nothing is found, and nothing breaks.
 void WindowsAreAsked() {
     const std::wstring own = ProgramPath(GetCurrentProcessId());
     CHECK(own.ends_with(L".exe") && ProgramPath(DWORD{0}).empty() && ProgramPath(HWND{nullptr}).empty());
     CHECK(FindWindowThat([](HWND) { return false; }) == nullptr && WindowTitle(nullptr).empty());
-    CHECK(!FindAppIconByName(L"") && !IconOfApp(L"Not.There_x!App") && NameOfApp(L"Not.There_x!App").empty());
+    CHECK(!IconOfApp(L"") && !IconOfApp(L"Not.There_x!App") && NameOfApp(L"Not.There_x!App").empty());
     CHECK(IconOfWindow(nullptr)->width >= 16);   // the one for any program
     wchar_t folder[MAX_PATH] = {};
     GetWindowsDirectoryW(folder, ARRAYSIZE(folder));
@@ -79,12 +79,13 @@ struct GoneSession : winrt::implements<GoneSession, winrt::Windows::Media::Contr
     template <class E> using Handler = winrt::Windows::Foundation::TypedEventHandler<Session, E>;
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo playback{nullptr};
     winrt::hstring id = L"Clock";
+    int pauses = 0;
     winrt::hstring SourceAppUserModelId() { return id; }
     Asked<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties> TryGetMediaPropertiesAsync() { return nullptr; }
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionTimelineProperties GetTimelineProperties() { return nullptr; }
     winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo GetPlaybackInfo() { return playback; }
     Asked<bool> TryPlayAsync() { return nullptr; }
-    Asked<bool> TryPauseAsync() { return nullptr; }
+    Asked<bool> TryPauseAsync() { return ++pauses, nullptr; }
     Asked<bool> TryStopAsync() { return nullptr; }
     Asked<bool> TryRecordAsync() { return nullptr; }
     Asked<bool> TryFastForwardAsync() { return nullptr; }
@@ -158,7 +159,7 @@ void AnIgnoredAppTakesNothingOver() {
     Polled poll;
     CHECK(watch.PlayerOf({{music}}, music, poll) == music);
     CHECK(watch.PlayerOf({{music, browser}}, browser, poll) == music && sources(poll) == 1);
-    CHECK(!watch.PlayerOf({{browser}}, browser, poll) && sources(poll) == 0);
+    CHECK(!watch.PlayerOf({{browser}}, browser, poll) && sources(poll) == 0);   // so the sleep timer leaves it alone too
     CHECK(!watch.PlayerOf(std::nullopt, browser, poll) && watch.PlayerOf(std::nullopt, music, poll) == music);
     ignore({L"308046b0"});
     CHECK(watch.PlayerOf({{music, browser}}, browser, poll) == music);
@@ -175,6 +176,63 @@ void AnIgnoredAppTakesNothingOver() {
     g_publishedSettings = kept;
 }
 
+// What Windows gives when it is asked for the players.
+struct PretendManager : winrt::implements<PretendManager, winrt::Windows::Media::Control::IGlobalSystemMediaTransportControlsSessionManager> {
+    template <class E> using Handler = winrt::Windows::Foundation::TypedEventHandler<SessionManager, E>;
+    std::vector<Session> sessions;
+    Session GetCurrentSession() { return sessions.front(); }
+    winrt::Windows::Foundation::Collections::IVectorView<Session> GetSessions() { return winrt::single_threaded_vector(std::vector(sessions)).GetView(); }
+    winrt::event_token CurrentSessionChanged(const Handler<winrt::Windows::Media::Control::CurrentSessionChangedEventArgs>&) { return {}; }
+    void CurrentSessionChanged(const winrt::event_token&) noexcept {}
+    winrt::event_token SessionsChanged(const Handler<winrt::Windows::Media::Control::SessionsChangedEventArgs>&) { return {}; }
+    void SessionsChanged(const winrt::event_token&) noexcept {}
+};
+// As the sleep timer does it: all that an app has, and nothing of any other.
+void OnlyTheNamedPlayersArePaused() {
+    const auto manager = winrt::make_self<PretendManager>();
+    std::vector<winrt::com_ptr<GoneSession>> made;
+    for (const wchar_t* id : {L"Spotify.exe", L"Chrome", L"Chrome", L"Ignored"}) {
+        made.push_back(winrt::make_self<GoneSession>());
+        made.back()->id = id;
+        manager->sessions.push_back(made.back().as<Session>());
+    }
+    g_mediaCmdManager = manager.as<SessionManager>();
+    PausePlayers({L"Spotify.exe", L"Chrome"});
+    CHECK(WaitForSingleObject(Tasks::idle.get(), 5000) == WAIT_OBJECT_0);
+    CHECK(made[0]->pauses == 1 && made[1]->pauses == 1 && made[2]->pauses == 1 && made[3]->pauses == 0);
+    PausePlayers({});
+    CHECK(WaitForSingleObject(Tasks::idle.get(), 5000) == WAIT_OBJECT_0 && made[0]->pauses == 1);
+    g_mediaCmdManager = nullptr;
+}
+// Asked again, it is the same sessions: not one that the same app has begun since, unless it took the place of the others.
+void TheSameSessionsAreAskedAgain() {
+    const auto manager = winrt::make_self<PretendManager>();
+    const auto begin = [&] {
+        const auto made = winrt::make_self<GoneSession>();
+        made->id = L"Chrome";
+        made->playback = winrt::make<PlaysOn>().as<winrt::Windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackInfo>();
+        manager->sessions.push_back(made.as<Session>());
+        return made;
+    };
+    const auto pause = [](bool again) {
+        PausePlayers({L"Chrome"}, again);
+        CHECK(WaitForSingleObject(Tasks::idle.get(), 5000) == WAIT_OBJECT_0);
+    };
+    const auto one = begin(), two = begin();
+    g_mediaCmdManager = manager.as<SessionManager>();
+    pause(false);
+    const auto later = begin();
+    pause(true);
+    CHECK(one->pauses == 2 && two->pauses == 2 && later->pauses == 0);
+    one->playback = two->playback = nullptr;   // closed
+    manager->sessions.erase(manager->sessions.begin(), manager->sessions.begin() + 2);
+    pause(true);
+    CHECK(one->pauses == 2 && two->pauses == 2 && later->pauses == 1);
+    pause(false);   // the next time it is one like any other
+    CHECK(later->pauses == 2);
+    g_mediaCmdManager = nullptr;
+}
+
 int main() {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     PlayersHaveTheirNames();
@@ -188,6 +246,8 @@ int main() {
     APlayerThatIsClosingIsNoPlayer();
     SnippingToolIsNoPlayer();
     AnIgnoredAppTakesNothingOver();
+    OnlyTheNamedPlayersArePaused();
+    TheSameSessionsAreAskedAgain();
     std::printf(g_failures ? "%d check(s) failed\n" : "all player tests passed\n", g_failures);
     return g_failures ? 1 : 0;
 }

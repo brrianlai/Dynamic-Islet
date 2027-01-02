@@ -60,8 +60,10 @@ void AQueueKeepsItsOrder() {
         else if (i % 3 == 1) queue.Post([i] { done.push_back(i); ++count; });
         else queue.Post([i]() -> Task<> { done.push_back(i); ++count; co_await Throws(); });   // the next one runs anyway
     }
-    CHECK(Within(30000, [] { return count == 200; }));
-    CHECK(std::is_sorted(done.begin(), done.end()) && done.size() == 200);
+	const bool finished = Within(30000, [] { return count == 200; });
+	CHECK(finished);
+	if (!finished) return;   // the queue may still be writing to it
+	CHECK(std::ranges::equal(done, std::views::iota(0, 200)));
 }
 // One that never answers is waited for only so long, and what comes after it goes on.
 // By hand: the ones that winrt makes need a function that the 32-bit import library doesn't have.
@@ -104,14 +106,54 @@ void WhatHangsIsGivenUp() {
     CHECK(GetTickCount64() - at >= 90 && hangs->status == Operation::Status_::Canceled);
 }
 void StoppingEndsEverything() {
+	WorkQueue pending;
+	std::atomic<bool> started{false}, ran{false}, released{false};
+	pending.Post([&]() -> Task<> {
+		started = true;
+		co_await Pause(60000);
+	});
+	CHECK(Within(5000, [&] { return started.load(); }));
+	// Only the queued lambda owns this resource. Its deleter re-enters the queue.
+	auto resourceInQueue = std::shared_ptr<int>(new int(0), [&](int* p) {
+		delete p;
+		pending.Post([&] { ran = true; });
+		released = true;
+	});
+	pending.Post([held = std::move(resourceInQueue), &ran] { ran = true; });
     Tasks::Run(Sleeps());
     const ULONGLONG at = GetTickCount64();
     CHECK(Tasks::Stop(3000));
     CHECK(GetTickCount64() - at < 100);   // also the one that waits for good
     CHECK(g_left == 2);
-    Tasks::Run(Sums());   // too late: never starts
+	CHECK(released && !ran);
+	// Late callbacks must not leave a captured resource in a queue that can no longer drain.
+	WorkQueue queue;
+	auto resource = std::make_shared<int>(1);
+	queue.Post([resource] { ++*resource; });
+	CHECK(resource.use_count() == 1);
+	CHECK(Tasks::Stop(3000));
+	Tasks::Run(Sums());   // too late: never starts
     Sleep(20);
     CHECK(g_caught == 1);
+	// A stopped queue can start afresh without replaying cancelled work.
+	Tasks::Start();
+	std::atomic<bool> resumed{false};
+	pending.Post([&] { resumed = true; });
+	CHECK(Within(5000, [&] { return resumed.load(); }));
+	CHECK(Tasks::Stop(3000) && !ran);
+}
+// How the click tests keep away from this PC, while what they post still arrives.
+void RefusedWorkNeverStarts() {
+    static WorkQueue queue;
+    static std::atomic<int> ran{0};
+    Tasks::refuseWork = true;
+    queue.Post([] { ++ran; });
+    CHECK(!Tasks::Run([]() -> Task<> { ++ran; co_return; }()));
+    Tasks::refuseWork = false;
+    Sleep(20);
+    CHECK(ran == 0);
+    queue.Post([] { ++ran; });
+    CHECK(Within(5000, [] { return ran == 1; }));   // only this one
 }
 int main() {
     Tasks::Start();
@@ -120,6 +162,7 @@ int main() {
     ASignalIsKept();
     AQueueKeepsItsOrder();
     WhatHangsIsGivenUp();
+    RefusedWorkNeverStarts();
     StoppingEndsEverything();
     if (!g_failures) std::printf("all task tests passed\n");
     return g_failures ? 1 : 0;

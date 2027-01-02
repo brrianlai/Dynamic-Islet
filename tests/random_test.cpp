@@ -115,24 +115,28 @@ void SomeWeather() {
     w.windKmph = OneOfThese({-1.0, 0.0, 12.0, 220.0}), w.gustKmph = OneOfThese({-1.0, 30.0}), w.humidityPct = OneOfThese({-1.0, 0.0, 100.0});
     w.windFromDeg = OneOfThese({-1.0, 0.0, 359.9}), w.visibilityKm = OneOfThese({-1.0, 0.0, 10.0}), w.precipMm = OneOfThese({-1.0, 0.0, 4.4});
     w.uvIndex = OneOfThese({-1.0, 0.0, 14.0}), w.pressureHpa = OneOfThese({-1.0, 1013.0});
-    w.sunriseMin = OneOfThese({-1, 360}), w.sunsetMin = OneOfThese({-1, 1200});
+    for (Weather::SunTimes& sun : w.sun) sun = {OneOfThese({-1, 360}), OneOfThese({-1, 1200})};
     w.utcOffsetMin = OneOfThese({INT_MIN, 0, 840, -720}), w.day = OneOfThese<int64_t>({-1, 155000});
-    w.maxTempC = OneOfThese({-999.0, 25.0}), w.minTempC = OneOfThese({-999.0, 25.0, 12.0});
+    w.high = {OneOfThese({NAN, 25.0f})}, w.low = {OneOfThese({NAN, 25.0f, 12.0f})};
     w.hourCount = Any(0, 6);
     for (int i = 0; i < w.hourCount; ++i) {
-        w.hours[static_cast<size_t>(i)] = {.minutes = 180 * (i + Any(0, 6)), .code = OneOfThese({0, 63, 75}), .tempC = OneOfThese({-999.0, 20.0, 5.0}), .chanceRain = OneOfThese({-1, 0, 100}),
+        w.hours[static_cast<size_t>(i)] = {.minutes = 180 * (i + Any(0, 6)), .code = OneOfThese({0, 63, 75}), .temp = {OneOfThese({NAN, 20.0f, 5.0f})}, .chanceRain = OneOfThese({-1, 0, 100}),
                                           .precipMm = OneOfThese({-1.0, 0.0, 30.0}), .windKmph = OneOfThese({-1.0, 9.0}), .uvIndex = OneOfThese({-1.0, 3.0})};
     }
     PostEvent(Weather::Fetched{CurrentState()->weather->revision, w});
 }
 void AnAlert() {
     using enum Alerts::StatusKind;
+    using enum Alerts::BatteryAlertKind;
     const int which = Any(0, 8);
     Say(std::format("alert {}", which));
     switch (which) {
-        case 0: PostEvent(Alerts::CapsLockPressed{Chance(50)}); break;
+        case 0: PostEvent(Alerts::LockKeyPressed{Chance(50), Chance(50) ? Alerts::LockKey::Num : Alerts::LockKey::Caps}); break;
         case 1: PostEvent(Alerts::OutputChanged{Words()}); break;
-        case 2: PostEvent(Alerts::StatusRaised{OneOfThese({BatteryLow, LowPower, Charging, Charged, Bluetooth, Usb, DoNotDisturb, Airplane}), Words(), Words(), OneOfThese({-1, 0, 7, 100}), Chance(50)}); break;
+        case 2:
+            if (Chance(50)) PostEvent(Alerts::BatteryAlertRaised{OneOfThese({BatteryLow, LowPower, Charging, Charged}), Words(), Words(), OneOfThese({-1, 0, 7, 100})});
+            else PostEvent(Alerts::StatusRaised{OneOfThese({Bluetooth, Usb, DoNotDisturb, Airplane}), Words(), Words(), Chance(50)});
+            break;
         case 3: {
             Alerts::NotificationsArrived e;
             for (int i = Any(1, 5); i > 0; --i) e.items.push_back({.active = true, .app = Words(), .aumid = Words(), .title = Words(), .body = Words(), .icon = Picture(), .arrivedAt = NowSeconds()});
@@ -141,7 +145,7 @@ void AnAlert() {
         }
         case 4: PostEvent(Alerts::AlertsDismissed{}); break;
         case 5: PostEvent(Alerts::BatteryRead{{OneOfThese({-1, 0, 50, 100}), Chance(50), Chance(50)}}); break;
-        case 6: PostEvent(Alerts::NotificationDismissed{}); break;
+        case 6: PostEvent(Alerts::AlertDismissed{Alerts::AlertKind::Notification, CurrentState()->alerts->notification.revision}); break;
         case 7: PostEvent(Alerts::AlertTimesSet{{OneOfThese({0.3, 3.5}), OneOfThese({0.5, 6.0})}}); break;
         case 8: PostEvent(Alerts::AlertsPaused{OneOfThese({0.0, NowSeconds() + 0.2, NowSeconds() + 1.0})}); break;
     }
@@ -162,7 +166,7 @@ void ATool() {
             case 6: Do(ReminderSaved{0, UnixNowSeconds() + OneOfThese({-5, 0, 1, 90000, 40000000}), Words()}); break;
             case 7: Do(RemindersCleared{}); break;
             case 8: Do(RemindersBroughtBack{}); break;
-            case 9: Do(AlertAnswered{Chance(50), 5}); break;
+            case 9: if (const auto& up = Latest().alerts; !up.empty()) Do(AlertAnswered{Chance(50), 5, up[static_cast<size_t>(Any(0, static_cast<int>(up.size()) - 1))].id}); break;
             case 10: Do(AlertTried{Chance(50)}); break;
             case 11:
                 for (int i = Any(0, 30); i > 0; --i) list.push_back({i, UnixNowSeconds() + 3600 * i, Words()});
@@ -184,8 +188,8 @@ void TheComputer() {
     Devices::DevicesRead d{.wifi = Any(-1, 1), .bluetooth = Any(-1, 1), .micMuted = Any(-1, 1), .wifiSignal = OneOfThese({-1, 0, 100}), .wifiName = Words(), .bluetoothName = Words()};
     for (int i = Any(0, 5); i > 0; --i) d.outputs.push_back({std::format(L"out{}", i), Words(), i == 1}), d.inputs.push_back({std::format(L"in{}", i), Words(), i == 1});
     PostEvent(std::move(d));
-    PostEvent(VolumeReported{OneOfThese({0.0f, 0.5f, 1.0f}), Chance(30)});
-    PostEvent(Devices::BrightnessReported{OneOfThese({0, 50, 100})});
+    PostEvent(VolumeReported{OneOfThese({L"out1", L"out2"}), OneOfThese({0.0f, 0.5f, 1.0f}), Chance(30)});
+    PostEvent(Devices::BrightnessReported{OneOfThese({-1, 0, 50, 100})});
 }
 void ASetting() {
     Say("settings");
@@ -195,7 +199,7 @@ void ASetting() {
         Settings& s = *next;
         for (bool* on : {&s.expandOnHover, &s.clockFollowSystem, &s.use24HourClock, &s.amPmCollapsed, &s.amPmExpanded, &s.secondsCollapsed, &s.secondsExpanded, &s.mediaPillClock, &s.pillDateWhite, &s.dateFirst,
                          &s.media, &s.mediaAutoExpand, &s.keepPillTitle, &s.showTotalTime, &s.collapsedLyrics, &s.lyricsButton, &s.karaokeLyrics, &s.weather, &s.weatherInPill, &s.weatherRainNote,
-                         &s.weatherFahrenheit, &s.weatherFeelsLike, &s.quickToggles, &s.controlCenter, &s.systemTab, &s.capsLock, &s.outputPill, &s.alertsInFullscreen}) if (Chance(12)) *on = !*on;
+                         &s.weatherFahrenheit, &s.weatherFeelsLike, &s.quickToggles, &s.controlCenter, &s.systemTab, &s.capsLock, &s.numLock, &s.outputPill, &s.alertsInFullscreen}) if (Chance(12)) *on = !*on;
         if (Chance(30)) s.position = OneOfThese({Position::TopCenter, Position::TopLeft, Position::TopRight, Position::BottomCenter, Position::BottomLeft, Position::BottomRight});
         if (Chance(20)) s.baseSizeScale = OneOfThese({0.75f, 1.0f, 2.0f});
         if (Chance(20)) s.fontFamily = OneOfThese<std::wstring>({L"", L"Georgia", L"No such font"});
@@ -205,7 +209,8 @@ void ASetting() {
         if (Chance(20)) s.dateFormat = OneOfThese<std::wstring>({L"", L"dddd", L"''''d", std::wstring(200, L'd')});
         if (Chance(20)) s.targetMonitor = Any(-1, 3), s.showOn = OneOfThese<std::wstring>({L"", L"primary", L"follow", L"pretend 1", L"gone"});
         if (Chance(20)) s.zones = Chance(50) ? std::vector<ZoneChoice>{} : FindZones(L"Tokyo, London, New York");
-        if (Chance(20)) s.weatherTabs = OneOfThese<std::vector<int>>({{0}, {6, 2}, {0, 1, 2, 3, 4, 5, 6}});
+        if (Chance(20)) s.weatherPages = OneOfThese<std::vector<int>>({{0}, {2, 6}, {0, 1, 2, 3, 4, 5, 6}});
+        if (Chance(20)) s.systemPages = OneOfThese<std::vector<int>>({{1}, {5}, {0, 4}, {0, 2, 3, 5}, {0, 1, 2, 3, 4, 5}});
         if (Chance(20)) std::swap(s.tabOrder[static_cast<size_t>(Any(0, kTabCount - 1))], s.tabOrder[static_cast<size_t>(Any(0, kTabCount - 1))]);
         if (Chance(20)) s.offsetX = Any(-3000, 3000), s.offsetY = Any(-3000, 3000);
         if (Chance(20)) s.offsetX = s.offsetY = 0;
@@ -340,7 +345,7 @@ int main() {
         std::printf("random test skipped: no desktop to run it on\n");
         return 2;
     }
-    Tasks::stopping = true;   // nothing here may reach this PC's sound, radios, screen or apps
+    Tasks::refuseWork = true;   // nothing here may reach this PC's sound, radios, screen or apps
     g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     RenderCore::driver = D3D_DRIVER_TYPE_WARP;
     Tools::g_ui.loaded = true;
@@ -386,16 +391,18 @@ int main() {
         g_menu.Close();
         if (IslandKeys::active) Tools::CloseForm(), IslandKeys::Lost();
         g_store.view.pinnedExpanded = g_store.view.clickExpanded = g_store.view.manuallyHidden = false;
+        g_store.view.openUntil = 0.0;   // a menu may just have opened it on a tab, for five seconds
         if (GetCapture()) ReleaseCapture();
         Tools::Do(Tools::TimerCanceled{});
         Tools::Do(Tools::RemindersCleared{});
         Tools::Do(Tools::RemindersLoaded{});
-        for (int i = 0; i < 3; ++i) Tools::Do(Tools::AlertAnswered{});
+        while (!Tools::Latest().alerts.empty()) Tools::Do(Tools::AlertAnswered{.alert = Tools::Latest().alerts.front().id});
         if (Tools::Latest().stopwatch.running) Tools::Do(Tools::StopwatchToggled{});
-        Tools::Do(Tools::StopwatchLapped{});
+        Tools::Do(Tools::StopwatchCleared{});
     });
     PostEvent(Alerts::AlertsDismissed{});
     PostEvent(Media::Polled{.tick = static_cast<int64_t>(GetTickCount64())});
+    PostEvent(Alerts::AlertTimesSet{{.quick = 4.25}});   // no alert above picks this one
     const auto frames = [] { return std::atomic_ref(g_frame.number).load(); };
     int still = 0;   // half seconds in a row. One alone may be a single slow frame on a busy PC
     for (int i = 0; i < 40 && still < 3; ++i) {
@@ -405,13 +412,15 @@ int main() {
     }
     const bool rests = still == 3;
     CHECK(rests);
-    static bool s_open;
+    static bool s_open, s_arrived;
     static std::string s_said;
     OnWindow([] {
         const PillClientRect& pill = g_pillClientRect;
+        s_arrived = StateStore::OnWindowThread().alerts->times.quick == 4.25;
         s_open = g_store.view.open || pill.bottom - pill.top > 80.0f * ScreenScale();
         s_said = std::format("kind {}, {:.0f} x {:.0f}", static_cast<int>(g_onIsland.kinds.front()), pill.right - pill.left, pill.bottom - pill.top);
     });
+    CHECK(s_arrived);   // or the songs, alerts, and weather above weren't tested either
     CHECK(!s_open);
     if (!rests || s_open) std::printf("    %s\n", s_said.c_str());
     SetEvent(g_stopEvent);

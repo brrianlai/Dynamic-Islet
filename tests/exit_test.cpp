@@ -8,8 +8,14 @@ struct Held {
 } g_held;
 
 int main() {
-    g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    Tasks::Start();
-    WhTool_ModUninit();
-    return 0;
+	// A failed render thread creation leaves just the stop event. Uninit can follow cleanup.
+	g_stopOwner.reset(CreateEventW(nullptr, TRUE, FALSE, nullptr));
+	g_stopEvent = g_stopOwner.get();
+	Tasks::Start();
+	StopThreads();
+	if (g_stopEvent || g_stopOwner) return 4;
+	PostEvent(Alerts::LockKeyPressed{true});
+	if (!StateStore::events.empty()) return 5;
+	WhTool_ModUninit();
+	return 0;
 }

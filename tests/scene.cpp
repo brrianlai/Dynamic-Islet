@@ -36,10 +36,12 @@ Picture Capture() {
     Picture all = CaptureWindow();
     UINT left = all.width, top = all.height, right = 0, bottom = 0;
     for (UINT y = 0; y < all.height; ++y) {
-        for (UINT x = 0; x < all.width; ++x) {
-            if (all.At(x, y)[3] == 0) continue;
-            left = std::min(left, x), right = std::max(right, x + 1), top = std::min(top, y), bottom = std::max(bottom, y + 1);
-        }
+		const uint8_t* row = all.At(0, y);
+		UINT from = 0, to = all.width;
+		while (from < to && row[from * 4 + 3] == 0) ++from;
+		if (from == to) continue;
+		while (row[(to - 1) * 4 + 3] == 0) --to;
+		left = std::min(left, from), right = std::max(right, to), top = std::min(top, y), bottom = y + 1;
     }
     Picture p;
     if (right <= left) return p;
@@ -61,8 +63,9 @@ bool Save(const std::wstring& path, Picture p) {
            SUCCEEDED(frame->WritePixels(p.height, p.width * 4, static_cast<UINT>(p.bgra.size()), p.bgra.data())) &&
            SUCCEEDED(frame->Commit()) && SUCCEEDED(encoder->Commit());
 }
-// The pixels are compared over black, as they look: the color of a clear pixel means nothing.
+// The pixels are compared over black, as they look: the color of a clear pixel means nothing. Of another size, all of them differ.
 size_t Different(const Picture& a, const Picture& b) {
+	if (a.width != b.width || a.height != b.height) return std::max(a.bgra.size(), b.bgra.size()) / 4;
     size_t different = 0;
     for (size_t i = 0; i < a.bgra.size(); i += 4) {
         int most = 0;
@@ -97,9 +100,9 @@ void SomethingToShow() {
     g_state.devices.Edit().read = true;
     const double ago = NowSeconds() - 20, later = 1e9;
     Reading() = {.hasData = true, .temperature = {12.0f}, .weatherCode = 116, .city = L"Vancouver", .lastUpdated = 1e6};
-    g_state.alerts.Edit().capsLock = {true, true, ago, ago, later};
-    g_state.alerts.Edit().output = {true, L"Speakers (USB Audio)", ago, later};
-    g_state.alerts.Edit().status = {true, Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", 0, ago, later};
+    g_state.alerts.Edit().lockKey = {true, true, ago, later};
+    g_state.alerts.Edit().output = {.active = true, .name = L"Speakers (USB Audio)", .changedAt = ago, .expiresAt = later};
+    g_state.alerts.Edit().status = {true, Alerts::StatusKind::Bluetooth, L"Connected", L"Headphones", ago, later};
     g_state.alerts.Edit().notification.active = true;
     g_state.alerts.Edit().notification.app = L"Mail";
     g_state.alerts.Edit().notification.title = L"Hello";
@@ -108,13 +111,13 @@ void SomethingToShow() {
 }
 void AddForecast() {
     Weather::Snapshot& w = g_state.weather.Edit();
-    w.maxTempC = 15, w.minTempC = 7, w.sunriseMin = 7 * 60 + 34, w.sunsetMin = 19 * 60 + 8;   // Vancouver on March 10
+    w.high = {15.0f}, w.low = {7.0f}, w.sun.fill({7 * 60 + 34, 19 * 60 + 8});   // Vancouver on March 10
     w.windKmph = 15, w.windFromDeg = 220, w.gustKmph = 28, w.precipMm = 0.0;
     w.feelsLike = {9.0f}, w.uvIndex = 4, w.humidityPct = 81, w.visibilityKm = 9, w.pressureHpa = 1024;
     const double uv[6] = {5, 7, 2, 0, 0, 0}, sight[6] = {10, 6, 4, 8, 11, 10};
     const int codes[6] = {116, 296, 308, 296, 113, 113};
     for (int i = 0; i < 6; ++i) {
-        w.hours[i] = {.minutes = 720 + 180 * i, .code = codes[i], .tempC = 13.0 - i, .chanceRain = i < 4 ? 80 - 10 * i : 0, .chanceSnow = 0,
+        w.hours[i] = {.minutes = 720 + 180 * i, .code = codes[i], .temp = {13.0f - i}, .chanceRain = i < 4 ? 80 - 10 * i : 0, .chanceSnow = 0,
                       .precipMm = i < 4 ? 1.2 : 0.0, .windKmph = 15.0 + i, .gustKmph = 25.0 + i,
                       .uvIndex = uv[i], .humidityPct = 80.0 + 4 * (i % 4), .visibilityKm = sight[i], .pressureHpa = 1023.0 - 4 * i};
     }
@@ -146,7 +149,7 @@ void SomeDevices() {
     devices.bluetoothName = L"Noise Canceling Headphones";
     audio.outputs.list = {{L"a", L"Speakers"}, {L"b", L"Headphones (Wireless Headset)"}, {L"c", L"Monitor (Display Audio)"}, {L"d", L"Digital Output"}, {L"e", L"Living Room TV"}};
     audio.inputs.list = {{L"m", L"Microphone (USB Audio Interface)"}, {L"n", L"Microphone (Webcam)"}};
-    audio.outputs.inUse.reported = L"a", audio.inputs.inUse.reported = L"m", audio.level.reported = 0.4f, devices.brightness.reported = 62;
+    audio.outputs.inUse.reported = audio.levelOf = L"a", audio.inputs.inUse.reported = L"m", audio.level.reported = 0.4f, devices.brightness.reported = 62;
 }
 // A picture from the color at each point, whose x and y go from 0 to 1.
 PixelsRef Painted(D2D1_COLOR_F (*color)(float x, float y)) {
@@ -221,11 +224,11 @@ void PlayTheMadeUpSong(int64_t from = 42000, int64_t perLine = 6000, size_t most
     g_store.tabs.mediaViewActive = true;
 }
 // Only the test build has these in its menu, and what opens a menu comes after what is built here.
-MenuItems TestAlertItems() { return {}; }
+MenuItems TestAlertItems(const Settings&) { return {}; }
 MenuItems PretendBatteryItems() { return {}; }
 MenuItems AnimationSpeedItems() { return {}; }
 MenuItem EnterIdleItem() { return {}; }
-void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // nor is there a window for one
+void OpenMenu(POINT, const Settings&, MenuBuild, std::function<void()>) {}   // nor is there a window for one
 // A renderer on a desktop of its own, with something to show. False if this PC can't draw, which it says.
 bool SetTheScene(Renderer& renderer) {
     HDESK desk = CreateDesktopW(L"IslandScene", nullptr, nullptr, 0, GENERIC_ALL, nullptr);

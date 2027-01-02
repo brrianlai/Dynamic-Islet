@@ -16,14 +16,14 @@ using StateEvent = Join<AudioEvent, Alerts::Event, Devices::Event, Lyrics::Event
 
 // What has to happen outside the state. RunEffect() (effects.cpp) does it.
 using Effect = std::variant<SetVolume, SetMute, SetMicMute, Devices::SetRadio, Devices::SetBrightness, Devices::SetSoundDevice, Media::Transport, Media::SetShuffle,
-                            Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders>;
+							Media::SetRepeat, Media::SeekTo, Tools::Ring, Tools::Hush, Tools::SaveReminders, Alerts::RemoveFromWindows, Alerts::OpenSender>;
 
 enum class Wake : uint8_t { None, Quiet, Pop };   // bring the island up, without or with the pop
 struct Outcome {
-    bool changed = false;    // publish the state and draw
-    Wake wake = Wake::None;
-    bool newTrack = false;   // a new song started by itself (not a source the user picked)
-    std::vector<Effect> effects;
+	bool changed = false;    // publish the state and draw
+	Wake wake = Wake::None;
+	bool newTrack = false;   // a new song started by itself (not a source the user picked)
+	std::vector<Effect> effects;
 };
 
 namespace Reducer {
@@ -35,17 +35,17 @@ namespace Reducer {
 // different.
 template <class T, class Waits>
 bool ExpireWaits(Part<T>& part, const Waits& waits, double now) {
-    bool over = false, changed = false;
-    waits(*part, [&](const auto& asked, double patience) { over |= asked.Over(now, patience); });
-    if (over) waits(part.Edit(), [&](auto& asked, double patience) { if (asked.Over(now, patience)) changed |= asked.GiveUp(); });
-    return changed;
+	bool over = false, changed = false;
+	waits(*part, [&](const auto& asked, double patience) { over |= asked.Over(now, patience); });
+	if (over) waits(part.Edit(), [&](auto& asked, double patience) { if (asked.Over(now, patience)) changed |= asked.GiveUp(); });
+	return changed;
 }
 // When the first of them is over.
 template <class T, class Waits>
 double NextWait(const Part<T>& part, const Waits& waits) {
-    double next = kForever;
-    waits(*part, [&](const auto& asked, double patience) { next = std::min(next, asked.Until(patience)); });
-    return next;
+	double next = kForever;
+	waits(*part, [&](const auto& asked, double patience) { next = std::min(next, asked.Until(patience)); });
+	return next;
 }
 
 bool ExpireAudio(AppState& app, double now);   // audio/events.cpp
@@ -57,8 +57,8 @@ double NextMediaExpiry(const AppState& app);
 
 // What changes just because time passes. True when something did.
 bool Expire(AppState& app, double now) {
-    const bool alerts = ExpireAlerts(app, now), audio = ExpireAudio(app, now), media = ExpireMedia(app, now);
-    return alerts || audio || media;
+	const bool alerts = ExpireAlerts(app, now), audio = ExpireAudio(app, now), media = ExpireMedia(app, now);
+	return alerts || audio || media;
 }
 // When it will next do something. Nothing else has to look at the clock for it.
 double NextExpiry(const AppState& app) { return std::min({NextAlertExpiry(app), NextAudioExpiry(app), NextMediaExpiry(app)}); }

@@ -1,0 +1,325 @@
+// The weather and system pages, and their graphs.
+// The weather's numbers count through the thousands, and the sign after them isn't part of it.
+void TheWeatherCounts() {
+    using Weather::Counted;
+    CHECK(Counted(L"10", L"1,024", 0.0f) == L"10");
+    CHECK(Counted(L"10", L"1,024", 0.5f) == L"517");
+    CHECK(Counted(L"10", L"1,024", 0.99f) == L"1,014");
+    CHECK(Counted(L"1,024", L"62%", 0.0f) == L"1,024");
+    CHECK(Counted(L"12\u00B0", L"80%", 1.0f) == L"80");
+    const auto count = [](std::wstring from, std::wstring to, float t) { FigureUI::CountNumbers(from, to, t); return std::pair{from, to}; };
+    CHECK(count(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f) == std::pair(std::wstring(L"H:30\u00B0 L:9\u00B0"), std::wstring(L"H:30\u00B0 L:9\u00B0")));
+    CHECK(count(L"H:10\u00B0 L:-5\u00B0", L"H:50\u00B0 L:23\u00B0", 1.0f).second == L"H:50\u00B0 L:23\u00B0");
+    CHECK(count(L"Gusts 28 km/h", L"Gusts 18 mph", 0.5f) == std::pair(std::wstring(L"Gusts 23 km/h"), std::wstring(L"Gusts 23 mph")));   // each keeps its words
+    CHECK(count(L"Sunset", L"12\u00B0", 0.5f) == std::pair(std::wstring(L"Sunset"), std::wstring(L"12\u00B0")) && count(L"H:10\u00B0", L"H:50\u00B0 L:23\u00B0", 0.5f).first == L"H:10\u00B0");
+    // From inches of rain to miles an hour, the decimals go one by one, and come back the same way.
+    CHECK(Counted(L"0.57", L"9", 0.0f) == L"0.57" && Counted(L"0.57", L"9", 0.5f) == L"5.2" && Counted(L"0.57", L"9", 0.9f) == L"8");
+    CHECK(Counted(L"9", L"0.57", 0.1f) == L"8" && Counted(L"9", L"0.57", 0.5f) == L"5.2" && Counted(L"9", L"0.57", 1.0f) == L"0.57");
+    CHECK(Counted(L"30.12", L"6", 1.0f) == L"6" && Counted(L"6", L"30.12", 1.0f) == L"30.12" && Counted(L"0.3", L"1,024", 1.0f) == L"1,024");
+    double before = 0.0;   // they count up from .00
+    bool up = true;
+    for (int i = 0; i <= 100; ++i) {
+        const double now = std::wcstod(Counted(L"9", L"0.57", static_cast<float>(i) / 100.0f).c_str(), nullptr), part = now - std::floor(now + 1e-9);
+        up = up && part >= before - 1e-6, before = part;
+    }
+    CHECK(up && std::fabs(before - 0.57) < 1e-6);
+    CHECK(Counted(L"--", L"5", 0.5f).empty() && Counted(L"", L"5", 0.5f).empty());
+}
+
+// A reading's peak keeps its height while the graph moves on, and nothing on it changes when the next reading comes in.
+void TheGraphKeepsItsShape() {
+    System::Readings st;
+    st.valid = true;
+    const auto add = [&](double at) { st.past.push_back({at, {0, 0, 0, std::fmod(at, 7.0) == 0.0 ? 90.0f : 5.0f, 0, 0}}); };
+    for (double at = 1000.0; at <= 1070.0; at += 1.0) add(at);
+    float low = 1e9f, high = 0.0f, moved = 0.0f;
+    for (double now = 1070.0; now < 1075.0; now += 0.05) {
+        const auto before = g_testRenderer->system_.GraphOf(st, System::kDisk, now).line;
+        if (now >= st.past.back().at + 1.0) {
+            add(st.past.back().at + 1.0);
+            const auto after = g_testRenderer->system_.GraphOf(st, System::kDisk, now).line;
+            for (size_t i = 0; i < after.size(); ++i) moved = std::max(moved, std::fabs(after[i] - before[i]));
+        }
+        const float top = *std::ranges::max_element(before);
+        low = std::min(low, top), high = std::max(high, top);
+    }
+    CHECK(high - low < 0.1f && moved < 0.01f);
+    if (high - low >= 0.1f || moved >= 0.01f) std::printf("  the peak goes from %.2f to %.2f, and a new reading moves it by %.2f\n", low, high, moved);
+}
+// It covers a minute from the first reading on: it lies at 0 up to there, and moves as fast as it does later.
+void TheGraphKeepsItsPace() {
+    constexpr int kSteps = FigureUI::GraphShape::kSteps;
+    for (const double seconds : {5.0, 20.0, 50.0}) {
+        System::Readings st;
+        st.valid = true;
+        for (double at = 1000.0; at <= 1000.0 + seconds; at += 1.0) st.past.push_back({at, {0, 0, 0, 50.0f, 0, 0}});
+        // Where it has come halfway up from 0, in seconds before its end.
+        const auto rises = [&](double now) {
+            const auto graph = g_testRenderer->system_.GraphOf(st, System::kDisk, now);
+            const float half = 0.5f * (graph.line.front() + graph.line.back());
+            const auto at = std::ranges::find_if(graph.line, [&](float y) { return y > half; }) - graph.line.begin();
+            CHECK(graph.line.front() == 1.0f && graph.line.back() > 20.0f);
+            CHECK(std::ranges::min(graph.line) > 0.999f && std::is_sorted(graph.line.begin(), graph.line.begin() + at, [](float a, float b) { return a < b - 0.001f; }));
+            return (1.0f - FigureUI::PlaceOf(static_cast<size_t>(at), graph.shift)) * 60.0f;
+        };
+        const float before = rises(1000.0 + seconds), after = rises(1001.0 + seconds);
+        CHECK(std::fabs(before - (static_cast<float>(seconds) - 1.8f)) < 60.0f / kSteps + 0.1f);
+        CHECK(std::fabs(after - before - 1.0f) < 60.0f / kSteps + 0.01f);
+    }
+}
+// As a bar opens, its color fills it from its level to the end, wherever the level goes on the way.
+void TheColorFillsTheOpeningBar() {
+    using FigureUI::Unfolding;
+    CHECK(std::fabs(Unfolding({0.0f, 0.3f, 0.0f}).ColorEnd(200.0f) - 60.0f) < 0.001f && Unfolding({1.0f, 0.3f, 0.0f}).ColorEnd(200.0f) == 200.0f);
+    CHECK(Unfolding({0.0f, 0.0f, 0.0f}).ColorEnd(200.0f) == 0.0f);
+    for (const float level : {0.0f, 0.3f, 1.0f}) {
+        float last = 0.0f;
+        for (float open = 0.0f; open <= 1.0f; open += 0.05f) {
+            const float end = Unfolding({open, level, 0.0f}).ColorEnd(200.0f);
+            CHECK(end >= last && end <= 200.0f);
+            last = end;
+        }
+    }
+}
+// There is a line every 15 seconds, a quarter of the width apart, and each moves left as fast as the graph.
+void TheTimeLinesMoveWithTheGraph() {
+    const auto before = System::View::TimeLinesAt(1070.0), after = System::View::TimeLinesAt(1071.0);
+    const float width = System::View::kRight - System::View::kLeft;
+    CHECK(before.size() == 4 && after.size() == 4);
+    if (before.size() != 4 || after.size() != 4) return;
+    for (size_t i = 0; i < 4; ++i) CHECK(std::fabs(before[i] - after[i] - width / 60.0f) < 0.01f);
+    CHECK(std::fabs(before[1] - before[0] - width / 4.0f) < 0.01f);
+}
+// Wherever a time line falls between two pixels, it is as bright, so it doesn't flicker as it moves.
+void TheTimeLinesDoNotFlicker() {
+    for (const float thick : {0.7f, 0.875f, 1.05f, 1.4f, 2.1f, 3.5f}) {
+        float least = 1e9f, most = 0.0f;
+        for (int step = 0; step < 100; ++step) {
+            const float middle = 200.0f + static_cast<float>(step) / 100.0f;
+            const auto line = System::View::SoftLineAt(middle, thick);
+            float sum = 0.0f, squares = 0.0f, balance = 0.0f;
+            for (int i = 0; i < line.count; ++i) {
+                const float strength = line.strength[static_cast<size_t>(i)];
+                sum += strength, squares += strength * strength, balance += strength * (static_cast<float>(line.first + i) + 0.5f);
+            }
+            CHECK(std::fabs(sum / thick - 1.0f) < 0.01f && std::fabs(balance / sum - middle) < 0.15f);
+            least = std::min(least, squares), most = std::max(most, squares);
+        }
+        CHECK(most < least * 1.02f);
+    }
+}
+// Without weather, the last reading stays, for the pill and the tab to fade out with. Another city or unit begins anew.
+void TurningTheWeatherOffKeepsWhatFadesOut() {
+    const auto published = g_publishedSettings;
+    const auto kept = StateStore::app.weather;
+    const auto weatherAfter = [](bool on, const wchar_t* city) {
+        Settings was;
+        was.weather = true, was.weatherCity = L"Oslo";
+        Settings now = was;
+        now.weather = on, now.weatherCity = city;
+        StateStore::app.weather.Edit().hasData = true;
+        TellWhatChanged(was, now);
+        ApplyEvents();
+        return StateStore::app.weather->hasData;
+    };
+    CHECK(weatherAfter(false, L"Oslo") && weatherAfter(false, L"Rome"));
+    CHECK(!weatherAfter(true, L"Rome"));
+    Settings off;
+    off.weather = false;
+    StateStore::app.weather.Edit().hasData = true;
+    TellWhatChanged(off, Settings{});   // on again: what it was may be long ago, or of another city
+    ApplyEvents();
+    CHECK(!StateStore::app.weather->hasData);
+    StateStore::app.weather = kept;
+    g_publishedSettings = published;
+    PublishState();
+}
+
+// Near the poles, the sun can stay up or down all day, or set after midnight.
+void TheForecastKnowsTheMidnightSun() {
+    Settings settings = g_testSettings;
+    AppState state;
+    Weather::Snapshot& w = state.weather.Edit();
+    w.hasData = true, w.hourCount = 6;
+    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = 720 + 180 * i, .code = 113, .temp = {-20.0f, -3.0f}};
+    w.high = {24.0f, 76.0f}, w.low = {12.0f, 53.0f};
+    const auto card = [&] { return g_testRenderer->weather_.BuildCard(state, settings, true, 0.0); };
+    for (const bool up : {true, false}) {   // in March it is up at one of them, and down at the other
+        w.lat = up ? -89.0 : 89.0, w.lon = 0.0;
+        const auto hours = card().hours;
+        CHECK(hours.size() == 6 && std::ranges::all_of(hours, [&](const auto& h) { return IslandWeather::IsDark(h.look.phase) != up; }));
+    }
+    w.sun.fill({120, 5});
+    const auto hours = card().hours;
+    CHECK(hours.size() == 8 && hours[5].event == 2 && hours[5].minutes == 1445 && hours[6].event == 1 && hours[6].minutes == 1560);
+    w.sun = {{{120, 5}, {-1, 5}, {-1, -1}}};   // it sets after midnight, and then stays down
+    const auto dark = card().hours;
+    CHECK(dark.size() == 7 && dark[5].event == 2 && dark[5].minutes == 1445 && !dark[6].event);
+    settings.weatherFahrenheit = true;   // as wttr.in rounds it, like the temperature now
+    CHECK(card().highLow == L"High: 76\x00B0 \x00B7 Low: 53\x00B0" && card().hours[0].temp == L"-3\x00B0");
+}
+
+// From one weather graph to the next, the line bends, and a click on the way there carries on from where it is.
+void TheWeatherGraphBends() {
+    AppState state;
+    Weather::Snapshot& w = state.weather.Edit();
+    w.hasData = true, w.hourCount = 6;
+    for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60 * (i + 1), .temp = {12.0f}, .windKmph = 10, .gustKmph = 30, .uvIndex = 1, .humidityPct = 95, .visibilityKm = 2, .pressureHpa = 1000.0 + 5 * i};
+    Settings settings = g_testSettings;
+    settings.weather = true, settings.weatherPages = {0, 1, 2, 3, 4, 5, 6};
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    const auto middle = [&](double after) {
+        g_testNow += after;
+        w.lastUpdated = g_testNow;
+        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
+        return g_testRenderer->weather_.wxGraph_.line[Weather::GraphShape::kSteps / 2];
+    };
+    GoToTab(Tab::Weather);
+    Weather::mode = 3;
+    for (int i = 0; i < 60; ++i) middle(0.02);
+    const float low = middle(0.02);
+    Weather::mode = 4;
+    float last = low, jump = 0.0f;
+    const auto on = [&](int frames) {
+        for (int i = 0; i < frames; ++i) {
+            const float at = middle(0.016);
+            jump = std::max(jump, std::fabs(at - last));
+            last = at;
+        }
+    };
+    on(10);
+    CHECK(last > low + 3.0f);   // on its way up
+    Weather::mode = 5;          // changed your mind
+    on(40);
+    Weather::mode = 4;
+    on(60);
+    CHECK(jump < 4.0f && last > low + 15.0f);
+    Weather::mode = 0;          // no graph here: it sinks away
+    on(60);
+    CHECK(jump < 4.0f && g_testRenderer->weather_.wxGraph_.alpha == 0.0f);
+}
+
+// The precipitation bars rise on a spring, glide to a new reading, and stay as high as they are while they fade out.
+void ThePrecipitationBarsRise() {
+    AppState state;
+    Weather::Snapshot& w = state.weather.Edit();
+    w.hasData = true, w.hourCount = 6;
+    const auto rain = [&](double mm) {
+        for (int i = 0; i < 6; ++i) w.hours[i] = {.minutes = Weather::MinutesNow(w.utcOffsetMin) + 60 * (i + 1), .temp = {12.0f}, .chanceRain = 90, .precipMm = mm};
+    };
+    rain(7.6);   // two thirds
+    Settings settings = g_testSettings;
+    settings.weather = true, settings.weatherPages = {0, 1, 2};
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    const auto frame = [&] {
+        g_testNow += 1.0 / 60.0;
+        w.lastUpdated = g_testNow;
+        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
+        return g_testRenderer->weather_.wxHourBars_[0].value;
+    };
+    // The most it moves in a frame. It never turns back or goes past.
+    const auto glide = [&](float from, float to) {
+        float last = from, most = 0.0f;
+        for (int i = 0; i < 90; ++i) {
+            const float at = frame(), step = (at - last) * (to > from ? 1.0f : -1.0f);
+            CHECK(step >= -0.0001f);
+            most = std::max(most, step), last = at;
+        }
+        CHECK(std::fabs(last - to) < 0.005f);
+        return most;
+    };
+    GoToTab(Tab::Weather);
+    Weather::mode = 0;
+    for (int i = 0; i < 90; ++i) frame();
+    Weather::mode = 1;
+    const float rise = glide(0.0f, 2.0f / 3.0f);
+    CHECK(rise > 0.01f && rise < 0.12f);
+    rain(2.5);
+    CHECK(glide(2.0f / 3.0f, 1.0f / 3.0f) < 0.08f);
+    Weather::mode = 2;
+    for (int i = 0; i < 30; ++i) CHECK(std::fabs(frame() - 1.0f / 3.0f) < 0.005f);
+    Weather::mode = 1;   // and up again from the bottom
+    CHECK(frame() == 0.0f);
+    glide(0.0f, 1.0f / 3.0f);
+    Weather::mode = 0;
+    for (int i = 0; i < 60; ++i) frame();
+}
+
+// The unit beside a number that counts stays where it is, and comes up only where no digits are.
+void AUnitStaysInItsPlace() {
+    AppState state;
+    Weather::Snapshot& w = state.weather.Edit();
+    w = {.hasData = true, .windKmph = 24, .humidityPct = 61, .visibilityKm = 10, .uvIndex = 4, .pressureHpa = 1013};
+    Settings settings = g_testSettings;
+    settings.weather = true, settings.weatherPages = {0, 1, 2, 3, 4, 5, 6};
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    GoToTab(Tab::Weather);
+    const auto frame = [&] {
+        g_testNow += 1.0 / 144.0;
+        w.lastUpdated = g_testNow;
+        g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
+    };
+    Weather::View& view = g_testRenderer->weather_;
+    const auto length = [&] {
+        const std::wstring figure = view.wxFigure_;
+        return IslandUI::WidthOf(g_testRenderer->IslandUiFor(settings, 1.0f), figure.substr(0, FigureUI::NumberEnd(figure)), kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, true);
+    };
+    for (const auto& [from, to] : {std::pair{6, 5}, {5, 6}, {6, 2}, {4, 2}, {6, 4}}) {
+        Weather::mode = from;
+        for (int i = 0; i < 90; ++i) frame();
+        const float was = view.wxNumber_.unit.At();
+        Weather::mode = to;
+        int moved = 0, over = 0, late = 0;
+        frame();
+        const float place = view.wxNumber_.unit.At();
+        for (int i = 1; i < 120; ++i) {
+            frame();
+            const FigureUI::UnitPlace& unit = view.wxNumber_.unit;
+            moved += unit.At() != place || (place < was && unit.Before() != was);
+            over += unit.Comes() > 0.02f && place < was && length() > place + 2.0f;
+            over += unit.Comes() > 0.02f && place > was && length() < 0.8f * place;   // nor before the number is about there
+            late += i > 100 && unit.Comes() < 1.0f;
+        }
+        CHECK(!moved && !over && !late && std::fabs(place - length()) < 0.1f && view.wxNumber_.unit.Goes() == 0.0f);
+        // Another mode before it has come up: what isn't to be seen yet doesn't flash.
+        Weather::mode = from;
+        for (int i = 0; i < 6; ++i) frame();
+        Weather::mode = to;
+        frame();
+        CHECK(view.wxNumber_.unit.Goes() < 0.2f);
+    }
+    Weather::mode = 0;
+}
+
+// A click on one of the stats opens it, and the first segment of the switch goes back to all of them.
+void AStatOpensAndCloses() {
+    AppState state;
+    state.system.Edit() = {.valid = true, .cpu = 20, .gpu = 40, .mem = 50};
+    Settings settings = g_testSettings;
+    settings.systemTab = true;
+    GoToTab(Tab::System);
+    const Activity open = ActivityForKind(IslandKind::Idle, {*g_testRenderer, state, settings, g_testNow}, false, true);
+    const auto click = [&](int index) {
+        for (int i = 0; i < 60; ++i) g_testNow += 0.02, g_testRenderer->Render(state, settings, open, std::nullopt, 0.0f, open.width, open.height, true, false, g_testNow);
+        for (const HitRegion& r : std::vector<HitRegion>(g_store.hits.regions)) {
+            if (r.kind != HitKind::Stat || r.index != index) continue;
+            const LPARAM at = MAKELPARAM(static_cast<int>((r.l + r.r) * 0.5f), static_cast<int>((r.t + r.b) * 0.5f));
+            OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at);
+            OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at);
+            return true;
+        }
+        return false;
+    };
+    CHECK(click(12) && System::shown == 3);   // memory
+    CHECK(!click(12));                        // nothing to click where it was
+    CHECK(!click(6));                         // no battery
+    CHECK(click(1) && System::shown == 1);
+    CHECK(click(0) && System::shown == 0);
+    CHECK(!click(System::kBack));             // there is no way back from all of them
+    settings.systemPages = {System::kGpu, System::kMem};
+    CHECK(!click(System::kCells) && !click(1) && click(System::kCells + 1) && System::shown == 2 && click(0));
+    settings.systemPages = {System::kMem};    // it has the tab to itself: nothing to go to, and no way back
+    CHECK(!click(3) && !click(System::kBack) && !click(System::kCells + 2));
+    settings.systemPages = {0, 1, 2, 3, 4, 5};
+    CHECK(click(System::kCells + 3) && System::shown == 4 && click(System::kBack) && System::shown == 0);
+}

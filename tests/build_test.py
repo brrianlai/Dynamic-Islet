@@ -28,6 +28,34 @@ class Modules(unittest.TestCase):
         self.assertEqual(build.check_modules({"src/lyrics/x.cpp": "// like Weather::Fetch\n"}), [])
 
 
+class Boundaries(unittest.TestCase):
+    def test_each_source_and_generated_fragment_appears_once(self):
+        files = {"src/core/model.cpp"}
+        entries = ["generated/setting_values.cpp", *files, "generated/read_settings.cpp"]
+        self.assertEqual(build.check_manifest(entries, files), [])
+        for broken in (entries[1:], entries + entries[:1], entries + ["src/extra.cpp"], entries[::2]):
+            self.assertTrue(build.check_manifest(broken, files))
+
+    def test_only_the_store_exposes_mutable_state(self):
+        code = "auto& state = StateStore ::\n app;"
+        self.assertEqual(build.check_state({"src/core/state_store.cpp": code}), [])
+        self.assertTrue(build.check_state({"src/tools/view.cpp": code}))
+        self.assertEqual(build.check_state({"src/tools/view.cpp": "return StateStore::OnWindowThread().tools;"}), [])
+
+    def test_reducers_return_effects(self):
+        path = "src/audio/events.cpp"
+        for call in ("RunEffect(e)", "g_audioWork . Post(work)", "Tasks::Run(task)", "PostEvent(e)", "Send(e)", "Wh_SetIntValue(k, 1)"):
+            self.assertTrue(build.check_state({path: call}))
+            self.assertEqual(build.check_state({"src/core/effects.cpp": call}), [])
+        self.assertEqual(build.check_state({path: '/* Send(e) */ return {.effects = {SetMute{true}}}; // PostEvent(e)\n'
+                                                   'auto example = R"(RunEffect(e))";'}), [])
+
+    def test_tab_indented_testing_markers(self):
+        code = "a\n\t// @testing\n\tdebug();\n\t// @end testing\nb\n"
+        self.assertEqual(build.pick(code, False), "a\nb\n")
+        self.assertEqual(build.pick(code, True), "a\n\tdebug();\nb\n")
+
+
 class DrawingKitTest(unittest.TestCase):
     def test_a_view_with_a_color_of_its_own_is_listed(self):
         found = build.check_drawing({"src/weather/view.cpp": "int a;\nfill(D2D1::ColorF(1, 1, 1, 1));\n", "src/media/x.cpp": "auto c = D2D1::ColorF(0);"})
@@ -42,7 +70,7 @@ class DrawingKitTest(unittest.TestCase):
 
 class QuickTests(unittest.TestCase):
     def test_only_those_that_need_a_screen_are_left_out(self):
-        self.assertEqual(set(build.TESTS) - set(build.quick_tests()), {"tests/shots_test.cpp", "tests/motion_test.cpp", "tests/loop_test.cpp", "tests/clicks_test.cpp", "tests/random_test.cpp"})
+        self.assertEqual(set(build.TESTS) - set(build.quick_tests()), {"tests/text_motion_test.cpp", "tests/shots_test.cpp", "tests/motion_test.cpp", "tests/loop_test.cpp", "tests/clicks_test.cpp", "tests/random_test.cpp"})
 
 
 class Stages(unittest.TestCase):
@@ -53,6 +81,14 @@ class Stages(unittest.TestCase):
             if stage := build.stage_for(test):
                 ahead = build.joined(order[: order.index(stage) + 1], testing=True)
                 self.assertEqual(ahead + build.sources_for(test, last, stage).removeprefix("namespace {\n"), build.sources_for(test, last), test)
+
+
+class Lines(unittest.TestCase):
+    def test_every_line_of_a_test_keeps_its_number(self):
+        for test in build.TESTS:
+            for part in build.test_text(test).split('#line 1 "')[1:]:
+                file, text = part.split('"\n', 1)
+                self.assertEqual(text, build.read(file), test)
 
 
 class Arguments(unittest.TestCase):
@@ -97,6 +133,10 @@ class Parts(unittest.TestCase):
              unittest.mock.patch.object(build.shutil, "rmtree"):
             build.draw_readmes()
             self.assertEqual(build.PARTS["tests/shots_test.cpp"], every.count("}"))
+
+    def test_a_part_has_the_name_of_what_it_runs(self):
+        names = [build.part_name(f"tests/{test}_test.cpp", i) for test, i in (("shots", 1), ("loop", 5), ("clicks", 3), ("tools", 0))]
+        self.assertEqual(names, ["shots_test, TheAlerts", "loop_test, ShowLyricsKeepsItOpenForAWhile(true)", "clicks_test, part 3", "tools_test"])
 
 
 class Flags(unittest.TestCase):
@@ -165,7 +205,7 @@ class TestMenu(unittest.TestCase):
 
     def test_the_published_mod_has_no_trace_of_it(self):
         self.assertIn("Test alerts", build.stitch(testing=True))
-        for word in ("Test alerts", "TestAlertItems", "AlertTried", "AnimationSpeedItems", "g_testSpeed", "EnterIdleItem", "PretendIdle", "test_menu", "@testing"):
+        for word in ("Test alerts", "TestAlertItems", "AlertTried", "AnimationSpeedItems", "g_testSpeed", "EnterIdleItem", "PretendIdle", "test_menu", "EndRollingFrom", "WaitRollingFrom", "@testing"):
             self.assertNotIn(word, build.stitch())
 
 

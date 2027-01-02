@@ -14,6 +14,7 @@ struct Bench {
         now.seconds += sec;
         return Send(Tools::TimePassed{reminders});
     }
+    int64_t Up() const { return S().alerts.empty() ? 0 : S().alerts.front().id; }
     Tools::ToolMs Left() const { return S().timer.Remaining(now.clock); }
 };
 template <typename T>
@@ -69,10 +70,27 @@ void SnoozeRunsItAgain() {
     Bench b;
     b.Send(Tools::TimerStarted{minutes(1), L""});
     b.Wait(60);
-    const Outcome out = b.Send(Tools::AlertAnswered{true, 10});
+    const Outcome out = b.Send(Tools::AlertAnswered{true, 10, b.Up()});
     CHECK(Asked<Tools::Hush>(out) && out.changed && !Saved(out) && b.S().alerts.empty());
     CHECK(b.Left() == minutes(10) && b.S().timer.duration == minutes(1));
-    CHECK(!b.Send(Tools::AlertAnswered{true, 10}).changed);   // nothing left to answer
+    CHECK(!b.Send(Tools::AlertAnswered{true, 10, 1}).changed);   // nothing left to answer
+}
+// The answer is for one alert, also once another has taken the front, and for nothing once that one is gone.
+void AnAnswerIsForOneAlert() {
+    Bench b;
+    b.Send(Tools::ReminderSaved{0, b.now.unix + 60, L"a"});
+    b.Wait(60);
+    const int64_t reminder = b.S().alerts.front().id;
+    b.Send(Tools::TimerStarted{minutes(1), L""});
+    b.Wait(60);
+    CHECK(b.S().alerts.size() == 2 && b.S().alerts.front().timer);
+    const double shown = b.S().alertShownAt;
+    const Outcome behind = b.Send(Tools::AlertAnswered{true, 10, reminder});
+    CHECK(behind.changed && Saved(behind) && !Asked<Tools::Hush>(behind) && b.S().alerts.size() == 1 && b.S().alertShownAt == shown);
+    CHECK(b.S().reminders.front().dueUnix == b.now.unix + 600 && !b.S().reminders.front().firing);
+    CHECK(!b.Send(Tools::AlertAnswered{false, 10, reminder}).changed && b.S().alerts.size() == 1);
+    const Outcome stopped = b.Send(Tools::AlertAnswered{false, 10, b.Up()});
+    CHECK(Asked<Tools::Hush>(stopped) && b.S().alerts.empty());
 }
 void TheStopwatchKeepsItsTime() {
     Bench b;
@@ -86,8 +104,21 @@ void TheStopwatchKeepsItsTime() {
     CHECK(b.S().stopwatch.Elapsed(b.now.clock) == seconds(15));
     CHECK(b.S().stopwatch.laps.size() == 1 && b.S().stopwatch.laps[0] == seconds(10));
     b.Send(Tools::StopwatchToggled{});
-    b.Send(Tools::StopwatchLapped{});
+    CHECK(!b.Send(Tools::StopwatchLapped{}).changed && b.S().stopwatch.laps.size() == 1);
+    b.Send(Tools::StopwatchCleared{});
     CHECK(!b.S().stopwatch.Active() && b.S().stopwatch.laps.empty());
+}
+// Picked from a menu that was open while it changed: "Pause" never starts anything, nor "Resume" what isn't paused.
+void PauseAndResumeDoOnlyThat() {
+    Bench b;
+    b.Send(Tools::TimerStarted{minutes(1), L""});
+    b.Wait(60);   // it ends with the menu open
+    CHECK(!b.Send(Tools::TimerPaused{}).changed && !b.Send(Tools::TimerResumed{}).changed && b.S().timer.phase == Tools::TimerState::Phase::Idle);
+    b.Send(Tools::TimerStarted{minutes(1), L""});
+    CHECK(!b.Send(Tools::TimerResumed{}).changed && b.Send(Tools::TimerPaused{}).changed && !b.Send(Tools::TimerPaused{}).changed);
+    CHECK(b.Send(Tools::TimerResumed{}).changed && b.S().timer.phase == Tools::TimerState::Phase::Running);
+    CHECK(!b.Send(Tools::StopwatchPaused{}).changed && b.Send(Tools::StopwatchResumed{}).changed && !b.Send(Tools::StopwatchResumed{}).changed);
+    CHECK(b.Send(Tools::StopwatchPaused{}).changed && !b.S().stopwatch.running);
 }
 void RemindersQueueUp() {
     Bench b;
@@ -101,11 +132,10 @@ void RemindersQueueUp() {
     b.Send(Tools::ReminderTicked{first});
     b.Send(Tools::ReminderSaved{first, b.now.unix + 999, L"new"});    // on the island: only the words change
     CHECK(b.S().reminders.size() == 2 && b.S().reminders[0].tickedAt == 0.0 && b.S().reminders[0].dueUnix <= b.now.unix);
-    CHECK(Saved(b.Send(Tools::AlertAnswered{true, 5})));
+    CHECK(Saved(b.Send(Tools::AlertAnswered{true, 5, b.Up()})));
     CHECK(b.S().reminders[0].dueUnix == b.now.unix + 300 && !b.S().reminders[0].firing);
-    CHECK(!b.Send(Tools::AlertAnswered{false, 5}).changed);   // too soon: meant for the first one
-    b.Wait(1);
-    b.Send(Tools::AlertAnswered{false, 5});
+    CHECK(b.S().answerableAt > b.now.seconds);   // a double click was meant for the first one
+    b.Send(Tools::AlertAnswered{false, 5, b.Up()});
     CHECK(b.S().reminders.size() == 1 && b.S().reminders[0].id == first && first != second);
     CHECK(Rang(b.Wait(300), false));
 }
@@ -118,11 +148,11 @@ void ATimerGoesBeforeReminders() {
     b.Wait(60);
     b.Wait(5);
     CHECK(b.S().alerts.size() == 2 && b.S().alerts[0].timer && b.S().alertShownAt == b.now.seconds);
-    CHECK(!b.Send(Tools::AlertAnswered{false, 5}).changed);   // this click was on its way to the reminder
+    CHECK(b.S().answerableAt > b.now.seconds);   // a click now was on its way to the reminder
     const double shown = b.S().alertShownAt;
     b.Wait(5);
     CHECK(b.S().alerts.size() == 3 && b.S().alerts[2].message == L"b" && b.S().alertShownAt == shown);   // what is up stays as it is
-    b.Send(Tools::AlertAnswered{false, 5});
+    b.Send(Tools::AlertAnswered{false, 5, b.Up()});
     CHECK(b.S().alerts.size() == 2 && b.S().alerts[0].message == L"a");
 }
 // Two sounds at once would cut each other off.
@@ -257,7 +287,9 @@ int main() {
     TheDialSetsTheTimeLeft();
     ATimerWithoutAMessageSaysHowLong();
     SnoozeRunsItAgain();
+    AnAnswerIsForOneAlert();
     TheStopwatchKeepsItsTime();
+    PauseAndResumeDoOnlyThat();
     RemindersQueueUp();
     ATimerGoesBeforeReminders();
     ATimerAndAReminderTogetherRingOnce();

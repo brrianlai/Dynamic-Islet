@@ -1,24 +1,46 @@
-// The shortcut that hides the island and brings it back. Window thread only: a hot key belongs to its window's thread.
+// The island's global shortcuts: hide and show, and expand and collapse. Window thread only: a hot key belongs to its
+// window's thread.
 
-// Again after each change of the settings, so the old one is always let go of first.
-void ApplyHideShowHotkey() {
-    if (!g_hwnd) return;
-    if (std::exchange(g_hotkeyRegistered, false)) UnregisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY);
-    if (const auto settings = CurrentSettings(); settings->hideShowModifiers != 0) {
-        g_hotkeyRegistered = RegisterHotKey(g_hwnd, ID_HIDE_SHOW_HOTKEY, settings->hideShowModifiers, settings->hideShowVk);
-        if (!g_hotkeyRegistered) Wh_Log(L"Failed to register hide/show hotkey (error %lu).", GetLastError());
-    }
-    // Without the shortcut, there would be no way back.
-    if (!g_hotkeyRegistered && std::exchange(g_store.view.manuallyHidden, false)) PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
+bool RegisterShortcut(int id, UINT modifiers, UINT key) {
+	const bool registered = RegisterHotKey(g_hwnd, id, modifiers, key);
+	if (!registered) Wh_Log(L"Failed to register shortcut %d (error %lu).", id, GetLastError());
+	return registered;
 }
 
-// Over a full-screen app, it brings the island in front, or lets it go again.
+// Again after each change of the settings, so the old ones are always let go of first.
+void RebindShortcuts(const Settings& settings, auto release, auto bind, auto wake) {
+	release(ID_HIDE_SHOW_HOTKEY);
+	release(ID_OPEN_HOTKEY);
+	g_hotkeyRegistered = settings.hideShowModifiers && bind(ID_HIDE_SHOW_HOTKEY, settings.hideShowModifiers, settings.hideShowVk);
+	if (settings.openModifiers) bind(ID_OPEN_HOTKEY, settings.openModifiers, settings.openVk);
+	// Without the shortcut, there would be no way back.
+	if (!g_hotkeyRegistered && std::exchange(g_store.view.manuallyHidden, false)) wake();
+}
+
+void ApplyShortcuts() {
+	if (const HWND hwnd = g_hwnd) {
+		RebindShortcuts(*CurrentSettings(), [hwnd](int id) { UnregisterHotKey(hwnd, id); }, RegisterShortcut,
+						[hwnd] { PostMessageW(hwnd, WM_APP_NEW_EVENT, 0, 0); });
+	}
+}
+
+// Over an app the island makes way for, it brings the island in front, or lets it go again. A pin is
+// set aside meanwhile: it counts again once another app is in front.
 void HideOrShow() {
-    IslandStore::View& view = g_store.view;
-    const bool hidden = !IsWindowVisible(g_hwnd) || (view.isFullscreen ? !view.fullscreenOverrideVisible : view.manuallyHidden || view.autoHiddenParked);
-    view.fullscreenOverrideVisible = view.isFullscreen && hidden;
-    view.manuallyHidden = !view.isFullscreen && !hidden;
-    if (hidden || view.isFullscreen) view.autoHiddenParked = false;
-    if (hidden) ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
-    PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
+	IslandStore::View& view = g_store.view;
+	RefreshForegroundSuppression(g_hwnd);
+	const bool over = view.MakesWay();
+	const bool hidden = over ? view.manuallyHidden || BehindFront(view.Facts()) :
+						view.manuallyHidden || view.autoHiddenParked || !IsWindowVisible(g_hwnd);
+	view.fullscreenOverrideVisible = over && hidden;
+	view.pinSetAside = over && !hidden;
+	view.manuallyHidden = !over && !hidden;
+	if (hidden || over) view.autoHiddenParked = false;
+	if (!hidden) {
+		IslandKeys::Release();
+		view.clickExpanded = false;
+		view.openUntil = 0.0;
+	}
+	// The loop shows the window after settling its visibility and starting the reveal animation.
+	PostMessageW(g_hwnd, WM_APP_NEW_EVENT, 0, 0);
 }

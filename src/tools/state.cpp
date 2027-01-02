@@ -6,58 +6,66 @@ namespace Tools {
 using ToolClock = std::chrono::steady_clock;
 using ToolMs = std::chrono::milliseconds;
 
+enum class LiveTool { None, Timer, Stopwatch };   // the one on the small pill (LiveToolNow)
+
 struct TimerState {
-    enum class Phase { Idle, Running, Paused };
-    Phase phase = Phase::Idle;
-    ToolMs duration = std::chrono::minutes(5);   // the length that was picked; Start uses it again
-    ToolMs total = duration;                     // this run's length: a snooze, or with minutes added on the way
-    ToolClock::time_point endsAt{};
-    ToolMs left{0};                              // while paused
-    ToolClock::time_point pausedAt{};
-    std::wstring message;
-    ToolMs Remaining(ToolClock::time_point now) const {
-        if (phase == Phase::Running) return std::max(ToolMs(0), std::chrono::duration_cast<ToolMs>(endsAt - now));
-        if (phase == Phase::Paused) return left;
-        return duration;
-    }
+	enum class Phase { Idle, Running, Paused };
+	Phase phase = Phase::Idle;
+	ToolMs duration = std::chrono::minutes(5);   // the length that was picked; Start uses it again
+	ToolMs total = duration;                     // this run's length: a snooze, or with minutes added on the way
+	ToolClock::time_point endsAt{};
+	ToolMs left{0};                              // while paused
+	ToolClock::time_point pausedAt{};
+	std::wstring message;
+	ToolMs Remaining(ToolClock::time_point now) const {
+		if (phase == Phase::Running) return std::max(ToolMs(0), std::chrono::duration_cast<ToolMs>(endsAt - now));
+		if (phase == Phase::Paused) return left;
+		return duration;
+	}
 };
 
 struct StopwatchState {
-    bool running = false;
-    ToolClock::time_point startedAt{};
-    ToolMs banked{0};             // from earlier runs, before the last pause
-    ToolClock::time_point stoppedAt{};
-    std::vector<ToolMs> laps;     // the total at each Lap press
-    ToolMs Elapsed(ToolClock::time_point now) const {
-        return banked + (running ? std::chrono::duration_cast<ToolMs>(now - startedAt) : ToolMs(0));
-    }
-    bool Active() const { return running || banked.count() > 0; }
+	bool running = false;
+	ToolClock::time_point startedAt{};
+	ToolMs banked{0};             // from earlier runs, before the last pause
+	ToolClock::time_point stoppedAt{};
+	std::vector<ToolMs> laps;     // the total at each Lap press
+	ToolMs Elapsed(ToolClock::time_point now) const {
+		return banked + (running ? std::chrono::duration_cast<ToolMs>(now - startedAt) : ToolMs(0));
+	}
+	bool Active() const { return running || banked.count() > 0; }
 };
 
 constexpr size_t kMaxReminders = 50, kMaxMessage = 200;   // so that they fit where they are saved (events.cpp)
 struct Reminder {
-    int64_t id = 0;
-    int64_t dueUnix = 0;         // UTC seconds
-    std::wstring message;
-    bool firing = false;         // on the island now, or waiting its turn; not saved
-    double tickedAt = 0.0;       // ticked off in the list just now: it goes in a moment, unless it is unticked
-    bool removed = false;        // ... and it was cleared, not done
-    int clearing = 0;            // with which others (State::clearings)
+	int64_t id = 0;
+	int64_t dueUnix = 0;         // UTC seconds
+	std::wstring message;
+	bool firing = false;         // on the island now, or waiting its turn; not saved
+	double tickedAt = 0.0;       // ticked off in the list just now: it goes in a moment, unless it is unticked
+	bool removed = false;        // ... and it was cleared, not done
+	int clearing = 0;            // with which others (State::clearings)
 };
 
 // Waits for a tap on the island.
 struct ToolAlertItem {
-    bool timer = false;
-    int64_t reminderId = 0;
-    std::wstring title, message;
+	bool timer = false;
+	int64_t reminderId = 0;
+	std::wstring title, message;
+	int64_t id = 0;   // a new one for each alert
 };
+// What an alert's two buttons say, on it and in its menu.
+std::wstring AnswerLabel(bool timer, bool snooze, int snoozeMin) {
+	if (!snooze) return timer ? L"Stop" : L"Done";
+	return timer ? std::format(L"+{} min", snoozeMin) : L"Snooze";
+}
 
 std::wstring Hundredths(ToolMs ms) { return std::format(L"{:02}", (ms.count() / 10) % 100); }
 std::wstring FormatDuration(ToolMs ms, bool hundredths = false) {
-    const int64_t total = ms.count();
-    const int64_t s = total / 1000, h = s / 3600, m = (s / 60) % 60, sec = s % 60;
-    std::wstring out = h > 0 ? std::format(L"{}:{:02}:{:02}", h, m, sec) : std::format(L"{}:{:02}", m, sec);
-    return hundredths ? out + L"." + Hundredths(ms) : out;
+	const int64_t total = ms.count();
+	const int64_t s = total / 1000, h = s / 3600, m = (s / 60) % 60, sec = s % 60;
+	std::wstring out = h > 0 ? std::format(L"{}:{:02}:{:02}", h, m, sec) : std::format(L"{}:{:02}", m, sec);
+	return hundredths ? out + L"." + Hundredths(ms) : out;
 }
 
 constexpr double kNotThisOneSec = 0.4;
@@ -65,55 +73,70 @@ constexpr double kTickSec = 7.0;   // how long reminders that were ticked off st
 
 // The time, in the three ways the tools need it.
 struct ToolTime {
-    ToolClock::time_point clock;
-    int64_t unix = 0;       // UTC seconds
-    double seconds = 0.0;   // NowSeconds()
+	ToolClock::time_point clock;
+	int64_t unix = 0;       // UTC seconds
+	double seconds = 0.0;   // NowSeconds()
 };
 
 struct State {
-    TimerState timer;
-    StopwatchState stopwatch;
-    std::deque<ToolAlertItem> alerts;   // the first is on screen, the rest are queued
-    double alertShownAt = 0.0;
-    double answerableAt = 0.0;          // until then, a click was meant for the one that was just there
-    std::vector<Reminder> reminders;
-    int64_t nextId = 1;
-    int clearings = 0;                  // for undoing the last one
-    bool Full() const { return reminders.size() >= kMaxReminders; }   // with those ticked off, as they can come back
-    bool AnyRemoved() const { return std::ranges::any_of(reminders, &Reminder::removed); }
-    // The last time one was ticked off. The ticked ones leave together, so no row moves while others are being ticked.
-    double LastTick() const {
-        double last = 0.0;
-        for (const Reminder& r : reminders) last = std::max(last, r.tickedAt);
-        return last;
-    }
+	TimerState timer;
+	StopwatchState stopwatch;
+	std::deque<ToolAlertItem> alerts;   // the first is on screen, the rest are queued
+	double alertShownAt = 0.0;
+	int64_t lastAlert = 0;
+	double answerableAt = 0.0;          // until then, a click on its buttons was meant for the one that was just there
+	std::vector<Reminder> reminders;
+	int64_t nextId = 1;
+	int clearings = 0;                  // for undoing the last one
+	bool Full() const { return reminders.size() >= kMaxReminders; }   // with those ticked off, as they can come back
+	const Reminder* Find(int64_t id) const {
+		const auto at = std::ranges::find(reminders, id, &Reminder::id);
+		return at == reminders.end() ? nullptr : &*at;
+	}
+	bool AnyRemoved() const { return std::ranges::any_of(reminders, &Reminder::removed); }
+	// The last time one was ticked off. The ticked ones leave together, so no row moves while others are being ticked.
+	double LastTick() const {
+		double last = 0.0;
+		for (const Reminder& r : reminders) last = std::max(last, r.tickedAt);
+		return last;
+	}
 };
 
 struct TimerStarted { ToolMs duration{0}; std::wstring message; };
 struct TimerToggled {};                 // start, pause or resume
+struct TimerPaused {};                  // these two do nothing in any other state, for a menu that was open meanwhile
+struct TimerResumed {};
 struct TimerExtended { ToolMs more{0}; };
 struct TimerScrubbed { ToolMs length{0}; std::optional<std::wstring> message; };   // what is left, or the length to start with. Without a message, it keeps its name
 struct TimerCanceled {};
 struct StopwatchToggled {};
-struct StopwatchLapped {};              // a lap while it runs, a reset while it is stopped
+struct StopwatchPaused {};
+struct StopwatchResumed {};             // or started
+struct StopwatchLapped {};              // only while it runs
+struct StopwatchCleared {};
 struct ReminderSaved { int64_t id = 0, dueUnix = 0; std::wstring message; };   // id 0: a new one, if there is room
 struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
 struct RemindersBroughtBack {};         // what was cleared last, while it is still there
 struct ReminderTicked { int64_t id = 0; };   // off, or back on
-struct AlertAnswered { bool snooze = false; int snoozeMin = 0; };
+struct AlertAnswered {
+	bool snooze = false;
+	int snoozeMin = 0;
+	int64_t alert = 0;
+};
 // @testing
 struct AlertTried { bool timer = false; };   // from the test menu: only how it looks and sounds
 // @end testing
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };
 
-using Action = std::variant<TimerStarted, TimerToggled, TimerExtended, TimerScrubbed, TimerCanceled, StopwatchToggled, StopwatchLapped,
-                               ReminderSaved, ReminderDeleted, RemindersCleared, RemindersBroughtBack, ReminderTicked, AlertAnswered, TimePassed,
+using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResumed, TimerExtended, TimerScrubbed, TimerCanceled,
+							   StopwatchToggled, StopwatchPaused, StopwatchResumed, StopwatchLapped, StopwatchCleared,
+							   ReminderSaved, ReminderDeleted, RemindersCleared, RemindersBroughtBack, ReminderTicked, AlertAnswered, TimePassed,
 // @testing
-                               AlertTried,
+							   AlertTried,
 // @end testing
-                               RemindersLoaded>;
+							   RemindersLoaded>;
 // An action, with the moment it happened.
 struct Happened { Action what; ToolTime at; };
 using Event = std::variant<Happened>;

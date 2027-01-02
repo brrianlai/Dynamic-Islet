@@ -1,5 +1,5 @@
 // Tests for the activities: which ones the island shows, and in what order (see build/build.py --test).
-void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // the window it opens isn't in this test
+void OpenMenu(POINT, const Settings&, MenuBuild, std::function<void()>) {}   // the window it opens isn't in this test
 // The timer, stopwatch and reminders are in the state the clicks change.
 Tools::State& ToolsNow() { return StateStore::app.tools.Edit(); }
 
@@ -9,8 +9,8 @@ constexpr double kNow = 100.0;
 // Everything at once.
 AppState Busy() {
     AppState s;
-    s.alerts.Edit().capsLock.active = s.alerts.Edit().output.active = s.alerts.Edit().status.active = s.alerts.Edit().notification.active = true;
-    s.alerts.Edit().capsLock.expiresAt = s.alerts.Edit().output.expiresAt = s.alerts.Edit().status.expiresAt = s.alerts.Edit().notification.expiresAt = kNow + 1.0;
+    s.alerts.Edit().lockKey.active = s.alerts.Edit().output.active = s.alerts.Edit().status.active = s.alerts.Edit().notification.active = true;
+    s.alerts.Edit().lockKey.expiresAt = s.alerts.Edit().output.expiresAt = s.alerts.Edit().status.expiresAt = s.alerts.Edit().notification.expiresAt = kNow + 1.0;
     s.media.Edit().available = true;
     s.media.Edit().title = L"Song";
     return s;
@@ -39,14 +39,24 @@ void TheMostPressingComesFirst() {
     ToolsNow().alerts.push_back({.timer = true});
     Tools::StartTimer(std::chrono::minutes(5), L"");
     CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow) ==
-           Kinds{IslandKind::ToolAlert, IslandKind::CapsLock, IslandKind::ToolLive, IslandKind::Media}));
+           Kinds{IslandKind::ToolAlert, IslandKind::LockKey, IslandKind::ToolLive, IslandKind::Media}));
     ToolsNow().alerts.clear();
     // An alert only takes the place of the music. The timer stays where it was, and is there when the music comes back.
-    CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow) == Kinds{IslandKind::CapsLock, IslandKind::ToolLive, IslandKind::Media}));
+    CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow) == Kinds{IslandKind::LockKey, IslandKind::ToolLive, IslandKind::Media}));
     CHECK((ChooseActivities(WithTools(Busy()), AllOn(), kNow + 2.0) == Kinds{IslandKind::Media, IslandKind::ToolLive}));
     CHECK((ChooseActivities(WithTools(), AllOn(), kNow) == Kinds{IslandKind::Idle, IslandKind::ToolLive}));
     Tools::ResetTimer();
     CHECK((ChooseActivities(WithTools(), AllOn(), kNow) == Kinds{IslandKind::Idle}));
+}
+// Pointing at an alert counts as open, but one that waits for an answer doesn't make way for the tabs, so what is beside it stays.
+void PointingAtATimerAlertKeepsTheOther() {
+    AppState s;
+    s.alerts.Edit().lockKey = {.active = true, .on = true, .expiresAt = kNow + 1.0};
+    g_store.view.open = true;
+    CHECK((ChooseActivities(s, AllOn(), kNow) == Kinds{IslandKind::Idle}));
+    s.tools.Edit().alerts.push_back({.timer = true});
+    CHECK((ChooseActivities(s, AllOn(), kNow) == Kinds{IslandKind::ToolAlert, IslandKind::LockKey}));
+    g_store.view.open = false;
 }
 void AlertsWaitWhileTyping() {
     IslandKeys::active = true;
@@ -57,8 +67,8 @@ void AlertsWaitWhileTyping() {
 void EachStatusHasItsSetting() {
     AppState s;
     s.alerts.Edit().status = {.active = true, .expiresAt = kNow + 1.0};
-    for (const auto& [kind, setting] : {std::pair{Alerts::StatusKind::Usb, &Settings::usbAlerts}, {Alerts::StatusKind::DoNotDisturb, &Settings::dndAlerts},
-                                        {Alerts::StatusKind::Airplane, &Settings::airplaneAlerts}, {Alerts::StatusKind::Charging, &Settings::batteryAlerts}}) {
+    for (const auto& [kind, setting] : {std::pair{Alerts::StatusKind::Bluetooth, &Settings::bluetoothAlerts}, {Alerts::StatusKind::Usb, &Settings::usbAlerts},
+                                        {Alerts::StatusKind::DoNotDisturb, &Settings::dndAlerts}, {Alerts::StatusKind::Airplane, &Settings::airplaneAlerts}}) {
         s.alerts.Edit().status.kind = kind;
         Settings settings;
         settings.*setting = true;
@@ -66,6 +76,13 @@ void EachStatusHasItsSetting() {
         settings.*setting = false;
         CHECK(ChooseActivities(s, settings, kNow).front() != IslandKind::Status);
     }
+    s.alerts.Edit().status.active = false;
+    s.alerts.Edit().batteryAlert = {.active = true, .expiresAt = kNow + 1.0};
+    Settings settings;
+    settings.batteryAlerts = true;
+    CHECK(ChooseActivities(s, settings, kNow).front() == IslandKind::Battery);
+    settings.batteryAlerts = false;
+    CHECK(ChooseActivities(s, settings, kNow).front() != IslandKind::Battery);
 }
 // Over a full-screen app, only the battery, reminders, and timers come up, and those can be turned off.
 void FewShowInFullScreen() {
@@ -73,32 +90,39 @@ void FewShowInFullScreen() {
     Settings on = AllOn();
     on.usbAlerts = on.dndAlerts = on.airplaneAlerts = true;
     const auto first = [&](const Settings& settings) { return ChooseActivities(s, settings, kNow).front(); };
-    g_store.view.isFullscreen = true;
-    for (const Alerts::StatusKind kind : {Alerts::StatusKind::BatteryLow, Alerts::StatusKind::LowPower, Alerts::StatusKind::Charging, Alerts::StatusKind::Charged}) {
-        s.alerts.Edit().status.kind = kind;
-        CHECK(first(on) == IslandKind::Status);               // Caps Lock and the sound output don't get in its way
+    g_store.view.front = FrontFacts{.covers = true, .autoHide = true};
+    s.alerts.Edit().status.active = false;
+    s.alerts.Edit().batteryAlert = {.active = true, .expiresAt = kNow + 1.0};
+    for (const Alerts::BatteryAlertKind kind : {Alerts::BatteryAlertKind::BatteryLow, Alerts::BatteryAlertKind::LowPower, Alerts::BatteryAlertKind::Charging, Alerts::BatteryAlertKind::Charged}) {
+        s.alerts.Edit().batteryAlert.kind = kind;
+        CHECK(first(on) == IslandKind::Battery);               // Caps Lock and the sound output don't get in its way
     }
+    s.alerts.Edit().batteryAlert.active = false;
+    s.alerts.Edit().status.active = true;
     for (const Alerts::StatusKind kind : {Alerts::StatusKind::Bluetooth, Alerts::StatusKind::Usb, Alerts::StatusKind::DoNotDisturb, Alerts::StatusKind::Airplane}) {
         s.alerts.Edit().status.kind = kind;
         CHECK(first(on) == IslandKind::Media);                // nor does the notification show
     }
     g_store.view.fullscreenOverrideVisible = true;            // brought up with the shortcut, it shows them all
-    CHECK(first(on) == IslandKind::CapsLock);
+    CHECK(first(on) == IslandKind::LockKey);
     g_store.view.fullscreenOverrideVisible = false;
-    g_store.view.isFullscreen = false;
-    CHECK(first(on) == IslandKind::CapsLock);
+    g_store.view.front = FrontFacts{};
+    CHECK(first(on) == IslandKind::LockKey);
     for (const bool wanted : {true, false}) {
         on.alertsInFullscreen = wanted;
         CHECK(ProviderFor(IslandKind::ToolAlert).OverFullScreen(on) == wanted);
-        CHECK(ProviderFor(IslandKind::Status).OverFullScreen(on) == wanted);
+        CHECK(ProviderFor(IslandKind::Battery).OverFullScreen(on) == wanted);
         CHECK(!ProviderFor(IslandKind::Media).OverFullScreen(on));
     }
 }
 void SettingsAndTimeTakeThemOff() {
-    CHECK((ChooseActivities(Busy(), AllOn(), kNow + 2.0) == Kinds{IslandKind::Media}));
+    AppState charging = Busy();
+    charging.alerts.Edit().status.active = false;
+    charging.alerts.Edit().batteryAlert = {.active = true, .kind = Alerts::BatteryAlertKind::Charging, .expiresAt = kNow + 1.0};
+    CHECK((ChooseActivities(charging, AllOn(), kNow + 2.0) == Kinds{IslandKind::Media}));
     Settings off = AllOn();
     off.capsLock = off.outputPill = off.batteryAlerts = off.notificationBanners = off.media = false;
-    CHECK((ChooseActivities(Busy(), off, kNow) == Kinds{IslandKind::Idle}));
+    CHECK((ChooseActivities(charging, off, kNow) == Kinds{IslandKind::Idle}));
     AppState headset = Busy();
     headset.alerts.Edit().status.kind = Alerts::StatusKind::Bluetooth;
     CHECK((ChooseActivities(headset, off, kNow) == Kinds{IslandKind::Status}));
@@ -179,24 +203,34 @@ void TabsKeepTheOrderAskedFor() {
     CHECK((TabList(s) == std::vector<Tab>{Tab::Clock, Tab::Calendar}));
 }
 
-// The ones left out don't show. Nothing it knows: all of them.
-void WeatherTabsAreTheOnesAskedFor() {
-    CHECK((Weather::ParseTabs(L"Wind, uv index; nonsense conditions wind") == std::vector<int>{2, 3, 0}));
-    CHECK((Weather::ParseTabs(L"") == std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+// Hidden pages don't show. Nothing it knows: all of them. The order is always the same.
+void PagesCanBeHidden() {
+	CHECK(System::PageForHit(System::kBack) == System::Page::Overview);
+	for (int stat = 0; stat < System::kStats; ++stat) {
+		CHECK(System::PageForHit(System::kCells + stat) == System::PageForHit(stat + 1));
+	}
+    CHECK((PagesIn(L"Wind, uv index; nonsense conditions wind", Weather::kModeNames) == std::vector<int>{0, 2, 3}));
+    CHECK((PagesIn(L"", Weather::kModeNames) == std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+    CHECK(TextOfPages({0, 2, 3}, Weather::kModeNames) == L"conditions, wind, uv" && (PagesIn(L"conditions, wind, uv", Weather::kModeNames) == std::vector<int>{0, 2, 3}));
     Settings s;
-    s.weatherTabs = {2, 0};
-    Weather::mode = 0;
-    CHECK(Weather::ShownMode(s) == 0);
-    Weather::mode = 5;                       // taken off the list while it was open
+    s.weatherPages = {0, 2};
+    Weather::mode = 2;
     CHECK(Weather::ShownMode(s) == 2);
-    const auto after = [](int shown, std::vector<int> pages) { Weather::mode = shown, Weather::PagesChanged({3, 0, 5, 2}, pages); return Weather::mode.Value(); };
-    CHECK(after(5, {3, 0, 2}) == 0 && after(5, {3, 2}) == 3 && after(3, {0, 5, 2}) == 0);   // the one before it, or the first
+    Weather::mode = 5;                       // hidden while it was open
+    CHECK(Weather::ShownMode(s) == 0);
+    const auto after = [](int shown, std::vector<int> pages) { Weather::mode = shown, Weather::PagesChanged({0, 2, 3, 5}, pages); return Weather::mode.Value(); };
+    CHECK(after(5, {0, 2, 3}) == 3 && after(5, {0, 2}) == 2 && after(0, {2, 3, 5}) == 2);   // the one before it, or the first
     CHECK(after(5, {2, 5}) == 5 && after(1, {0}) == 1);   // still there, or never was
-    const MenuItems menu = ProviderFor(Tab::Weather)->Menu(s);
-    CHECK(menu.size() == 4 && menu[0].label == L"Wind" && menu[0].checked && menu[1].label == L"Conditions");
-    s.weatherTabs = {1};
-    CHECK(ProviderFor(Tab::Weather)->Menu(s).size() == 1);   // nothing to choose from
     Weather::mode = 0;
+
+    // The system's, with the page of all of them first. A single one has only its own.
+    using System::kBattery, System::kCpu, System::kGpu;
+    CHECK((System::ViewsOf({kCpu, kGpu}) == std::vector<int>{0, 1, 2}) && (System::ViewsOf({kGpu}) == std::vector<int>{2}));
+    const std::vector<int> desktop{0, 1, 2, 3, 4};
+    CHECK((PagesShown({kCpu, kBattery}, desktop) == std::vector<int>{kCpu}) && PagesShown({kBattery}, desktop) == desktop);
+    const auto then = [](int shown, std::vector<int> pages) { System::shown = shown, System::PagesChanged({0, 1, 2, 3, 4, 5}, pages); return System::shown.Value(); };
+    CHECK(then(3, {0, 1, 3}) == 2 && then(1, {1, 2}) == 0 && then(2, {1, 2}) == 2 && then(0, {4}) == 5 && then(0, {1, 2}) == 0);
+    System::shown = 0;
 }
 
 void AClickIsForThePillItLandsOn() {
@@ -213,7 +247,7 @@ void AClickIsForThePillItLandsOn() {
 void SmallNewsLeavesAnOpenIslandAlone() {
     AppState s = Busy();
     s.alerts.Edit().status.active = s.alerts.Edit().notification.active = false;
-    CHECK(ChooseActivities(s, AllOn(), kNow).front() == IslandKind::CapsLock);
+    CHECK(ChooseActivities(s, AllOn(), kNow).front() == IslandKind::LockKey);
     g_store.view.open = true;
     CHECK((ChooseActivities(s, AllOn(), kNow) == Kinds{IslandKind::Media}));
     s.alerts.Edit().notification.active = true;
@@ -221,12 +255,32 @@ void SmallNewsLeavesAnOpenIslandAlone() {
     g_store.view.open = false;
 }
 
+// Told once for each time a device connects, however many connections that is. The name says nothing about which it is.
+void ADeviceConnectsOnce() {
+    using namespace Alerts::BluetoothWatch;
+    const winrt::guid one{1, 0, 0, {}}, two{2, 0, 0, {}};
+    Connections all;
+    all.known = {{L"classic", {L"Buds", false, one}}, {L"le", {L"Buds", false, one}}, {L"other", {L"Buds", false, two}}, {L"plain", {L"Buds"}}, {L"plain2", {L"Buds"}}, {L"unnamed", {L"", false, two}}};
+    const auto told = [&](const wchar_t* id, bool on) { return all.Change(id, on, {}).has_value(); };
+    CHECK(told(L"classic", true) && !told(L"le", true) && !told(L"classic", true));
+    CHECK(told(L"other", true));                             // the same name
+    CHECK(!told(L"classic", false) && !told(L"classic", true));   // the other one was there all along
+    CHECK(!told(L"classic", false) && !told(L"le", false) && told(L"le", true));   // right after
+    CHECK(told(L"plain", true) && told(L"plain2", true));    // without a container, each counts
+    CHECK(!told(L"other", false) && !told(L"unnamed", true) && told(L"other", true));   // one without a name was never told of
+    // Which device it belongs to can come by itself.
+    CHECK(!all.Change(L"plain", {}, one) && !told(L"plain", false) && !told(L"plain", true));
+    CHECK(!told(L"unknown", true));
+}
+
 int main() {
+    ADeviceConnectsOnce();
     SmallNewsLeavesAnOpenIslandAlone();
     AClickIsForThePillItLandsOn();
-    WeatherTabsAreTheOnesAskedFor();
+    PagesCanBeHidden();
     EveryKindIsRegisteredOnce();
     TheMostPressingComesFirst();
+    PointingAtATimerAlertKeepsTheOther();
     AlertsWaitWhileTyping();
     FewShowInFullScreen();
     EachStatusHasItsSetting();

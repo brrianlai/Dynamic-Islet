@@ -1,50 +1,63 @@
 namespace Media {
 
-Signal g_mediaWake;           // a session changed, or another source was picked
-std::mutex g_mediaSourceMutex;                     // leaf lock for the two strings below
-std::wstring g_preferredMediaSource;               // AUMID the user picked; empty = Auto
-std::atomic<unsigned> g_dockOverrideRev{0};        // counts up with every pick or return to Auto
-std::atomic<double> g_userSwitchAt{-100.0};
-std::wstring g_dockOverrideAumid;                  // temporary pick from the switcher; guarded by g_mediaSourceMutex
+Signal g_mediaWake;   // a session changed, or another source was picked
+
+class MediaSourceChoice {
+   public:
+	struct Pick {
+		std::wstring preferred, temporary;   // AUMIDs, empty = Auto
+		unsigned revision = 0;
+	};
+
+	std::wstring Preferred() {
+		std::lock_guard lock(mutex_);
+		return pick_.preferred;
+	}
+	Pick Current() {
+		std::lock_guard lock(mutex_);
+		return pick_;
+	}
+	bool SwitchedRecently(double now) {
+		std::lock_guard lock(mutex_);
+		return now - switchedAt_ < 4.0;
+	}
+	void Set(const std::wstring& aumid, bool lockSource) {
+		std::lock_guard lock(mutex_);
+		if (lockSource) {
+			pick_.preferred = aumid;
+			pick_.temporary.clear();
+		} else {
+			pick_.temporary = aumid;
+		}
+		++pick_.revision;
+		switchedAt_ = NowSeconds();
+	}
+
+   private:
+	std::mutex mutex_;
+	Pick pick_;
+	double switchedAt_ = -100.0;
+};
+MediaSourceChoice g_mediaSourceChoice;
 
 int ActiveMediaSourceIndex(const AppState& state) {
-    for (size_t i = 0; i < state.mediaSources->size(); ++i) {
-        if ((*state.mediaSources)[i].aumid == state.media->sourceAppUserModelId) {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
+	const auto& sources = *state.mediaSources;
+	const auto at = std::ranges::find(sources, state.media->sourceAppUserModelId, &SourceInfo::aumid);
+	return at == sources.end() ? -1 : static_cast<int>(at - sources.begin());
 }
 
-std::wstring GetPreferredMediaSource() {
-    std::lock_guard lock(g_mediaSourceMutex);
-    return g_preferredMediaSource;
-}
+std::wstring GetPreferredMediaSource() { return g_mediaSourceChoice.Preferred(); }
 
-// Empty AUMID = Auto. The timestamp tells MediaTask that this title change is not a new track.
+// The switcher picks until something new plays or the picked player goes away.
 void RequestMediaSource(const std::wstring& aumid) {
-    {
-        std::lock_guard lock(g_mediaSourceMutex);
-        // A temporary override, not a lock. MediaTask drops it as soon as something new starts playing or that app goes
-        // away.
-        g_dockOverrideAumid = aumid;
-        g_dockOverrideRev.fetch_add(1);
-    }
-    g_userSwitchAt.store(NowSeconds());
-    g_mediaWake.Set();
+	g_mediaSourceChoice.Set(aumid, false);
+	g_mediaWake.Set();
 }
 
-// Empty AUMID = Auto. A real one locks the island to that app until Auto or another app is picked. Any temporary pick
-// is cleared.
+// The menu locks the island to that app. Auto releases it and clears any temporary pick.
 void LockMediaSource(const std::wstring& aumid) {
-    {
-        std::lock_guard lock(g_mediaSourceMutex);
-        g_preferredMediaSource.assign(aumid);
-        g_dockOverrideAumid.clear();
-        g_dockOverrideRev.fetch_add(1);
-    }
-    g_userSwitchAt.store(NowSeconds());
-    g_mediaWake.Set();
+	g_mediaSourceChoice.Set(aumid, true);
+	g_mediaWake.Set();
 }
 
 }

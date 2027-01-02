@@ -1,7 +1,6 @@
 #include <windows.h>
 #include <winioctl.h>
 #include <unknwn.h>
-#include <dwmapi.h>
 #include <shellapi.h>
 #include <ole2.h>
 #include <shlobj.h>
@@ -9,6 +8,7 @@
 #include <d2d1_1.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
+#include <appmodel.h>
 #include <dispatcherqueue.h>
 #include <dwrite.h>
 #include <dwrite_1.h>
@@ -22,7 +22,6 @@
 #include <objbase.h>
 #include <wrl/client.h>
 #include <winhttp.h>
-#include <appmodel.h>
 #include <propsys.h>
 #include <pdh.h>
 #include <pdhmsg.h>
@@ -39,6 +38,7 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <numbers>
 #include <cstdint>
 #include <cwchar>
 #include <cstring>

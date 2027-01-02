@@ -141,7 +141,7 @@ void Moves(const char* name, const Activity& from, const Activity& to, std::opti
 void ThePills() {
     Shot("pill_clock", IslandKind::Idle);
     GoToTab(Tab::Clock);
-    Shot("pill_caps_lock", IslandKind::CapsLock);
+    Shot("pill_caps_lock", IslandKind::LockKey);
     Shot("pill_output", IslandKind::Output);
     Shot("pill_status", IslandKind::Status);
     Shot("pill_notification", IslandKind::Notification);
@@ -149,23 +149,27 @@ void ThePills() {
 // The battery, long names and the other alerts that come up now and then.
 void TheAlerts() {
     const double ago = NowSeconds() - 20, later = 1e9;
-    auto status = [&](const char* name, Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent = 0) {
-        g_state.alerts.Edit().status = {true, kind, title, detail, percent ? percent : _wtoi(detail), ago, later};
+    auto battery = [&](const char* name, Alerts::BatteryAlertKind kind, const wchar_t* title, const wchar_t* detail, int percent = 0) {
+        g_state.alerts.Edit().batteryAlert = {true, kind, title, detail, percent ? percent : _wtoi(detail), ago, later};
+        Shot(name, IslandKind::Battery);
+    };
+    battery("alert_battery_low", Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
+    battery("alert_battery_very_low", Alerts::BatteryAlertKind::BatteryLow, L"10% Battery", L"Click for battery settings", 10);
+    battery("alert_charging", Alerts::BatteryAlertKind::Charging, L"Charging", L"64%");
+    battery("alert_charging_early", Alerts::BatteryAlertKind::Charging, L"Charging", L"12%");
+    battery("alert_charging_late", Alerts::BatteryAlertKind::Charging, L"Charging", L"93%");
+    battery("alert_charged_at_limit", Alerts::BatteryAlertKind::Charged, L"Charged", L"80%");
+    battery("alert_charged", Alerts::BatteryAlertKind::Charged, L"Charged", L"100%");
+    battery("alert_low_power", Alerts::BatteryAlertKind::LowPower, L"20% Battery", L"Low power mode on", 20);
+    battery("alert_low_power_desktop", Alerts::BatteryAlertKind::LowPower, L"Low power mode", L"On", -1);
+    const auto status = [&](const char* name, Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail) {
+        g_state.alerts.Edit().status = {true, kind, title, detail, ago, later};
         Shot(name, IslandKind::Status);
     };
-    status("alert_battery_low", Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
-    status("alert_battery_very_low", Alerts::StatusKind::BatteryLow, L"10% Battery", L"Click for battery settings", 10);
-    status("alert_charging", Alerts::StatusKind::Charging, L"Charging", L"64%");
-    status("alert_charging_early", Alerts::StatusKind::Charging, L"Charging", L"12%");
-    status("alert_charging_late", Alerts::StatusKind::Charging, L"Charging", L"93%");
-    status("alert_charged_at_limit", Alerts::StatusKind::Charged, L"Charged", L"80%");
-    status("alert_charged", Alerts::StatusKind::Charged, L"Charged", L"100%");
-    status("alert_low_power", Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
-    status("alert_low_power_desktop", Alerts::StatusKind::LowPower, L"Low power mode", L"On", -1);
     status("alert_usb", Alerts::StatusKind::Usb, L"Connected", L"Samsung T7");
     for (const auto& [name, kind, title] : {std::tuple{"alert_dnd", Alerts::StatusKind::DoNotDisturb, L"Do Not Disturb"}, {"alert_airplane", Alerts::StatusKind::Airplane, L"Airplane mode"}}) {
         for (const bool on : {true, false}) {
-            g_state.alerts.Edit().status = {true, kind, title, L"", 0, ago + on, later, on};
+            g_state.alerts.Edit().status = {.active = true, .kind = kind, .title = title, .changedAt = ago + on, .expiresAt = later, .on = on};
             Shot(std::format("{}_{}", name, on ? "on" : "off").c_str(), IslandKind::Status);
         }
     }
@@ -173,8 +177,13 @@ void TheAlerts() {
     status("alert_bluetooth_long", Alerts::StatusKind::Bluetooth, L"Connected", L"Somebody's Wireless Noise Canceling Headphones");
     g_state.alerts.Edit().output.name = L"Wireless Gaming Headset (Surround Sound Receiver)";
     Shot("alert_output_long", IslandKind::Output);
-    g_state.alerts.Edit().capsLock.capsOn = false;
-    Shot("alert_caps_lock_off", IslandKind::CapsLock);
+    g_state.alerts.Edit().lockKey.on = false;
+    Shot("alert_caps_lock_off", IslandKind::LockKey);
+    for (const bool on : {true, false}) {
+        g_state.alerts.Edit().lockKey.key = Alerts::LockKey::Num, g_state.alerts.Edit().lockKey.on = on;
+        Shot(on ? "alert_num_lock" : "alert_num_lock_off", IslandKind::LockKey);
+    }
+    g_state.alerts.Edit().lockKey.key = Alerts::LockKey::Caps;
     const Alerts::NotificationSnapshot before = g_state.alerts.Edit().notification;
     g_state.alerts.Edit().notification.count = 3;
     g_state.alerts.Edit().notification.title = L"A subject that goes on for longer than there is room";
@@ -243,7 +252,7 @@ void DecimalsComeSmoothly() {
         float seen = to == 2 ? 1.0f : 0.0f, part = 0.0f;
         for (int i = 0; i < 45; ++i) {
             Shot(nullptr, Open(), std::nullopt, 1);
-            const FigureUI::Decimals& d = g_renderer->weather_.wxDecimals_;
+            const FigureUI::Decimals& d = g_renderer->weather_.wxNumber_.decimals;
             const float now = to == 2 ? (d.Apart() ? d.Place().Goes() : 0.0f) : d.Place().Comes();
             good = good && std::fabs(now - seen) < 0.35f;                     // no digit pops up or away
             seen = now;
@@ -280,7 +289,7 @@ void NoNumberRunsIntoTheUnitBefore() {
     Shot(nullptr, Open());
     for (int to = 1; to <= 6; ++to) {
         Weather::mode = to;
-        follow("weather", to - 1, to, g_renderer->weather_.wxUnit_, g_renderer->weather_.wxFigure_);
+        follow("weather", to - 1, to, g_renderer->weather_.wxNumber_.unit, g_renderer->weather_.wxFigure_);
         Shot(nullptr, Open());
     }
     Weather::mode = 0;
@@ -289,7 +298,7 @@ void NoNumberRunsIntoTheUnitBefore() {
     Shot(nullptr, Open());
     for (int to = 2; to <= 6; ++to) {
         System::shown = to;
-        follow("system", to - 1, to, g_renderer->system_.unitAt_, g_renderer->system_.figure_);
+        follow("system", to - 1, to, g_renderer->system_.number_.unit, g_renderer->system_.figure_);
         Shot(nullptr, Open());
     }
     System::shown = 0;
@@ -348,12 +357,12 @@ void TheFullTabs() {
     Reading().city = L"San Francisco International";
     Shot("tab_weather_long_name", Open());
     Reading().city = L"Vancouver";
-    // Picked in the settings: three tabs, in another order, and only one.
-    g_shown.weatherTabs = {2, 0, 3};
+    // Picked in the menu: three tabs, and only one.
+    g_shown.weatherPages = {0, 2, 3};
     Shot("tab_weather_three_tabs", Open());
-    g_shown.weatherTabs = {0};
+    g_shown.weatherPages = {0};
     Shot("tab_weather_one_tab", Open());
-    g_shown.weatherTabs = Settings{}.weatherTabs;
+    g_shown.weatherPages = Settings{}.weatherPages;
     static constexpr const char* kGraphs[] = {"tab_weather_precipitation", "tab_weather_wind", "tab_weather_uv", "tab_weather_humidity", "tab_weather_visibility", "tab_weather_pressure"};
     for (int i = 0; i < 6; ++i) {
         Weather::mode = 1 + i;
@@ -479,6 +488,21 @@ void TheFullTabs() {
     Shot("tab_system_busy", Open());
     g_state.system.Edit().battery = 80;
     Shot("tab_system_busy_battery", Open());
+    // Picked in the menu: fewer of them, and only one.
+    for (const std::vector<int>& pages : {std::vector<int>{0, 1, 2, 3, 4}, {0, 1, 3, 5}, {0, 2, 4}, {1, 5}, {2}}) {
+        g_shown.systemPages = pages;
+        FillTheGraphs(63);
+        Shot(nullptr, Open());
+        Shot(std::format("tab_system_shows_{}", pages.size()).c_str(), Open());
+    }
+    g_shown.systemPages = Settings{}.systemPages;
+    // On its way to a larger size, with everything on it.
+    Activity growing = Open();
+    growing.width *= 1.2f, growing.height *= 1.2f;
+    g_renderer->scaling_ = DrawnSize{1.2f * g_size, 1.4f * g_size};
+    FillTheGraphs(63);
+    Shot("size_grows", growing);
+    g_renderer->scaling_.reset();
     g_state.system.Edit() = {};
 
     AudioState& audio = g_state.audio.Edit();
@@ -490,6 +514,9 @@ void TheFullTabs() {
         devices.brightness.reported = level;
         Shot(std::format("tab_toggles_brightness_{}", level).c_str(), Open());
     }
+    devices.brightnessHere = false;
+    Shot("tab_toggles_no_brightness", Open());
+    devices.brightnessHere = true;
     devices.brightness.reported = 11, audio.level.reported = 0.0f;
     Shot("tab_toggles_low", Open());
     audio.level.reported = 1.0f, audio.muted.reported = true;
@@ -530,8 +557,10 @@ void TheTimesIn24Hours() {
     g_shown.use24HourClock = true;
     g_publishedSettings = std::make_shared<Settings>(g_shown);
     Shot("pill_clock_24h", IslandKind::Idle);
-    GoToTab(Tab::Clock);
-    Shot("tab_clock_24h", Open());
+	g_fixedHour = 15;   // in the morning, both ways look the same there
+	GoToTab(Tab::Clock);
+	Shot("tab_clock_24h", Open());
+	g_fixedHour = 10;
     g_shown = shown;
     g_publishedSettings = std::make_shared<Settings>(g_shown);
 }
@@ -548,26 +577,25 @@ void LyricsLoading() {
     const auto steps = [](const char* name, int count) {
         for (int k = 1; k <= count; ++k) Shot(std::format("{}_{}", name, k).c_str(), Open(IslandKind::Media), std::nullopt, 4);
     };
-    const Lyrics::State none;   // nothing was looked up yet: one that has none closes them
     Lyrics::State found = {.hasData = true, .synced = true, .matchedTitle = L"A Song", .matchedArtist = L"Someone"};
     found.lines = Lyrics::LyricsLines(std::vector<Lyrics::LyricsLine>{{0, L"The first line of the song"}, {40000, L"And then the second one"}, {90000, L"The last line"}});
+    const Lyrics::State looking = {.fetching = true, .matchedTitle = L"A Song", .matchedArtist = L"Someone"};
+    g_state.lyrics.Edit() = found;
     Shot(nullptr, Open(IslandKind::Media));
-    g_state.lyrics.Edit().fetching = true;
+    g_state.lyrics.Edit() = looking;
     steps("lyrics_loading_comes", 5);
     Shot(nullptr, Open(IslandKind::Media));
     for (int k = 1; k <= 5; ++k) Shot(std::format("lyrics_loading_turns_{}", k).c_str(), Open(IslandKind::Media), std::nullopt, 20);
     g_state.lyrics.Edit() = found;
     steps("lyrics_loading_goes", 5);
-    g_state.lyrics.Edit() = none;
     Shot(nullptr, Open(IslandKind::Media));
-    g_state.lyrics.Edit().fetching = true;
+    g_state.lyrics.Edit() = looking;
     Shot("lyrics_loading_cut_short_1", Open(IslandKind::Media), std::nullopt, 9);
     g_state.lyrics.Edit() = found;
     Shot("lyrics_loading_cut_short_2", Open(IslandKind::Media), std::nullopt, 2);
     Shot("lyrics_loading_cut_short_3", Open(IslandKind::Media), std::nullopt, 5);
     g_reduceMotion = true;                                 // it is said in words where nothing may move
-    g_state.lyrics.Edit() = none;
-    g_state.lyrics.Edit().fetching = true;
+    g_state.lyrics.Edit() = looking;
     Shot("lyrics_loading_still", Open(IslandKind::Media));
     g_reduceMotion = false;
     Media::g_ui.lyricsOpen = false;
@@ -603,7 +631,7 @@ void Music() {
     Shot("volume_closes_2", Open(IslandKind::Media), std::nullopt, 4);
     g_state.audio.Edit() = loud;
     Shot(nullptr, Open(IslandKind::Media));
-    // Lyrics: beside the player, under way, missing, and on the pill.
+    // Lyrics: beside the player, under way, and on the pill.
     const Media::State plain = g_state.media.Edit();
     g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = g_state.media.Edit().shuffle.reported = true;
     g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = false;
@@ -614,8 +642,7 @@ void Music() {
     g_state.media.Edit().shuffleSupported = g_state.media.Edit().repeatSupported = g_state.media.Edit().shuffle.reported = true;
     Shot(nullptr, Open(IslandKind::Media));
     Media::g_ui.lyricsOpen = true;
-    g_state.lyrics.Edit().fetching = false;
-    Shot("tab_media_no_lyrics", Open(IslandKind::Media));
+    Shot(nullptr, Open(IslandKind::Media));
     std::vector<Lyrics::LyricsLine> lines;
     for (const wchar_t* text : {L"The first line of the song", L"And then the second one", L"A third to sing along", L"The last line"}) {
         lines.push_back({.timeMs = 40000 + 6000 * static_cast<int64_t>(lines.size()), .text = text});
@@ -784,21 +811,21 @@ void Music() {
     g_eachFrame = nullptr;
     Moves("alert_comes", SizeOf(IslandKind::Idle), SizeOf(IslandKind::Notification), std::nullopt, {4, 9, 14, 20});
     g_shown.batteryInPill = PillBattery::On;
-    const auto battery = [&](const char* name, Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
-        const Alerts::StatusSnapshot was = g_state.alerts->status;
-        g_state.alerts.Edit().battery = {.percent = percent, .plugged = kind == Alerts::StatusKind::Charging, .saver = kind == Alerts::StatusKind::LowPower};
-        g_state.alerts.Edit().status = {true, kind, title, detail, percent, NowSeconds() - 20, 1e9};
-        Moves(std::format("{}_comes", name).c_str(), SizeOf(IslandKind::Idle), SizeOf(IslandKind::Status), std::nullopt, {4, 9, 14, 20});
-        Moves(std::format("{}_goes", name).c_str(), SizeOf(IslandKind::Status), SizeOf(IslandKind::Idle), std::nullopt, {4, 9, 14, 20});
-        g_state.alerts.Edit().status = was;
+    const auto battery = [&](const char* name, Alerts::BatteryAlertKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
+        const Alerts::BatteryAlertSnapshot was = g_state.alerts->batteryAlert;
+        g_state.alerts.Edit().battery = {.percent = percent, .plugged = kind == Alerts::BatteryAlertKind::Charging, .saver = kind == Alerts::BatteryAlertKind::LowPower};
+        g_state.alerts.Edit().batteryAlert = {true, kind, title, detail, percent, NowSeconds() - 20, 1e9};
+        Moves(std::format("{}_comes", name).c_str(), SizeOf(IslandKind::Idle), SizeOf(IslandKind::Battery), std::nullopt, {4, 9, 14, 20});
+        Moves(std::format("{}_goes", name).c_str(), SizeOf(IslandKind::Battery), SizeOf(IslandKind::Idle), std::nullopt, {4, 9, 14, 20});
+        g_state.alerts.Edit().batteryAlert = was;
         g_state.alerts.Edit().battery = {};
     };
-    battery("battery_charging", Alerts::StatusKind::Charging, L"Charging", L"64%", 64);
-    battery("battery_low", Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
-    battery("battery_low_power", Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
+    battery("battery_charging", Alerts::BatteryAlertKind::Charging, L"Charging", L"64%", 64);
+    battery("battery_low", Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
+    battery("battery_low_power", Alerts::BatteryAlertKind::LowPower, L"20% Battery", L"Low power mode on", 20);
     g_shown.batteryInPill = PillBattery::Off;
     g_renderer->idle_.batterySlot_.Gone();   // it has been off for a while
-    battery("battery_from_clock", Alerts::StatusKind::Charging, L"Charging", L"64%", 64);
+    battery("battery_from_clock", Alerts::BatteryAlertKind::Charging, L"Charging", L"64%", 64);
     Moves("alert_goes", SizeOf(IslandKind::Notification), SizeOf(IslandKind::Idle), std::nullopt, {4, 9, 14, 20});
     Tools::ToggleStopwatch();
     ToolsNow().stopwatch.banked = Tools::ToolMs(83100);
@@ -822,9 +849,23 @@ void TheTools() {
     };
     const auto turns = [&](const char* name, int which) {   // three pictures on the way there
         Tools::g_ui.page = which;
-        for (int i = 1; i <= 3; ++i) Shot(std::format("{}_{}", name, i).c_str(), Open(), std::nullopt, 3);
-        Shot(nullptr, Open());
-    };
+		const auto page = [] {   // without the tabs' dots at the right, which fade by themselves
+			Picture p = Capture();
+			for (UINT y = 0; y < p.height; ++y) std::fill(p.At(p.width * 9 / 10, y), p.At(0, y) + p.width * 4, uint8_t{0});
+			return p;
+		};
+		std::vector<Picture> way;
+		for (int i = 1; i <= 3; ++i) {
+			Shot(std::format("{}_{}", name, i).c_str(), Open(), std::nullopt, 3);
+			way.push_back(page());
+		}
+		Shot(nullptr, Open());
+		const Picture there = page();
+		for (size_t i = 0; i < way.size(); ++i) {
+			if (Different(way[i], there) == 0) ++g_failures, std::printf("  FAILED %s_%zu: it is there already, so nothing turns\n", name, i + 1);
+		}
+	};
+	Shot(nullptr, Open());   // a page only turns from one that was there
     turns("tool_stopwatch_opens", Tools::ToolPage::kStopwatch);
     turns("tool_stopwatch_closes", Tools::ToolPage::kGrid);
     page("tool_timer", Tools::ToolPage::kTimer, Tools::ToolHit::kPresetFirst + 1);
@@ -1021,8 +1062,6 @@ void TheTools() {
     ToolsNow().alerts.push_back({true, 0, L"Timer", L"5:00 is up"});
     ToolsNow().alertShownAt = g_now;
     Shot("pill_timer_is_up", IslandKind::ToolAlert);
-    ToolsNow().alerts = {{false, 1, L"Reminder", L"Call the bank"}};
-    Shot("pill_reminder_is_due", IslandKind::ToolAlert);
     ToolsNow().alerts.clear();
     g_store.keys.browsing = true;
     g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimer};
@@ -1296,7 +1335,8 @@ class AtTheControls {
         g_store.pointer.pressed = Spot{HitKind::Tool, button};
         Wait(6);
         g_store.pointer.pressed = Spot{};
-        Tools::RunToolHit(button, g_shown);
+        const HitRegion* hit = RegionOf(g_store.hits.regions, {HitKind::Tool, button});
+        Tools::RunToolHit(button, g_shown, hit ? hit->item : 0);
     }
     void DragTimer(float from, float to, int frames) {
         g_store.pointer.pressed = Spot{HitKind::Tool, Tools::ToolHit::kDial};
@@ -1588,8 +1628,11 @@ void FilmAlerts() {
         film.Roll(SizeOf(IslandKind::Idle), 26);
         film.Roll(SizeOf(kind), 74);
     };
-    const auto status = [&](Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
-        g_state.alerts.Edit().status = {true, kind, title, detail, percent, ago, later};
+    const auto status = [&](Alerts::StatusKind kind, const wchar_t* title, const wchar_t* detail) {
+        g_state.alerts.Edit().status = {true, kind, title, detail, ago, later};
+    };
+    const auto battery = [&](Alerts::BatteryAlertKind kind, const wchar_t* title, const wchar_t* detail, int percent) {
+        g_state.alerts.Edit().batteryAlert = {true, kind, title, detail, percent, ago, later};
     };
     const auto tool = [&](const decltype(Tools::State::alerts)::value_type& alert) {
         ToolsNow().alerts = {alert};
@@ -1601,20 +1644,20 @@ void FilmAlerts() {
     tool({true, 0, L"Timer", L"5:00 is up"});
     film.Roll(SizeOf(IslandKind::Idle), 26);
     ToolsNow().alerts.clear();
-    status(Alerts::StatusKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
-    film.Roll(SizeOf(IslandKind::Status), 74);
-    status(Alerts::StatusKind::LowPower, L"20% Battery", L"Low power mode on", 20);
-    film.Roll(SizeOf(IslandKind::Status), 74);
+    battery(Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);
+    film.Roll(SizeOf(IslandKind::Battery), 74);
+    battery(Alerts::BatteryAlertKind::LowPower, L"20% Battery", L"Low power mode on", 20);
+    film.Roll(SizeOf(IslandKind::Battery), 74);
     film.Roll(SizeOf(IslandKind::Idle), 26);
-    status(Alerts::StatusKind::Charging, L"Charging", L"64%", 64);
-    film.Roll(SizeOf(IslandKind::Status), 74);
+    battery(Alerts::BatteryAlertKind::Charging, L"Charging", L"64%", 64);
+    film.Roll(SizeOf(IslandKind::Battery), 74);
     comes(IslandKind::Output);
-    status(Alerts::StatusKind::Bluetooth, L"Connected", L"AirPods Pro", 0);
+    status(Alerts::StatusKind::Bluetooth, L"Connected", L"AirPods Pro");
     comes(IslandKind::Status);
     film.Roll(SizeOf(IslandKind::Idle), 26);
-    status(Alerts::StatusKind::Usb, L"Connected", L"Samsung T7", 0);
+    status(Alerts::StatusKind::Usb, L"Connected", L"Samsung T7");
     film.Roll(SizeOf(IslandKind::Status), 74);
-    comes(IslandKind::CapsLock);
+    comes(IslandKind::LockKey);
     film.Roll(SizeOf(IslandKind::Idle), 24);
 }
 void FilmTheWeather() {

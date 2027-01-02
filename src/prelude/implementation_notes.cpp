@@ -15,8 +15,8 @@
 // Hooks and input.
 //   WH_MOUSE_LL, only while the pointer is over the expanded island: forwards the wheel, because some mouse drivers send
 //     it to the focused window instead.
-//   Raw Input for Caps Lock (while Show Caps Lock is on) and Previous/Next (while the media player is on, for the way a
-//     new song slides). The Caps Lock state shown comes from GetKeyState. After a click on the open island, any other key
+//   Raw Input for the lock keys (while either alert is on) and Previous/Next (while the media player is on, for the way a
+//     new song slides). The state shown comes from GetKeyState. After a click on the open island, any other key
 //     says that somebody types elsewhere, and Tab, Space, and Page Up and Down are no longer the island's. Which key it was
 //     is neither kept nor passed on.
 //   GetLastInputInfo, for Dim when idle and Hide when idle: when a key or the mouse was last used, not which or where.

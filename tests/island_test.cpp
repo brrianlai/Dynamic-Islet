@@ -1,5 +1,5 @@
 // Tests for what the render loop decides: hover, hiding, sizes and when to draw (see build/build.py --test).
-void OpenMenu(POINT, std::function<MenuItems()>, std::function<void()>) {}   // the window it opens isn't in this test
+void OpenMenu(POINT, const Settings&, MenuBuild, std::function<void()>) {}   // the window it opens isn't in this test
 
 bool Near(double a, double b, double by = 1e-6) { return std::fabs(a - b) < by; }
 
@@ -41,12 +41,14 @@ void AWidePillStaysOpenUnderThePointer() {
 }
 void PausedMusicGivesWayToTheClock() {
     IdleMusic m;
-    CHECK(!m.Step(true, true, 2, 0.0) && m.DueAt(2) > 1e8);
-    CHECK(!m.Step(true, false, 2, 10.0) && Near(m.DueAt(2), 130.0));
-    CHECK(!m.Step(true, false, 2, 129.9) && m.Step(true, false, 2, 130.0));
-    CHECK(!m.Step(true, true, 2, 131.0));
-    CHECK(!m.Step(true, false, 0, 200.0) && !m.Step(true, false, 0, 9999.0) && m.DueAt(0) > 1e8);   // never
-    CHECK(!m.Step(false, false, 2, 99999.0));
+    CHECK(!m.Step(true, true, -1.0, 2, 0.0) && m.DueAt(2) > 1e8);
+    CHECK(!m.Step(true, false, -1.0, 2, 10.0) && Near(m.DueAt(2), 130.0));
+    CHECK(!m.Step(true, false, -1.0, 2, 129.9) && m.Step(true, false, -1.0, 2, 130.0));
+    CHECK(!m.Step(true, true, -1.0, 2, 131.0));
+    CHECK(!m.Step(true, false, -1.0, 0, 200.0) && !m.Step(true, false, -1.0, 0, 9999.0) && m.DueAt(0) > 1e8);   // never
+    CHECK(!m.Step(false, false, -1.0, 2, 99999.0));
+    // A source paused long ago, shown again because the one that played has closed: it does not come back.
+    CHECK(!m.Step(true, true, -1.0, 2, 100000.0) && m.Step(true, false, 90000.0, 2, 100001.0));
 }
 void TheClockTakesOverOnceTheMusicHasFaded() {
     CHECK(ClockTakesOver(true, false, 36.0f, 1.0f, false, false));
@@ -69,14 +71,92 @@ void AnAlertThatGoesLeavesItClosed() {
     CHECK(s.Step(true, false, true, false));      // for as long as the pointer means it, also if the pill is smaller by now
     CHECK(!s.Step(true, false, false, false));
 }
-void WhatShowsOverAFullScreenApp() {
-    CHECK(DecideShowing({}) == Showing::Yes);
-    CHECK(DecideShowing({.fullscreen = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .alert = true}) == Showing::Yes);
-    CHECK(DecideShowing({.fullscreen = true, .newTrack = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .appHidden = true, .alert = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .appHidden = true, .revealed = true}) == Showing::Yes);
-    CHECK(DecideShowing({.fullscreen = true, .pinned = true}) == Showing::Yes);
+constexpr FrontFacts kCovers{.covers = true, .autoHide = true}, kListed{.listed = true, .autoHide = true};
+// Each combination: hidden for the ones on the list at any size, and for those that cover the screen while the setting is on.
+void EachFactAboutTheAppInFrontCounts() {
+    for (int i = 0; i < 64; ++i) {
+        const auto bit = [i](int which) { return (i >> which & 1) != 0; };
+        const FrontFacts front{.covers = bit(0), .listed = bit(1), .autoHide = bit(2)};
+        const bool revealed = bit(3), pinned = bit(4), alert = bit(5);
+        const bool away = i % 8 != 0 && i % 8 != 1 && i % 8 != 4;   // nothing, only covering, or only the setting: it stays
+        const ScreenFacts facts{.front = front, .revealed = revealed, .pinned = pinned, .alert = alert};
+        CHECK(front.MakesWay() == away);
+        CHECK(OutOfSight(facts) == (away && !revealed && !pinned));
+        CHECK((DecideShowing(facts) == Showing::Yes) == (!away || revealed || pinned || (alert && !front.listed)));
+		ScreenFacts song = facts, quiet = facts;   // a new song is as good as no alert
+		song.newTrack = true, quiet.alert = false;
+		CHECK(DecideShowing(song) == DecideShowing(quiet));
+        ScreenFacts dark = facts;
+        dark.screenOff = true;
+        CHECK(OutOfSight(dark));
+    }
+}
+void ExpansionKeepsItsReasonsSeparate() {
+    const IslandExpansion approaching = DecideExpansion({.pointing = true, .onHover = true});
+    CHECK(approaching.opening && !approaching.hover && !approaching.open);
+    CHECK(DecideExpansion({.pointed = true, .onHover = true}).open);
+    CHECK(!DecideExpansion({.pointed = true}).open);
+    CHECK(DecideExpansion({.pointed = true, .clicked = true}).open);
+    CHECK(!DecideExpansion({.clicked = true}).open);
+    CHECK(DecideExpansion({.pointing = true, .clicked = true}).open);   // clicked before the pointer has rested there
+    CHECK(DecideExpansion({.clicked = true, .keyboard = true}).open);
+    CHECK(!DecideExpansion({.keyboard = true}).open);
+    CHECK(DecideExpansion({.shortcut = true}).open);   // the menu can have the keyboard meanwhile
+    CHECK(!DecideExpansion({.shortcut = true, .holdClosed = true}).open);
+	CHECK(!DecideExpansion({.pointed = true, .onHover = true, .holdClosed = true}).open);
+    const IslandExpansion pinned = DecideExpansion({.pinned = true, .holdClosed = true});
+    CHECK(pinned.pinned && !pinned.open && !pinned.hover);
+    const IslandExpansion hidden = DecideExpansion({.hidden = true, .pointed = true, .pointing = true, .onHover = true,
+                                                    .clicked = true, .shortcut = true, .keyboard = true, .pinned = true});
+    CHECK(!hidden.hover && !hidden.open && !hidden.pinned && !hidden.opening);
+    CHECK(!DecideExpansion({.behind = true, .pointed = true, .onHover = true}).hover);
+    CHECK(DecideExpansion({.behind = true, .alert = true, .pointed = true}).hover);   // it lifts under the pointer there as well
+
+    CHECK(DecideExpansionShortcut(false, false, false, false) == ExpansionShortcut::Open);
+    CHECK(DecideExpansionShortcut(false, false, false, true) == ExpansionShortcut::Ignore);
+    CHECK(DecideExpansionShortcut(true, true, false, false) == ExpansionShortcut::Ignore);
+    CHECK(DecideExpansionShortcut(false, true, false, true) == ExpansionShortcut::Close);
+    CHECK(DecideExpansionShortcut(false, false, true, false) == ExpansionShortcut::Close);
+}
+void FullscreenRevealFollowsTheExternalWindow() {
+    IslandStore::View view;
+    const HWND game = reinterpret_cast<HWND>(1), other = reinterpret_cast<HWND>(2);
+    CHECK(UpdateForegroundSuppression(view, game, kCovers));
+    view.fullscreenOverrideVisible = true;
+    CHECK(!UpdateForegroundSuppression(view, game, kCovers) && view.fullscreenOverrideVisible);
+    // Two full-screen windows are different suppression sessions, even though the boolean has not changed.
+    CHECK(!UpdateForegroundSuppression(view, other, kCovers) && !view.fullscreenOverrideVisible);
+    view.fullscreenOverrideVisible = true;
+    CHECK(UpdateForegroundSuppression(view, other, {}) && !view.fullscreenOverrideVisible && view.frontWindow == other);
+    // The same for a pin that was set aside.
+    UpdateForegroundSuppression(view, game, kCovers);
+    view.pinnedExpanded = view.pinSetAside = true;
+    CHECK(!UpdateForegroundSuppression(view, game, kCovers) && !view.Pinned() && OutOfSight(view.Facts()));
+    CHECK(!UpdateForegroundSuppression(view, other, kCovers) && view.Pinned() && !OutOfSight(view.Facts()));
+    view.pinnedExpanded = false;
+    // The setting is turned off: the app still covers the screen, but the island no longer makes way.
+    UpdateForegroundSuppression(view, game, kCovers);
+    CHECK(UpdateForegroundSuppression(view, game, {.covers = true}) && !view.MakesWay() && view.front.load().covers);
+}
+
+void AHiddenIslandWakesForWhatCanShow() {
+    CHECK(AwayAfterWake(Away::FullScreen, {.byHand = true}) == Away::ByHand);
+    CHECK(AwayAfterWake(Away::ByHand, {.front = kCovers}) == Away::No);   // manual reveal brings the window back first
+    CHECK(AwayAfterWake(Away::FullScreen, {.idle = true}) == Away::Idle);
+    CHECK(AwayAfterWake(Away::Idle, {.front = kCovers, .idle = true, .covered = true}) == Away::FullScreen);
+    CHECK(AwayAfterWake(Away::Idle, {.front = kCovers, .pinned = true, .idle = true}) == Away::Idle);
+    CHECK(AwayAfterWake(Away::Idle, {.front = kCovers, .pinned = true, .idle = true, .covered = true}) == Away::No);
+    CHECK(AwayAfterWake(Away::FullScreen, {.front = kListed, .alert = true}) == Away::FullScreen);
+    CHECK(AwayAfterWake(Away::FullScreen, {.front = kCovers, .alert = true}) == Away::No);
+    CHECK(AwayAfterWake(Away::FullScreen, {.front = kCovers, .revealed = true}) == Away::No);
+
+    CHECK(AwayAfterShrink({.byHand = true}, false, false, false) == Away::No);
+    CHECK(AwayAfterShrink({.byHand = true}, false, true, true) == Away::ByHand);
+    CHECK(AwayAfterShrink({.front = kCovers}, true, true, false) == Away::No);
+    CHECK(AwayAfterShrink({.front = kCovers}, false, true, false) == Away::FullScreen);
+    CHECK(AwayAfterShrink({.front = kCovers}, false, true, true) == Away::No);
+    CHECK(AwayAfterShrink({.idle = true}, false, true, true) == Away::No);
+    CHECK(AwayAfterShrink({.idle = true}, false, true, false) == Away::Idle);
 }
 void ItDimsAndHidesWhenNobodyIsThere() {
     const auto is = [](double seconds, int dim, int hide, UserIdle idle) { return IdleAfter(seconds, dim, hide) == idle; };
@@ -90,9 +170,9 @@ void ItDimsAndHidesWhenNobodyIsThere() {
     CHECK(DecideShowing({.pinned = true, .alert = true, .byHand = true, .covered = true}) == Showing::Suppressed);
     CHECK(DecideShowing({.idle = true}) == Showing::Suppressed && DecideShowing({.idle = true, .covered = true}) == Showing::Yes);
     CHECK(DecideShowing({.pinned = true, .newTrack = true, .idle = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .revealed = true, .idle = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .idle = true, .covered = true}) == Showing::Suppressed);
-    CHECK(DecideShowing({.fullscreen = true, .alert = true, .idle = true, .covered = true}) == Showing::Yes);
+    CHECK(DecideShowing({.front = kCovers, .revealed = true, .idle = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.front = kCovers, .idle = true, .covered = true}) == Showing::Suppressed);
+    CHECK(DecideShowing({.front = kCovers, .alert = true, .idle = true, .covered = true}) == Showing::Yes);
 }
 // What the test menu begins: the mouse still moves from the click, and only what comes later counts.
 void PretendingToBeAwayEndsWithTheNextInput() {
@@ -103,6 +183,36 @@ void PretendingToBeAwayEndsWithTheNextInput() {
     CHECK(Near(p.Seconds(3, 160.0), 90.0) && p.Seconds(4, 161.0) == 0.0 && p.Seconds(4, 162.0) == 0.0);
     p.Begin(15.0, 200.0);
     CHECK(Near(p.Seconds(9, 203.0), 18.0) && p.Seconds(10, 204.0) == 0.0);
+}
+// Whatever a step moves is drawn, also by the last one after slow frames, or it would rest a pixel beside its place.
+void EveryMoveIsDrawn() {
+    int moves = 0;
+    for (const float dt : {0.004f, 0.0166f, 0.033f, 0.050f}) {
+        for (int x = -100; x <= 100; x += 7) {
+            IslandSprings s;
+            s.Aim({150.0f, 44.0f}, std::nullopt, 1.0f);
+            for (int i = 0; i < 1000 && s.Step(dt); ++i) {}
+            s.MoveAside({x, 90 - x}, false);
+            for (int i = 0; i < 1000; ++i) {
+                const POINT before = s.Aside();
+                const bool draws = s.Step(dt);
+                if (s.Aside().x == before.x && s.Aside().y == before.y) continue;
+                CHECK(draws);
+                ++moves;
+            }
+            CHECK(s.Aside().x == x && s.Aside().y == 90 - x && !s.Moving() && !s.Step(dt));
+        }
+    }
+    CHECK(moves > 0);
+}
+// A graph's curve goes through its points, however far apart they are.
+void TheCurveMeetsItsPoints() {
+    constexpr int kSteps = FigureUI::GraphShape::kSteps;
+    const std::vector<std::pair<int, float>> points{{0, 5.0f}, {1, 40.0f}, {4, 12.0f}, {60, 30.0f}, {61, 2.0f}, {200, 25.0f}, {330, 8.0f}, {kSteps, 20.0f}};
+    std::vector<D2D1_POINT_2F> line;
+    for (const auto& [step, y] : points) line.push_back({static_cast<float>(step) / kSteps, y});
+    const auto curve = FigureUI::CurveThrough(line, 1.0f);
+    for (const auto& [step, y] : points) CHECK(std::fabs(curve[static_cast<size_t>(step)] - y) < 0.05f);
 }
 // A large alert has no room for a second pill. One that is there goes in as the alert opens, and one that isn't never shows:
 // the island doesn't swing to the side and back.
@@ -251,12 +361,56 @@ void TheSmallPillNeverJumps() {
     }
 }
 
+void ShortcutFocusLossEndsOnlyItsOpeningReason() {
+    auto& view = g_store.view;
+    view.shortcutExpanded = view.clickExpanded = true;
+    view.fullscreenOverrideVisible = true;
+    IslandKeys::active = g_store.keys.browsing = true;
+    IslandKeys::Lost(true);   // transferring focus to the island's own menu
+    CHECK(view.shortcutExpanded && !IslandKeys::active && !g_store.keys.browsing);
+    IslandKeys::Lost();
+    CHECK(!view.shortcutExpanded && view.clickExpanded && view.fullscreenOverrideVisible);
+    view.clickExpanded = false;
+    view.fullscreenOverrideVisible = false;
+}
+
+void StatusTextRollsOnlyOnChanges() {
+    RollingText status;
+    BeginFrame(1000.0);
+    CHECK(!status.Step(L"On battery"));
+    BeginFrame(1000.01);
+    CHECK(status.Step(L"Charging"));
+    BeginFrame(1000.11);
+    CHECK(status.Step(L"Charging"));
+    float out = 0.0f, in = 0.0f;
+    status.Draw(13.0f, [&](const std::wstring& text, float alpha, float dy) {
+        if (text == L"On battery") out = dy;
+        if (text == L"Charging") in = dy;
+        CHECK(alpha > 0.0f);
+    });
+    CHECK(out > 0.0f && in > 0.0f);   // the old text drops; the new text rises into place
+    BeginFrame(1000.21);
+    CHECK(status.Step(L"On battery"));
+    CHECK(status.Before() == L"Charging");
+    BeginFrame(1001.0);
+    CHECK(!status.Step(L"On battery"));
+    // With animations off, the new text fades in and the old text fades out in place.
+    g_reduceMotion = true;
+    BeginFrame(1001.01);
+    CHECK(status.Step(L"Charging"));
+    BeginFrame(1001.11);
+    CHECK(status.Step(L"Charging"));
+    status.Draw(13.0f, [](const std::wstring&, float, float dy) { CHECK(dy == 0.0f); });
+    g_reduceMotion = false;
+}
+
 // Windows' "Animation effects" off: things are simply where they belong, while fades keep their time.
 void WithAnimationsOffNothingTravels() {
     g_reduceMotion = true;
     IslandSprings s;
     s.Aim({380.0f, 184.0f}, std::nullopt, 1.0f);
-    CHECK(!s.Step(0.006f) && s.Size().width == 380.0f && s.Size().height == 184.0f);
+    CHECK(s.Step(0.006f) && s.Size().width == 380.0f && s.Size().height == 184.0f && !s.Moving());   // there at once, and drawn
+    CHECK(!s.Step(0.006f));
     const Activity timer{.kind = IslandKind::ToolLive, .width = 104.0f, .height = 36.0f};
     s.Aim({150.0f, 44.0f}, timer, 1.0f), s.Step(0.006f);
     s.Aim({150.0f, 44.0f}, timer, 1.0f), s.Step(0.006f);
@@ -328,6 +482,14 @@ void ItDrawsOnlyWhenSomethingIsDue() {
     for (const auto& [hz, every] : {std::pair{60, 2}, {120, 3}, {144, 4}, {165, 4}, {240, 6}}) {
         CHECK(Near(DecidePace(false, Motion::Slow, 60.0, hz, 0, 10.0).waitSec, static_cast<double>(every) / hz));
     }
+}
+// Far away, the pointer is looked at less often, but never so seldom that it could have come all the way unseen.
+void TheFarPointerCanWait() {
+    const RECT pill{900, 10, 1020, 46};
+    CHECK(PointerWaitMs(pill, {960, 30}, true, false, 1.0f) == 16.0);
+    CHECK(PointerWaitMs(pill, {960, 60}, false, false, 1.0f) == 33.0 && PointerWaitMs(pill, {960, 60}, false, true, 1.0f) == 16.0);
+    CHECK(PointerWaitMs(pill, {0, 1079}, false, false, 1.0f) == 100.0 && PointerWaitMs(pill, {0, 1079}, false, true, 1.0f) == 100.0);
+    CHECK(PointerWaitMs(pill, {960, 46 + 600}, false, true, 1.0f) == 50.0 && PointerWaitMs(pill, {960, 46 + 600}, false, true, 2.0f) == 25.0);
 }
 void DeadlinesComeDueOnce() {
     Deadlines<3> d;
@@ -405,6 +567,7 @@ void AtRestItIsInItsPlace() {
 int main() {
     ItDrawsOnlyWhenSomethingIsDue();
     DeadlinesComeDueOnce();
+    TheFarPointerCanWait();
     TheClockKnowsWhenItNextTicks();
     WhatIsDrawnSaysWhenItChanges();
     ThePositionDoesNotJumpAfterARest();
@@ -414,7 +577,11 @@ int main() {
     PausedMusicGivesWayToTheClock();
     TheClockTakesOverOnceTheMusicHasFaded();
     AnAlertThatGoesLeavesItClosed();
-    WhatShowsOverAFullScreenApp();
+    ExpansionKeepsItsReasonsSeparate();
+    ShortcutFocusLossEndsOnlyItsOpeningReason();
+    EachFactAboutTheAppInFrontCounts();
+    AHiddenIslandWakesForWhatCanShow();
+    FullscreenRevealFollowsTheExternalWindow();
     ItDimsAndHidesWhenNobodyIsThere();
     PretendingToBeAwayEndsWithTheNextInput();
     ALargeAlertOpensInPlace();
@@ -422,10 +589,13 @@ int main() {
     AtRestItIsInItsPlace();
     AnArrivalNudgesTheIsland();
     AMoveEndsOnItsLastPixel();
+    EveryMoveIsDrawn();
+    TheCurveMeetsItsPoints();
     TheSmallPillWaitsForTheIslandToClose();
     TheSmallPillGetsNoTallerThanMusic();
     TheSmallPillNeverJumps();
     WithAnimationsOffNothingTravels();
+    StatusTextRollsOnlyOnChanges();
     ASpeedMovesEverythingAlike();
     std::printf(g_failures ? "%d check(s) failed\n" : "all island tests passed\n", g_failures);
     return g_failures ? 1 : 0;
