@@ -75,7 +75,7 @@ void StepKeyRow(int way) {
 	}
 	if (best) PutKeysOn(*best);
 }
-// The arrows on a slider, the timeline, and the ruler; on the speaker, up and down. False: there is nothing to move.
+// The arrows on a slider and the timeline; on the speaker, up and down. False: there is nothing to move.
 bool NudgeWithKeys(const Spot& on, int by, bool upright) {
 	const auto state = CurrentState();
 	const bool speaker = upright && IsSpeaker(on.kind, on.index);
@@ -87,8 +87,6 @@ bool NudgeWithKeys(const Spot& on, int by, bool upright) {
 		Send(Devices::BrightnessDragged{std::clamp(state->devices->brightness.Shown() + 5 * by, 0, 100), true});
 	} else if (on.kind == HitKind::Scrubber && state->media->CanSeek()) {
 		Media::SeekTicks(std::clamp<int64_t>(static_cast<int64_t>((ShownPositionSec(*state->media) + 5.0 * by) * kTicksPerSecond), 0, state->media->endTicks));
-	} else if (on.kind == HitKind::Tool && on.index == Tools::ToolHit::kDial) {
-		Tools::NudgeTimer(by);
 	} else {
 		return false;
 	}

@@ -6,6 +6,8 @@
 - Pointing along a weather or system graph shows the reading there
 - Button to try again when the weather can't be reached, which also tells when the city isn't known
 - LIVE badge in the player for live streams
+- A finished timer shows how long ago it ended, and can be started again
+- Clicking a timer or reminder alert opens its page
 
 ### Changed
 
@@ -15,6 +17,9 @@
 - Bluetooth, USB, and audio output alerts show what happened under the device's name
 - The player has no timeline for what has no length
 - Riot Client no longer shows in the player
+- New control center, with the next reminder along the bottom
+- New timer page, with hours, minutes, and seconds to drag, scroll, or type
+- Icons for the buttons on reminder alerts
 
 ## 0.9.1
 

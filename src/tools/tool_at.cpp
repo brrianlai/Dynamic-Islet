@@ -34,7 +34,7 @@ ToolHere ToolAt(const HitRegion& hit, int x) {
 	switch (id) {
 		case ToolHit::kTimer: case ToolHit::kTimerStart: return {Timer};
 		case ToolHit::kStopwatch: case ToolHit::kSwStart: return {Stopwatch};
-		case ToolHit::kReminders: return {Reminders};
+		case ToolHit::kReminders: case ToolHit::kReminderNew: return {Reminders};
 		default: return {};
 	}
 }

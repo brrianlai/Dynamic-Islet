@@ -1,5 +1,5 @@
-// The custom timer and the reminder editor. Window thread only. It all starts from a key, a click, or the wheel, and
-// the window procedure asks for a new frame after each of those.
+// The length and the name of a new timer, and the reminder editor. Window thread only. It all starts from a key, a click,
+// or the wheel, and the window procedure asks for a new frame after each of those.
 namespace Tools {
 
 SYSTEMTIME Today() { return LocalFromUnix(UnixNowSeconds()); }
@@ -71,6 +71,7 @@ struct NumberField {
 struct ToolForm {
 	NumberField hours, minutes, seconds;
 	TextField message{.maxLength = kMaxMessage};
+	bool forTimer = false;       // it has the timer's length and name (FollowTimer)
 	int focus = 0;               // the field being typed in, or the button Tab has reached, as a ToolHit id; 0 = none
 	bool tabbed = false;         // Tab brought the keys there, and no click
 	double caretAt = 0.0;        // the caret blinks from there
@@ -181,7 +182,12 @@ struct ToolForm {
 		else for (NumberField* f : {&hours, &minutes, &seconds}) f->Set(std::to_wstring(std::min(f->Value(), f->most)));
 		Settle();
 	}
-	// Up, Down, and the wheel. Goes round at the end.
+	// A timer's hours end at the most there can be. All the others go round.
+	int Within(const NumberField& f, int to) const {
+		const int count = f.most + 1;
+		return &f == &hours && !ForReminder() ? std::clamp(to, 0, f.most) : (to % count + count) % count;
+	}
+	// Up, Down, and the wheel.
 	void Nudge(int by, int id) {
 		NumberField* f = Number(id);
 		if (!f) return;
@@ -191,7 +197,7 @@ struct ToolForm {
 			SetTimeOfDay((HourOfDay() + by + 24) % 24, std::min(minutes.Value(), 59));
 			half = pm;   // it goes round the whole day
 		} else {
-			const int count = f->most + 1, to = (std::min(f->Value(), f->most) + by + count) % count;
+			const int to = Within(*f, std::min(f->Value(), f->most) + by);
 			f->Set(ForReminder() ? std::format(L"{:02}", to) : std::to_wstring(to));
 		}
 		Settle();
@@ -201,8 +207,10 @@ struct ToolForm {
 ToolForm g_form;
 std::optional<ToolForm> g_draft;   // a new reminder that something else came in front of
 
+// On the timer's page while none is going: it has the numbers to set.
+bool OnNewTimer() { return g_ui.page == ToolPage::kTimer && Latest().timer.phase == TimerState::Phase::Idle; }
 // On a page that is typed in, or the date picker one of them opened.
-bool OnToolForm() { return ToolPage::Depth(g_ui.page) >= 2; }
+bool OnToolForm() { return ToolPage::Depth(g_ui.page) >= 2 || OnNewTimer(); }
 // And its tab is the one that shows.
 bool FormInSight(const Settings& settings) { return OnToolForm() && CurrentTab(settings) == Tab::Control; }
 
@@ -228,7 +236,7 @@ void FocusNextField(int by) {
 	using namespace ToolHit;
 	std::vector<int> order = {kBack, kFieldMessage};
 	if (g_form.reminderId != 0) order.push_back(kDelete);
-	if (g_form.Ready()) order.push_back(kSubmit);
+	if (g_form.Ready()) order.push_back(g_form.ForReminder() ? kSubmit : kTimerStart);
 	order.insert(order.end(), {kFieldHours, kFieldMinutes});
 	if (g_form.ForReminder()) {
 		if (g_form.use12) order.push_back(kAmPm);
@@ -243,24 +251,75 @@ void FocusNextField(int by) {
 	g_store.pointer.hovered = Spot{};   // what the pointer rests on doesn't light up as the keys leave it
 }
 
-void ResetForm(int page) {
+void ResetForm() {
 	if (g_form.unsent && g_form.Begun()) g_draft = std::move(g_form);
-	g_ui.pageBehind = -1;
+	if (ToolPage::Depth(g_ui.pageBehind) >= 2) g_ui.pageBehind = ToolPage::kReminders;   // what was typed there is gone from the form
 	g_form = ToolForm{};
 	g_form.minutes.most = g_form.seconds.most = 59;
-	g_ui.page = page;
 }
-void OpenTimerForm() {
-	ResetForm(ToolPage::kTimerForm);
-	const int64_t s = Latest().timer.duration.count() / 1000;   // starts from the last length used
+
+// A new timer
+//
+// Its page shows the timer's own length and name. What is typed or turned goes to the timer at once (KeepTimer), and what
+// else changes it, such as the menu, shows there (FollowTimer).
+bool HasTimersOwn() {
+	const TimerState& t = Latest().timer;
+	return g_form.forTimer && g_form.Length() == t.duration && g_form.message.text == t.message;
+}
+void KeepTimer() {
+	if (OnNewTimer() && g_form.forTimer && !HasTimersOwn()) SetTimer(g_form.Length(), g_form.message.text);
+}
+void FollowTimer() {
+	if (HasTimersOwn()) return;
+	const int focus = g_form.forTimer ? g_form.focus : 0;
+	ResetForm();
+	const TimerState& t = Latest().timer;
+	const int64_t s = t.duration.count() / 1000;
+	g_form.forTimer = true;
+	g_form.focus = focus;
 	g_form.hours.Set(std::to_wstring(std::min<int64_t>(s / 3600, 99)));
 	g_form.minutes.Set(std::to_wstring(s / 60 % 60));
 	g_form.seconds.Set(std::to_wstring(s % 60));
-	g_form.message.Set(Latest().timer.message);
-	FocusField(ToolHit::kFieldMinutes);
+	g_form.message.Set(t.message);
+}
+// `typing`: a length is to be typed right away.
+void OpenTimer(bool typing = false) {
+	g_ui.page = ToolPage::kTimer;
+	if (!OnNewTimer()) return;
+	FollowTimer();
+	if (typing || IslandKeys::active) FocusField(ToolHit::kFieldMinutes);
+}
+// By the wheel, or with a click below or above it.
+void NudgeNumber(int id, int by) {
+	g_form.Nudge(by, id);
+	KeepTimer();
+}
+// In hand: `tall` is how high its tile is, in client pixels.
+constexpr float kLengthTileH = 104.0f;
+void HoldNumber(int id, float y, float tall, double now) {
+	const NumberField& number = *g_form.Number(id);
+	g_ui.wheel = {.id = id, .from = number.Value(), .most = id == ToolHit::kFieldHours ? std::optional(number.most) : std::nullopt,
+				  .grabY = y, .stepPx = std::max(1.0f, tall * LengthWheel::kStep / kLengthTileH), .before = {now}, .last = {now}, .movedAt = now};
+}
+void TurnNumber(int to) {
+	if (!OnNewTimer()) return;
+	NumberField& number = *g_form.Number(g_ui.wheel.id);
+	number.Set(std::to_wstring(g_form.Within(number, to)));
+	KeepTimer();
+}
+void PullNumber(float y, double now) {
+	g_ui.wheel.Move(y, now);
+	if (g_ui.wheel.dragged) TurnNumber(g_ui.wheel.Now());
+}
+// False if it was only clicked.
+bool LetNumberGo(double now) {
+	if (g_ui.wheel.dragged) TurnNumber(g_ui.wheel.Rest(now));
+	return std::exchange(g_ui.wheel, {}).dragged;
 }
 void OpenReminderForm(int64_t id, const Settings& settings) {
-	ResetForm(ToolPage::kReminderForm);
+	ResetForm();
+	g_ui.pageBehind = -1;
+	g_ui.page = ToolPage::kReminderForm;
 	if (id == 0 && g_draft) {   // on from where it was left
 		g_form = *std::exchange(g_draft, std::nullopt);
 		g_form.UseClock(Uses12Hours(settings));
@@ -308,7 +367,7 @@ void SettleLeftPage() {
 }
 void CloseForm() {
 	const bool returned = ReturnFrom(g_ui.page);
-	if (!returned) g_ui.page = g_form.ForReminder() ? ToolPage::kReminders : ToolPage::kTimer;
+	if (!returned) g_ui.page = g_form.ForReminder() ? ToolPage::kReminders : ToolPage::kGrid;
 	g_form.focus = 0;
 	g_form.unsent = false;
 	if (!g_store.keys.browsing) IslandKeys::Release();   // else the keys go on through the page
@@ -326,20 +385,14 @@ void SubmitForm() {
 		g_form.refusedAt = NowSeconds();
 		return;
 	}
-	if (!g_form.ForReminder()) {
-		SetTimer(g_form.Length(), g_form.message.text);
-	} else {
+	if (g_form.ForReminder()) {
 		Do(ReminderSaved{g_form.reminderId, g_form.Due(), g_form.message.text});
+		return CloseForm();
 	}
-	CloseForm();
-}
-// A timer waits for Start after that, so the keys go on to it: once more starts it.
-void SubmitWithKeys() {
-	const bool stay = !g_form.ForReminder() && IslandKeys::active, browsing = g_store.keys.browsing;
-	if (stay) g_store.keys.browsing = true;   // or closing the form gives the keyboard back
-	SubmitForm();
-	if (OnToolForm()) g_store.keys.browsing = browsing;
-	else if (stay) g_store.keys.on = Spot{HitKind::Tool, ToolHit::kTimerStart};
+	StartTimer(g_form.Length(), g_form.message.text);   // the page stays
+	g_form.focus = 0;
+	if (g_store.keys.browsing) g_store.keys.on = Spot{HitKind::Tool, ToolHit::kTimerStart};   // which pauses it now
+	else IslandKeys::Release();
 }
 void DeleteFormReminder() {
 	Do(ReminderDeleted{g_form.reminderId});
@@ -588,7 +641,8 @@ void TextKeyDown(TextField& text, WPARAM key, bool ctrl, bool shift) {
 		case 'V': if (ctrl) text.Insert(ReadClipboardText()); break;
 	}
 }
-void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
+void FormKey(WPARAM key, bool ctrl, bool shift) {
+	if (OnNewTimer() && g_form.focus == 0 && key != VK_ESCAPE) FocusField(ToolHit::kFieldMinutes);   // where the keys begin
 	TextField* f = g_form.Text(g_form.focus);
 	const bool number = g_form.Number(g_form.focus) != nullptr, half = g_form.focus == ToolHit::kAmPm;
 	g_form.caretAt = NowSeconds();
@@ -596,7 +650,7 @@ void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
 	if (key == VK_ESCAPE) return GoBack();
 	if (g_ui.page == ToolPage::kDatePicker) return PickerKeyDown(key, shift);
 	if (key == VK_TAB) return KeysMoveNow() ? FocusNextField(shift ? -1 : 1) : void();
-	if (key == VK_RETURN && (f || number || half)) return SubmitWithKeys();
+	if (key == VK_RETURN && (f || number || half)) return SubmitForm();
 	if (number && NumberKey(key, ctrl)) return;
 	if (half && key == VK_BACK) return TakeBack();
 	if (half && key == VK_LEFT) return void(StepNumber(-1));
@@ -610,7 +664,11 @@ void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
 	}
 	if (f) TextKeyDown(*f, key, ctrl, shift);
 }
-void FormChar(wchar_t c) {
+void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
+	FormKey(key, ctrl, shift);
+	KeepTimer();
+}
+void TypeChar(wchar_t c) {
 	g_form.caretAt = NowSeconds();
 	if (TextField* text = g_form.Text(g_form.focus)) {
 		if (c >= 32 && c != 127) text->Insert(std::wstring_view(&c, 1));
@@ -625,6 +683,10 @@ void FormChar(wchar_t c) {
 		g_form.half = g_form.pm = c == L'p' || c == L'P';
 		g_form.typedAt = NowSeconds();
 	}
+}
+void FormChar(wchar_t c) {
+	TypeChar(c);
+	KeepTimer();
 }
 
 }

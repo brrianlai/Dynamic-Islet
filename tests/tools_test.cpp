@@ -17,32 +17,32 @@ void TabLightsTheName() {
     CHECK(g_form.focus == ToolHit::kFieldMessage && g_form.tabbed);
     FocusField(ToolHit::kFieldMessage);   // clicked
     CHECK(!g_form.tabbed);
-    ResetForm(ToolPage::kGrid);
+    ResetForm(), g_ui.page = ToolPage::kGrid;
 }
-// Its length can still be changed before it starts. Only a preset is another timer.
-void ATimerKeepsItsNameUnderTheDial() {
+// Its length can still be changed before it starts. Only one from the menu is another timer.
+void ATimerKeepsItsName() {
     using namespace Tools;
     ResetTimer();
     SetTimer(std::chrono::minutes(5), L"");
-    OpenTimerForm();
+    OpenTimer(true);
     FocusField(ToolHit::kFieldMessage);
     Type(L"Pasta");
-    SubmitForm();
-    NudgeTimer(1);
+    NudgeNumber(ToolHit::kFieldMinutes, 1);
     CHECK(Latest().timer.message == L"Pasta" && Latest().timer.duration == std::chrono::minutes(6));
-    SetTimerMinutes(11.0f);
-    CHECK(Latest().timer.message == L"Pasta" && Latest().timer.duration == std::chrono::minutes(11));
     ToggleTimer();
-    SetTimerMinutes(3.0f);
-    CHECK(Latest().timer.message == L"Pasta");
     ResetTimer();
-    RunToolHit(ToolHit::kPresetFirst, *CurrentSettings());
+    CHECK(Latest().timer.message == L"Pasta");
+    StartTimer(std::chrono::minutes(5), L"");
     CHECK(Latest().timer.message.empty());
+    ResetTimer();
+    FollowTimer();
+    CHECK(g_form.message.text.empty() && g_form.minutes.Value() == 5);   // the page shows what the menu changed
+    CloseForm();
 }
 void ATimerIsTyped() {
     Tools::ResetTimer();
     Tools::SetTimer(std::chrono::minutes(5), L"");
-    Tools::OpenTimerForm();
+    Tools::OpenTimer(true);
     CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldMinutes);
     Type(L"25");   // moves on to the seconds
     CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldSeconds && Tools::g_form.minutes.text == L"25");
@@ -53,24 +53,30 @@ void ATimerIsTyped() {
     CHECK(Tools::g_form.focus == Tools::ToolHit::kFieldSeconds && Tools::g_form.minutes.Value() == 9);
     Tools::FocusField(Tools::ToolHit::kFieldMessage);
     Type(L"tea");
-    Tools::SubmitForm();
-    CHECK(ToolsNow().timer.duration == Tools::ToolMs((9 * 60 + 30) * 1000) && ToolsNow().timer.message == L"tea");
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kTimer && ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);   // it waits for Start
-    Tools::OpenTimerForm();
-    CHECK(Tools::g_form.message.text == L"tea" && Tools::g_form.minutes.Value() == 9);   // as it was left
+    CHECK(ToolsNow().timer.duration == Tools::ToolMs((9 * 60 + 30) * 1000) && ToolsNow().timer.message == L"tea");   // at once
+    CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);   // it waits for Start
     Tools::CloseForm();
-    // Enter does the same and leaves the keys on Start.
-    IslandKeys::active = true;
-    Tools::OpenTimerForm();
-    Tools::FormKeyDown(VK_RETURN, false, false);
-    CHECK(g_store.keys.browsing && (g_store.keys.on == Spot{HitKind::Tool, Tools::ToolHit::kTimerStart}));
+    CHECK(Tools::g_ui.page == Tools::ToolPage::kGrid);
+    Tools::OpenTimer(true);
+    CHECK(Tools::g_form.message.text == L"tea" && Tools::g_form.minutes.Value() == 9);   // as it was left
+    // Enter starts it and gives the keyboard back. Going through the buttons, the keys go on to what pauses it.
+    for (const bool browsing : {false, true}) {
+        Tools::ResetTimer();
+        Tools::OpenTimer(true);
+        IslandKeys::active = true;
+        g_store.keys.browsing = browsing;
+        Tools::FormKeyDown(VK_RETURN, false, false);
+        CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Running && Tools::g_ui.page == Tools::ToolPage::kTimer && !Tools::OnToolForm());
+        CHECK(IslandKeys::active == browsing);
+        if (browsing) CHECK((g_store.keys.on == Spot{HitKind::Tool, Tools::ToolHit::kTimerStart}));
+    }
     IslandKeys::Release();
     Tools::ResetTimer();
-    Tools::OpenTimerForm();
+    Tools::OpenTimer(true);
     for (Tools::NumberField* f : {&Tools::g_form.hours, &Tools::g_form.minutes, &Tools::g_form.seconds}) f->Set(L"");
     CHECK(!Tools::g_form.Ready());
     Tools::SubmitForm();
-    CHECK(Tools::g_ui.page == Tools::ToolPage::kTimerForm);   // nothing to start yet
+    CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle && NowSeconds() - Tools::g_form.refusedAt < 1.0);   // nothing to start yet
     Tools::CloseForm();
 }
 void TheTwelveHourClock() {
@@ -416,11 +422,11 @@ void SnoozingAndDismissing() {
     Tools::StartTimer(std::chrono::minutes(5), L"tea");
     ToolsNow().timer.endsAt = Tools::ToolClock::now();
     CHECK(Tools::PollTools(s) && ToolsNow().alerts.size() == 1);
-    Tools::AnswerToolAlert(ToolsNow().alerts.front().id, true, s);
+    Tools::AnswerToolAlert(ToolsNow().alerts.front().id, Tools::Answer::Again, s);
     CHECK(ToolsNow().alerts.empty() && ToolsNow().timer.phase == Tools::TimerState::Phase::Running);
     ToolsNow().timer.endsAt = Tools::ToolClock::now();
     CHECK(Tools::PollTools(s));
-    Tools::AnswerToolAlert(ToolsNow().alerts.front().id, false, s);
+    Tools::AnswerToolAlert(ToolsNow().alerts.front().id, Tools::Answer::Done, s);
     CHECK(ToolsNow().alerts.empty() && ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);
 }
 
@@ -540,12 +546,12 @@ void TabReachesTheMonthsButtons() {
     CHECK(Tools::g_ui.page == Tools::ToolPage::kReminderForm && Tools::g_form.focus == kDayLabel);
     Tools::CloseForm();
 }
-// The timer's form is gone through as it is read, from wherever the keys begin.
-void TabGoesThroughTheTimersForm() {
+// The timer's page is gone through as it is read, from wherever the keys begin.
+void TabGoesThroughTheTimersPage() {
     using namespace Tools::ToolHit;
-    Tools::OpenTimerForm();
+    Tools::OpenTimer(true);
     CHECK(Tools::g_form.focus == kFieldMinutes);
-    for (const int id : {kFieldSeconds, kBack, kFieldMessage, kSubmit, kFieldHours, kFieldMinutes}) {
+    for (const int id : {kFieldSeconds, kBack, kFieldMessage, kTimerStart, kFieldHours, kFieldMinutes}) {
         Tools::FormKeyDown(VK_TAB, false, false);
         CHECK(Tools::g_form.focus == id);
     }
@@ -639,7 +645,13 @@ void AnUnfinishedReminderIsKept() {
     OpenReminderForm(5, s);             // another one meanwhile
     CHECK(g_form.message.text == L"Old");
     CloseForm();
-    OpenTimerForm();
+    VisitTool({ToolHere::What::Timer}, s);   // on the way to the draft again, and that timer is canceled there
+    g_ui.pageBehind = ToolPage::kReminderForm;
+    ResetTimer();
+    OpenTimer();
+    SettleClosedPage();
+    CHECK(g_ui.page == ToolPage::kReminders);
+    OpenTimer(true);
     CloseForm();
     OpenReminderForm(0, s);
     CHECK(g_form.message.text == L"Milk" && g_form.reminderId == 0 && g_form.focus == ToolHit::kFieldMessage);
@@ -1049,37 +1061,36 @@ void BoxesShareOutTheirRoom() {
     CHECK(right.left == 170.0f && right.right == 210.0f && rest.right == 162.0f);
 }
 
-// Up to ten minutes the needle is where the pointer is; from there the ruler slides, four times as fast.
-void TheDialFollowsThePointer() {
-    // Ten pixels a minute, with the line at 150.
-    const auto about = [](float a, float b) { return std::fabs(a - b) < 0.01f; };
-    Tools::TimerDial dial;
-    dial.Press(200.0f, 0.0f, 300.0f, 30.0f, 1.0);
-    dial.Move(180.0f, 1.2);                       // to the left: more
-    CHECK(about(dial.minutes, 32.0f) && about(Tools::TimerDial::Start(dial.minutes), 17.0f));
-    dial.Move(224.0f, 1.6);                       // and back past where it began
-    CHECK(about(dial.minutes, 27.6f));
-    CHECK(dial.Release(2.0) == 28.0f && !dial.held);   // it had come to a stop
-    dial.Press(200.0f, 0.0f, 300.0f, 30.0f, 1.0);      // clicked: that minute comes to the line
-    CHECK(dial.Release(1.1) == 35.0f);
-    dial.Press(152.0f, 0.0f, 300.0f, 3.4f, 1.0);       // on the line: nothing
-    CHECK(!dial.Release(1.1));
-    dial.Press(150.0f, 0.0f, 300.0f, 5.0f, 1.0);       // slowly, it stays where it was put
-    for (int i = 1; i <= 50; ++i) dial.Move(150.0f - static_cast<float>(i), 1.0 + i * 0.02);
-    CHECK(dial.Release(2.01) == 10.0f);
-    dial.Press(150.0f, 0.0f, 300.0f, 5.0f, 1.0);       // in a swing it runs on
-    for (int i = 1; i <= 10; ++i) dial.Move(150.0f - 10.0f * static_cast<float>(i), 1.0 + i * 0.01);
-    const std::optional<float> swung = dial.Release(1.105);
-    CHECK(swung && *swung > 25.0f && *swung < 50.0f);
-    dial.Press(150.0f, 0.0f, 300.0f, 10.0f, 1.0);
-    dial.Move(2000.0f, 2.0);
-    CHECK(dial.minutes >= 0.0f && dial.Release(3.0) == 1.0f);
-    dial.Press(150.0f, 0.0f, 300.0f, 100.0f, 1.0);
-    dial.Move(-2000.0f, 2.0);
-    CHECK(dial.Release(3.0) == Tools::TimerDial::kMost);
-    dial.Press(150.0f, 0.0f, 300.0f, 180.0f, 1.0);     // one that was typed can be longer
-    dial.Move(200.0f, 2.0);
-    CHECK(dial.Release(3.0) == 175.0f);
+// Pulled up, a larger number comes. The minutes go round, and the hours end at 99.
+void ANumberTurnsLikeAWheel() {
+    using namespace Tools;
+    ResetTimer();
+    SetTimer(std::chrono::minutes(58), L"");
+    OpenTimer(true);
+    constexpr float kOne = LengthWheel::kStep;
+    const auto pull = [](int id, std::initializer_list<float> numbers, double every) {   // and then let go of at once
+        double at = 10.0;
+        HoldNumber(id, 0.0f, kLengthTileH, at);
+        for (const float n : numbers) PullNumber(-kOne * n, at += every);
+        return LetNumberGo(at);
+    };
+    CHECK(pull(ToolHit::kFieldMinutes, {1.0f, 3.0f}, 1.0) && g_form.minutes.Value() == 1 && Latest().timer.duration == std::chrono::minutes(1));
+    CHECK(pull(ToolHit::kFieldMinutes, {-0.9f}, 1.0) && g_form.minutes.Value() == 0);        // it goes to the nearest
+    CHECK(!pull(ToolHit::kFieldMinutes, {0.05f}, 1.0) && g_form.minutes.Value() == 0);       // that was a click
+    CHECK(pull(ToolHit::kFieldMinutes, {1.0f, 2.0f, 3.0f, 4.0f}, 0.03) && g_form.minutes.Value() > 7 && g_form.minutes.Value() <= 24);   // in a swing it runs on
+    CHECK(pull(ToolHit::kFieldHours, {-5.0f}, 1.0) && g_form.hours.Value() == 0);
+    CHECK(pull(ToolHit::kFieldHours, {300.0f}, 1.0) && g_form.hours.Value() == 99);
+    NudgeNumber(ToolHit::kFieldHours, 1);
+    CHECK(g_form.hours.Value() == 99);
+    g_form.seconds.Set(L"59");
+    NudgeNumber(ToolHit::kFieldSeconds, 1);
+    CHECK(g_form.seconds.Value() == 0);
+    HoldNumber(ToolHit::kFieldHours, 0.0f, kLengthTileH, 1.0);
+    PullNumber(-5000.0f, 2.0);
+    CHECK(g_ui.wheel.moved > 0.0f && g_ui.wheel.moved < LengthWheel::kGives + 0.001f);   // it gives a little past the end
+    g_ui.wheel = {};
+    SetTimer(std::chrono::minutes(5), L"");
+    CloseForm();
 }
 // What a time turns into, key by key. The numbers have fixed places, so each key either fills one or goes on to the next.
 void ATimeIsTypedKeyByKey() {
@@ -1105,7 +1116,7 @@ void ATimeIsTypedKeyByKey() {
 }
 void ANumberTakenOutComesBack() {
     using namespace Tools;
-    OpenTimerForm();
+    OpenTimer(true);
     g_form.minutes.Set(L"25");
     FocusField(ToolHit::kFieldMinutes);
     FormKeyDown(VK_BACK, false, false);
@@ -1240,7 +1251,7 @@ void ATimeIsPasted() {
     PasteTime(L"no time");
     PasteTime(L"99:99");
     CHECK(g_form.HourOfDay() == 0 && g_form.minutes.Value() == 10);
-    OpenTimerForm();
+    OpenTimer(true);
     PasteTime(L"1:02:03");
     CHECK(g_form.Length() == ToolMs(3723000));
     PasteTime(L"4:05");
@@ -1284,7 +1295,7 @@ void TheCardsTickOncePerSecond() {
 }
 int main() {
     TabLightsTheName();
-    ATimerKeepsItsNameUnderTheDial();
+    ATimerKeepsItsName();
     ATimeIsTypedKeyByKey();
     ANumberTakenOutComesBack();
     ADayFollowsTheTime();
@@ -1296,7 +1307,7 @@ int main() {
     AnAnimatedValueKnowsWhetherItWasOnScreen();
     BoxesShareOutTheirRoom();
     ATimerIsTyped();
-    TheDialFollowsThePointer();
+    ANumberTurnsLikeAWheel();
     TheTwelveHourClock();
     ATypedTimeTakesTheSoonerHalf();
     APickedHalfStays();
@@ -1308,7 +1319,7 @@ int main() {
     APausedPlayerGoneToIsRemembered();
     MusicWaitsUntilTheIslandHasClosed();
     TabReachesTheMonthsButtons();
-    TabGoesThroughTheTimersForm();
+    TabGoesThroughTheTimersPage();
     ManyZonesAreCheap();
 	DueDaysHaveNames();
     TheTabIsForgottenAfterAWhile();

@@ -42,6 +42,7 @@ struct Reminder {
 	int64_t dueUnix = 0;         // UTC seconds
 	std::wstring message;
 	bool firing = false;         // on the island now, or waiting its turn; not saved
+	bool seen = false;           // its alert was opened: it stays in the list until it is ticked off. Not saved either
 	double tickedAt = 0.0;       // ticked off in the list just now: it goes in a moment, unless it is unticked
 	bool removed = false;        // ... and it was cleared, not done
 	int clearing = 0;            // with which others (State::clearings)
@@ -53,12 +54,9 @@ struct ToolAlertItem {
 	int64_t reminderId = 0;
 	std::wstring title, message;
 	int64_t id = 0;   // a new one for each alert
+	ToolMs length{0};                   // of a timer: how long it ran, and since when it is up
+	ToolClock::time_point endedAt{};
 };
-// What an alert's two buttons say, on it and in its menu.
-std::wstring AnswerLabel(bool timer, bool snooze, int snoozeMin) {
-	if (!snooze) return timer ? L"Stop" : L"Done";
-	return timer ? std::format(L"+{} min", snoozeMin) : L"Snooze";
-}
 
 std::wstring Hundredths(ToolMs ms) { return std::format(L"{:02}", (ms.count() / 10) % 100); }
 std::wstring FormatDuration(ToolMs ms, bool hundredths = false) {
@@ -107,7 +105,7 @@ struct TimerToggled {};                 // start, pause or resume
 struct TimerPaused {};                  // these two do nothing in any other state, for a menu that was open meanwhile
 struct TimerResumed {};
 struct TimerExtended { ToolMs more{0}; };
-struct TimerScrubbed { ToolMs length{0}; std::optional<std::wstring> message; };   // what is left, or the length to start with. Without a message, it keeps its name
+struct TimerSet { ToolMs length{0}; std::wstring message; };   // what to start with. Nothing while one is going
 struct TimerCanceled {};
 struct StopwatchToggled {};
 struct StopwatchPaused {};
@@ -119,8 +117,11 @@ struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
 struct RemindersBroughtBack {};         // what was cleared last, while it is still there
 struct ReminderTicked { int64_t id = 0; };   // off, or back on
+// Again: a timer runs once more, and a reminder comes back after `snoozeMin`. Open: its page shows instead. A timer is
+// over then, and a reminder waits there to be ticked off.
+enum class Answer { Done, Again, Open };
 struct AlertAnswered {
-	bool snooze = false;
+	Answer answer = Answer::Done;
 	int snoozeMin = 0;
 	int64_t alert = 0;
 };
@@ -130,7 +131,7 @@ struct AlertTried { bool timer = false; };   // from the test menu: only how it 
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };
 
-using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResumed, TimerExtended, TimerScrubbed, TimerCanceled,
+using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResumed, TimerExtended, TimerSet, TimerCanceled,
 							   StopwatchToggled, StopwatchPaused, StopwatchResumed, StopwatchLapped, StopwatchCleared,
 							   ReminderSaved, ReminderDeleted, RemindersCleared, RemindersBroughtBack, ReminderTicked, AlertAnswered, TimePassed,
 // @testing

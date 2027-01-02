@@ -71,8 +71,8 @@ bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
 	return true;
 }
 
-// The list or the lyrics under the pointer, a slider, the month, the dial or the number there, else the tabs. Sideways,
-// it is always the tabs.
+// The list or the lyrics under the pointer, a slider, the month, or the number there, else the tabs. Sideways, it is
+// always the tabs.
 void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings) {
 	static WheelWay way;
 	static WheelSteps steps, sideSteps;
@@ -97,15 +97,14 @@ void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings)
 	if (step == 0) return;
 	if (g_onIsland.Covered()) return;
 	const bool form = Tools::FormInSight(settings);   // Tab through the buttons has the keyboard too
-	const bool number = form && Tools::g_form.Number(tool);
+	const int number = form ? Tools::ToolHit::NumberOf(tool) : 0;
 	if (tool >= 0 && CurrentTab(settings) == Tab::Control && Tools::g_ui.page == Tools::ToolPage::kDatePicker) {
 		Tools::MovePickerMonth(-step);
-	} else if (tool == Tools::ToolHit::kDial) {
-		Tools::NudgeTimer(step);
 	} else if (Tools::OnToolForm() && tool == Tools::ToolHit::kAmPm) {
 		Tools::SwapHalf();
 	} else if ((IslandKeys::active && form) || number) {
-		Tools::g_form.Nudge(step, number ? tool : Tools::g_form.focus);
+		const bool dial = Tools::OnNewTimer();   // the larger numbers are below, as in a list
+		Tools::NudgeNumber(number ? number : Tools::g_form.focus, dial ? -step : step);
 	} else if (TabsInSight()) {
 		NoteTabWheel(x, y);
 		StepIdleTab(-step, true);   // up is the tab before

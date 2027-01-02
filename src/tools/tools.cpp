@@ -8,14 +8,18 @@ namespace Tools {
 namespace ToolHit {
 	constexpr int kScreenshot = 0, kCalculator = 1, kReminders = 2, kTimer = 3, kStopwatch = 4;
 	constexpr int kBack = 20;
-	constexpr int kPresetFirst = 21, kPresetCount = 3;   // 21..23: the timer presets in kTimerPresetsMin order
-	constexpr int kCustom = 27;
-	constexpr int kTimerStart = 30, kTimerReset = 31, kDial = 32;
+	constexpr int kTimerStart = 30, kTimerReset = 31;
+	constexpr int kMoreFirst = 33, kLessFirst = 36;    // below and above the hours, minutes, and seconds of a new timer
 	constexpr int kSwStart = 40, kSwLap = 41;
 	constexpr int kAlertSnooze = 50, kAlertDismiss = 51;
 	// The forms' text fields, then their buttons.
 	constexpr int kFieldHours = 60, kFieldMinutes = 61, kFieldSeconds = 62, kFieldMessage = 63;
 	constexpr bool IsTextField(int id) { return id >= kFieldHours && id <= kFieldMessage; }
+	// The number that `id` is or changes, as its field. 0: none.
+	constexpr int NumberOf(int id) {
+		for (const int first : {kFieldHours, kMoreFirst, kLessFirst}) if (id >= first && id < first + 3) return kFieldHours + id - first;
+		return 0;
+	}
 	constexpr int kSubmit = 70, kDelete = 71, kAmPm = 74;
 	constexpr int kSoonFirst = 75, kSoonCount = 2;     // in 15 minutes, in an hour
 	constexpr int kDayRow = 150, kDayCount = 5;        // today and the days after it
@@ -33,66 +37,52 @@ namespace ToolHit {
 	constexpr int WithoutRow(int id) { return id >= kReminderTick ? kReminderTick : id >= kReminderFirst ? kReminderFirst : IsReminder(id) ? kUpcoming : id; }
 	constexpr bool IsPlainArea(int id) { return id == kLapList || id == kReminderList; }
 }
-constexpr int kTimerPresetsMin[ToolHit::kPresetCount] = {5, 15, 30};
+constexpr int kTimerPresetsMin[] = {5, 15, 30};   // in the menu
 constexpr int kAddMin[3] = {1, 5, 10};
 
 namespace ToolPage {
-	constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kTimerForm = 3, kReminders = 4, kReminderForm = 5,
-				  kDatePicker = 6;
+	constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kReminders = 3, kReminderForm = 4, kDatePicker = 5;
 	// Steps in from the grid, so going deeper slides one way and coming back the other.
 	constexpr bool IsSheet(int page) { return page != kGrid && page != kDatePicker; }   // comes up from below
-	constexpr int Depth(int page) { return page == kGrid ? 0 : page == kDatePicker ? 3 : page == kTimerForm || page == kReminderForm ? 2 : 1; }
+	constexpr int Depth(int page) { return page == kGrid ? 0 : page == kDatePicker ? 3 : page == kReminderForm ? 2 : 1; }
 }
 
-// Timer dial
-//
-// A ruler with a tick for every minute that is pulled along under a line in the middle. It comes to rest on a whole
-// minute, and runs on a little when it is let go of in a swing.
-struct TimerDial {
-	static constexpr float kSpan = 30.0f, kMost = 120.0f, kGives = 3.0f;   // in minutes; kSpan is how many show, kGives how far it goes past its ends
-	struct Spot { double at = 0.0; float minutes = 0.0f; };
-	bool held = false, dragged = false;
-	float minutes = 0.0f;          // under the line while it is held
-	float from = 0.0f, clicked = 0.0f, grabX = 0.0f, pxPerMinute = 1.0f;   // in client pixels
+// A number of a new timer in hand. The larger ones are below: pulled up, one of them comes to the middle. Let go of in a
+// swing, it runs on a little.
+struct LengthWheel {
+	static constexpr float kStep = 29.0f, kGives = 0.6f;   // from one number to the next, and how many numbers it goes past its ends
+	struct Spot { double at = 0.0; float moved = 0.0f; };
+	int id = 0;                    // the number's field, or 0
+	bool dragged = false;
+	float moved = 0.0f;            // in numbers, on from where it was
+	int from = 0;
+	std::optional<int> most;       // without one, it goes round
+	float grabY = 0.0f, stepPx = 1.0f;   // in client pixels
 	Spot before{}, last{};         // where it was a moment ago, for its speed
 	double movedAt = 0.0;
 
-	// The minute at the ruler's left end while `at` is under the line.
-	static float Start(float at) { return at - kSpan * 0.5f; }
-	float Most() const { return std::max(kMost, from); }
-	void Press(float x, float left, float right, float at, double now) {
-		const float px = (right - left) / kSpan;
-		*this = {.held = true, .minutes = at, .from = at, .clicked = Start(at) + (x - left) / px, .grabX = x, .pxPerMinute = px,
-				 .before = {now, at}, .last = {now, at}, .movedAt = now};
-	}
-	void Move(float x, double now) {
-		dragged |= std::fabs(x - grabX) > 3.0f;
-		if (!held || !dragged) return;
-		const float to = from - (x - grabX) / pxPerMinute;
-		const float past = to < 1.0f ? to - 1.0f : to > Most() ? to - Most() : 0.0f;
-		minutes = std::max(0.0f, to - past + std::copysign(kGives * (1.0f - std::exp(-std::fabs(past) / 10.0f)), past));   // it gives less and less past the ends
-		if (now - last.at >= 0.03) before = std::exchange(last, {now, minutes});
+	void Move(float y, double now) {
+		dragged |= std::fabs(y - grabY) > 3.0f;
+		if (!dragged) return;
+		moved = (grabY - y) / stepPx;
+		if (most) {
+			const float to = static_cast<float>(from) + moved, end = static_cast<float>(*most), past = to < 0.0f ? to : to > end ? to - end : 0.0f;
+			moved += std::copysign(kGives * (1.0f - std::exp(-std::fabs(past) / 2.0f)), past) - past;   // it gives less and less
+		}
+		if (now - last.at >= 0.03) before = std::exchange(last, {now, moved});
 		movedAt = now;
 	}
-	// Where it comes to rest. A click without a drag brings the clicked minute under the line; on the line itself it
-	// changes nothing.
-	std::optional<float> Release(double now) {
-		held = false;
-		float to = clicked;
-		if (dragged) {
-			constexpr float kSwing = 20.0f;   // minutes a second; any slower and it stays where it was put
-			const float speed = now - movedAt < 0.06 && now > before.at ? (minutes - before.minutes) / static_cast<float>(now - before.at) : 0.0f;
-			to = minutes + std::copysign(std::clamp((std::fabs(speed) - kSwing) * 0.25f, 0.0f, 40.0f), speed);
-		} else if (std::fabs(clicked - from) < 0.5f) {
-			return std::nullopt;
-		}
-		return std::clamp(std::round(to), 1.0f, Most());
+	int Now() const { return from + static_cast<int>(std::lround(moved)); }
+	// Where it comes to rest.
+	int Rest(double now) const {
+		const float speed = now - movedAt < 0.06 && now > before.at ? (moved - before.moved) / static_cast<float>(now - before.at) : 0.0f;
+		return from + static_cast<int>(std::lround(moved + std::clamp(speed * 0.18f, -20.0f, 20.0f)));
 	}
 };
 
 // How the tools are shown, which isn't part of the state.
 struct Ui {
-	TimerDial dial;
+	LengthWheel wheel;
 	Drawn<int> page{ToolPage::kGrid};
 	ScrollList lapScroll, reminderScroll;
 	struct Found { int64_t id = 0; double since = -1.0; };   // since: when its row was first drawn
@@ -159,7 +149,7 @@ double SecondsToNextTool(const Settings& settings) {
 	if (const double ticked = Latest().LastTick(); ticked > 0.0) best = std::min(best, kTickSec - (NowSeconds() - ticked));
 	const int64_t nowUnix = UnixNowSeconds();
 	for (const Reminder& r : Latest().reminders) {
-		if (r.tickedAt <= 0.0 && !r.firing) best = std::min(best, static_cast<double>(r.dueUnix - nowUnix));
+		if (r.tickedAt <= 0.0 && !r.firing && !r.seen) best = std::min(best, static_cast<double>(r.dueUnix - nowUnix));
 	}
 	return std::max(0.0, best);
 }
@@ -174,19 +164,13 @@ bool PollTools(const Settings& settings) {
 }
 
 // With an alert's own buttons.
-void AnswerToolAlert(int64_t alert, bool snooze, const Settings& settings) {
-	if (NowSeconds() >= Latest().answerableAt) Do(AlertAnswered{snooze, settings.snoozeMin, alert});
+void AnswerToolAlert(int64_t alert, Answer answer, const Settings& settings) {
+	if (NowSeconds() >= Latest().answerableAt) Do(AlertAnswered{answer, settings.snoozeMin, alert});
 }
 void StartTimer(ToolMs duration, std::wstring message) { Do(TimerStarted{duration, std::move(message)}); }
 void ToggleTimer() { Do(TimerToggled{}); }
 void AddTimerTime(ToolMs more) { Do(TimerExtended{more}); }
-float TimerMinutes() { return static_cast<float>(Latest().timer.Remaining(ToolClock::now()).count()) / 60000.0f; }
-void SetTimerMinutes(float minutes) { Do(TimerScrubbed{ToolMs(std::llround(minutes * 60000.0f))}); }
-void SetTimer(ToolMs length, std::wstring message) { Do(TimerScrubbed{length, std::move(message)}); }   // it waits for Start
-void NudgeTimer(int by) {   // to the next whole minute
-	const float at = TimerMinutes();
-	SetTimerMinutes(std::clamp(by > 0 ? std::floor(at + 0.02f) + 1.0f : std::ceil(at - 0.02f) - 1.0f, 1.0f, std::max(TimerDial::kMost, at)));
-}
+void SetTimer(ToolMs length, std::wstring message) { Do(TimerSet{length, std::move(message)}); }   // it waits for Start
 void ResetTimer() { Do(TimerCanceled{}); }
 void ToggleStopwatch() { Do(StopwatchToggled{}); }
 void ClearStopwatch() {

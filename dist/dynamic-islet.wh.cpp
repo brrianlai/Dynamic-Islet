@@ -2051,6 +2051,16 @@ inline constexpr const char* kMusicNote =
 	"11.758 -20.441 11.976 -18.438 C 11.992 -18.378 12 -18.315 12 -18.25 L 12 -8.832 L 18.987 -11.452 C 19.217 "
 	"-11.539 19.475 -11.507 19.677 -11.366 C 19.879 -11.226 20 -10.996 20 -10.75 L 20 -7.483 C 20 -6.128 19.16 "
 	"-4.915 17.891 -4.439 L 11.513 -2.048 Z";
+// A custom one: two Zs, on a reminder's alert and in its menu
+inline constexpr const char* kSnooze =
+	"M 9 -12.504 C 9.8 -12.504 10.261 -13.388 9.846 -14.038 L 9.781 -14.129 L 5.081 -19.999 L 9 -20 C 9.513 "
+	"-20 9.935 -20.386 9.993 -20.883 L 10 -21 C 10 -21.513 9.614 -21.936 9.117 -21.993 L 9 -22 L 3 -22 C "
+	"2.199 -22 1.738 -21.116 2.154 -20.466 L 2.219 -20.375 L 6.918 -14.504 L 3.001 -14.504 C 2.488 -14.504 "
+	"2.065 -14.118 2.008 -13.621 L 2.001 -13.504 C 2.001 -12.991 2.387 -12.569 2.884 -12.511 L 3.001 -12.504 "
+	"L 9 -12.504 Z M 21 -2 C 21.805 -2 22.265 -2.893 21.841 -3.542 L 21.774 -3.633 L 14.109 -13 L 21 -13 C "
+	"21.513 -13 21.935 -13.386 21.993 -13.883 L 22 -14 C 22 -14.513 21.614 -14.935 21.116 -14.993 L 21 -15 L "
+	"12 -15 C 11.195 -15 10.735 -14.107 11.159 -13.458 L 11.226 -13.367 L 18.889 -4 L 12 -4 C 11.487 -4 "
+	"11.064 -3.614 11.007 -3.117 L 11 -3 C 11 -2.487 11.386 -2.064 11.883 -2.007 L 12 -2 L 21 -2 Z";
 // arrow_clockwise_24_filled
 inline constexpr const char* kReset =
 	"M 5 -12 C 5 -8.134 8.134 -5 12 -5 C 13.32 -5 14.554 -5.365 15.608 -6 L 15 -6 C 14.448 -6 14 -6.448 14 -7 "
@@ -4365,6 +4375,7 @@ struct Reminder {
 	int64_t dueUnix = 0;         // UTC seconds
 	std::wstring message;
 	bool firing = false;         // on the island now, or waiting its turn; not saved
+	bool seen = false;           // its alert was opened: it stays in the list until it is ticked off. Not saved either
 	double tickedAt = 0.0;       // ticked off in the list just now: it goes in a moment, unless it is unticked
 	bool removed = false;        // ... and it was cleared, not done
 	int clearing = 0;            // with which others (State::clearings)
@@ -4376,12 +4387,9 @@ struct ToolAlertItem {
 	int64_t reminderId = 0;
 	std::wstring title, message;
 	int64_t id = 0;   // a new one for each alert
+	ToolMs length{0};                   // of a timer: how long it ran, and since when it is up
+	ToolClock::time_point endedAt{};
 };
-// What an alert's two buttons say, on it and in its menu.
-std::wstring AnswerLabel(bool timer, bool snooze, int snoozeMin) {
-	if (!snooze) return timer ? L"Stop" : L"Done";
-	return timer ? std::format(L"+{} min", snoozeMin) : L"Snooze";
-}
 
 std::wstring Hundredths(ToolMs ms) { return std::format(L"{:02}", (ms.count() / 10) % 100); }
 std::wstring FormatDuration(ToolMs ms, bool hundredths = false) {
@@ -4430,7 +4438,7 @@ struct TimerToggled {};                 // start, pause or resume
 struct TimerPaused {};                  // these two do nothing in any other state, for a menu that was open meanwhile
 struct TimerResumed {};
 struct TimerExtended { ToolMs more{0}; };
-struct TimerScrubbed { ToolMs length{0}; std::optional<std::wstring> message; };   // what is left, or the length to start with. Without a message, it keeps its name
+struct TimerSet { ToolMs length{0}; std::wstring message; };   // what to start with. Nothing while one is going
 struct TimerCanceled {};
 struct StopwatchToggled {};
 struct StopwatchPaused {};
@@ -4442,15 +4450,18 @@ struct ReminderDeleted { int64_t id = 0; };
 struct RemindersCleared {};
 struct RemindersBroughtBack {};         // what was cleared last, while it is still there
 struct ReminderTicked { int64_t id = 0; };   // off, or back on
+// Again: a timer runs once more, and a reminder comes back after `snoozeMin`. Open: its page shows instead. A timer is
+// over then, and a reminder waits there to be ticked off.
+enum class Answer { Done, Again, Open };
 struct AlertAnswered {
-	bool snooze = false;
+	Answer answer = Answer::Done;
 	int snoozeMin = 0;
 	int64_t alert = 0;
 };
 struct TimePassed { bool reminders = true; };   // something is due; false: leave the reminders alone
 struct RemindersLoaded { std::vector<Reminder> list; };
 
-using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResumed, TimerExtended, TimerScrubbed, TimerCanceled,
+using Action = std::variant<TimerStarted, TimerToggled, TimerPaused, TimerResumed, TimerExtended, TimerSet, TimerCanceled,
 							   StopwatchToggled, StopwatchPaused, StopwatchResumed, StopwatchLapped, StopwatchCleared,
 							   ReminderSaved, ReminderDeleted, RemindersCleared, RemindersBroughtBack, ReminderTicked, AlertAnswered, TimePassed,
 							   RemindersLoaded>;
@@ -6550,7 +6561,7 @@ Outcome Apply(State& s, TimerResumed&&, const ToolTime& now) {
 
 Outcome Apply(State& s, TimerToggled&&, const ToolTime& now) {
 	switch (s.timer.phase) {
-		case TimerState::Phase::Idle: return Apply(s, TimerStarted{s.timer.duration, s.timer.message}, now);
+		case TimerState::Phase::Idle: return s.timer.duration.count() > 0 ? Apply(s, TimerStarted{s.timer.duration, s.timer.message}, now) : Outcome{};
 		case TimerState::Phase::Running: return Apply(s, TimerPaused{}, now);
 		case TimerState::Phase::Paused: return Apply(s, TimerResumed{}, now);
 	}
@@ -6567,16 +6578,11 @@ Outcome Apply(State& s, TimerExtended&& e, const ToolTime&) {
 	return {.changed = true};
 }
 
-Outcome Apply(State& s, TimerScrubbed&& e, const ToolTime& now) {
+Outcome Apply(State& s, TimerSet&& e, const ToolTime&) {
 	TimerState& t = s.timer;
-	if (t.phase == TimerState::Phase::Idle) {
-		t.duration = t.total = e.length;
-		if (e.message) t.message = std::move(*e.message);
-		return {.changed = true};
-	}
-	t.endsAt = now.clock + e.length;
-	t.left = e.length;
-	t.total = e.length;   // the ring starts out full again
+	if (t.phase != TimerState::Phase::Idle) return {};
+	t.duration = t.total = e.length;
+	t.message = std::move(e.message);
 	return {.changed = true};
 }
 
@@ -6632,7 +6638,7 @@ Outcome Apply(State& s, ReminderSaved&& e, const ToolTime&) {
 		it = s.reminders.insert(it, {.id = s.nextId++});
 	}
 	it->message = std::move(e.message);
-	if (!it->firing) it->dueUnix = e.dueUnix;   // on the island right now: it stays there
+	if (!it->firing) it->dueUnix = e.dueUnix, it->seen = false;   // on the island right now: it stays there
 	return {.changed = true, .effects = {ToSave(s)}};
 }
 
@@ -6704,19 +6710,17 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
 		s.alertShownAt = now.seconds;
 		if (!s.alerts.empty()) s.answerableAt = now.seconds + kNotThisOneSec;
 	}
-	const ToolMs again = std::chrono::minutes(e.snoozeMin);
-	if (a.timer && e.snooze) {   // runs it again for the snooze length
+	if (a.timer && e.answer == Answer::Again) {
 		s.timer.phase = TimerState::Phase::Running;
-		s.timer.total = again;
-		s.timer.endsAt = now.clock + again;
+		s.timer.total = a.length;
+		s.timer.endsAt = now.clock + a.length;
 	}
 	const auto it = std::ranges::find_if(s.reminders, [&](const Reminder& r) { return !a.timer && r.id == a.reminderId; });
 	if (it != s.reminders.end()) {
-		if (e.snooze) {
-			it->dueUnix = now.unix + e.snoozeMin * 60;
-			it->firing = false;
-		} else {
-			s.reminders.erase(it);
+		switch (e.answer) {
+			case Answer::Done: s.reminders.erase(it); break;
+			case Answer::Again: it->dueUnix = now.unix + e.snoozeMin * 60, it->firing = false; break;
+			case Answer::Open: it->firing = false, it->seen = true; break;
 		}
 	}
 	Outcome out{.changed = true};
@@ -6731,7 +6735,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 	TimerState& t = s.timer;
 	if (t.phase == TimerState::Phase::Running && now.clock >= t.endsAt) {
 		t.phase = TimerState::Phase::Idle;
-		QueueAlert(s, {.timer = true, .title = L"Timer", .message = t.message.empty() ? FormatDuration(t.total) + L" is up" : t.message}, now);
+		QueueAlert(s, {.timer = true, .title = t.message.empty() ? L"Timer" : t.message, .message = FormatDuration(t.total) + L" is up", .length = t.total, .endedAt = t.endsAt}, now);
 		out.effects.push_back(Ring{.timer = true});
 	}
 	if (e.reminders) {
@@ -6740,7 +6744,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 		if (done) std::erase_if(s.reminders, [](const Reminder& r) { return r.tickedAt > 0.0; });
 		bool due = false;
 		for (Reminder& r : s.reminders) {
-			if (r.firing || r.tickedAt > 0.0 || r.dueUnix > now.unix) continue;
+			if (r.firing || r.seen || r.tickedAt > 0.0 || r.dueUnix > now.unix) continue;
 			r.firing = true;
 			QueueAlert(s, {.reminderId = r.id, .title = L"Reminder", .message = r.message.empty() ? L"Reminder" : r.message}, now);
 			due = true;
@@ -20683,14 +20687,18 @@ namespace Tools {
 namespace ToolHit {
 	constexpr int kScreenshot = 0, kCalculator = 1, kReminders = 2, kTimer = 3, kStopwatch = 4;
 	constexpr int kBack = 20;
-	constexpr int kPresetFirst = 21, kPresetCount = 3;   // 21..23: the timer presets in kTimerPresetsMin order
-	constexpr int kCustom = 27;
-	constexpr int kTimerStart = 30, kTimerReset = 31, kDial = 32;
+	constexpr int kTimerStart = 30, kTimerReset = 31;
+	constexpr int kMoreFirst = 33, kLessFirst = 36;    // below and above the hours, minutes, and seconds of a new timer
 	constexpr int kSwStart = 40, kSwLap = 41;
 	constexpr int kAlertSnooze = 50, kAlertDismiss = 51;
 	// The forms' text fields, then their buttons.
 	constexpr int kFieldHours = 60, kFieldMinutes = 61, kFieldSeconds = 62, kFieldMessage = 63;
 	constexpr bool IsTextField(int id) { return id >= kFieldHours && id <= kFieldMessage; }
+	// The number that `id` is or changes, as its field. 0: none.
+	constexpr int NumberOf(int id) {
+		for (const int first : {kFieldHours, kMoreFirst, kLessFirst}) if (id >= first && id < first + 3) return kFieldHours + id - first;
+		return 0;
+	}
 	constexpr int kSubmit = 70, kDelete = 71, kAmPm = 74;
 	constexpr int kSoonFirst = 75, kSoonCount = 2;     // in 15 minutes, in an hour
 	constexpr int kDayRow = 150, kDayCount = 5;        // today and the days after it
@@ -20708,66 +20716,52 @@ namespace ToolHit {
 	constexpr int WithoutRow(int id) { return id >= kReminderTick ? kReminderTick : id >= kReminderFirst ? kReminderFirst : IsReminder(id) ? kUpcoming : id; }
 	constexpr bool IsPlainArea(int id) { return id == kLapList || id == kReminderList; }
 }
-constexpr int kTimerPresetsMin[ToolHit::kPresetCount] = {5, 15, 30};
+constexpr int kTimerPresetsMin[] = {5, 15, 30};   // in the menu
 constexpr int kAddMin[3] = {1, 5, 10};
 
 namespace ToolPage {
-	constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kTimerForm = 3, kReminders = 4, kReminderForm = 5,
-				  kDatePicker = 6;
+	constexpr int kGrid = 0, kTimer = 1, kStopwatch = 2, kReminders = 3, kReminderForm = 4, kDatePicker = 5;
 	// Steps in from the grid, so going deeper slides one way and coming back the other.
 	constexpr bool IsSheet(int page) { return page != kGrid && page != kDatePicker; }   // comes up from below
-	constexpr int Depth(int page) { return page == kGrid ? 0 : page == kDatePicker ? 3 : page == kTimerForm || page == kReminderForm ? 2 : 1; }
+	constexpr int Depth(int page) { return page == kGrid ? 0 : page == kDatePicker ? 3 : page == kReminderForm ? 2 : 1; }
 }
 
-// Timer dial
-//
-// A ruler with a tick for every minute that is pulled along under a line in the middle. It comes to rest on a whole
-// minute, and runs on a little when it is let go of in a swing.
-struct TimerDial {
-	static constexpr float kSpan = 30.0f, kMost = 120.0f, kGives = 3.0f;   // in minutes; kSpan is how many show, kGives how far it goes past its ends
-	struct Spot { double at = 0.0; float minutes = 0.0f; };
-	bool held = false, dragged = false;
-	float minutes = 0.0f;          // under the line while it is held
-	float from = 0.0f, clicked = 0.0f, grabX = 0.0f, pxPerMinute = 1.0f;   // in client pixels
+// A number of a new timer in hand. The larger ones are below: pulled up, one of them comes to the middle. Let go of in a
+// swing, it runs on a little.
+struct LengthWheel {
+	static constexpr float kStep = 29.0f, kGives = 0.6f;   // from one number to the next, and how many numbers it goes past its ends
+	struct Spot { double at = 0.0; float moved = 0.0f; };
+	int id = 0;                    // the number's field, or 0
+	bool dragged = false;
+	float moved = 0.0f;            // in numbers, on from where it was
+	int from = 0;
+	std::optional<int> most;       // without one, it goes round
+	float grabY = 0.0f, stepPx = 1.0f;   // in client pixels
 	Spot before{}, last{};         // where it was a moment ago, for its speed
 	double movedAt = 0.0;
 
-	// The minute at the ruler's left end while `at` is under the line.
-	static float Start(float at) { return at - kSpan * 0.5f; }
-	float Most() const { return std::max(kMost, from); }
-	void Press(float x, float left, float right, float at, double now) {
-		const float px = (right - left) / kSpan;
-		*this = {.held = true, .minutes = at, .from = at, .clicked = Start(at) + (x - left) / px, .grabX = x, .pxPerMinute = px,
-				 .before = {now, at}, .last = {now, at}, .movedAt = now};
-	}
-	void Move(float x, double now) {
-		dragged |= std::fabs(x - grabX) > 3.0f;
-		if (!held || !dragged) return;
-		const float to = from - (x - grabX) / pxPerMinute;
-		const float past = to < 1.0f ? to - 1.0f : to > Most() ? to - Most() : 0.0f;
-		minutes = std::max(0.0f, to - past + std::copysign(kGives * (1.0f - std::exp(-std::fabs(past) / 10.0f)), past));   // it gives less and less past the ends
-		if (now - last.at >= 0.03) before = std::exchange(last, {now, minutes});
+	void Move(float y, double now) {
+		dragged |= std::fabs(y - grabY) > 3.0f;
+		if (!dragged) return;
+		moved = (grabY - y) / stepPx;
+		if (most) {
+			const float to = static_cast<float>(from) + moved, end = static_cast<float>(*most), past = to < 0.0f ? to : to > end ? to - end : 0.0f;
+			moved += std::copysign(kGives * (1.0f - std::exp(-std::fabs(past) / 2.0f)), past) - past;   // it gives less and less
+		}
+		if (now - last.at >= 0.03) before = std::exchange(last, {now, moved});
 		movedAt = now;
 	}
-	// Where it comes to rest. A click without a drag brings the clicked minute under the line; on the line itself it
-	// changes nothing.
-	std::optional<float> Release(double now) {
-		held = false;
-		float to = clicked;
-		if (dragged) {
-			constexpr float kSwing = 20.0f;   // minutes a second; any slower and it stays where it was put
-			const float speed = now - movedAt < 0.06 && now > before.at ? (minutes - before.minutes) / static_cast<float>(now - before.at) : 0.0f;
-			to = minutes + std::copysign(std::clamp((std::fabs(speed) - kSwing) * 0.25f, 0.0f, 40.0f), speed);
-		} else if (std::fabs(clicked - from) < 0.5f) {
-			return std::nullopt;
-		}
-		return std::clamp(std::round(to), 1.0f, Most());
+	int Now() const { return from + static_cast<int>(std::lround(moved)); }
+	// Where it comes to rest.
+	int Rest(double now) const {
+		const float speed = now - movedAt < 0.06 && now > before.at ? (moved - before.moved) / static_cast<float>(now - before.at) : 0.0f;
+		return from + static_cast<int>(std::lround(moved + std::clamp(speed * 0.18f, -20.0f, 20.0f)));
 	}
 };
 
 // How the tools are shown, which isn't part of the state.
 struct Ui {
-	TimerDial dial;
+	LengthWheel wheel;
 	Drawn<int> page{ToolPage::kGrid};
 	ScrollList lapScroll, reminderScroll;
 	struct Found { int64_t id = 0; double since = -1.0; };   // since: when its row was first drawn
@@ -20834,7 +20828,7 @@ double SecondsToNextTool(const Settings& settings) {
 	if (const double ticked = Latest().LastTick(); ticked > 0.0) best = std::min(best, kTickSec - (NowSeconds() - ticked));
 	const int64_t nowUnix = UnixNowSeconds();
 	for (const Reminder& r : Latest().reminders) {
-		if (r.tickedAt <= 0.0 && !r.firing) best = std::min(best, static_cast<double>(r.dueUnix - nowUnix));
+		if (r.tickedAt <= 0.0 && !r.firing && !r.seen) best = std::min(best, static_cast<double>(r.dueUnix - nowUnix));
 	}
 	return std::max(0.0, best);
 }
@@ -20849,19 +20843,13 @@ bool PollTools(const Settings& settings) {
 }
 
 // With an alert's own buttons.
-void AnswerToolAlert(int64_t alert, bool snooze, const Settings& settings) {
-	if (NowSeconds() >= Latest().answerableAt) Do(AlertAnswered{snooze, settings.snoozeMin, alert});
+void AnswerToolAlert(int64_t alert, Answer answer, const Settings& settings) {
+	if (NowSeconds() >= Latest().answerableAt) Do(AlertAnswered{answer, settings.snoozeMin, alert});
 }
 void StartTimer(ToolMs duration, std::wstring message) { Do(TimerStarted{duration, std::move(message)}); }
 void ToggleTimer() { Do(TimerToggled{}); }
 void AddTimerTime(ToolMs more) { Do(TimerExtended{more}); }
-float TimerMinutes() { return static_cast<float>(Latest().timer.Remaining(ToolClock::now()).count()) / 60000.0f; }
-void SetTimerMinutes(float minutes) { Do(TimerScrubbed{ToolMs(std::llround(minutes * 60000.0f))}); }
-void SetTimer(ToolMs length, std::wstring message) { Do(TimerScrubbed{length, std::move(message)}); }   // it waits for Start
-void NudgeTimer(int by) {   // to the next whole minute
-	const float at = TimerMinutes();
-	SetTimerMinutes(std::clamp(by > 0 ? std::floor(at + 0.02f) + 1.0f : std::ceil(at - 0.02f) - 1.0f, 1.0f, std::max(TimerDial::kMost, at)));
-}
+void SetTimer(ToolMs length, std::wstring message) { Do(TimerSet{length, std::move(message)}); }   // it waits for Start
 void ResetTimer() { Do(TimerCanceled{}); }
 void ToggleStopwatch() { Do(StopwatchToggled{}); }
 void ClearStopwatch() {
@@ -21509,8 +21497,8 @@ Task<> Follow(HKEY root = HKEY_LOCAL_MACHINE, std::wstring path = kRadios) {
 }
 }
 // @source src/tools/forms.cpp
-// The custom timer and the reminder editor. Window thread only. It all starts from a key, a click, or the wheel, and
-// the window procedure asks for a new frame after each of those.
+// The length and the name of a new timer, and the reminder editor. Window thread only. It all starts from a key, a click,
+// or the wheel, and the window procedure asks for a new frame after each of those.
 namespace Tools {
 
 SYSTEMTIME Today() { return LocalFromUnix(UnixNowSeconds()); }
@@ -21582,6 +21570,7 @@ struct NumberField {
 struct ToolForm {
 	NumberField hours, minutes, seconds;
 	TextField message{.maxLength = kMaxMessage};
+	bool forTimer = false;       // it has the timer's length and name (FollowTimer)
 	int focus = 0;               // the field being typed in, or the button Tab has reached, as a ToolHit id; 0 = none
 	bool tabbed = false;         // Tab brought the keys there, and no click
 	double caretAt = 0.0;        // the caret blinks from there
@@ -21692,7 +21681,12 @@ struct ToolForm {
 		else for (NumberField* f : {&hours, &minutes, &seconds}) f->Set(std::to_wstring(std::min(f->Value(), f->most)));
 		Settle();
 	}
-	// Up, Down, and the wheel. Goes round at the end.
+	// A timer's hours end at the most there can be. All the others go round.
+	int Within(const NumberField& f, int to) const {
+		const int count = f.most + 1;
+		return &f == &hours && !ForReminder() ? std::clamp(to, 0, f.most) : (to % count + count) % count;
+	}
+	// Up, Down, and the wheel.
 	void Nudge(int by, int id) {
 		NumberField* f = Number(id);
 		if (!f) return;
@@ -21702,7 +21696,7 @@ struct ToolForm {
 			SetTimeOfDay((HourOfDay() + by + 24) % 24, std::min(minutes.Value(), 59));
 			half = pm;   // it goes round the whole day
 		} else {
-			const int count = f->most + 1, to = (std::min(f->Value(), f->most) + by + count) % count;
+			const int to = Within(*f, std::min(f->Value(), f->most) + by);
 			f->Set(ForReminder() ? std::format(L"{:02}", to) : std::to_wstring(to));
 		}
 		Settle();
@@ -21712,8 +21706,10 @@ struct ToolForm {
 ToolForm g_form;
 std::optional<ToolForm> g_draft;   // a new reminder that something else came in front of
 
+// On the timer's page while none is going: it has the numbers to set.
+bool OnNewTimer() { return g_ui.page == ToolPage::kTimer && Latest().timer.phase == TimerState::Phase::Idle; }
 // On a page that is typed in, or the date picker one of them opened.
-bool OnToolForm() { return ToolPage::Depth(g_ui.page) >= 2; }
+bool OnToolForm() { return ToolPage::Depth(g_ui.page) >= 2 || OnNewTimer(); }
 // And its tab is the one that shows.
 bool FormInSight(const Settings& settings) { return OnToolForm() && CurrentTab(settings) == Tab::Control; }
 
@@ -21739,7 +21735,7 @@ void FocusNextField(int by) {
 	using namespace ToolHit;
 	std::vector<int> order = {kBack, kFieldMessage};
 	if (g_form.reminderId != 0) order.push_back(kDelete);
-	if (g_form.Ready()) order.push_back(kSubmit);
+	if (g_form.Ready()) order.push_back(g_form.ForReminder() ? kSubmit : kTimerStart);
 	order.insert(order.end(), {kFieldHours, kFieldMinutes});
 	if (g_form.ForReminder()) {
 		if (g_form.use12) order.push_back(kAmPm);
@@ -21754,24 +21750,75 @@ void FocusNextField(int by) {
 	g_store.pointer.hovered = Spot{};   // what the pointer rests on doesn't light up as the keys leave it
 }
 
-void ResetForm(int page) {
+void ResetForm() {
 	if (g_form.unsent && g_form.Begun()) g_draft = std::move(g_form);
-	g_ui.pageBehind = -1;
+	if (ToolPage::Depth(g_ui.pageBehind) >= 2) g_ui.pageBehind = ToolPage::kReminders;   // what was typed there is gone from the form
 	g_form = ToolForm{};
 	g_form.minutes.most = g_form.seconds.most = 59;
-	g_ui.page = page;
 }
-void OpenTimerForm() {
-	ResetForm(ToolPage::kTimerForm);
-	const int64_t s = Latest().timer.duration.count() / 1000;   // starts from the last length used
+
+// A new timer
+//
+// Its page shows the timer's own length and name. What is typed or turned goes to the timer at once (KeepTimer), and what
+// else changes it, such as the menu, shows there (FollowTimer).
+bool HasTimersOwn() {
+	const TimerState& t = Latest().timer;
+	return g_form.forTimer && g_form.Length() == t.duration && g_form.message.text == t.message;
+}
+void KeepTimer() {
+	if (OnNewTimer() && g_form.forTimer && !HasTimersOwn()) SetTimer(g_form.Length(), g_form.message.text);
+}
+void FollowTimer() {
+	if (HasTimersOwn()) return;
+	const int focus = g_form.forTimer ? g_form.focus : 0;
+	ResetForm();
+	const TimerState& t = Latest().timer;
+	const int64_t s = t.duration.count() / 1000;
+	g_form.forTimer = true;
+	g_form.focus = focus;
 	g_form.hours.Set(std::to_wstring(std::min<int64_t>(s / 3600, 99)));
 	g_form.minutes.Set(std::to_wstring(s / 60 % 60));
 	g_form.seconds.Set(std::to_wstring(s % 60));
-	g_form.message.Set(Latest().timer.message);
-	FocusField(ToolHit::kFieldMinutes);
+	g_form.message.Set(t.message);
+}
+// `typing`: a length is to be typed right away.
+void OpenTimer(bool typing = false) {
+	g_ui.page = ToolPage::kTimer;
+	if (!OnNewTimer()) return;
+	FollowTimer();
+	if (typing || IslandKeys::active) FocusField(ToolHit::kFieldMinutes);
+}
+// By the wheel, or with a click below or above it.
+void NudgeNumber(int id, int by) {
+	g_form.Nudge(by, id);
+	KeepTimer();
+}
+// In hand: `tall` is how high its tile is, in client pixels.
+constexpr float kLengthTileH = 104.0f;
+void HoldNumber(int id, float y, float tall, double now) {
+	const NumberField& number = *g_form.Number(id);
+	g_ui.wheel = {.id = id, .from = number.Value(), .most = id == ToolHit::kFieldHours ? std::optional(number.most) : std::nullopt,
+				  .grabY = y, .stepPx = std::max(1.0f, tall * LengthWheel::kStep / kLengthTileH), .before = {now}, .last = {now}, .movedAt = now};
+}
+void TurnNumber(int to) {
+	if (!OnNewTimer()) return;
+	NumberField& number = *g_form.Number(g_ui.wheel.id);
+	number.Set(std::to_wstring(g_form.Within(number, to)));
+	KeepTimer();
+}
+void PullNumber(float y, double now) {
+	g_ui.wheel.Move(y, now);
+	if (g_ui.wheel.dragged) TurnNumber(g_ui.wheel.Now());
+}
+// False if it was only clicked.
+bool LetNumberGo(double now) {
+	if (g_ui.wheel.dragged) TurnNumber(g_ui.wheel.Rest(now));
+	return std::exchange(g_ui.wheel, {}).dragged;
 }
 void OpenReminderForm(int64_t id, const Settings& settings) {
-	ResetForm(ToolPage::kReminderForm);
+	ResetForm();
+	g_ui.pageBehind = -1;
+	g_ui.page = ToolPage::kReminderForm;
 	if (id == 0 && g_draft) {   // on from where it was left
 		g_form = *std::exchange(g_draft, std::nullopt);
 		g_form.UseClock(Uses12Hours(settings));
@@ -21819,7 +21866,7 @@ void SettleLeftPage() {
 }
 void CloseForm() {
 	const bool returned = ReturnFrom(g_ui.page);
-	if (!returned) g_ui.page = g_form.ForReminder() ? ToolPage::kReminders : ToolPage::kTimer;
+	if (!returned) g_ui.page = g_form.ForReminder() ? ToolPage::kReminders : ToolPage::kGrid;
 	g_form.focus = 0;
 	g_form.unsent = false;
 	if (!g_store.keys.browsing) IslandKeys::Release();   // else the keys go on through the page
@@ -21837,20 +21884,14 @@ void SubmitForm() {
 		g_form.refusedAt = NowSeconds();
 		return;
 	}
-	if (!g_form.ForReminder()) {
-		SetTimer(g_form.Length(), g_form.message.text);
-	} else {
+	if (g_form.ForReminder()) {
 		Do(ReminderSaved{g_form.reminderId, g_form.Due(), g_form.message.text});
+		return CloseForm();
 	}
-	CloseForm();
-}
-// A timer waits for Start after that, so the keys go on to it: once more starts it.
-void SubmitWithKeys() {
-	const bool stay = !g_form.ForReminder() && IslandKeys::active, browsing = g_store.keys.browsing;
-	if (stay) g_store.keys.browsing = true;   // or closing the form gives the keyboard back
-	SubmitForm();
-	if (OnToolForm()) g_store.keys.browsing = browsing;
-	else if (stay) g_store.keys.on = Spot{HitKind::Tool, ToolHit::kTimerStart};
+	StartTimer(g_form.Length(), g_form.message.text);   // the page stays
+	g_form.focus = 0;
+	if (g_store.keys.browsing) g_store.keys.on = Spot{HitKind::Tool, ToolHit::kTimerStart};   // which pauses it now
+	else IslandKeys::Release();
 }
 void DeleteFormReminder() {
 	Do(ReminderDeleted{g_form.reminderId});
@@ -22099,7 +22140,8 @@ void TextKeyDown(TextField& text, WPARAM key, bool ctrl, bool shift) {
 		case 'V': if (ctrl) text.Insert(ReadClipboardText()); break;
 	}
 }
-void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
+void FormKey(WPARAM key, bool ctrl, bool shift) {
+	if (OnNewTimer() && g_form.focus == 0 && key != VK_ESCAPE) FocusField(ToolHit::kFieldMinutes);   // where the keys begin
 	TextField* f = g_form.Text(g_form.focus);
 	const bool number = g_form.Number(g_form.focus) != nullptr, half = g_form.focus == ToolHit::kAmPm;
 	g_form.caretAt = NowSeconds();
@@ -22107,7 +22149,7 @@ void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
 	if (key == VK_ESCAPE) return GoBack();
 	if (g_ui.page == ToolPage::kDatePicker) return PickerKeyDown(key, shift);
 	if (key == VK_TAB) return KeysMoveNow() ? FocusNextField(shift ? -1 : 1) : void();
-	if (key == VK_RETURN && (f || number || half)) return SubmitWithKeys();
+	if (key == VK_RETURN && (f || number || half)) return SubmitForm();
 	if (number && NumberKey(key, ctrl)) return;
 	if (half && key == VK_BACK) return TakeBack();
 	if (half && key == VK_LEFT) return void(StepNumber(-1));
@@ -22121,7 +22163,11 @@ void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
 	}
 	if (f) TextKeyDown(*f, key, ctrl, shift);
 }
-void FormChar(wchar_t c) {
+void FormKeyDown(WPARAM key, bool ctrl, bool shift) {
+	FormKey(key, ctrl, shift);
+	KeepTimer();
+}
+void TypeChar(wchar_t c) {
 	g_form.caretAt = NowSeconds();
 	if (TextField* text = g_form.Text(g_form.focus)) {
 		if (c >= 32 && c != 127) text->Insert(std::wstring_view(&c, 1));
@@ -22136,6 +22182,10 @@ void FormChar(wchar_t c) {
 		g_form.half = g_form.pm = c == L'p' || c == L'P';
 		g_form.typedAt = NowSeconds();
 	}
+}
+void FormChar(wchar_t c) {
+	TypeChar(c);
+	KeepTimer();
 }
 
 }
@@ -22176,7 +22226,7 @@ ToolHere ToolAt(const HitRegion& hit, int x) {
 	switch (id) {
 		case ToolHit::kTimer: case ToolHit::kTimerStart: return {Timer};
 		case ToolHit::kStopwatch: case ToolHit::kSwStart: return {Stopwatch};
-		case ToolHit::kReminders: return {Reminders};
+		case ToolHit::kReminders: case ToolHit::kReminderNew: return {Reminders};
 		default: return {};
 	}
 }
@@ -22203,6 +22253,20 @@ void SettleClosedPage() {
 	if (const int page = std::exchange(g_ui.pageBehind, -1); page >= 0 && g_ui.page == g_ui.visitPage) g_ui.page = page;
 }
 
+// A click on an alert, beside its buttons: on to its page.
+void OpenToolAlert(const Settings& settings) {
+	if (Latest().alerts.empty() || !TabEnabled(settings, Tab::Control)) return;
+	const ToolAlertItem alert = Latest().alerts.front();
+	AnswerToolAlert(alert.id, Answer::Open, settings);
+	if (!Latest().alerts.empty() && Latest().alerts.front().id == alert.id) return;   // too soon: the click was for the one before
+	LeadTo([&] {
+		OpenOnTab(Tab::Control);
+		if (alert.timer) return OpenTimer();
+		g_ui.found = {alert.reminderId};
+		g_ui.page = ToolPage::kReminders;
+	});
+}
+
 // Clicks
 //
 // A tap on a control center button or an alert's button. `item`: as in HitRegion. Window thread.
@@ -22211,12 +22275,11 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	auto in = [id](int first, int count) { return id >= first && id < first + count; };
 	if (id == kScreenshot || id == kCalculator) LaunchToolApp(id);
 	else if (id == kReminders) LoadReminders(), g_ui.page = ToolPage::kReminders;
-	else if (id == kTimer) g_ui.page = ToolPage::kTimer;
+	else if (id == kTimer) OpenTimer();
 	else if (id == kStopwatch) g_ui.page = ToolPage::kStopwatch;
 	else if (id == kBack) GoBack();
-	else if (in(kPresetFirst, kPresetCount)) SetTimer(std::chrono::minutes(kTimerPresetsMin[id - kPresetFirst]), L"");
 	else if (in(kAddFirst, 3)) AddTimerTime(std::chrono::minutes(kAddMin[id - kAddFirst]));
-	else if (id == kCustom) OpenTimerForm();
+	else if (in(kMoreFirst, 3) || in(kLessFirst, 3)) NudgeNumber(NumberOf(id), id < kLessFirst ? 1 : -1);
 	else if (IsTextField(id)) FocusField(id);
 	else if (id == kSubmit) SubmitForm();
 	else if (id == kDelete) DeleteFormReminder();
@@ -22244,11 +22307,11 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 		const Reminder* reminder = Latest().Find(item);
 		if (reminder && reminder->tickedAt <= 0.0) OpenReminderForm(item, settings);
 	}
-	else if (id == kTimerStart) ToggleTimer();
-	else if (id == kTimerReset) ResetTimer();
+	else if (id == kTimerStart) OnNewTimer() ? SubmitForm() : ToggleTimer();
+	else if (id == kTimerReset) ResetTimer(), OpenTimer();
 	else if (id == kSwStart) ToggleStopwatch();
 	else if (id == kSwLap) LapOrResetStopwatch();
-	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(item, id == kAlertSnooze, settings);
+	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(item, id == kAlertSnooze ? Answer::Again : Answer::Done, settings);
 }
 
 }
@@ -22276,7 +22339,7 @@ MenuItems LiveToolItems(LiveTool tool) {
 }
 MenuItems ToolPageItems(const Settings& settings) {
 	if (!TabEnabled(settings, Tab::Control)) return {};
-	const auto open = [](int page) { return [page] { LeadTo([page] { OpenOnTab(Tab::Control); g_ui.page = page; }); }; };
+	const auto open = [](int page) { return [page] { LeadTo([page] { OpenOnTab(Tab::Control); page == ToolPage::kTimer ? OpenTimer() : void(g_ui.page = page); }); }; };
 	return {{.label = L"Timer", .icon = FluentGlyphs::kTimer, .run = open(ToolPage::kTimer)},
 			{.label = L"Stopwatch", .icon = FluentGlyphs::kStopwatch, .run = open(ToolPage::kStopwatch)}};
 }
@@ -22285,10 +22348,11 @@ MenuItems ToolPageItems(const Settings& settings) {
 MenuItems AlertItems(int64_t id, const Settings& settings) {
 	const auto alert = std::ranges::find(Latest().alerts, id, &ToolAlertItem::id);
 	if (alert == Latest().alerts.end()) return {};
-	const auto item = [&](bool snooze, const char* icon) {
-		return MenuItem{.label = AnswerLabel(alert->timer, snooze, settings.snoozeMin), .icon = icon, .run = [answer = AlertAnswered{snooze, settings.snoozeMin, id}] { Do(answer); }};
+	const auto item = [&](const wchar_t* label, const char* icon, Answer answer) {
+		return MenuItem{.label = label, .icon = icon, .run = [answered = AlertAnswered{answer, settings.snoozeMin, id}] { Do(answered); }};
 	};
-	return {item(true, alert->timer ? FluentGlyphs::kAdd : FluentGlyphs::kTimer), item(false, alert->timer ? FluentGlyphs::kDismiss : FluentGlyphs::kCheck)};
+	if (alert->timer) return {item(L"Start again", FluentGlyphs::kReset, Answer::Again), item(L"Stop", FluentGlyphs::kDismiss, Answer::Done)};
+	return {item(L"Snooze", FluentGlyphs::kSnooze, Answer::Again), item(L"Done", FluentGlyphs::kCheck, Answer::Done)};
 }
 
 // A timer or stopwatch that isn't going: starts it.
@@ -22298,7 +22362,7 @@ MenuItem StartTimerItem() {
 	lengths.push_back({.label = L"Custom\u2026", .run = [] {
 		LeadTo([] {
 			OpenOnTab(Tab::Control);
-			OpenTimerForm();
+			OpenTimer(true);
 		});
 	}});
 	return {.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)};
@@ -22714,6 +22778,86 @@ class View {
 };
 
 }
+// @source src/tools/play_pause.cpp
+// A play arrow that turns into the two bars of pause: it splits down its middle, and each half becomes a bar.
+namespace Tools {
+
+class PlayPauseGlyph {
+   public:
+	explicit PlayPauseGlyph(RenderCore& core) : core_(core) {}
+
+	// `pause`: 0 play .. 1 pause. With animations off, one fades into the other.
+	void Draw(D2D1_POINT_2F c, float size, float pause, const D2D1_COLOR_F& ink) {
+		if (!play_ || !pause_) Build();
+		if (pause <= 0.001f) return Fill(play_.Get(), c, size, ink, 1.0f);
+		if (pause >= 0.999f) return Fill(pause_.Get(), c, size, ink, 1.0f);
+		if (!ReduceMotion()) return Fill(Between(pause).Get(), c, size, ink, 1.0f);
+		Fill(play_.Get(), c, size, ink, 1.0f - pause);
+		Fill(pause_.Get(), c, size, ink, pause);
+	}
+
+   private:
+	// Both glyphs are the same above and below their middle. So a half is from where to where it goes, and how far it reaches
+	// up and down at each of its places, closer together toward its ends.
+	static constexpr int kPlaces = 24;
+	struct Half {
+		float left = 0.0f, right = 0.0f;
+		std::array<float, kPlaces + 1> reach{};
+		float At(int i) const { return std::lerp(left, right, 0.5f - 0.5f * std::cos(std::numbers::pi_v<float> * static_cast<float>(i) / kPlaces)); }
+	};
+
+	void Build() {
+		play_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kPlay, SharedGlyphs::kPlayPauseScale, 1.3f);
+		pause_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kPause, SharedGlyphs::kPlayPauseScale, 0.0f);
+		D2D1_RECT_F arrow{}, bars{};
+		if (!play_ || !pause_ || FAILED(play_->GetBounds(nullptr, &arrow)) || FAILED(pause_->GetBounds(nullptr, &bars))) return;
+		const float middle = 0.5f * (arrow.left + arrow.right);
+		const float gap = -Edge(pause_.Get(), {0.5f * bars.left, 0.0f}, {0.0f, 0.0f}).x;   // from the middle to a bar
+		from_ = {Measure(play_.Get(), arrow.left, middle), Measure(play_.Get(), middle, arrow.right)};
+		to_ = {Measure(pause_.Get(), bars.left, -gap), Measure(pause_.Get(), gap, bars.right)};
+	}
+	// Between a point inside of the shape and one outside.
+	static D2D1_POINT_2F Edge(ID2D1Geometry* shape, D2D1_POINT_2F in, D2D1_POINT_2F out) {
+		for (int i = 0; i < 14; ++i) {
+			const D2D1_POINT_2F half{0.5f * (in.x + out.x), 0.5f * (in.y + out.y)};
+			BOOL inside = FALSE;
+			shape->FillContainsPoint(half, D2D1::IdentityMatrix(), &inside);
+			(inside ? in : out) = half;
+		}
+		return in;
+	}
+	static Half Measure(ID2D1Geometry* shape, float left, float right) {
+		constexpr float kInside = 0.01f, kFar = 20.0f;
+		Half half{left, right};
+		for (int i = 0; i <= kPlaces; ++i) {
+			const float x = std::clamp(half.At(i), left + kInside, right - kInside);
+			half.reach[static_cast<size_t>(i)] = Edge(shape, {x, 0.0f}, {x, kFar}).y;
+		}
+		return half;
+	}
+	ComPtr<ID2D1PathGeometry> Between(float t) const {
+		ComPtr<ID2D1PathGeometry> path;
+		ComPtr<ID2D1GeometrySink> sink;
+		if (!core_.d2dFactory_ || FAILED(core_.d2dFactory_->CreatePathGeometry(&path)) || FAILED(path->Open(&sink))) return nullptr;
+		sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+		for (size_t side = 0; side < from_.size(); ++side) {
+			Half half{std::lerp(from_[side].left, to_[side].left, t), std::lerp(from_[side].right, to_[side].right, t)};
+			for (size_t i = 0; i < half.reach.size(); ++i) half.reach[i] = std::lerp(from_[side].reach[i], to_[side].reach[i], t);
+			sink->BeginFigure({half.At(0), -half.reach[0]}, D2D1_FIGURE_BEGIN_FILLED);
+			for (int i = 1; i <= kPlaces; ++i) sink->AddLine({half.At(i), -half.reach[static_cast<size_t>(i)]});
+			for (int i = kPlaces; i >= 0; --i) sink->AddLine({half.At(i), half.reach[static_cast<size_t>(i)]});
+			sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+		}
+		return SUCCEEDED(sink->Close()) ? path : nullptr;
+	}
+	void Fill(ID2D1Geometry* shape, D2D1_POINT_2F c, float size, const D2D1_COLOR_F& ink, float alpha) { core_.glyphs_.FillTransportGlyph(shape, c, size, ink.a * alpha, {ink.r, ink.g, ink.b, 1.0f}); }
+
+	RenderCore& core_;
+	ComPtr<ID2D1PathGeometry> play_, pause_;
+	std::array<Half, 2> from_, to_;   // the arrow's halves, and the bars
+};
+
+}
 // @source src/tools/tool_kit.cpp
 // What the pages of the control center share: labels, times, buttons, rings, and words that change.
 namespace Tools {
@@ -22726,7 +22870,7 @@ constexpr Box kHeader = kPage.Top(26.0f);
 // Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below, all of them less than 0.
 enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps, kMixRoom };
 // Places for text that changes; buttons use their own id.
-enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapCardName = -20, kSwapCardValue = -21, kSwapWeekday = -30, kSwapDay = -31 };
+enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapNextUp = -20, kSwapNextDue = -21, kSwapWeekday = -30, kSwapDay = -31 };
 // The same on the timer and the stopwatch.
 constexpr float kTimeY = 78.0f, kLapsLeft = 212.0f;
 constexpr D2D1_POINT_2F kMain{kRight - kRound, kTimeY}, kOther{kRight - 3.0f * kRound - 8.0f, kTimeY};
@@ -22739,8 +22883,15 @@ constexpr Box kLastRow = kPage.Bottom(kRowH);
 struct Caps { float shift = 0.0f, height = 0.0f; };
 // For what is on a round button.
 struct Pushed { float size, alpha; };
-// One of the three cards at the top.
-struct CardText { const wchar_t* name; std::wstring value, note; float size = 22.0f; };
+
+// A tool that is going, as its square at the top shows it.
+struct Going {
+	int button = -1;                // pauses it
+	bool on = false;
+	float lit = 0.0f, runs = 0.0f;  // how far it is going, and how far it isn't paused
+	std::wstring time;
+	std::optional<float> left;      // of a timer, as a ring
+};
 
 class ToolKit {
    public:
@@ -22916,62 +23067,45 @@ class ToolKit {
 	}
 
 	// `pause`: 0 play .. 1 pause.
-	void PlayPause(D2D1_POINT_2F c, float size, float pause, D2D1_COLOR_F ink) {
-		if (!play_) play_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kPlay, SharedGlyphs::kPlayPauseScale, 1.3f);
-		if (!pause_) pause_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kPause, SharedGlyphs::kPlayPauseScale, 0.0f);
-		auto draw = [&](ID2D1Geometry* shape, float on) {
-			ID2D1SolidColorBrush* b = on > 0.01f && shape ? core_.AcquireBrush(SystemColor::A(ink, on)) : nullptr;
-			if (!b) return;
-			const float scale = size * (0.6f + 0.4f * on);
-			const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(c.x, c.y));
-			core_.target_->FillGeometry(shape, b);
-		};
-		draw(play_.Get(), 1.0f - pause);
-		draw(pause_.Get(), pause);
-	}
+	void PlayPause(D2D1_POINT_2F c, float size, float pause, D2D1_COLOR_F ink) { playPause_.Draw(c, size, pause, ink); }
 
 	// The arrow's own edge is in line with what is below it.
-	void BackButton(IslandUI::Ui& ui, const wchar_t* title, bool live, int64_t order = 0, float beside = 160.0f) {   // `beside`: the room taken at the right
+	void BackButton(IslandUI::Ui& ui, const wchar_t* title, bool live, int64_t order = 0, float beside = 160.0f) {   // `beside`: the room taken at the right. Without a title, only the arrow
 		const D2D1_POINT_2F c = D2D1::Point2F(kHeader.left + 4.5f, kHeader.Center().y);
 		DrawBackArrow(core_, c, Hover(ToolHit::kBack), Press(ToolHit::kBack));
 		SwapLabel(ui, kSwapTitle - drawing_, title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(kHeader.left + kBackIndent, c.y - 12.0f, kHeader.right - beside, c.y + 12.0f), IslandUI::White(1.0f),
 				  DWRITE_TEXT_ALIGNMENT_LEADING, order);
 		KeysHere(ToolHit::kBack, Around(c, 13.0f), 13.0f, live);
-		if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, D2D1::RectF(c.x - 16.0f, c.y - 16.0f, c.x + 106.0f, c.y + 16.0f), 0, RenderCore::Round(c, 13.0f));
+		if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, D2D1::RectF(c.x - 16.0f, c.y - 16.0f, c.x + (*title ? 106.0f : 16.0f), c.y + 16.0f), 0, RenderCore::Round(c, 13.0f));
 	}
 
-	// Returns how solid to draw what is on it: a little less while it is pressed.
-	float FillCard(int id, const Box& card, bool live) {
+	// Returns how solid to draw what is on it: a little less while it is pressed. `button`: as in Hover.
+	float FillCard(int id, const Box& card, bool live, int button = -1) {
 		const float press = Press(id);
-		core_.FillRound(card.Inset(1.2f * press, 0.8f * press), kCardRound, IslandUI::White(Fill::kCard + Fill::kHover * Hover(id)));
+		core_.FillRound(card.Inset(1.2f * press, 0.8f * press), kCardRound, IslandUI::White(Fill::kCard + Fill::kHover * Hover(id, button)));
 		if (live) core_.AddHit(HitKind::Tool, id, card, 0, RenderCore::Outline(RenderCore::Whole(card, kCardRound)));
 		return 1.0f - Ink::kPressed * press;
 	}
 
-	// One of the three at the top. `lit`: how far it has the color of something that is going.
-	void DrawCard(IslandUI::Ui& ui, int id, const char* icon, const Box& card, const CardText& text, float lit, const D2D1_COLOR_F& ink, bool live, const RollingText& note = {}) {
-		const float solid = FillCard(id, card, live);
-		const float left = card.left + 12.0f, right = card.right - 10.0f;
-		const D2D1_COLOR_F head = SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), solid);
-		Icon(icon, {left + 8.0f, card.top + 19.0f}, 16.0f, head);
-		const Box name{left + 22.0f, card.top + 11.0f, right, card.top + 27.0f};
-		const bool time = text.size > 16.0f;   // the others hold words, which fade into each other
-		if (time) Label(ui, text.name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, name, head);
-		else SwapLabel(ui, kSwapCardName, text.name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, name, head);
-		if (!time) SwapLabel(ui, kSwapCardValue, text.value, text.size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left, card.top + 33.0f, right, card.top + 61.0f}, SystemColor::A(ink, solid));
-		else Label(ui, text.value, text.size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left - 1.0f, card.top + 33.0f, right, card.top + 61.0f}, SystemColor::A(ink, solid),
-			  DWRITE_TEXT_ALIGNMENT_LEADING, true);
-		RollOrSwapLabel(ui, kSwapNote - 1 - id, note, text.note, 11, DWRITE_FONT_WEIGHT_NORMAL, Box{left, card.top + 60.0f, right, card.top + 76.0f}, SystemColor::A(SystemColor::kSecondaryLabel, solid));
+	// One of the four at the top: an icon and its name. While that tool is going, a button to pause it and its time are
+	// there instead.
+	void DrawSquare(IslandUI::Ui& ui, int id, const char* icon, const wchar_t* name, const Box& card, bool live, const Going& going = {}) {
+		const float solid = FillCard(id, card, live, going.button), x = card.Center().x;
+		DrawFaded(core_, 1.0f - SmoothStep01(2.0f * going.lit), 0.0f, [&] {
+			Icon(icon, {x, card.top + 32.0f}, 26.0f, IslandUI::White(Ink::kPrimary * solid));
+			Label(ui, name, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{card.left, card.top + 52.0f, card.right, card.top + 70.0f}, SystemColor::A(SystemColor::kSecondaryLabel, solid), DWRITE_TEXT_ALIGNMENT_CENTER);
+		});
+		DrawFaded(core_, SmoothStep01(2.0f * going.lit - 1.0f), 0.0f, [&] {
+			const D2D1_POINT_2F c{x, card.top + 30.0f};
+			const float dim = 1.0f - going.runs;
+			const Pushed p = RoundButton(going.button, c, 17.0f, SystemColor::A(SystemColor::kOrange, Tint::kTrack), live && going.on);
+			if (going.left) DrawRing(c, 15.5f, 2.8f, *going.left, SystemColor::A(SystemColor::kOrange, 1.0f - 0.45f * dim));
+			PlayPause(c, 0.55f * p.size, going.runs, SystemColor::A(SystemColor::kOrange, p.alpha));
+			Label(ui, going.time, going.time.size() > 6 ? 13.0f : 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{card.left, card.top + 52.0f, card.right, card.top + 72.0f},
+				  SystemColor::A(SystemColor::kOrange, solid * (1.0f - 0.35f * dim)), DWRITE_TEXT_ALIGNMENT_CENTER, true);
+		});
 	}
 
-	void CardButton(int id, const Box& card, float lit, float runs, bool live) {
-		const D2D1_POINT_2F c{card.left + 88.0f, card.top + 52.0f};
-		const Pushed p = RoundButton(id, c, 11.0f, SystemColor::A(SystemColor::kOrange, 1.0f - 0.72f * lit), live);
-		PlayPause(c, 0.42f * p.size, runs, SystemColor::A(IslandUI::Mix(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, lit), p.alpha));
-	}
-
-	// Smaller from an hour on, so that it stays clear of the button.
-	static float CardTimeSize(const std::wstring& time) { return time.size() > 6 ? 16.5f : time.size() > 5 ? 19.0f : 22.0f; }
 	// As large as its room allows.
 	float BigSize(IslandUI::Ui& ui, const std::wstring& text, const std::wstring& hundredths) {
 		const float room = (hundredths.empty() ? kOther.x - kRound : kLapsLeft) - 12.0f - kPage.left;
@@ -23013,7 +23147,7 @@ class ToolKit {
 	std::unordered_map<int, Caps> caps_;
 	int drawing_ = 0;   // two are while they change over
 	std::unordered_map<int, Swap> swaps_;
-	ComPtr<ID2D1PathGeometry> play_, pause_;
+	PlayPauseGlyph playPause_{core_};
 };
 
 // A page, or something else that is drawn with it.
@@ -23033,7 +23167,7 @@ class LiveView : ToolPart {
 	using ToolPart::ToolPart;
 
 	struct TimePlace { float left, middle, px; D2D1_COLOR_F color; };
-	static constexpr float kAlertBtnW = 76.0f;
+	static constexpr float kAlertButton = 18.0f;
 	static constexpr float kBubbleRight = 14.0f;   // the time on the small pill, smaller from ten hours on
 
 	// `alpha` fades it in as the pill comes out from behind the main one. When the other tool takes the pill over, the one
@@ -23111,7 +23245,8 @@ class LiveView : ToolPart {
 		core_.target_->SetTransform(old);
 	}
 
-	// A reminder that is due or a timer that ran out, with two buttons: a few minutes more, or done with it. "+2" counts the ones waiting behind.
+	// A reminder that is due, to snooze or to tick off. Or a timer that ran out, with the time since then, to stop or to
+	// run again. "+2" counts the ones waiting behind.
 	void DrawToolAlert(const State& tools, D2D1_RECT_F rect, double now) {
 		if (tools.alerts.empty() || rect.right - rect.left < 200.0f || rect.bottom - rect.top < 56.0f) return;
 		const ToolAlertItem& a = tools.alerts.front();
@@ -23127,28 +23262,34 @@ class LiveView : ToolPart {
 		kit_.Icon(a.timer ? FluentGlyphs::kTimer : FluentGlyphs::kReminder, ic,
 				  21.0f * (0.6f + 0.4f * SpringCurve(age, Springs::kPop)), SystemColor::A(tint, appear));
 
-		const float tx = rect.left + 62.0f;
-		Box room = Box(rect).Inset(16.0f, 0.0f);
-		const Box dismiss = room.CutRight(kAlertBtnW, 8.0f).MiddleRow(34.0f), snooze = room.CutRight(kAlertBtnW, 8.0f).MiddleRow(34.0f);
-		const Box words{tx, cy - 20.0f, room.right, cy + 17.0f};
+		const auto button = [&](int id, float fromRight, const char* icon, float size, bool main) {
+			const D2D1_POINT_2F c{rect.right - fromRight, cy};
+			const Pushed p = kit_.RoundButton(id, c, kAlertButton, main ? SystemColor::A(tint, 0.92f * appear) : IslandUI::White(Fill::kButton * appear), false);
+			kit_.Icon(icon, c, size * p.size, main ? IslandUI::Black(Ink::kOnTint * appear * p.alpha) : IslandUI::White(Ink::kPrimary * appear * p.alpha));
+			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, Around(c, kAlertButton + 4.0f), 0, RenderCore::Round(c, kAlertButton))) hit->item = a.id;
+		};
+		// The orange one is at the right.
+		constexpr float kFirst = 35.0f, kSecond = kFirst + 2.0f * kAlertButton + 8.0f;
+		float right = rect.right - kSecond - kAlertButton - 12.0f;
+		if (a.timer) {
+			button(ToolHit::kAlertDismiss, kSecond, FluentGlyphs::kDismiss, 17.0f, false);
+			button(ToolHit::kAlertSnooze, kFirst, FluentGlyphs::kReset, 19.0f, true);
+			const ToolMs since = std::max(ToolMs(0), std::chrono::duration_cast<ToolMs>(ToolClock::now() - a.endedAt));
+			const std::wstring time = L"+" + FormatDuration(since);
+			kit_.Label(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{rect.left, cy - 14.0f, right, cy + 14.0f}, SystemColor::A(tint, appear), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+			right -= IslandUI::WidthOf(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) + 10.0f;
+			DrawAgainAt(now + static_cast<double>(1001 - since.count() % 1000) / 1000.0);
+		} else {
+			button(ToolHit::kAlertSnooze, kSecond, FluentGlyphs::kSnooze, 18.0f, false);
+			button(ToolHit::kAlertDismiss, kFirst, FluentGlyphs::kCheck, 20.0f, true);
+		}
+		const Box words{rect.left + 62.0f, cy - 20.0f, right, cy + 17.0f};
 		std::wstring title = a.title;
 		if (tools.alerts.size() > 1) title += std::format(L"  +{}", tools.alerts.size() - 1);
 		IslandUI::Text(ui, title, 12, DWRITE_FONT_WEIGHT_MEDIUM, words.Top(16.0f),
 					   SystemColor::A(SystemColor::kSecondaryLabel, appear));
 		IslandUI::Text(ui, a.message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Bottom(20.0f),
 					   IslandUI::White(appear));
-
-		for (int k = 0; k < 2; ++k) {
-			const int id = k == 0 ? ToolHit::kAlertSnooze : ToolHit::kAlertDismiss;
-			const Box box = k == 0 ? snooze : dismiss;
-			const float hv = kit_.Hover(id), sink = 1.4f * kit_.Press(id);
-			kit_.FillPill(box.Inset(sink, sink * 0.6f),
-						  k == 1 ? SystemColor::A(tint, (0.92f + 0.08f * hv) * appear) : IslandUI::White((Fill::kButton + Fill::kHover * hv) * appear));
-			const std::wstring word = AnswerLabel(a.timer, k == 0, CurrentSettings()->snoozeMin);
-			kit_.Label(ui, word, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, box,
-					   k == 1 ? IslandUI::Black(appear) : IslandUI::White(appear), DWRITE_TEXT_ALIGNMENT_CENTER);
-			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box))) hit->item = a.id;
-		}
 	}
 	static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }
 
@@ -23209,6 +23350,229 @@ class LiveView : ToolPart {
 };
 
 }
+// @source src/tools/field_view.cpp
+// A line of text that is typed in, such as the name of a timer or a reminder. What is typed is in forms.cpp.
+namespace Tools {
+
+class FieldView : ToolPart {
+   public:
+	using ToolPart::ToolPart;
+
+	// Enter with nothing to start or save shakes the fields.
+	float Shake(double now) {
+		const float el = MotionSince(g_form.refusedAt, now);
+		if (el < 0.0f || el > 0.5f) return 0.0f;
+		KeepAnimating();
+		return 6.0f * std::exp(-el * 7.0f) * std::sin(el * 38.0f);
+	}
+
+	// It scrolls to keep the caret in view: at once for what is typed, and gliding when the keys come, go, or leap to an end.
+	// `title`: the hint is the page's title until something is typed.
+	void Draw(IslandUI::Ui& ui, int id, D2D1_RECT_F box, float px, const wchar_t* hint, double now, bool live, bool title = false) {
+		TextField& field = *g_form.Text(id);
+		const bool typing = live && IslandKeys::active && g_form.focus == id;
+		const float round = 9.0f;
+		core_.FillRound(box, round, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
+		if (live) core_.AddHit(HitKind::Tool, id, box);
+		kit_.KeysHere(id, box, round, live && g_form.tabbed);
+
+		const float inner = box.right - box.left - 2.0f * kLinePad;
+		IDWriteTextFormat* font = ui.Font(px, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+		if (!font || !core_.dwriteFactory_ || inner <= 0.0f) return;
+		font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+		font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+		font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+		IDWriteTextLayout* layout = TextCache::Get(core_.dwriteFactory_.Get(), field.text, font, 8000.0f, box.bottom - box.top);
+		auto xOf = [&](size_t pos) {
+			DWRITE_HIT_TEST_METRICS m{};
+			float x = 0.0f, y = 0.0f;
+			if (layout) layout->HitTestTextPosition(static_cast<UINT32>(pos), FALSE, &x, &y, &m);
+			return x;
+		};
+		const float width = xOf(field.text.size());
+		float left = box.left + kLinePad;
+		// A click lands where it was made, before the line scrolls under it.
+		if (typing && g_form.clickFraction >= 0.0f) {
+			const float x = box.left + g_form.clickFraction * (box.right - box.left) - left + fieldScroll_;
+			BOOL trailing = FALSE, inside = FALSE;
+			DWRITE_HIT_TEST_METRICS m{};
+			size_t pos = 0;
+			if (layout && SUCCEEDED(layout->HitTestPoint(x, 1.0f, &trailing, &inside, &m))) {
+				pos = m.textPosition + (trailing ? m.length : 0);
+			}
+			field.MoveTo(pos, false);
+		}
+		if (typing) {
+			const float caret = xOf(field.caret);
+			const float ahead = caret < width - 0.5f ? kSeen : 0.0f;   // some of what comes next, clear of the fade
+			field.scroll = std::clamp(field.scroll, caret - inner + ahead, std::max(caret - inner + ahead, caret - kSeen));
+		} else {
+			field.scroll = 0.0f;   // left alone, it shows its beginning
+		}
+		field.scroll = std::clamp(field.scroll, 0.0f, std::max(0.0f, width - inner));
+		const float scroll = GlideTo(field, typing);
+		left -= scroll;
+		if (typing) g_form.clickFraction = -1.0f;
+
+		const float cy = (box.top + box.bottom) * 0.5f, half = px * 0.64f, textTop = box.top + kit_.CapsOf(ui, px, DWRITE_FONT_WEIGHT_SEMI_BOLD).shift;
+		core_.target_->PushAxisAlignedClip(D2D1::RectF(box.left + kLinePad - 2.0f, box.top, box.right - kLinePad + 2.0f, box.bottom),
+										   D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+		const float caretSeen = SmoothStep01(caretSeen_.Ramp(typing ? 1.0f : 0.0f, Fades::kGone.sec));   // the selection's too
+		if (field.HasSelection() && caretSeen > 0.003f) {
+			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, 0.42f * caretSeen))) {
+				core_.target_->FillRoundedRectangle(
+					D2D1::RoundedRect(D2D1::RectF(left + xOf(field.SelStart()) - 1.0f, cy - half, left + xOf(field.SelEnd()) + 1.0f, cy + half),
+									  3.0f, 3.0f), b);
+			}
+		}
+		if (layout) {
+			// It fades out at the end where there is more. The fade grows with what is cut off, so it never pops in.
+			const float from = box.left + kLinePad - 2.0f, to = box.right - kLinePad + 2.0f, long_ = to - from;
+			const float before = std::clamp(2.0f * scroll, 0.0f, kFade) / long_, after = std::clamp(2.0f * (width - inner - scroll), 0.0f, kFade) / long_;
+			const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary), none = IslandUI::White(0.0f);
+			const D2D1_GRADIENT_STOP stops[] = {{0.0f, before > 0.0f ? none : ink}, {before, ink}, {1.0f - after, ink}, {1.0f, after > 0.0f ? none : ink}};
+			ID2D1Brush* b = core_.AcquireBrush(ink);
+			if (before > 0.0f || after > 0.0f) b = core_.UseLinearGradient(fieldFade_, stops, 4, {from, 0.0f}, {to, 0.0f});
+			if (b) {
+				TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(left, textTop), layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &field);
+			}
+		}
+		const float blink = static_cast<float>(std::fmod(std::max(0.0, now - g_form.caretAt), 1.06));
+		const float caretA = caretSeen * (1.0f - SmoothStep01((blink - 0.46f) / 0.12f) + SmoothStep01((blink - 0.94f) / 0.12f));
+		if (!field.HasSelection() && caretA > 0.01f) {
+			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, caretA))) {
+				const float x = left + xOf(field.caret);
+				core_.target_->FillRectangle(D2D1::RectF(x - 0.8f, cy - half, x + 0.8f, cy + half), b);
+			}
+		}
+		core_.target_->PopAxisAlignedClip();
+		if (field.text.empty() && hint) {
+			const D2D1_COLOR_F ink = title ? IslandUI::Mix(IslandUI::White(1.0f), SystemColor::kFaintLabel, caretSeen) : SystemColor::kFaintLabel;
+			kit_.Label(ui, hint, px, title ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(box.left + kLinePad, box.top, box.right - kLinePad, box.bottom), ink);
+		}
+		if (typing) KeepAnimatingGently();
+	}
+
+	// Where the field shows its text from.
+	float GlideTo(TextField& field, bool typing) {
+		const bool turned = std::exchange(fieldTyping_, typing) != typing, leapt = std::exchange(field.leapt, false);
+		const bool typed = std::exchange(fieldText_, field.text) != field.text;
+		fieldGlides_ = !typed && (fieldGlides_ || turned || leapt);
+		if (!fieldGlides_) fieldScroll_ = field.scroll;
+		fieldScroll_.To(field.scroll, Springs::kSlide, 0.05f);
+		fieldGlides_ = fieldScroll_.Moving();
+		return fieldScroll_;
+	}
+	static constexpr float kLinePad = 10.0f;
+	Animated fieldScroll_;   // on its way to the field's own
+
+   private:
+	static constexpr float kFade = 22.0f, kSeen = 16.0f;   // for a name that is too long: its fade, and what shows beside the caret
+	RenderCore::LinearGradientSlot fieldFade_;
+	Animated caretSeen_;
+	bool fieldGlides_ = false, fieldTyping_ = false;
+	std::wstring fieldText_;
+};
+
+}
+// @source src/tools/length_wheels.cpp
+// The hours, minutes, and seconds of a new timer. Each is a wheel to drag, flick, or scroll, and a number to type.
+namespace Tools {
+
+class LengthWheels : ToolPart {
+   public:
+	using ToolPart::ToolPart;
+
+	// Leaving, it stays as it was: the form may be for something else by then.
+	void Draw(IslandUI::Ui& ui, float aside, bool live) {
+		static constexpr const wchar_t* kUnits[3] = {L"hour", L"minute", L"second"};
+		const Box all = Box{kPage.left, kPageTop, kPage.right, kPage.bottom}.Moved(aside, 0.0f);
+		static_assert(kPage.bottom - kPageTop == kLengthTileH);
+		for (int i = 0; i < 3; ++i) {
+			const int id = ToolHit::kFieldHours + i, more = ToolHit::kMoreFirst + i, less = ToolHit::kLessFirst + i;
+			const Box tile = Cell(all, 3, 1, i, kApart);
+			Wheel& wheel = wheels_[static_cast<size_t>(i)];
+			if (live) wheel.Read(id);
+			const float lit = kit_.Focused(id, live), held = kit_.Mix(id * 4 + 1, wheel.held);
+			const float over = std::max({kit_.Hover(id), kit_.Hover(more), kit_.Hover(less), held});
+			core_.FillRound(tile, kTileRound, IslandUI::Mix(IslandUI::White(Fill::kCard + 0.4f * (Fill::kLit - Fill::kCard) * over), SystemColor::A(SystemColor::kOrange, Tint::kSelected), lit));
+			DrawNumbers(ui, wheel, tile, lit, kit_.Mix(id * 4 + 2, wheel.out));
+			DrawUnit(ui, kUnits[i], wheel, Box{tile.left, tile.bottom - 21.0f, tile.right, tile.bottom - 3.0f}, IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit));
+			if (!live) continue;
+			core_.AddHit(HitKind::Tool, id, tile, 0, RenderCore::Outline{tile, kTileRound});
+			for (const auto& [part, area] : {std::pair{less, tile.Top(27.0f)}, {more, Box{tile.left, tile.top + 61.0f, tile.right, tile.top + 84.0f}}}) {
+				if (HitRegion* hit = core_.AddHit(HitKind::Tool, part, area)) hit->partOf = id;
+			}
+		}
+	}
+
+   private:
+	struct Wheel {
+		SliderGlide glide;
+		int goal = 0;          // the number in the middle, or on its way there. It counts on where the minutes go round
+		int from = 0;          // the same as it was taken in hand
+		int value = 0, most = 0;
+		bool round = false;    // after the last comes the first
+		bool held = false;
+		bool out = false;      // taken out, and nothing typed yet
+		float at = 0.0f;       // what is in the middle now
+		Animated many;         // how much of the unit's "s" there is
+
+		void Read(int id) {
+			const NumberField& number = *g_form.Number(id);
+			const LengthWheel& hand = g_ui.wheel;
+			value = std::min(number.Value(), number.most), most = number.most, round = id != ToolHit::kFieldHours, out = number.text.empty();
+			if (!std::exchange(held, hand.id == id && hand.dragged) && held) from = goal;
+			// Where that number is the nearest.
+			const float near_ = held ? static_cast<float>(from) + hand.moved : static_cast<float>(goal);
+			const int count = most + 1;
+			goal = round ? value + count * static_cast<int>(std::lround((near_ - static_cast<float>(value)) / static_cast<float>(count))) : value;
+			const float to = held ? near_ : static_cast<float>(goal);
+			if (!held && ReduceMotion()) glide.Snap(to);
+			glide.Glide(to, held);
+			at = glide.shown.value;
+		}
+	};
+
+	// "minute" makes room for its "s", which comes out from behind it.
+	void DrawUnit(IslandUI::Ui& ui, const std::wstring& unit, Wheel& wheel, const Box& line, const D2D1_COLOR_F& ink) {
+		constexpr float kPx = 12.0f;
+		constexpr DWRITE_FONT_WEIGHT kWeight = DWRITE_FONT_WEIGHT_SEMI_BOLD;
+		const float many = std::clamp(wheel.many.To(wheel.value == 1 ? 0.0f : 1.0f, Springs::kChange), 0.0f, 1.0f), there = ReduceMotion() ? wheel.many.goal : many;
+		const float one = IslandUI::WidthOf(ui, unit, kPx, kWeight), all = IslandUI::WidthOf(ui, unit + L"s", kPx, kWeight);
+		const float left = line.Center().x - 0.5f * std::lerp(one, all, there), end = left + one;
+		kit_.Label(ui, unit, kPx, kWeight, Box{left, line.top, end + 1.0f, line.bottom}, ink);
+		const float seen = SmoothStep01((many - 0.3f) / 0.7f);
+		if (seen > 0.003f) kit_.Label(ui, L"s", kPx, kWeight, Box{end, line.top, end + 20.0f, line.bottom}.Moved((all - one) * (there - 1.0f), 0.0f), SystemColor::A(ink, seen));
+	}
+	// The one in the middle is large. Those above and below are small and faint, and the next ones have faded out.
+	void DrawNumbers(IslandUI::Ui& ui, const Wheel& wheel, const Box& tile, float lit, float out) {
+		constexpr float kLarge = 34.0f, kSmall = 19.0f, kFaint = 0.34f, kTaken = 0.32f;
+		const D2D1_COLOR_F white = IslandUI::White(Ink::kPrimary);
+		const D2D1_COLOR_F ink = SystemColor::A(IslandUI::Mix(white, SystemColor::kOrange, lit), 1.0f - (1.0f - kTaken) * out);
+		const D2D1_POINT_2F middle{tile.Center().x, tile.top + 44.0f};
+		core_.target_->PushAxisAlignedClip(D2D1::RectF(tile.left, tile.top + 2.0f, tile.right, tile.top + 86.0f), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+		const int nearest = static_cast<int>(std::lround(wheel.at)), count = wheel.most + 1;
+		for (int k = nearest - 2; k <= nearest + 2; ++k) {
+			if (!wheel.round && (k < 0 || k > wheel.most)) continue;
+			const float off = static_cast<float>(k) - wheel.at, away = std::fabs(off), far_ = std::min(1.0f, away);
+			const float alpha = away <= 1.0f ? std::lerp(1.0f, kFaint, SmoothStep01(far_)) : kFaint * (1.0f - SmoothStep01((away - 1.0f) / 0.55f));
+			if (alpha <= 0.003f) continue;
+			const float scale = std::lerp(kLarge, kSmall, far_) / kLarge;
+			const TextCache::Row textRow(&wheel, k);
+			const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(middle.x, middle.y + off * LengthWheel::kStep));
+			const TextCache::Zoomed words(scale, TextCache::Zoomed::Words::kGrow);
+			kit_.Label(ui, std::to_wstring((k % count + count) % count), kLarge, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({0.0f, 0.0f}, 40.0f, 30.0f),
+					   SystemColor::A(IslandUI::Mix(ink, white, far_), alpha), DWRITE_TEXT_ALIGNMENT_CENTER, true);
+		}
+		core_.target_->PopAxisAlignedClip();
+	}
+
+	static constexpr float kTileRound = 20.0f;
+	std::array<Wheel, 3> wheels_;
+};
+
+}
 // @source src/tools/timer_page.cpp
 // The timer: its page, and its card.
 namespace Tools {
@@ -23217,115 +23581,112 @@ class TimerPage : ToolPart {
    public:
 	using ToolPart::ToolPart;
 
-	// What is left, or the length it starts with. A click beside the button opens it.
+	// A click beside the button opens its page.
 	void DrawTimerCard(const State& tools, IslandUI::Ui& ui, const Box& card, bool live) {
 		const TimerState& t = tools.timer;
-		const bool on = kit_.LiveTimer(tools), paused = t.phase == TimerState::Phase::Paused;
-		const float lit = kit_.Mix(kMixTimerBadge, on), dim = kit_.Mix(kMixPaused, paused);
-		const std::wstring time = FormatDuration(t.Remaining(ToolClock::now()) + (on ? ToolMs(999) : ToolMs(0)));
-		const std::wstring note = !on ? L"Ready" : paused ? L"Paused" : !t.message.empty() ? t.message : L"Running";
-		state_.Step(note, !on ? 0 : paused ? 1 : 2);
-		kit_.DrawCard(ui, ToolHit::kTimer, FluentGlyphs::kTimer, card, {L"Timer", time, note, kit_.CardTimeSize(time)}, lit,
-					  SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * dim * lit), live, state_);
-		kit_.CardButton(ToolHit::kTimerStart, card, lit, kit_.Mix(kMixTimerRuns, t.phase == TimerState::Phase::Running), live);
+		const auto now = ToolClock::now();
+		const bool on = kit_.LiveTimer(tools);
+		if (on) cardTime_ = FormatDuration(t.Remaining(now) + ToolMs(999)), cardLeft_ = LiveView::TimeLeft(t, now);
+		kit_.DrawSquare(ui, ToolHit::kTimer, FluentGlyphs::kTimer, L"Timer", card, live,
+						{.button = ToolHit::kTimerStart, .on = on, .lit = kit_.Mix(kMixTimerBadge, on), .runs = kit_.Mix(kMixTimerRuns, t.phase == TimerState::Phase::Running),
+						 .time = cardTime_, .left = cardLeft_});
 	}
-	void DrawTimerPage(const State& tools, IslandUI::Ui& ui, bool live) {
+	// Its length and its name. Once it goes, the time that is left.
+	void DrawTimerPage(const State& tools, IslandUI::Ui& ui, double now, bool live) {
 		const TimerState& t = tools.timer;
-		const TimerDial& dial = g_ui.dial;
-		const auto tnow = ToolClock::now();
 		const bool idle = t.phase == TimerState::Phase::Idle, paused = t.phase == TimerState::Phase::Paused;
+		if (live) FollowTimer();
 		const float note = idle ? 0.0f : IslandUI::WidthOf(ui, timerNote_, 12.0f, DWRITE_FONT_WEIGHT_MEDIUM) + (timerNote_ == kPausedNote ? 0.0f : kBellRoom);
-		kit_.BackButton(ui, t.message.empty() ? L"Timer" : t.message.c_str(), live, 0, note + 12.0f);
-		const float going = kit_.Mix(kMixTimer, !idle), dim = kit_.Mix(kMixPaused, paused);
-		// While the dial is dragged, everything shows the minute it is on.
-		const ToolMs remaining = dial.held && dial.dragged
-			? ToolMs(std::llround(std::clamp(std::round(dial.minutes), 1.0f, dial.Most())) * 60000)
-			: t.Remaining(tnow);
-
-		// The time follows the ruler, minute by minute, until that comes to rest. Before it starts, a click on it is
-		// for typing a length.
-		const bool dragged = dial.held && dial.dragged;
-		const float length = static_cast<float>(remaining.count()) / 60000.0f, at = StepDial(length);
-		const ToolMs shown = dragged ? ToolMs(std::llround(std::clamp(std::round(at), 1.0f, dial.Most())) * 60000)
-									 : OnItsWay(remaining, at, end_);
-		const std::wstring text = FormatDuration(shown + (idle || dragged ? ToolMs(0) : ToolMs(999)));
-		const float over = idle ? kit_.Hover(ToolHit::kCustom) : 0.0f;
-		kit_.BigTime(ui, text, SystemColor::A(IslandUI::Mix(IslandUI::White(0.92f + 0.08f * over), SystemColor::kOrange, going), 1.0f - 0.35f * dim));
-		if (live && idle) core_.AddHit(HitKind::Tool, ToolHit::kCustom, Box{kPage.left - 4.0f, kTimeY - 22.0f, kPage.left + 128.0f, kTimeY + 22.0f});
-
+		kit_.BackButton(ui, idle ? L"" : t.message.empty() ? L"Timer" : t.message.c_str(), live, 0, note + 12.0f);
+		const float going = kit_.Mix(kMixTimer, !idle);
+		DrawFaded(core_, 1.0f - going, 0.0f, [&] {
+			name_.Draw(ui, ToolHit::kFieldMessage, Box{kHeader.left + kBackIndent - FieldView::kLinePad, kHeader.top, kHeader.right - 2.0f * kSmallRound - 10.0f, kHeader.bottom}, 15.0f, L"New timer", now, live && idle, true);
+		});
+		DrawFaded(core_, 1.0f - SmoothStep01(2.0f * going), 0.0f, [&] { wheels_.Draw(ui, name_.Shake(now), live && idle); });
 		if (idle) fresh_ = true;
-		if (going > 0.01f) {
-			if (!idle && std::exchange(fresh_, false)) ends_.Enter();   // a new timer: its end rolls in, not after the last one's note
-			const std::wstring before = timerNote_;
-			if (!idle) {
-				timerNote_ = kPausedNote;
-				if (!paused) {
-					const auto settings = CurrentSettings();
-					endMs_ = SteadyEnd(endMs_, UnixNowTicks() / kTicksPerMs + remaining.count());
-					timerNote_ = FormatIslandTime(LocalFromUnix(endMs_ / 1000), settings->clockFollowSystem, settings->use24HourClock, false);
-				}
-			}
-			const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, going);
-			// Another time replaces the old one at once; only "Paused" and the time fade into each other.
-			if (std::wstring& there = kit_.swaps_[kSwapNote].text; there == before && before != kPausedNote && timerNote_ != kPausedNote) there = timerNote_;
-			ends_.Step(timerNote_, TimeStyle(*CurrentSettings()) * 2 + paused);   // pausing rolls it, as another time style does
-			kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink, ends_);
-			DrawEndBell(ui, ink);
-		}
+		if (going > 0.01f) DrawGoing(t, ui, going, paused, live && !idle);
+		DrawButtons(t, going, live);
+	}
 
-		// Cancel, and start, pause or carry on. A ring around the second one empties as the time runs out.
-		const float run = kit_.Mix(kMixTimerRuns, t.phase == TimerState::Phase::Running);
-		if (going > 0.01f) {
-			DrawFaded(core_, going, 10.0f * (1.0f - going), [&] {
-				const Pushed a = kit_.RoundButton(ToolHit::kTimerReset, kOther, kRound, IslandUI::White(Fill::kButton), live && !idle);
-				kit_.Icon(FluentGlyphs::kDismiss, kOther, 21.0f * a.size, IslandUI::White(a.alpha));
-			});
+	// The button at the top right starts it. It comes down and grows into the one that pauses, and the cross comes out from
+	// behind it. With animations off, all of that fades instead.
+	void DrawButtons(const TimerState& t, float going, bool live) {
+		const bool idle = t.phase == TimerState::Phase::Idle;
+		const float way = way_.To(idle ? 0.0f : 1.0f, Springs::kSlide), run = kit_.Mix(kMixTimerRuns, t.phase == TimerState::Phase::Running);
+		const float ready = kit_.Mix(kMixReady, !idle || g_form.Ready());
+		constexpr D2D1_POINT_2F kStart{kHeader.right - kSmallRound, kHeader.Center().y};
+		const auto button = [&](D2D1_POINT_2F c, float r, bool here) {
+			const D2D1_COLOR_F fill = SystemColor::A(SystemColor::kOrange, std::lerp(std::lerp(0.92f, 1.0f, going), 0.30f, run));
+			const D2D1_COLOR_F ink = IslandUI::Mix(IslandUI::Mix(IslandUI::White(0.35f), IslandUI::Black(Ink::kOnTint), ready), SystemColor::kOrange, run);
+			const Pushed p = kit_.RoundButton(ToolHit::kTimerStart, c, r, IslandUI::Mix(IslandUI::White(Fill::kCard), fill, ready), live && here);
+			kit_.PlayPause(c, 0.75f * r / kRound * p.size, run, SystemColor::A(ink, p.alpha));
+			kit_.KeysHere(ToolHit::kTimerStart, Around(c, r), r, live && here && idle);
+		};
+		const auto cross = [&](D2D1_POINT_2F c, float r) {
+			const Pushed p = kit_.RoundButton(ToolHit::kTimerReset, c, r, IslandUI::White(Fill::kButton), live && !idle);
+			kit_.Icon(FluentGlyphs::kDismiss, c, 21.0f * r / kRound * p.size, IslandUI::White(Ink::kPrimary * p.alpha));
+		};
+		if (ReduceMotion()) {
+			DrawFaded(core_, 1.0f - going, 0.0f, [&] { button(kStart, kSmallRound, idle); });
+			DrawFaded(core_, going, 0.0f, [&] { cross(kOther, kRound), button(kMain, kRound, !idle); });
+			return;
 		}
-		const Pushed b = kit_.RoundButton(ToolHit::kTimerStart, kMain, kRound - 5.0f * going, SystemColor::A(SystemColor::kOrange, 1.0f - 0.70f * run), live);
-		kit_.PlayPause(kMain, (0.87f - 0.12f * going) * b.size, run,
-					   SystemColor::A(IslandUI::Mix(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, run), b.alpha));
-		const float frac = idle || dragged || t.total.count() <= 0 ? 1.0f : std::clamp(static_cast<float>(remaining.count()) / t.total.count(), 0.0f, 1.0f);
-		if (std::fabs(ring_ - frac) > 0.012f) ring_.To(frac, 0.5f);
-		else ring_ = frac;
+		const D2D1_POINT_2F main{std::lerp(kStart.x, kMain.x, way), std::lerp(kStart.y, kMain.y, way)};
+		const float round = std::lerp(kSmallRound, kRound, way);
 		if (going > 0.01f) {
-			kit_.DrawRing(kMain, kRound - 1.5f, 3.0f, 1.0f, SystemColor::A(SystemColor::kOrange, Tint::kTrack * going));
-			kit_.DrawRing(kMain, kRound - 1.5f, 3.0f, std::clamp<float>(ring_, 0.0f, 1.0f), SystemColor::A(SystemColor::kOrange, going * (1.0f - 0.45f * dim)));
+			const D2D1_POINT_2F other{std::lerp(main.x, kOther.x, way), main.y};
+			std::optional<RenderCore::CutOut> behind;
+			if (main.x - other.x < 2.0f * round) behind.emplace(core_, Around(main, round), round);
+			DrawFaded(core_, SmoothStep01(1.6f * going), 0.0f, [&] { cross(other, round); });
 		}
+		button(main, round, true);
+	}
 
-		DrawDial(ui, at, 1.0f - 0.45f * dim, live);
+	// Once it is canceled, all of this stays as it was while it fades out.
+	void DrawGoing(const TimerState& t, IslandUI::Ui& ui, float going, bool paused, bool live) {
+		const bool on = t.phase != TimerState::Phase::Idle;
+		if (on) {
+			if (std::exchange(fresh_, false)) ends_.Enter(), left_ = 1.0f;   // a new timer: its end rolls in, not after the last one's note
+			remaining_ = t.Remaining(ToolClock::now());
+		}
+		const float dim = kit_.Mix(kMixPaused, paused);
+		DrawFaded(core_, SmoothStep01((going - 0.3f) / 0.7f), 0.0f, [&] {
+			kit_.BigTime(ui, FormatDuration(remaining_ + ToolMs(999)), SystemColor::A(SystemColor::kOrange, 1.0f - 0.35f * dim));
+			// It empties as the time runs out, and glides to what more time makes it.
+			const float left = on ? LiveView::TimeLeft(t, ToolClock::now()) : left_.goal;
+			if (std::fabs(left_ - left) > 0.012f || left_.Moving()) left_.To(left, Springs::kLevel);
+			else left_ = left;
+			const Box bar{kPage.left, 114.0f, kPage.right, 120.0f};
+			kit_.FillPill(bar, SystemColor::A(SystemColor::kOrange, Tint::kTrack));
+			kit_.FillPill(bar.Left(std::max(bar.H(), bar.W() * std::clamp<float>(left_, 0.0f, 1.0f))), SystemColor::A(SystemColor::kOrange, 1.0f - 0.45f * dim));
+		});
+		DrawEnd(ui, going, on, paused);
 
-		// Lengths to pick from and one to type, which is lit for any that isn't among the others. While it runs, ways
-		// to give it more time instead.
-		if (idle) length_ = remaining;   // on its way out the row stays as it was
-		const float way = std::clamp(row_.To(idle ? 0.0f : 1.0f, Springs::kSlide.response), 0.0f, 1.0f), drop = Shift(16.0f);
-		DrawFaded(core_, 1.0f - SmoothStep01(way / 0.42f), 0.0f, [&] { DrawLengths(ui, length_, live && idle); }, drop * way);
-		DrawFaded(core_, SmoothStep01((way - 0.38f) / 0.5f), 0.0f, [&] {
+		DrawFaded(core_, SmoothStep01((going - 0.38f) / 0.5f), 0.0f, [&] {
 			for (int k = 0; k < 3; ++k) {
-				kit_.PillButton(ui, ToolHit::kAddFirst + k, Cell(kLastRow, 3, 1, k, kApart), std::format(L"+{} min", kAddMin[k]), IslandUI::White(Ink::kPrimary), live && !idle);
+				kit_.PillButton(ui, ToolHit::kAddFirst + k, Cell(kLastRow, 3, 1, k, kApart), std::format(L"+{} min", kAddMin[k]), IslandUI::White(Ink::kPrimary), live);
 			}
-		}, drop * (1.0f - way));
+		}, Shift(16.0f) * (1.0f - going));
 		if (t.phase == TimerState::Phase::Running) KeepAnimatingGently();
 	}
 
-	void DrawLengths(IslandUI::Ui& ui, ToolMs length, bool live) {
-		constexpr int kCount = ToolHit::kPresetCount + 1;
-		int picked = 0;
-		while (picked < ToolHit::kPresetCount && length != std::chrono::minutes(kTimerPresetsMin[picked])) ++picked;
-		const Box row = kLastRow.Inset(2.0f, 2.0f), first = Cell(row, kCount, 1, 0);
-		kit_.FillPill(kLastRow, IslandUI::White(Fill::kCard));
-		const float at = std::clamp(picked_.To(static_cast<float>(picked), Springs::kPick), 0.0f, static_cast<float>(kCount - 1));
-		kit_.FillPill(first.Moved(first.W() * at, 0.0f), SystemColor::A(SystemColor::kOrange, Tint::kSelected));
-		for (int k = 0; k < kCount; ++k) {
-			const bool custom = k == ToolHit::kPresetCount;
-			const int id = custom ? ToolHit::kCustom : ToolHit::kPresetFirst + k;
-			const Box box = Cell(row, kCount, 1, k);
-			const float on = kit_.Mix(id * 4 + 2, k == picked), over = kit_.Hover(id) * (1.0f - on);
-			if (over > 0.003f) kit_.FillPill(box, IslandUI::White(Fill::kHover * over));
-			const D2D1_COLOR_F ink = IslandUI::Mix(IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(Ink::kPrimary), over), SystemColor::kOrange, on);
-			kit_.Label(ui, custom ? std::wstring(L"Custom") : std::format(L"{} min", kTimerPresetsMin[k]), 12.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, box,
-					   SystemColor::A(ink, 1.0f - Ink::kPressed * kit_.Press(id)), DWRITE_TEXT_ALIGNMENT_CENTER);
-			if (live) core_.AddHit(HitKind::Tool, id, box.Inset(0.0f, -2.0f), 0, RenderCore::Pill(box));
+	// At the top right: when it ends, or that it is paused.
+	void DrawEnd(IslandUI::Ui& ui, float going, bool on, bool paused) {
+		const std::wstring before = timerNote_;
+		if (on) {
+			timerNote_ = kPausedNote;
+			if (!paused) {
+				const auto settings = CurrentSettings();
+				endMs_ = SteadyEnd(endMs_, UnixNowTicks() / kTicksPerMs + remaining_.count());
+				timerNote_ = FormatIslandTime(LocalFromUnix(endMs_ / 1000), settings->clockFollowSystem, settings->use24HourClock, false);
+			}
 		}
+		const D2D1_COLOR_F ink = SystemColor::A(SystemColor::kSecondaryLabel, SmoothStep01((going - 0.55f) / 0.45f));   // once the button has left its place
+		// Another time replaces the old one at once; only "Paused" and the time fade into each other.
+		if (std::wstring& there = kit_.swaps_[kSwapNote].text; there == before && before != kPausedNote && timerNote_ != kPausedNote) there = timerNote_;
+		ends_.Step(timerNote_, TimeStyle(*CurrentSettings()) * 2 + paused);   // pausing rolls it, as another time style does
+		kit_.HeaderNote(ui, timerNote_, DWRITE_FONT_WEIGHT_MEDIUM, 130.0f, ink, ends_);
+		DrawEndBell(ui, ink);
 	}
 
 	// A bell before the time the timer ends at. It rolls with that time, out for "Paused" and back in.
@@ -23344,69 +23705,22 @@ class TimerPage : ToolPart {
 	// difference is not a new end: near a new minute, the time would go back and forth.
 	static int64_t SteadyEnd(int64_t kept, int64_t end) { return std::abs(end - kept) > 500 ? end : kept; }
 
-	// What the time says with minute `at` under the line, until the ruler has come to `remaining`. The ruler gives a
-	// little at its ends, but there are no such minutes.
-	static ToolMs OnItsWay(ToolMs remaining, float at, float end) {
-		const float length = static_cast<float>(remaining.count()) / 60000.0f;
-		return std::clamp(remaining + ToolMs(std::llround(at - length) * 60000), std::min(remaining, ToolMs(60000)), std::max(remaining, ToolMs(std::llround(end) * 60000)));
-	}
-	// The minute under the line, on its way to `minutes` or to where it is dragged.
-	float StepDial(float minutes) {
-		const TimerDial& dial = g_ui.dial;
-		const bool dragged = dial.held && dial.dragged;
-		const float level = (dragged ? dial.minutes : minutes) / TimerDial::kSpan;
-		// It glides to where it was sent. The countdown moves it too little in a frame to need that.
-		if (!dragged && std::fabs(level - dial_.shown.value) < 0.002f) dial_.Snap(level);
-		dial_.Glide(level, dragged);
-		const float at = std::max(0.0f, dial_.shown.value * TimerDial::kSpan);
-		// The ruler ends at two hours, or where a longer timer does. It stays that long until it has glided back.
-		const float end = std::max(TimerDial::kMost, std::ceil(dragged ? dial.Most() : minutes));
-		end_ = dragged || std::fabs(at - minutes) < 0.1f ? end : std::max(end_, end);
-		return at;
-	}
-	// The ticks up to the line are orange. The ruler fades out at both ends.
-	void DrawDial(IslandUI::Ui& ui, float at, float strong, bool live) {
-		const TimerDial& dial = g_ui.dial;
-		const float start = TimerDial::Start(at);
-		const Box ruler{kPage.left, 116.0f, kPage.right, 128.0f};
-		const float px = ruler.W() / TimerDial::kSpan, needle = ruler.Center().x, over = std::max(kit_.Hover(ToolHit::kDial), dial.held ? 1.0f : 0.0f);
-		const int from = std::max(0, static_cast<int>(std::ceil(start)));
-		const int to = static_cast<int>(std::floor(std::min(start + TimerDial::kSpan, end_)));
-		{
-			const RenderCore::CutOut gap(core_, Box{needle - 4.5f, ruler.top - 1.0f, needle + 4.5f, ruler.bottom + 1.0f}, 0.0f);   // keeps the line clear of the ticks
-			for (int m = from; m <= to; ++m) {
-				const float x = ruler.left + (static_cast<float>(m) - start) * px;
-				const float a = strong * SmoothStep01(std::min(x - ruler.left, ruler.right - x) / 40.0f);
-				const bool five = m % 5 == 0;
-				// Square ends: on a line this thin, round ones fall on one side of a pixel, and it seems to lean.
-				core_.FillRound(Box{x - 0.75f, ruler.bottom - (five ? 12.0f : 8.0f), x + 0.75f, ruler.bottom}, 0.0f,
-						 static_cast<float>(m) <= at + 0.01f ? SystemColor::A(SystemColor::kOrange, a) : IslandUI::White((five ? 0.45f : 0.22f) * (1.0f + 0.35f * over) * a));
-				if (five) {
-					kit_.Label(ui, std::to_wstring(m), 10.5f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Around({x, ruler.top - 8.5f}, 14.0f, 7.0f),
-							   SystemColor::A(SystemColor::kSecondaryLabel, a), DWRITE_TEXT_ALIGNMENT_CENTER, true);
-				}
-			}
-		}
-		kit_.FillPill(Box{needle - 1.5f, ruler.top - 2.0f, needle + 1.5f, ruler.bottom + 2.0f}, IslandUI::White(0.45f + 0.55f * strong));
-		if (live) core_.AddHit(HitKind::Tool, ToolHit::kDial, Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 5.0f},
-							   0, RenderCore::Outline{Box{ruler.left, ruler.top - 15.0f, ruler.right, ruler.bottom + 1.0f}, 9.0f});
-	}
-
 
    private:
+	static constexpr float kSmallRound = 14.0f;   // of the button at the top
 	RollingText ends_;   // the note at the top: the time the timer ends at, or "Paused"
 	static constexpr const wchar_t* kPausedNote = L"Paused";
 	static constexpr float kBell = 13.0f, kBellRoom = kBell + 3.0f;   // the icon, and with the space after it
 	int64_t endMs_ = 0;
 	bool fresh_ = false;   // the page has been without a timer since its note last showed
-	Animated ring_ = 1.0f;   // as drawn
-	std::wstring timerNote_;   // kept while it fades out
-	RollingText state_;        // on the card: ready, running, or paused
-	Animated picked_;   // where the orange is, in lengths
-	SliderGlide dial_;
-	float end_ = TimerDial::kMost;   // its last minute
-	ToolMs length_{0};   // as the row of lengths shows it
-	Animated row_;       // 0 the lengths .. 1 the ways to give it more time
+	std::wstring timerNote_;   // kept while it fades out, and so are these
+	ToolMs remaining_{0};
+	Animated left_ = 1.0f;     // of its time, 0..1, as drawn
+	std::wstring cardTime_;    // on the overview
+	float cardLeft_ = 1.0f;
+	Animated way_;             // of the button, from the top to beside the time
+	FieldView name_{kit_};
+	LengthWheels wheels_{kit_};
 };
 
 }
@@ -23421,13 +23735,9 @@ class StopwatchPage : ToolPart {
 	void DrawStopwatchCard(const State& tools, IslandUI::Ui& ui, const Box& card, bool live) {
 		const StopwatchState& s = tools.stopwatch;
 		const bool on = s.Active();
-		const float lit = kit_.Mix(kMixStopwatchBadge, on), runs = kit_.Mix(kMixStopwatchRuns, s.running);
-		const std::wstring time = FormatDuration(s.Elapsed(ToolClock::now()));
-		const std::wstring note = !on ? L"Ready" : !s.running ? L"Paused" : s.laps.empty() ? L"Running" : Laps(s.laps.size() + 1);
-		state_.Step(note, !on ? 0 : !s.running ? 1 : 2);
-		kit_.DrawCard(ui, ToolHit::kStopwatch, FluentGlyphs::kStopwatch, card, {L"Stopwatch", time, note, kit_.CardTimeSize(time)}, lit,
-					  SystemColor::A(IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), 1.0f - 0.35f * (1.0f - runs) * lit), live, state_);
-		kit_.CardButton(ToolHit::kSwStart, card, lit, runs, live);
+		if (on) cardTime_ = FormatDuration(s.Elapsed(ToolClock::now()));
+		kit_.DrawSquare(ui, ToolHit::kStopwatch, FluentGlyphs::kStopwatch, L"Stopwatch", card, live,
+						{.button = ToolHit::kSwStart, .on = on, .lit = kit_.Mix(kMixStopwatchBadge, on), .runs = kit_.Mix(kMixStopwatchRuns, s.running), .time = cardTime_});
 	}
 	static std::wstring Laps(size_t count) { return std::format(L"{} laps", count); }   // with the one being timed, so two or more
 	// Under a minute, only the seconds.
@@ -23498,7 +23808,7 @@ class StopwatchPage : ToolPart {
 	struct Kept { std::vector<ToolMs> laps; ToolMs elapsed{0}; ScrollList scroll; };
 	Kept kept_;              // the laps as last drawn, to fade out once they are reset
 	size_t lapsShown_ = 0;   // when there are more, the list makes room for the new one
-	RollingText state_;    // on the card: ready, running, or paused
+	std::wstring cardTime_;   // on the overview. Kept while it fades out
 	Animated resetIcon_;   // the left button: Lap, or reset
 };
 
@@ -23566,19 +23876,27 @@ class RemindersPage : ToolPart {
 		return room;
 	}
 
-	// A click opens the list.
+	// A click opens the list, and the plus a new one.
 	void DrawNextCard(const State& tools, IslandUI::Ui& ui, const Box& card, bool live) {
 		std::vector<Reminder> list = UpcomingReminders(tools);
 		std::erase_if(list, [](const Reminder& r) { return r.removed; });   // only the menu could bring them back here
-		CardText text{L"Reminders", L"None", L"Add one", 14.0f};
-		if (!list.empty()) {
-			const Reminder& next = list.front();
-			std::wstring when = DescribeDueShort(next.dueUnix, *CurrentSettings());
-			if (IslandUI::WidthOf(ui, when, 11.0f, DWRITE_FONT_WEIGHT_NORMAL) > card.W() - 22.0f) when = DescribeDay(LocalFromUnix(next.dueUnix));   // no room for the time as well
-			nextDue_.Step(when, TimeStyle(*CurrentSettings()));
-			text = {L"Next up", next.message.empty() ? std::wstring(L"Reminder") : next.message, std::move(when), 14.0f};
+		const bool any = !list.empty();
+		const float lit = kit_.Mix(kMixNextUp, any), middle = card.Center().y, left = card.left + 48.0f, right = card.right - 58.0f;
+		const float solid = kit_.FillCard(ToolHit::kReminders, card, live, ToolHit::kReminderNew);
+		const auto colored = [&](const D2D1_COLOR_F& to) { return SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, to, lit), solid); };
+		kit_.Icon(FluentGlyphs::kReminder, {card.left + 25.0f, middle}, 20.0f, colored(SystemColor::kOrange));
+		if (any) {
+			nextWhen_ = DescribeDueShort(list.front().dueUnix, *CurrentSettings());
+			nextDue_.Step(nextWhen_, TimeStyle(*CurrentSettings()));
 		}
-		kit_.DrawCard(ui, ToolHit::kReminders, FluentGlyphs::kReminder, card, text, kit_.Mix(kMixNextUp, !list.empty()), IslandUI::White(Ink::kPrimary), live, nextDue_);
+		const auto line = [&](float y) { return Box{left, y - 10.0f, right, y + 10.0f}; };
+		const std::wstring name = !any ? L"Nothing scheduled" : list.front().message.empty() ? L"Reminder" : list.front().message;
+		kit_.SwapLabel(ui, kSwapNextUp, name, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, line(middle - 9.5f * lit), colored(IslandUI::White(Ink::kPrimary)));
+		if (lit > 0.003f) kit_.RollOrSwapLabel(ui, kSwapNextDue, nextDue_, nextWhen_, 12, DWRITE_FONT_WEIGHT_MEDIUM, line(middle + 9.5f), SystemColor::A(SystemColor::kSecondaryLabel, solid * lit));
+		const float room = kit_.Mix(kMixRoom, !tools.Full());
+		const D2D1_POINT_2F add{card.right - 28.0f, middle};
+		const Pushed p = kit_.RoundButton(ToolHit::kReminderNew, add, 16.0f, IslandUI::White(Fill::kButton), live, room);
+		kit_.Icon(FluentGlyphs::kAdd, add, 16.0f * p.size, IslandUI::White(Ink::kPrimary * p.alpha));
 	}
 
 	// Soonest first. A click opens one for changing; its circle ticks it off.
@@ -23724,127 +24042,21 @@ class RemindersPage : ToolPart {
 	static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
 	RowSet upcoming_;   // beside the calendar
 	RollingText nextDue_;    // on the card
+	std::wstring nextWhen_;  // kept while it fades out
 	Animated packed_;        // how far the calendar's day has made room for them
 };
 
 }
 // @source src/tools/form_view.cpp
-// The forms: a timer of any length, a reminder, and the month to pick its day from. What is typed is in forms.cpp.
+// The reminder's form, and the month to pick its day from. What is typed is in forms.cpp.
 namespace Tools {
 
 class FormView : ToolPart {
    public:
 	using ToolPart::ToolPart;
 
-	static constexpr float kLinePad = 10.0f;
-	static constexpr float kFade = 22.0f, kSeen = 16.0f;   // for a name that is too long: its fade, and what shows beside the caret
-	static constexpr float kTileRadius = 20.0f, kDayRadius = 14.0f;
-
-	// Enter with nothing to start or save shakes the fields.
-	float Shake(double now) {
-		const float el = MotionSince(g_form.refusedAt, now);
-		if (el < 0.0f || el > 0.5f) return 0.0f;
-		KeepAnimating();
-		return 6.0f * std::exp(-el * 7.0f) * std::sin(el * 38.0f);
-	}
-
-	// It scrolls to keep the caret in view: at once for what is typed, and gliding when the keys come, go, or leap to an end.
-	void DrawField(IslandUI::Ui& ui, int id, D2D1_RECT_F box, float px, const wchar_t* hint, double now, bool live) {
-		TextField& field = *g_form.Text(id);
-		const bool typing = live && IslandKeys::active && g_form.focus == id;
-		const float round = 9.0f;
-		core_.FillRound(box, round, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
-		if (live) core_.AddHit(HitKind::Tool, id, box);
-		kit_.KeysHere(id, box, round, live && g_form.tabbed);
-
-		const float inner = box.right - box.left - 2.0f * kLinePad;
-		IDWriteTextFormat* font = ui.Font(px, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-		if (!font || !core_.dwriteFactory_ || inner <= 0.0f) return;
-		font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-		font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-		font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-		IDWriteTextLayout* layout = TextCache::Get(core_.dwriteFactory_.Get(), field.text, font, 8000.0f, box.bottom - box.top);
-		auto xOf = [&](size_t pos) {
-			DWRITE_HIT_TEST_METRICS m{};
-			float x = 0.0f, y = 0.0f;
-			if (layout) layout->HitTestTextPosition(static_cast<UINT32>(pos), FALSE, &x, &y, &m);
-			return x;
-		};
-		const float width = xOf(field.text.size());
-		float left = box.left + kLinePad;
-		// A click lands where it was made, before the line scrolls under it.
-		if (typing && g_form.clickFraction >= 0.0f) {
-			const float x = box.left + g_form.clickFraction * (box.right - box.left) - left + fieldScroll_;
-			BOOL trailing = FALSE, inside = FALSE;
-			DWRITE_HIT_TEST_METRICS m{};
-			size_t pos = 0;
-			if (layout && SUCCEEDED(layout->HitTestPoint(x, 1.0f, &trailing, &inside, &m))) {
-				pos = m.textPosition + (trailing ? m.length : 0);
-			}
-			field.MoveTo(pos, false);
-		}
-		if (typing) {
-			const float caret = xOf(field.caret);
-			const float ahead = caret < width - 0.5f ? kSeen : 0.0f;   // some of what comes next, clear of the fade
-			field.scroll = std::clamp(field.scroll, caret - inner + ahead, std::max(caret - inner + ahead, caret - kSeen));
-		} else {
-			field.scroll = 0.0f;   // left alone, it shows its beginning
-		}
-		field.scroll = std::clamp(field.scroll, 0.0f, std::max(0.0f, width - inner));
-		const float scroll = GlideTo(field, typing);
-		left -= scroll;
-		if (typing) g_form.clickFraction = -1.0f;
-
-		const float cy = (box.top + box.bottom) * 0.5f, half = px * 0.64f, textTop = box.top + kit_.CapsOf(ui, px, DWRITE_FONT_WEIGHT_SEMI_BOLD).shift;
-		core_.target_->PushAxisAlignedClip(D2D1::RectF(box.left + kLinePad - 2.0f, box.top, box.right - kLinePad + 2.0f, box.bottom),
-										   D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-		const float caretSeen = SmoothStep01(caretSeen_.Ramp(typing ? 1.0f : 0.0f, Fades::kGone.sec));   // the selection's too
-		if (field.HasSelection() && caretSeen > 0.003f) {
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, 0.42f * caretSeen))) {
-				core_.target_->FillRoundedRectangle(
-					D2D1::RoundedRect(D2D1::RectF(left + xOf(field.SelStart()) - 1.0f, cy - half, left + xOf(field.SelEnd()) + 1.0f, cy + half),
-									  3.0f, 3.0f), b);
-			}
-		}
-		if (layout) {
-			// It fades out at the end where there is more. The fade grows with what is cut off, so it never pops in.
-			const float from = box.left + kLinePad - 2.0f, to = box.right - kLinePad + 2.0f, long_ = to - from;
-			const float before = std::clamp(2.0f * scroll, 0.0f, kFade) / long_, after = std::clamp(2.0f * (width - inner - scroll), 0.0f, kFade) / long_;
-			const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary), none = IslandUI::White(0.0f);
-			const D2D1_GRADIENT_STOP stops[] = {{0.0f, before > 0.0f ? none : ink}, {before, ink}, {1.0f - after, ink}, {1.0f, after > 0.0f ? none : ink}};
-			ID2D1Brush* b = core_.AcquireBrush(ink);
-			if (before > 0.0f || after > 0.0f) b = core_.UseLinearGradient(fieldFade_, stops, 4, {from, 0.0f}, {to, 0.0f});
-			if (b) {
-				TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(left, textTop), layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &field);
-			}
-		}
-		const float blink = static_cast<float>(std::fmod(std::max(0.0, now - g_form.caretAt), 1.06));
-		const float caretA = caretSeen * (1.0f - SmoothStep01((blink - 0.46f) / 0.12f) + SmoothStep01((blink - 0.94f) / 0.12f));
-		if (!field.HasSelection() && caretA > 0.01f) {
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, caretA))) {
-				const float x = left + xOf(field.caret);
-				core_.target_->FillRectangle(D2D1::RectF(x - 0.8f, cy - half, x + 0.8f, cy + half), b);
-			}
-		}
-		core_.target_->PopAxisAlignedClip();
-		if (field.text.empty() && hint) {
-			kit_.Label(ui, hint, px, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(box.left + kLinePad, box.top, box.right - kLinePad, box.bottom),
-					   SystemColor::kFaintLabel);
-		}
-		if (typing) KeepAnimatingGently();
-	}
-
-	// Where the field shows its text from.
-	float GlideTo(TextField& field, bool typing) {
-		const bool turned = std::exchange(fieldTyping_, typing) != typing, leapt = std::exchange(field.leapt, false);
-		const bool typed = std::exchange(fieldText_, field.text) != field.text;
-		fieldGlides_ = !typed && (fieldGlides_ || turned || leapt);
-		if (!fieldGlides_) fieldScroll_ = field.scroll;
-		fieldScroll_.To(field.scroll, Springs::kSlide, 0.05f);
-		fieldGlides_ = fieldScroll_.Moving();
-		return fieldScroll_;
-	}
-	Animated fieldScroll_;   // on its way to the field's own
+	static constexpr float kDayRadius = 14.0f;
+	FieldView field_{kit_};
 
 	// A cross to leave the form, its name to type where a page has its title, and a check mark that finishes it.
 	void FormHeader(IslandUI::Ui& ui, const wchar_t* hint, double now, bool live, bool changing = false) {
@@ -23856,7 +24068,7 @@ class FormView : ToolPart {
 		kit_.KeysHere(ToolHit::kBack, Around(leave, 11.0f), 11.0f, live);
 		kit_.Icon(FluentGlyphs::kDismiss, leave, 15.5f * size, IslandUI::White(0.9f + 0.1f * hover));
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, Around(leave, 16.0f));
-		Box line{kHeader.left + kBackIndent - kLinePad, kHeader.top, finish.x - kR - (changing ? 12.0f : 6.0f), kHeader.bottom};
+		Box line{kHeader.left + kBackIndent - FieldView::kLinePad, kHeader.top, finish.x - kR - (changing ? 12.0f : 6.0f), kHeader.bottom};
 		if (changing) {
 			// Turns red once the pointer or the keys are on it.
 			const D2D1_POINT_2F bin = line.CutRight(2.0f * kR, 4.0f).Center();
@@ -23866,7 +24078,7 @@ class FormView : ToolPart {
 			kit_.Icon(FluentGlyphs::kDelete, bin, 17.0f * sunk, IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kSoftRed, warns));
 			if (live) core_.AddHit(HitKind::Tool, ToolHit::kDelete, Around(bin, 16.0f));
 		}
-		DrawField(ui, ToolHit::kFieldMessage, line, 15.0f, hint, now, live);
+		field_.Draw(ui, ToolHit::kFieldMessage, line, 15.0f, hint, now, live);
 		const float ready = kit_.Mix(kMixReady, g_form.CanFinish());
 		const Pushed b = kit_.RoundButton(ToolHit::kSubmit, finish, kR, IslandUI::Mix(IslandUI::White(Fill::kCard), SystemColor::kOrange, ready), live);
 		kit_.KeysHere(ToolHit::kSubmit, Around(finish, kR), kR, live);
@@ -23903,27 +24115,26 @@ class FormView : ToolPart {
 		draw(place.before, turn.goneAlpha, turn.goneDy);
 		draw(place.shown, turn.alpha, turn.dy);
 	}
-	// Returns where it ends. `clock`: of a time of day. `tile`: what it lies on, and takes the click for it.
-	float BigNumber(IslandUI::Ui& ui, int id, float left, float y, bool live, const D2D1_COLOR_F& ink, bool clock, const Box* tile = nullptr) {
+	// Returns where it ends.
+	float BigNumber(IslandUI::Ui& ui, int id, float left, float y, bool live, const D2D1_COLOR_F& ink) {
 		const NumberField& number = *g_form.Number(id);
 		const bool out = number.text.empty();
 		const std::wstring& text = out ? number.before : number.text;
-		const bool one = text.size() < 2, bare = clock && g_form.use12 && id == ToolHit::kFieldHours;   // "9", not "09"
+		const bool one = text.size() < 2, bare = g_form.use12 && id == ToolHit::kFieldHours;   // "9", not "09"
 		const wchar_t first = !one ? text[0] : bare ? 0 : L'0', second = text.empty() ? L'0' : text.back();
-		// Faint: a leading zero that nobody typed, a number that was taken out, and a timer's hours without any.
-		const bool faintFirst = out || (first == L'0' && (!clock || one)), faintSecond = out || (!clock && number.fresh && number.Value() == 0);
+		const bool faintFirst = out || (first == L'0' && one);   // a leading zero that nobody typed, and a number that was taken out
 		const float width = DigitWidth(ui), end = left + 2.0f * width;
 		const Box box{left - kNumberPad, y - kNumberHalf, end + kNumberPad, y + kNumberHalf};
-		if (!tile) core_.FillRound(box, 9.0f, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
-		if (live) core_.AddHit(HitKind::Tool, id, tile ? *tile : box);
+		core_.FillRound(box, 9.0f, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
+		if (live) core_.AddHit(HitKind::Tool, id, box);
 		const size_t place = static_cast<size_t>(id - ToolHit::kFieldHours) * 2;
 		const auto shown = [&](int key, bool faint) { return SystemColor::A(ink, 1.0f - (1.0f - kUnset) * kit_.Mix(id * 4 + key, faint)); };
 		DrawPlace(ui, places_[place], first, left, y, width, shown(1, faintFirst));
-		DrawPlace(ui, places_[place + 1], second, left + width, y, width, shown(2, faintSecond));
+		DrawPlace(ui, places_[place + 1], second, left + width, y, width, shown(2, out));
 		return end;
 	}
 	// Behind the number, or AM and PM, that the keys go to. Coming from somewhere else, it fades in in place.
-	void NumberFocus(const std::optional<Box>& at, float aside, float radius = 9.0f) {
+	void NumberFocus(const std::optional<Box>& at, float aside) {
 		const float on = std::clamp(focusOn_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
 		if (at) {
 			const float to[] = {at->left, at->top, at->right, at->bottom};
@@ -23932,7 +24143,7 @@ class FormView : ToolPart {
 				else focus_[i].Travel(to[i], Springs::kFocus, 0.05f);
 			}
 		}
-		if (on > 0.01f) core_.FillRound(Box{focus_[0], focus_[1], focus_[2], focus_[3]}.Moved(aside, 0.0f), radius, SystemColor::A(SystemColor::kOrange, Tint::kSelected * on));
+		if (on > 0.01f) core_.FillRound(Box{focus_[0], focus_[1], focus_[2], focus_[3]}.Moved(aside, 0.0f), 9.0f, SystemColor::A(SystemColor::kOrange, Tint::kSelected * on));
 	}
 	// nullopt: the keys go elsewhere, or nowhere.
 	std::optional<Box> FocusOn(float width, float y, bool live, const std::function<float(int)>& leftOf, const std::optional<Box>& half) {
@@ -23940,30 +24151,6 @@ class FormView : ToolPart {
 		if (g_form.Number(g_form.focus)) return Box{leftOf(g_form.focus) - kNumberPad, y - kNumberHalf, leftOf(g_form.focus) + 2.0f * width + kNumberPad, y + kNumberHalf};
 		return g_form.focus == ToolHit::kAmPm ? half : std::nullopt;
 	}
-	void DrawTimerForm(IslandUI::Ui& ui, double now, bool live) {
-		FormHeader(ui, L"Timer name", now, live);
-		static constexpr const wchar_t* kUnits[3] = {L"hours", L"minutes", L"seconds"};
-		const Box all{kPage.left, kPageTop, kPage.right, kPage.bottom};
-		const float aside = Shake(now), width = DigitWidth(ui);
-		const auto tile = [&](int i) { return Cell(all, 3, 1, i, kApart); };
-		for (int i = 0; i < 3; ++i) {
-			const int id = ToolHit::kFieldHours + i;
-			const float fill = Fill::kCard + (Fill::kLit - Fill::kCard) * kit_.Hover(id);
-			core_.FillRound(tile(i).Moved(aside, 0.0f), kTileRadius, IslandUI::White(fill * (1.0f - kit_.Focused(id, live))));
-		}
-		const bool typing = live && IslandKeys::active && g_form.Number(g_form.focus);
-		NumberFocus(typing ? std::optional(tile(g_form.focus - ToolHit::kFieldHours)) : std::nullopt, aside, kTileRadius);
-		for (int i = 0; i < 3; ++i) {
-			const Box box = tile(i).Moved(aside, 0.0f);
-			const int id = ToolHit::kFieldHours + i, count = g_form.Number(id)->Value();
-			const float lit = kit_.Focused(id, live);
-			BigNumber(ui, id, box.Center().x - width, box.top + 45.0f, live, IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), false, &box);
-			const std::wstring unit = kUnits[i];
-			kit_.SwapLabel(ui, id, count == 1 ? unit.substr(0, unit.size() - 1) : unit, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{box.left, box.top + 72.0f, box.right, box.top + 90.0f},
-						   IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), DWRITE_TEXT_ALIGNMENT_CENTER);
-		}
-	}
-
 	void ArrowButton(int id, D2D1_POINT_2F c, bool back, bool live, bool enabled) {
 		const float on = kit_.Mix(id * 4 + 1, enabled), hv = kit_.Hover(id) * on;
 		core_.FillCircle(c, 13.0f * (1.0f - 0.5f * PointerMotion::kSink * kit_.Press(id)), IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hv) * (0.4f + 0.6f * on)));
@@ -23995,15 +24182,15 @@ class FormView : ToolPart {
 		DrawDays(ui, live);
 	}
 	void DrawTimeOfDay(IslandUI::Ui& ui, double now, bool live) {
-		const float width = DigitWidth(ui), colon = std::round(kit_.WidthOfTime(ui, L":", kFigurePx, true)), aside = Shake(now), left = kPage.left - 2.0f + aside;
+		const float width = DigitWidth(ui), colon = std::round(kit_.WidthOfTime(ui, L":", kFigurePx, true)), aside = field_.Shake(now), left = kPage.left - 2.0f + aside;
 		const float minutes = left + 2.0f * width + colon, end = minutes + 2.0f * width, half = end + 6.0f;
 		const auto onLine = [&](float px) { return kit_.OnLine(ui, kTimeY, kFigurePx, px); };   // smaller words beside the digits
 		constexpr float kHalfPx = 22.0f;
 		const Box amPm{half, onLine(kHalfPx) - 15.0f, half + 46.0f, onLine(kHalfPx) + 15.0f};
 		NumberFocus(FocusOn(width, kTimeY, live, [&](int id) { return (id == ToolHit::kFieldHours ? left : minutes) - aside; }, g_form.use12 ? std::optional(amPm.Moved(-aside, 0.0f)) : std::nullopt), aside);
-		BigNumber(ui, ToolHit::kFieldHours, left, kTimeY, live, SystemColor::kOrange, true);
+		BigNumber(ui, ToolHit::kFieldHours, left, kTimeY, live, SystemColor::kOrange);
 		kit_.Label(ui, L":", kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left + 2.0f * width, kTimeY - 36.0f, minutes + 20.0f, kTimeY + 36.0f}, SystemColor::kOrange, DWRITE_TEXT_ALIGNMENT_LEADING, true);
-		BigNumber(ui, ToolHit::kFieldMinutes, minutes, kTimeY, live, SystemColor::kOrange, true);
+		BigNumber(ui, ToolHit::kFieldMinutes, minutes, kTimeY, live, SystemColor::kOrange);
 		if (const float there = kit_.Mix(kMixHalf, g_form.use12); there > 0.003f) {
 			const float hover = kit_.Hover(ToolHit::kAmPm), press = kit_.Press(ToolHit::kAmPm);
 			const D2D1_COLOR_F ink = IslandUI::Mix(IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(1.0f), 0.6f * hover), SystemColor::kOrange, kit_.Focused(ToolHit::kAmPm, live));
@@ -24174,11 +24361,7 @@ class FormView : ToolPart {
 	}
 
    private:
-	RenderCore::LinearGradientSlot fieldFade_;
-	Animated caretSeen_;
-	bool fieldGlides_ = false, fieldTyping_ = false;
-	std::wstring fieldText_;
-	std::array<Place, 6> places_;   // of the hours, the minutes, and the seconds
+	std::array<Place, 4> places_;   // of the hours and the minutes
 	std::array<Animated, 4> focus_;   // the orange behind the one the keys go to: left, top, right, and bottom
 	Animated focusOn_;
 	std::wstring otherDay_;   // the day picked in the calendar; it stays while it fades
@@ -24236,9 +24419,8 @@ class View {
 	void DrawPage(int page, const AppState& state, IslandUI::Ui& ui, const Settings& settings, double now, bool live) {
 		kit_.drawing_ = page;
 		switch (page) {
-			case ToolPage::kTimer: timer_.DrawTimerPage(*state.tools, ui, live); break;
+			case ToolPage::kTimer: timer_.DrawTimerPage(*state.tools, ui, now, live); break;
 			case ToolPage::kStopwatch: stopwatch_.DrawStopwatchPage(*state.tools, ui, live); break;
-			case ToolPage::kTimerForm: forms_.DrawTimerForm(ui, now, live); break;
 			case ToolPage::kReminders: reminders_.DrawReminders(*state.tools, ui, now, live); break;
 			case ToolPage::kReminderForm: forms_.DrawReminderForm(ui, settings, now, live); break;
 			case ToolPage::kDatePicker: forms_.DrawDatePicker(ui, live); break;
@@ -24246,26 +24428,16 @@ class View {
 		}
 	}
 
-	// The timer, the stopwatch, and the next reminder along the top, and the two apps under them.
+	// The four tools along the top, and the next reminder under them.
 	void DrawGrid(const State& tools, IslandUI::Ui& ui, bool live) {
 		const Box page{kPage.left, IslandSpacing::kEdge, kPage.right, kIslandHeight - IslandSpacing::kEdge};
-		const auto [cards, apps] = Rows(page, {Fixed(84.0f), Share()}, 8.0f);
-		timer_.DrawTimerCard(tools, ui, Cell(cards, 3, 1, 0, 8.0f), live);
-		stopwatch_.DrawStopwatchCard(tools, ui, Cell(cards, 3, 1, 1, 8.0f), live);
-		reminders_.DrawNextCard(tools, ui, Cell(cards, 3, 1, 2, 8.0f), live);
-
-		struct App { int id; const wchar_t* name; const char* icon; };
-		static constexpr App kApps[] = {{ToolHit::kScreenshot, L"Screenshot", FluentGlyphs::kScreenshot}, {ToolHit::kCalculator, L"Calculator", FluentGlyphs::kCalculator}};
-		for (int i = 0; i < 2; ++i) {
-			const App& app = kApps[i];
-			const Box card = Cell(apps, 2, 1, i, 8.0f);
-			const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary * kit_.FillCard(app.id, card, live));
-			// The icon and the name are centered together.
-			constexpr float kIcon = 18.0f, kGap = 9.0f;
-			const Box both = card.Middle(kIcon + kGap + std::ceil(IslandUI::WidthOf(ui, app.name, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD)), 18.0f);
-			kit_.Icon(app.icon, both.Left(kIcon).Center(), kIcon, ink);
-			kit_.Label(ui, app.name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{both.left + kIcon + kGap, both.top, card.right, both.bottom}, ink);
-		}
+		const auto [squares, next] = Rows(page, {Fixed(78.0f), Share()}, 8.0f);
+		const auto square = [&](int i) { return Cell(squares, 4, 1, i, 8.0f); };
+		timer_.DrawTimerCard(tools, ui, square(0), live);
+		stopwatch_.DrawStopwatchCard(tools, ui, square(1), live);
+		kit_.DrawSquare(ui, ToolHit::kScreenshot, FluentGlyphs::kScreenshot, L"Screenshot", square(2), live);
+		kit_.DrawSquare(ui, ToolHit::kCalculator, FluentGlyphs::kCalculator, L"Calculator", square(3), live);
+		reminders_.DrawNextCard(tools, ui, next, live);
 		DrawAgainAt(NowSeconds() + ToNextSecond(tools));   // the times on it tick. From now on, not from when the frame began: that would be too early
 	}
 
@@ -25886,6 +26058,13 @@ const struct ToolAlertActivity : ActivityProvider {
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.tools_.live_.DrawToolAlert(*c.state.tools, rect, c.now); }
 	double Item(const AppState& state) const override { return state.tools->alertShownAt; }
 	bool OverFullScreen(const Settings& settings) const override { return settings.alertsInFullscreen; }
+	bool Clickable(const AppState&) const override { return TabEnabled(*CurrentSettings(), Tab::Control); }
+	bool OnClick(const AppState&, const Settings& settings, int, bool beside) const override {
+		if (!beside) OpenToolAlert(settings);
+		return !beside;
+	}
+	// It was clicked, and the island opens on its page.
+	bool MadeWay(const AppState& state, double) const override { return state.tools->alerts.empty() && g_store.view.clickExpanded; }
 } g_toolAlertActivity;
 
 // Never while it is paused.
@@ -26855,7 +27034,7 @@ const wchar_t* CursorOver(int x, int y, const Settings& settings) {
 // Window thread only. The window has the mouse from a press to its release, so a drag may leave the island.
 class PointerInput {
    public:
-	// A slider, the timeline or the ruler is in hand.
+	// A slider, the timeline, or a new timer's number is in hand.
 	bool Dragging() const { return press_ && press_->drag != Drag::No; }
 
 	void Down(HWND hwnd, int x, int y) {
@@ -26872,14 +27051,16 @@ class PointerInput {
 		SetCapture(hwnd);   // a press whose release never came, as when the screen is locked, is lost here
 		press_ = Press{.on = HitAt(x, y), .pill = g_onIsland.PillAt(static_cast<float>(x)), .x = x, .y = y, .at = GetTickCount64(), .seconds = NowSeconds(), .output = CurrentState()->audio->levelOf};
 		press_->drag = DragOf(press_->on);
-		if (press_->drag == Drag::Dial) {
-			Tools::g_ui.dial.Press(static_cast<float>(x), press_->on.l, press_->on.r, Tools::TimerMinutes(), NowSeconds());
+		if (press_->drag == Drag::Number) {
+			const int number = Tools::ToolHit::NumberOf(press_->on.index);
+			const HitRegion* tile = RegionOf(g_store.hits.regions, {HitKind::Tool, number});
+			Tools::HoldNumber(number, static_cast<float>(y), tile ? tile->b - tile->t : 0.0f, NowSeconds());
 		} else if (press_->drag == Drag::Scrubber) {
 			g_store.pointer.scrubDragFraction = std::max(0.0f, ScrubFractionAt(x));
 			g_store.pointer.scrubbing = true;
 			press_->run = CurrentState()->media->run;
 		} else if (press_->drag != Drag::No) {
-			Follow(x);
+			Follow(x, y);
 		}
 		Show(x, y);
 	}
@@ -26895,7 +27076,7 @@ class PointerInput {
 				Show(x, y);
 			}
 		}
-		if (press_ && press_->drag != Drag::No) Follow(x);
+		if (press_ && press_->drag != Drag::No) Follow(x, y);
 		else Show(x, y);
 	}
 
@@ -26909,7 +27090,7 @@ class PointerInput {
 		const auto press = std::exchange(press_, std::nullopt);
 		if (!press) return;   // our own ReleaseCapture
 		if (press->drag == Drag::Volume || press->drag == Drag::Brightness) EndSlider(*press);
-		Tools::g_ui.dial.held = false;
+		Tools::g_ui.wheel = {};
 		g_store.pointer.scrubbing = false;
 		Leave();
 	}
@@ -26923,7 +27104,7 @@ class PointerInput {
 		g_store.keys.on = Spot{};
 		const HitRegion hit = HitAt(x, y);
 		if (press->drag != Drag::No) {
-			LetGo(*press);
+			if (!LetGo(*press) && Same(press->on, hit)) RunTool(hit, x, settings);
 			Show(x, y);
 		} else if (press->on.kind == HitKind::Tool) {
 			if (Same(press->on, hit)) RunTool(hit, x, settings);
@@ -26944,7 +27125,7 @@ class PointerInput {
 	}
 
    private:
-	enum class Drag { No, Volume, Brightness, Dial, Scrubber };
+	enum class Drag { No, Volume, Brightness, Number, Scrubber };
 	struct Press {
 		HitRegion on;
 		Drag drag = Drag::No;
@@ -26963,7 +27144,7 @@ class PointerInput {
 			case Slider::None: break;
 		}
 		if (hit.kind == HitKind::Scrubber) return Drag::Scrubber;
-		return hit.kind == HitKind::Tool && hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
+		return hit.kind == HitKind::Tool && Tools::OnNewTimer() && Tools::ToolHit::NumberOf(hit.index) ? Drag::Number : Drag::No;
 	}
 	static bool Same(const HitRegion& a, const HitRegion& b) {
 		const auto which = [](const HitRegion& r) { return r.kind == HitKind::Tool ? Tools::ToolHit::WithoutRow(r.index) : r.index; };
@@ -26984,12 +27165,12 @@ class PointerInput {
 		const float end = on.kind == HitKind::Toggle ? (on.b - on.t) * 0.5f : 0.0f;
 		return std::clamp((static_cast<float>(x) - on.l - end) / std::max(1.0f, on.r - on.l - 2.0f * end), 0.0f, 1.0f);
 	}
-	void Follow(int x) const {
+	void Follow(int x, int y) const {
 		switch (press_->drag) {
 			case Drag::Volume: Send(VolumeDragged{.level = Level(x), .output = press_->output}); break;
 			case Drag::Brightness: Send(Devices::BrightnessDragged{static_cast<int>(std::lround(100.0f * Level(x)))}); break;
-			case Drag::Dial:
-				Tools::g_ui.dial.Move(static_cast<float>(x), NowSeconds());
+			case Drag::Number:
+				Tools::PullNumber(static_cast<float>(y), NowSeconds());
 				RequestFrame();
 				break;
 			// The player only jumps when it is let go.
@@ -27004,10 +27185,10 @@ class PointerInput {
 		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true, press.output});
 		if (state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown(), true});
 	}
-	static void LetGo(const Press& press) {
-		if (press.drag == Drag::Dial) {
-			if (const auto to = Tools::g_ui.dial.Release(NowSeconds())) Tools::SetTimerMinutes(*to);
-		} else if (press.drag == Drag::Scrubber) {
+	// False if it was no drag after all, but a click.
+	static bool LetGo(const Press& press) {
+		if (press.drag == Drag::Number) return Tools::LetNumberGo(NowSeconds());
+		if (press.drag == Drag::Scrubber) {
 			g_store.pointer.scrubbing = false;
 			const float to = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
 			const auto state = CurrentState();
@@ -27018,6 +27199,7 @@ class PointerInput {
 		} else {
 			EndSlider(press);
 		}
+		return true;
 	}
 
 	// 1 for a swipe up or to the left, -1 the other way, 0 if it wasn't one.
@@ -27206,8 +27388,8 @@ bool TurnSlider(const HitRegion& hit, int delta, int x, int y) {
 	return true;
 }
 
-// The list or the lyrics under the pointer, a slider, the month, the dial or the number there, else the tabs. Sideways,
-// it is always the tabs.
+// The list or the lyrics under the pointer, a slider, the month, or the number there, else the tabs. Sideways, it is
+// always the tabs.
 void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings) {
 	static WheelWay way;
 	static WheelSteps steps, sideSteps;
@@ -27232,15 +27414,14 @@ void TurnWheel(int x, int y, int delta, bool sideways, const Settings& settings)
 	if (step == 0) return;
 	if (g_onIsland.Covered()) return;
 	const bool form = Tools::FormInSight(settings);   // Tab through the buttons has the keyboard too
-	const bool number = form && Tools::g_form.Number(tool);
+	const int number = form ? Tools::ToolHit::NumberOf(tool) : 0;
 	if (tool >= 0 && CurrentTab(settings) == Tab::Control && Tools::g_ui.page == Tools::ToolPage::kDatePicker) {
 		Tools::MovePickerMonth(-step);
-	} else if (tool == Tools::ToolHit::kDial) {
-		Tools::NudgeTimer(step);
 	} else if (Tools::OnToolForm() && tool == Tools::ToolHit::kAmPm) {
 		Tools::SwapHalf();
 	} else if ((IslandKeys::active && form) || number) {
-		Tools::g_form.Nudge(step, number ? tool : Tools::g_form.focus);
+		const bool dial = Tools::OnNewTimer();   // the larger numbers are below, as in a list
+		Tools::NudgeNumber(number ? number : Tools::g_form.focus, dial ? -step : step);
 	} else if (TabsInSight()) {
 		NoteTabWheel(x, y);
 		StepIdleTab(-step, true);   // up is the tab before
@@ -27324,7 +27505,7 @@ void StepKeyRow(int way) {
 	}
 	if (best) PutKeysOn(*best);
 }
-// The arrows on a slider, the timeline, and the ruler; on the speaker, up and down. False: there is nothing to move.
+// The arrows on a slider and the timeline; on the speaker, up and down. False: there is nothing to move.
 bool NudgeWithKeys(const Spot& on, int by, bool upright) {
 	const auto state = CurrentState();
 	const bool speaker = upright && IsSpeaker(on.kind, on.index);
@@ -27336,8 +27517,6 @@ bool NudgeWithKeys(const Spot& on, int by, bool upright) {
 		Send(Devices::BrightnessDragged{std::clamp(state->devices->brightness.Shown() + 5 * by, 0, 100), true});
 	} else if (on.kind == HitKind::Scrubber && state->media->CanSeek()) {
 		Media::SeekTicks(std::clamp<int64_t>(static_cast<int64_t>((ShownPositionSec(*state->media) + 5.0 * by) * kTicksPerSecond), 0, state->media->endTicks));
-	} else if (on.kind == HitKind::Tool && on.index == Tools::ToolHit::kDial) {
-		Tools::NudgeTimer(by);
 	} else {
 		return false;
 	}

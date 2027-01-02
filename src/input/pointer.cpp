@@ -19,7 +19,7 @@ const wchar_t* CursorOver(int x, int y, const Settings& settings) {
 // Window thread only. The window has the mouse from a press to its release, so a drag may leave the island.
 class PointerInput {
    public:
-	// A slider, the timeline or the ruler is in hand.
+	// A slider, the timeline, or a new timer's number is in hand.
 	bool Dragging() const { return press_ && press_->drag != Drag::No; }
 
 	void Down(HWND hwnd, int x, int y) {
@@ -36,14 +36,16 @@ class PointerInput {
 		SetCapture(hwnd);   // a press whose release never came, as when the screen is locked, is lost here
 		press_ = Press{.on = HitAt(x, y), .pill = g_onIsland.PillAt(static_cast<float>(x)), .x = x, .y = y, .at = GetTickCount64(), .seconds = NowSeconds(), .output = CurrentState()->audio->levelOf};
 		press_->drag = DragOf(press_->on);
-		if (press_->drag == Drag::Dial) {
-			Tools::g_ui.dial.Press(static_cast<float>(x), press_->on.l, press_->on.r, Tools::TimerMinutes(), NowSeconds());
+		if (press_->drag == Drag::Number) {
+			const int number = Tools::ToolHit::NumberOf(press_->on.index);
+			const HitRegion* tile = RegionOf(g_store.hits.regions, {HitKind::Tool, number});
+			Tools::HoldNumber(number, static_cast<float>(y), tile ? tile->b - tile->t : 0.0f, NowSeconds());
 		} else if (press_->drag == Drag::Scrubber) {
 			g_store.pointer.scrubDragFraction = std::max(0.0f, ScrubFractionAt(x));
 			g_store.pointer.scrubbing = true;
 			press_->run = CurrentState()->media->run;
 		} else if (press_->drag != Drag::No) {
-			Follow(x);
+			Follow(x, y);
 		}
 		Show(x, y);
 	}
@@ -59,7 +61,7 @@ class PointerInput {
 				Show(x, y);
 			}
 		}
-		if (press_ && press_->drag != Drag::No) Follow(x);
+		if (press_ && press_->drag != Drag::No) Follow(x, y);
 		else Show(x, y);
 	}
 
@@ -73,7 +75,7 @@ class PointerInput {
 		const auto press = std::exchange(press_, std::nullopt);
 		if (!press) return;   // our own ReleaseCapture
 		if (press->drag == Drag::Volume || press->drag == Drag::Brightness) EndSlider(*press);
-		Tools::g_ui.dial.held = false;
+		Tools::g_ui.wheel = {};
 		g_store.pointer.scrubbing = false;
 		Leave();
 	}
@@ -87,7 +89,7 @@ class PointerInput {
 		g_store.keys.on = Spot{};
 		const HitRegion hit = HitAt(x, y);
 		if (press->drag != Drag::No) {
-			LetGo(*press);
+			if (!LetGo(*press) && Same(press->on, hit)) RunTool(hit, x, settings);
 			Show(x, y);
 		} else if (press->on.kind == HitKind::Tool) {
 			if (Same(press->on, hit)) RunTool(hit, x, settings);
@@ -108,7 +110,7 @@ class PointerInput {
 	}
 
    private:
-	enum class Drag { No, Volume, Brightness, Dial, Scrubber };
+	enum class Drag { No, Volume, Brightness, Number, Scrubber };
 	struct Press {
 		HitRegion on;
 		Drag drag = Drag::No;
@@ -127,7 +129,7 @@ class PointerInput {
 			case Slider::None: break;
 		}
 		if (hit.kind == HitKind::Scrubber) return Drag::Scrubber;
-		return hit.kind == HitKind::Tool && hit.index == Tools::ToolHit::kDial ? Drag::Dial : Drag::No;
+		return hit.kind == HitKind::Tool && Tools::OnNewTimer() && Tools::ToolHit::NumberOf(hit.index) ? Drag::Number : Drag::No;
 	}
 	static bool Same(const HitRegion& a, const HitRegion& b) {
 		const auto which = [](const HitRegion& r) { return r.kind == HitKind::Tool ? Tools::ToolHit::WithoutRow(r.index) : r.index; };
@@ -148,12 +150,12 @@ class PointerInput {
 		const float end = on.kind == HitKind::Toggle ? (on.b - on.t) * 0.5f : 0.0f;
 		return std::clamp((static_cast<float>(x) - on.l - end) / std::max(1.0f, on.r - on.l - 2.0f * end), 0.0f, 1.0f);
 	}
-	void Follow(int x) const {
+	void Follow(int x, int y) const {
 		switch (press_->drag) {
 			case Drag::Volume: Send(VolumeDragged{.level = Level(x), .output = press_->output}); break;
 			case Drag::Brightness: Send(Devices::BrightnessDragged{static_cast<int>(std::lround(100.0f * Level(x)))}); break;
-			case Drag::Dial:
-				Tools::g_ui.dial.Move(static_cast<float>(x), NowSeconds());
+			case Drag::Number:
+				Tools::PullNumber(static_cast<float>(y), NowSeconds());
 				RequestFrame();
 				break;
 			// The player only jumps when it is let go.
@@ -168,10 +170,10 @@ class PointerInput {
 		if (state->audio->dragging) Send(VolumeDragged{state->audio->level.Shown(), true, press.output});
 		if (state->devices->brightnessDrag) Send(Devices::BrightnessDragged{state->devices->brightness.Shown(), true});
 	}
-	static void LetGo(const Press& press) {
-		if (press.drag == Drag::Dial) {
-			if (const auto to = Tools::g_ui.dial.Release(NowSeconds())) Tools::SetTimerMinutes(*to);
-		} else if (press.drag == Drag::Scrubber) {
+	// False if it was no drag after all, but a click.
+	static bool LetGo(const Press& press) {
+		if (press.drag == Drag::Number) return Tools::LetNumberGo(NowSeconds());
+		if (press.drag == Drag::Scrubber) {
 			g_store.pointer.scrubbing = false;
 			const float to = std::clamp<float>(g_store.pointer.scrubDragFraction, 0.0f, 1.0f);
 			const auto state = CurrentState();
@@ -182,6 +184,7 @@ class PointerInput {
 		} else {
 			EndSlider(press);
 		}
+		return true;
 	}
 
 	// 1 for a swipe up or to the left, -1 the other way, 0 if it wasn't one.

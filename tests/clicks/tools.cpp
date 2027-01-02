@@ -112,13 +112,6 @@ void ARowIsTheReminderItShowed() {
     g_publishedSettings = kept;
 }
 
-// Pulled past an end, the ruler comes back. The time stays at the last minute there is.
-void TheDialHasNoMinutesPastItsEnds() {
-    using Tools::ToolMs;
-    const auto shown = [](int minutes, float at) { return Tools::TimerPage::OnItsWay(ToolMs(minutes * 60000), at, 120.0f).count() / 60000.0; };
-    CHECK(shown(120, 122.4f) == 120.0 && shown(120, 118.0f) == 118.0 && shown(1, 0.0f) == 1.0 && shown(15, 40.2f) == 40.0);
-    CHECK(Tools::TimerPage::OnItsWay(ToolMs(30000), 0.5f, 120.0f) == ToolMs(30000));   // less than a minute is left
-}
 
 // A tool's page, like the reminders, has no dots: the wheel stays on it and the arrow leads back.
 void AToolPageKeepsTheWheel() {
@@ -310,8 +303,8 @@ void TheEndHoldsStill() {
     CHECK(Tools::TimerPage::SteadyEnd(60000, 120000) == 120000 && Tools::TimerPage::SteadyEnd(120000, 60000) == 60000);
 }
 
-// Dragging the ruler of a running timer changes when it ends, and that must not fade.
-void TheEndMovesWithTheRuler() {
+// More time changes when it ends, and that must not fade.
+void TheEndMovesWithMoreTime() {
     AppState state;
     Tools::StartTimer(Tools::ToolMs(600000), L"");
     GoToTab(Tab::Control);
@@ -320,8 +313,7 @@ void TheEndMovesWithTheRuler() {
     for (int i = 0; i < 20; ++i) Draw(state, open, std::nullopt);
     auto& note = g_testRenderer->tools_.kit_.swaps_[Tools::kSwapNote];
     const std::wstring first = note.text;
-    for (const bool held : {true, true, false}) {
-        Tools::g_ui.dial.held = held;
+    for (int i = 0; i < 3; ++i) {
         Tools::AddTimerTime(std::chrono::minutes(7));
         Draw(state, open, std::nullopt);
         CHECK(note.text != L"Paused" && note.text != first && g_testNow - note.at > 0.3);
@@ -361,7 +353,7 @@ void CutKeepsWhatTheClipboardDoesNotTake() {
         FormKeyDown('X', true, false);
         CHECK(g_form.hours.text == L"7");
         CloseClipboard();
-        ResetForm(ToolPage::kGrid);
+        ResetForm(), g_ui.page = ToolPage::kGrid;
     }
     DestroyWindow(other);
     g_hwnd = before;

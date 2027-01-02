@@ -60,19 +60,27 @@ class RemindersPage : ToolPart {
 		return room;
 	}
 
-	// A click opens the list.
+	// A click opens the list, and the plus a new one.
 	void DrawNextCard(const State& tools, IslandUI::Ui& ui, const Box& card, bool live) {
 		std::vector<Reminder> list = UpcomingReminders(tools);
 		std::erase_if(list, [](const Reminder& r) { return r.removed; });   // only the menu could bring them back here
-		CardText text{L"Reminders", L"None", L"Add one", 14.0f};
-		if (!list.empty()) {
-			const Reminder& next = list.front();
-			std::wstring when = DescribeDueShort(next.dueUnix, *CurrentSettings());
-			if (IslandUI::WidthOf(ui, when, 11.0f, DWRITE_FONT_WEIGHT_NORMAL) > card.W() - 22.0f) when = DescribeDay(LocalFromUnix(next.dueUnix));   // no room for the time as well
-			nextDue_.Step(when, TimeStyle(*CurrentSettings()));
-			text = {L"Next up", next.message.empty() ? std::wstring(L"Reminder") : next.message, std::move(when), 14.0f};
+		const bool any = !list.empty();
+		const float lit = kit_.Mix(kMixNextUp, any), middle = card.Center().y, left = card.left + 48.0f, right = card.right - 58.0f;
+		const float solid = kit_.FillCard(ToolHit::kReminders, card, live, ToolHit::kReminderNew);
+		const auto colored = [&](const D2D1_COLOR_F& to) { return SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, to, lit), solid); };
+		kit_.Icon(FluentGlyphs::kReminder, {card.left + 25.0f, middle}, 20.0f, colored(SystemColor::kOrange));
+		if (any) {
+			nextWhen_ = DescribeDueShort(list.front().dueUnix, *CurrentSettings());
+			nextDue_.Step(nextWhen_, TimeStyle(*CurrentSettings()));
 		}
-		kit_.DrawCard(ui, ToolHit::kReminders, FluentGlyphs::kReminder, card, text, kit_.Mix(kMixNextUp, !list.empty()), IslandUI::White(Ink::kPrimary), live, nextDue_);
+		const auto line = [&](float y) { return Box{left, y - 10.0f, right, y + 10.0f}; };
+		const std::wstring name = !any ? L"Nothing scheduled" : list.front().message.empty() ? L"Reminder" : list.front().message;
+		kit_.SwapLabel(ui, kSwapNextUp, name, 14, DWRITE_FONT_WEIGHT_SEMI_BOLD, line(middle - 9.5f * lit), colored(IslandUI::White(Ink::kPrimary)));
+		if (lit > 0.003f) kit_.RollOrSwapLabel(ui, kSwapNextDue, nextDue_, nextWhen_, 12, DWRITE_FONT_WEIGHT_MEDIUM, line(middle + 9.5f), SystemColor::A(SystemColor::kSecondaryLabel, solid * lit));
+		const float room = kit_.Mix(kMixRoom, !tools.Full());
+		const D2D1_POINT_2F add{card.right - 28.0f, middle};
+		const Pushed p = kit_.RoundButton(ToolHit::kReminderNew, add, 16.0f, IslandUI::White(Fill::kButton), live, room);
+		kit_.Icon(FluentGlyphs::kAdd, add, 16.0f * p.size, IslandUI::White(Ink::kPrimary * p.alpha));
 	}
 
 	// Soonest first. A click opens one for changing; its circle ticks it off.
@@ -225,6 +233,7 @@ class RemindersPage : ToolPart {
 	static constexpr float kTick = 7.0f, kWords = 27.0f, kRowRound = 11.0f, kBeyond = 8.0f;   // the circle, how tall both lines are, and how far the light on a row goes past it
 	RowSet upcoming_;   // beside the calendar
 	RollingText nextDue_;    // on the card
+	std::wstring nextWhen_;  // kept while it fades out
 	Animated packed_;        // how far the calendar's day has made room for them
 };
 

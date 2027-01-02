@@ -8,6 +8,13 @@ const struct ToolAlertActivity : ActivityProvider {
 	void Draw(const PillContext& c, D2D1_RECT_F rect) const override { c.renderer.tools_.live_.DrawToolAlert(*c.state.tools, rect, c.now); }
 	double Item(const AppState& state) const override { return state.tools->alertShownAt; }
 	bool OverFullScreen(const Settings& settings) const override { return settings.alertsInFullscreen; }
+	bool Clickable(const AppState&) const override { return TabEnabled(*CurrentSettings(), Tab::Control); }
+	bool OnClick(const AppState&, const Settings& settings, int, bool beside) const override {
+		if (!beside) OpenToolAlert(settings);
+		return !beside;
+	}
+	// It was clicked, and the island opens on its page.
+	bool MadeWay(const AppState& state, double) const override { return state.tools->alerts.empty() && g_store.view.clickExpanded; }
 } g_toolAlertActivity;
 
 // Never while it is paused.

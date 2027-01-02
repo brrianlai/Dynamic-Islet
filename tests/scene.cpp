@@ -263,3 +263,8 @@ bool SetTheScene(Renderer& renderer) {
     SomethingToShow();
     return true;
 }
+
+// One that has just run out.
+Tools::ToolAlertItem TimerAlert() {
+    return {.timer = true, .title = L"Timer", .message = L"5:00 is up", .length = std::chrono::minutes(5), .endedAt = Tools::ToolClock::now()};
+}

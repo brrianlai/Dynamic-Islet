@@ -9,7 +9,7 @@ constexpr Box kHeader = kPage.Top(26.0f);
 // Something that fades between two looks, by key: a control's id * 4 + 1..3, or one of the pages' own below, all of them less than 0.
 enum : int { kMixTimer = -20, kMixTimerRuns, kMixPaused, kMixStopwatch, kMixStopwatchRuns, kMixNoReminders, kMixLate, kMixTimerBadge, kMixStopwatchBadge, kMixNextUp, kMixReady, kMixHalf, kMixLaps, kMixRoom };
 // Places for text that changes; buttons use their own id.
-enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapCardName = -20, kSwapCardValue = -21, kSwapWeekday = -30, kSwapDay = -31 };
+enum : int { kSwapNote = -2, kSwapTitle = -10, kSwapNextUp = -20, kSwapNextDue = -21, kSwapWeekday = -30, kSwapDay = -31 };
 // The same on the timer and the stopwatch.
 constexpr float kTimeY = 78.0f, kLapsLeft = 212.0f;
 constexpr D2D1_POINT_2F kMain{kRight - kRound, kTimeY}, kOther{kRight - 3.0f * kRound - 8.0f, kTimeY};
@@ -22,8 +22,15 @@ constexpr Box kLastRow = kPage.Bottom(kRowH);
 struct Caps { float shift = 0.0f, height = 0.0f; };
 // For what is on a round button.
 struct Pushed { float size, alpha; };
-// One of the three cards at the top.
-struct CardText { const wchar_t* name; std::wstring value, note; float size = 22.0f; };
+
+// A tool that is going, as its square at the top shows it.
+struct Going {
+	int button = -1;                // pauses it
+	bool on = false;
+	float lit = 0.0f, runs = 0.0f;  // how far it is going, and how far it isn't paused
+	std::wstring time;
+	std::optional<float> left;      // of a timer, as a ring
+};
 
 class ToolKit {
    public:
@@ -199,62 +206,45 @@ class ToolKit {
 	}
 
 	// `pause`: 0 play .. 1 pause.
-	void PlayPause(D2D1_POINT_2F c, float size, float pause, D2D1_COLOR_F ink) {
-		if (!play_) play_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kPlay, SharedGlyphs::kPlayPauseScale, 1.3f);
-		if (!pause_) pause_ = core_.glyphs_.BuildSvgGlyph(SharedGlyphs::kPause, SharedGlyphs::kPlayPauseScale, 0.0f);
-		auto draw = [&](ID2D1Geometry* shape, float on) {
-			ID2D1SolidColorBrush* b = on > 0.01f && shape ? core_.AcquireBrush(SystemColor::A(ink, on)) : nullptr;
-			if (!b) return;
-			const float scale = size * (0.6f + 0.4f * on);
-			const Transformed placed(core_.target_.Get(), D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(c.x, c.y));
-			core_.target_->FillGeometry(shape, b);
-		};
-		draw(play_.Get(), 1.0f - pause);
-		draw(pause_.Get(), pause);
-	}
+	void PlayPause(D2D1_POINT_2F c, float size, float pause, D2D1_COLOR_F ink) { playPause_.Draw(c, size, pause, ink); }
 
 	// The arrow's own edge is in line with what is below it.
-	void BackButton(IslandUI::Ui& ui, const wchar_t* title, bool live, int64_t order = 0, float beside = 160.0f) {   // `beside`: the room taken at the right
+	void BackButton(IslandUI::Ui& ui, const wchar_t* title, bool live, int64_t order = 0, float beside = 160.0f) {   // `beside`: the room taken at the right. Without a title, only the arrow
 		const D2D1_POINT_2F c = D2D1::Point2F(kHeader.left + 4.5f, kHeader.Center().y);
 		DrawBackArrow(core_, c, Hover(ToolHit::kBack), Press(ToolHit::kBack));
 		SwapLabel(ui, kSwapTitle - drawing_, title, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, D2D1::RectF(kHeader.left + kBackIndent, c.y - 12.0f, kHeader.right - beside, c.y + 12.0f), IslandUI::White(1.0f),
 				  DWRITE_TEXT_ALIGNMENT_LEADING, order);
 		KeysHere(ToolHit::kBack, Around(c, 13.0f), 13.0f, live);
-		if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, D2D1::RectF(c.x - 16.0f, c.y - 16.0f, c.x + 106.0f, c.y + 16.0f), 0, RenderCore::Round(c, 13.0f));
+		if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, D2D1::RectF(c.x - 16.0f, c.y - 16.0f, c.x + (*title ? 106.0f : 16.0f), c.y + 16.0f), 0, RenderCore::Round(c, 13.0f));
 	}
 
-	// Returns how solid to draw what is on it: a little less while it is pressed.
-	float FillCard(int id, const Box& card, bool live) {
+	// Returns how solid to draw what is on it: a little less while it is pressed. `button`: as in Hover.
+	float FillCard(int id, const Box& card, bool live, int button = -1) {
 		const float press = Press(id);
-		core_.FillRound(card.Inset(1.2f * press, 0.8f * press), kCardRound, IslandUI::White(Fill::kCard + Fill::kHover * Hover(id)));
+		core_.FillRound(card.Inset(1.2f * press, 0.8f * press), kCardRound, IslandUI::White(Fill::kCard + Fill::kHover * Hover(id, button)));
 		if (live) core_.AddHit(HitKind::Tool, id, card, 0, RenderCore::Outline(RenderCore::Whole(card, kCardRound)));
 		return 1.0f - Ink::kPressed * press;
 	}
 
-	// One of the three at the top. `lit`: how far it has the color of something that is going.
-	void DrawCard(IslandUI::Ui& ui, int id, const char* icon, const Box& card, const CardText& text, float lit, const D2D1_COLOR_F& ink, bool live, const RollingText& note = {}) {
-		const float solid = FillCard(id, card, live);
-		const float left = card.left + 12.0f, right = card.right - 10.0f;
-		const D2D1_COLOR_F head = SystemColor::A(IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), solid);
-		Icon(icon, {left + 8.0f, card.top + 19.0f}, 16.0f, head);
-		const Box name{left + 22.0f, card.top + 11.0f, right, card.top + 27.0f};
-		const bool time = text.size > 16.0f;   // the others hold words, which fade into each other
-		if (time) Label(ui, text.name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, name, head);
-		else SwapLabel(ui, kSwapCardName, text.name, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, name, head);
-		if (!time) SwapLabel(ui, kSwapCardValue, text.value, text.size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left, card.top + 33.0f, right, card.top + 61.0f}, SystemColor::A(ink, solid));
-		else Label(ui, text.value, text.size, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left - 1.0f, card.top + 33.0f, right, card.top + 61.0f}, SystemColor::A(ink, solid),
-			  DWRITE_TEXT_ALIGNMENT_LEADING, true);
-		RollOrSwapLabel(ui, kSwapNote - 1 - id, note, text.note, 11, DWRITE_FONT_WEIGHT_NORMAL, Box{left, card.top + 60.0f, right, card.top + 76.0f}, SystemColor::A(SystemColor::kSecondaryLabel, solid));
+	// One of the four at the top: an icon and its name. While that tool is going, a button to pause it and its time are
+	// there instead.
+	void DrawSquare(IslandUI::Ui& ui, int id, const char* icon, const wchar_t* name, const Box& card, bool live, const Going& going = {}) {
+		const float solid = FillCard(id, card, live, going.button), x = card.Center().x;
+		DrawFaded(core_, 1.0f - SmoothStep01(2.0f * going.lit), 0.0f, [&] {
+			Icon(icon, {x, card.top + 32.0f}, 26.0f, IslandUI::White(Ink::kPrimary * solid));
+			Label(ui, name, 11, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{card.left, card.top + 52.0f, card.right, card.top + 70.0f}, SystemColor::A(SystemColor::kSecondaryLabel, solid), DWRITE_TEXT_ALIGNMENT_CENTER);
+		});
+		DrawFaded(core_, SmoothStep01(2.0f * going.lit - 1.0f), 0.0f, [&] {
+			const D2D1_POINT_2F c{x, card.top + 30.0f};
+			const float dim = 1.0f - going.runs;
+			const Pushed p = RoundButton(going.button, c, 17.0f, SystemColor::A(SystemColor::kOrange, Tint::kTrack), live && going.on);
+			if (going.left) DrawRing(c, 15.5f, 2.8f, *going.left, SystemColor::A(SystemColor::kOrange, 1.0f - 0.45f * dim));
+			PlayPause(c, 0.55f * p.size, going.runs, SystemColor::A(SystemColor::kOrange, p.alpha));
+			Label(ui, going.time, going.time.size() > 6 ? 13.0f : 16.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{card.left, card.top + 52.0f, card.right, card.top + 72.0f},
+				  SystemColor::A(SystemColor::kOrange, solid * (1.0f - 0.35f * dim)), DWRITE_TEXT_ALIGNMENT_CENTER, true);
+		});
 	}
 
-	void CardButton(int id, const Box& card, float lit, float runs, bool live) {
-		const D2D1_POINT_2F c{card.left + 88.0f, card.top + 52.0f};
-		const Pushed p = RoundButton(id, c, 11.0f, SystemColor::A(SystemColor::kOrange, 1.0f - 0.72f * lit), live);
-		PlayPause(c, 0.42f * p.size, runs, SystemColor::A(IslandUI::Mix(IslandUI::Black(Ink::kOnTint), SystemColor::kOrange, lit), p.alpha));
-	}
-
-	// Smaller from an hour on, so that it stays clear of the button.
-	static float CardTimeSize(const std::wstring& time) { return time.size() > 6 ? 16.5f : time.size() > 5 ? 19.0f : 22.0f; }
 	// As large as its room allows.
 	float BigSize(IslandUI::Ui& ui, const std::wstring& text, const std::wstring& hundredths) {
 		const float room = (hundredths.empty() ? kOther.x - kRound : kLapsLeft) - 12.0f - kPage.left;
@@ -296,7 +286,7 @@ class ToolKit {
 	std::unordered_map<int, Caps> caps_;
 	int drawing_ = 0;   // two are while they change over
 	std::unordered_map<int, Swap> swaps_;
-	ComPtr<ID2D1PathGeometry> play_, pause_;
+	PlayPauseGlyph playPause_{core_};
 };
 
 // A page, or something else that is drawn with it.

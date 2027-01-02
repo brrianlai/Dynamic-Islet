@@ -5,6 +5,7 @@
 void TheTabsAndControls() {
     AnAlertCanBeAnswered(false);
     AnAlertCanBeAnswered(true);
+    AClickBesideTheButtonsOpensThePage();
     ThePagesAnswerClicks();
     TheTogglesAnswerClicks();
     ASwipeLetsGoOfWhatItStartedOn();
@@ -25,7 +26,6 @@ void TheTabsAndControls() {
     TheClosedIslandHasRoomForEverything();
     TheTogglesAreThereAtOnce();
     AScreenWithoutBrightnessSaysSo();
-    TheDialHasNoMinutesPastItsEnds();
     TheLightGoesWithItsButtonAsTheIslandCloses(), WhatIsOnItGoesWithTheIsland(), AnAlertMeetsAnIslandThatHides(), AnOpenIslandHides();
     TheBatteryStaysForItsAlert();
     ThePretendBatteryRaisesTheRealAlerts();
@@ -107,7 +107,7 @@ void TheMenusAndTheWindow() {
     ANewTimersEndRollsIn();
     ATickedRemindersWaitRollsOut();
     TheEndHoldsStill();
-    TheEndMovesWithTheRuler();
+    TheEndMovesWithMoreTime();
     DismissAlertComesWithAnAlert();
     AlertsArePausedFromTheMenu();
     QuietStartsWithTheSettingToo();

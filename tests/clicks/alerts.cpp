@@ -21,6 +21,39 @@ void AnAlertCanBeAnswered(bool music) {
         Tools::ResetTimer();
     }
 }
+// The timer's page, where it is ready to start again, or the reminder in its list.
+void AClickBesideTheButtonsOpensThePage() {
+    const Tools::State before = *StateStore::app.tools;
+    const auto kept = g_publishedSettings;
+    for (const bool tab : {false, true}) {
+        Settings settings = g_testSettings;
+        settings.controlCenter = tab;
+        g_publishedSettings = std::make_shared<Settings>(settings);
+        for (const bool timer : {false, true}) {
+            ToolsNow() = {};
+            ToolsNow().reminders = {{.id = 7, .dueUnix = UnixNowSeconds() - 1, .message = L"Call the bank", .firing = true}};
+            ToolsNow().alerts = {{.timer = timer, .reminderId = timer ? 0 : 7, .title = L"Up", .message = L"Call the bank", .id = 1, .length = Tools::ToolMs(60000), .endedAt = Tools::ToolClock::now()}};
+            PublishState(), ShowNow(settings);
+            g_store.hits.regions.clear();
+            GoToTab(Tab::Clock);
+            g_store.view.clickExpanded = false;
+            for (const UINT what : {WM_LBUTTONDOWN, WM_LBUTTONUP}) OverlayWndProc(g_testWindow, what, 0, MAKELPARAM(100, 60));
+            CHECK(ToolsNow().alerts.empty() == tab && g_store.view.clickExpanded == tab);
+            if (!tab) continue;
+            CHECK(CurrentTab(settings) == Tab::Control && Tools::g_ui.page == (timer ? Tools::ToolPage::kTimer : Tools::ToolPage::kReminders));
+            CHECK(ToolsNow().reminders.size() == 1 && ToolsNow().reminders[0].firing == timer);
+            LeavePage(settings);
+        }
+    }
+    g_store.view.clickExpanded = false;
+    g_store.view.openUntil = 0.0;
+    Tools::g_ui.page = Tools::ToolPage::kGrid;
+    Tools::g_ui.found = {};
+    g_store.tabs.backTo = -1;
+    StateStore::app.tools.Edit() = before;
+    g_publishedSettings = kept;
+    PublishState(), ShowNow(*g_publishedSettings);
+}
 // A button answers the alert it was pressed on. Another one can take its place while it is held, for however long, and
 // a double click isn't for the next one.
 void AnAlertsButtonAnswersThatAlert() {

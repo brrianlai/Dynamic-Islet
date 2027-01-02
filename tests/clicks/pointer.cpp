@@ -8,37 +8,37 @@ void ThePagesAnswerClicks() {
         Draw(state, open, std::nullopt);
         CHECK(Click(id));
     };
+    Tools::ResetTimer(), Tools::SetTimer(std::chrono::minutes(5), L"");
     GoToTab(Tab::Control);
     tap(Tools::ToolHit::kTimer);
-    tap(Tools::ToolHit::kPresetFirst + 1);   // only picks it
-    CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle && ToolsNow().timer.duration == std::chrono::minutes(15));
+    CHECK(ToolsNow().timer.duration == std::chrono::minutes(5));
+    tap(Tools::ToolHit::kMoreFirst + 1);
+    CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle && ToolsNow().timer.duration == std::chrono::minutes(6));
+    tap(Tools::ToolHit::kLessFirst + 1);
+    CHECK(ToolsNow().timer.duration == std::chrono::minutes(5) && !IslandKeys::active);
     tap(Tools::ToolHit::kTimerStart);
     CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Running);
     tap(Tools::ToolHit::kAddFirst);
-    CHECK(ToolsNow().timer.total == std::chrono::minutes(16));
+    CHECK(ToolsNow().timer.total == std::chrono::minutes(6));
     tap(Tools::ToolHit::kTimerReset);
-    // The dial: it is pulled along under the line, a minute at a time.
+    // A number is pulled along, and lights up no button on the way.
     g_testNow += 1.0;
     Draw(state, open, std::nullopt);
-	const HitRegion* dial = RegionOf(g_store.hits.regions, {HitKind::Tool, Tools::ToolHit::kDial});
-	CHECK(dial);
-	if (dial) {
-		const HitRegion r = *dial;   // each click may draw new ones
-		const int y = static_cast<int>((r.t + r.b) * 0.5f);
-		const float px = (r.r - r.l) / Tools::TimerDial::kSpan, line = (r.l + r.r) * 0.5f;
-		const auto away = [&](float m) { return MAKELPARAM(static_cast<int>(std::lround(line + px * m)), y); };   // minutes from the line
-		const auto before = ToolsNow().timer.duration;
-		OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, away(2.0f));
-		CHECK(Tools::g_ui.dial.held);
-		OverlayWndProc(g_testWindow, WM_MOUSEMOVE, 0, away(-1.0f));
-		Sleep(80);
-		OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, away(-1.0f));
-		CHECK(!Tools::g_ui.dial.held && ToolsNow().timer.duration == before + std::chrono::minutes(3));
-		CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);
-		OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, away(4.0f));   // and a click brings a minute to it
-		OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, away(4.0f));
-		CHECK(ToolsNow().timer.duration == before + std::chrono::minutes(7));
-	}
+    const HitRegion* tile = RegionOf(g_store.hits.regions, {HitKind::Tool, Tools::ToolHit::kFieldMinutes});
+    CHECK(tile);
+    if (tile) {
+        const HitRegion r = *tile;   // each click may draw new ones
+        const int x = static_cast<int>((r.l + r.r) * 0.5f);
+        const float step = (r.b - r.t) * Tools::LengthWheel::kStep / Tools::kLengthTileH;
+        const auto at = [&](float numbers) { return MAKELPARAM(x, static_cast<int>(std::lround(r.t + 0.42f * (r.b - r.t) + step * numbers))); };
+        OverlayWndProc(g_testWindow, WM_LBUTTONDOWN, 0, at(0.0f));
+        OverlayWndProc(g_testWindow, WM_MOUSEMOVE, 0, at(-3.0f));
+        CHECK(Tools::g_ui.wheel.dragged && g_pointerInput.Dragging());
+        Sleep(80);
+        OverlayWndProc(g_testWindow, WM_LBUTTONUP, 0, at(-3.0f));
+        CHECK(Tools::g_ui.wheel.id == 0 && ToolsNow().timer.duration == std::chrono::minutes(8) && !IslandKeys::active);
+        CHECK(ToolsNow().timer.phase == Tools::TimerState::Phase::Idle);
+    }
     tap(Tools::ToolHit::kBack);
     tap(Tools::ToolHit::kStopwatch);
     tap(Tools::ToolHit::kSwStart);

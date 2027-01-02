@@ -153,7 +153,7 @@ void AToolAlertHasItsOwnMenu() {
             Tools::Do(Tools::AlertTried{timer});
             g_onIsland.item = ToolsNow().alertShownAt;
             const MenuItems items = MenuUnder({}, 10, settings)(settings);
-            CHECK(items.size() == 2 && items[0].label == (timer ? L"+5 min" : L"Snooze") && items[1].label == (timer ? L"Stop" : L"Done"));
+            CHECK(items.size() == 2 && items[0].label == (timer ? L"Start again" : L"Snooze") && items[1].label == (timer ? L"Stop" : L"Done"));
             items[answer].run();
             CHECK(ToolsNow().alerts.empty());
             CHECK(!timer || (ToolsNow().timer.phase == Tools::TimerState::Phase::Running) == (answer == 0));

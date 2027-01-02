@@ -511,7 +511,7 @@ struct AnotherAppsWindow {
     }
 };
 
-// The ruler, like any slider, keeps the island open while it is held, however far the pointer slips off it. Let go of, it closes as always.
+// A number of a new timer, like any slider, keeps the island open while it is held, however far the pointer slips off it. Let go of, it closes as always.
 void ADragKeepsItOpen() {
     static RECT s_pill, s_bar;
     static POINT s_at;
@@ -520,7 +520,7 @@ void ADragKeepsItOpen() {
             const PillClientRect& p = g_pillClientRect;
             s_pill = {static_cast<LONG>(p.left), static_cast<LONG>(p.top), static_cast<LONG>(p.right), static_cast<LONG>(p.bottom)};
             s_bar = {};
-            for (const HitRegion& r : g_store.hits.regions) if (r.kind == HitKind::Tool && r.index == Tools::ToolHit::kDial) s_bar = {static_cast<LONG>(r.l), static_cast<LONG>(r.t), static_cast<LONG>(r.r), static_cast<LONG>(r.b)};
+            for (const HitRegion& r : g_store.hits.regions) if (r.kind == HitKind::Tool && r.index == Tools::ToolHit::kFieldMinutes) s_bar = {static_cast<LONG>(r.l), static_cast<LONG>(r.t), static_cast<LONG>(r.r), static_cast<LONG>(r.b)};
         });
         return s_pill.bottom - s_pill.top > 150;
     };
@@ -551,6 +551,39 @@ void ADragKeepsItOpen() {
     mouse(WM_LBUTTONUP, x, y - 600);
     CHECK(Within(3.0, [&] { return !look(); }));
     OnWindow([] { g_pretendPointer.reset(); });
+}
+
+// The pointer is on the alert and stays there. Answered with a button, the island stays small under it, but after a click
+// beside the buttons it opens.
+void AClickOnAnAlertOpensItsPage() {
+    static bool s_open, s_up, s_timer;
+    static POINT s_at;
+    const auto look = [] {
+        OnWindow([] {
+            s_open = g_pillClientRect.bottom - g_pillClientRect.top > 150.0f;
+            s_up = g_onIsland.kinds.front() == IslandKind::ToolAlert;
+            s_timer = Tools::g_ui.page == Tools::ToolPage::kTimer;
+        });
+    };
+    for (const bool button : {true, false}) {
+        OnWindow([] { Tools::StartTimer(Tools::ToolMs(200), L""); });
+        CHECK(Within(2.0, [&] { return look(), s_up; }) && Within(2.0, [] { return Settles(); }));
+        OnWindow([] {
+            s_at = {static_cast<LONG>(g_pillClientRect.left) + 100, static_cast<LONG>(g_pillClientRect.top + g_pillClientRect.bottom) / 2};
+            POINT at = s_at;
+            ClientToScreen(g_hwnd, &at);
+            g_pretendPointer = at;
+        });
+        Sleep(400);
+        if (button) OnWindow([] { Tools::AnswerToolAlert(ToolsNow().alerts.front().id, Tools::Answer::Done, *CurrentSettings()); });
+        else for (const UINT what : {WM_LBUTTONDOWN, WM_LBUTTONUP}) SendMessageTimeoutW(g_hwnd, what, 0, MAKELPARAM(s_at.x, s_at.y), SMTO_NORMAL, 3000, nullptr);
+        if (button) Sleep(1000);
+        CHECK(Within(2.0, [&] { return look(), s_open != button && !s_up; }));
+        CHECK(s_timer != button);
+        OnWindow([] { g_pretendPointer->y += 600; });
+        CHECK(Within(3.0, [&] { return look(), !s_open; }));
+        OnWindow([] { g_pretendPointer.reset(); });
+    }
 }
 
 // Caps Lock only confirms a key press. Pointing at its pill opens the island, once, and it doesn't come back when that closes.
@@ -1185,7 +1218,7 @@ void WhatRangWithTheScreenOffShowsAfterward() {
     CHECK(s_rang && !IsWindowVisible(g_hwnd));
     TurnScreen(1);
     CHECK(Within(1.0, [] { return IsWindowVisible(g_hwnd) != FALSE; }));
-    OnWindow([] { Tools::AnswerToolAlert(ToolsNow().alerts.front().id, false, *CurrentSettings()); });
+    OnWindow([] { Tools::AnswerToolAlert(ToolsNow().alerts.front().id, Tools::Answer::Done, *CurrentSettings()); });
     CHECK(Within(3.0, [] { return !IsWindowVisible(g_hwnd); }));   // answered, it makes way again
     // Hidden by hand, it stays hidden, and the alert waits.
     OnWindow([] { g_store.view.manuallyHidden = true; });
@@ -2309,7 +2342,7 @@ int main() {
     // Each in a run of its own (see PARTS in build.py), since they mostly wait.
     constexpr void (*kParts[])() = {AStillIslandDrawsNothing, APausedPlayerDrawsNothing, AnAlertComesAndGoes, CapsLockStaysOutOfGames,
                                     HiddenItSleepsAndATimerStillRings, [] { ShowLyricsKeepsItOpenForAWhile(true); }, TwoQuickChangesAreTwoFrames,
-                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, ClosingWithTheShortcutStaysOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, DoNotDisturbIsNoNewsOnARevealedIsland, ASnipIsNoNewsOfDoNotDisturb, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
+                                    WhatBelongsAboveStaysThere, AnotherAppsWindowDoesNot, AnAlertComesUpOverAFullScreenApp, ClosingWithTheShortcutStaysOverAFullScreenApp, DoNotDisturbLeavesTheHidingAlone, DoNotDisturbIsNoNewsOnARevealedIsland, ASnipIsNoNewsOfDoNotDisturb, TheGraphicsCanBeMadeAgain, ADragKeepsItOpen, AClickOnAnAlertOpensItsPage, PointingAtCapsLockOpensTheIsland, TabTakesTheKeyboardAfterAClick, EscGoesBackAfterAClick,
                                     ALongTitleScrollsGently, ALongLyricLineSlidesGently, TheSmallWaveformIsCheap, OnlyWhatShowsTicks, WithoutASwapChainItWaits, ModesAreNoticed, ItShrinksAwayToMoveToAnotherScreen, TheClockComesToAPausedSong, WithTheScreenOffItSleeps, FollowingThePointerItGoesAlong,
                                     AStopwatchTicksOnTime, SecondsTickOnTime, [] { ShowLyricsKeepsItOpenForAWhile(false); }, ItComesBackOnAFreeScreen, AnOpenTimerTicksUntilItIsPaused, TheStopwatchStaysBesideAnAlert,
                                     WhatRangWithTheScreenOffShowsAfterward, BesideTheIslandClicksGoThrough, AClickBeforeItOpensCounts,

@@ -167,7 +167,7 @@ void ATool() {
             case 6: Do(ReminderSaved{0, UnixNowSeconds() + OneOfThese({-5, 0, 1, 90000, 40000000}), Words()}); break;
             case 7: Do(RemindersCleared{}); break;
             case 8: Do(RemindersBroughtBack{}); break;
-            case 9: if (const auto& up = Latest().alerts; !up.empty()) Do(AlertAnswered{Chance(50), 5, up[static_cast<size_t>(Any(0, static_cast<int>(up.size()) - 1))].id}); break;
+            case 9: if (const auto& up = Latest().alerts; !up.empty()) Do(AlertAnswered{static_cast<Answer>(Any(0, 2)), 5, up[static_cast<size_t>(Any(0, static_cast<int>(up.size()) - 1))].id}); break;
             case 10: Do(AlertTried{Chance(50)}); break;
             case 11:
                 for (int i = Any(0, 30); i > 0; --i) list.push_back({i, UnixNowSeconds() + 3600 * i, Words()});

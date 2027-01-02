@@ -815,7 +815,7 @@ void Music() {
     g_state.media.Edit() = plain;
     // Beside an alert, with every setting that makes the pill wider.
     g_shown.mediaPillClock = g_shown.collapsedLyrics = true;
-    ToolsNow().alerts.push_back({true, 0, L"Timer", L"5:00 is up"});
+    ToolsNow().alerts.push_back(TimerAlert());
     Shot("pills_alert_and_media", SizeOf(IslandKind::ToolAlert), SizeOf(IslandKind::Media, true));
     const Tab tab = CurrentTab(g_shown);
     Media::g_ui.idle = true;   // paused for long: the clock, on the tab the island goes to by then
@@ -904,14 +904,12 @@ void TheTools() {
 	Shot(nullptr, Open());   // a page only turns from one that was there
     turns("tool_stopwatch_opens", Tools::ToolPage::kStopwatch);
     turns("tool_stopwatch_closes", Tools::ToolPage::kGrid);
-    page("tool_timer", Tools::ToolPage::kTimer, Tools::ToolHit::kPresetFirst + 1);
-    Tools::SetTimerMinutes(30.0f);                        // the ruler has slid along
-    page("tool_timer_30", Tools::ToolPage::kTimer, Tools::ToolHit::kDial);
-    Tools::SetTimerMinutes(42.0f);
-    g_store.keys.browsing = true;
-    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kCustom};
-    page("keys_timer_custom", Tools::ToolPage::kTimer);
-    g_store.keys.browsing = false;
+    page("tool_timer", Tools::ToolPage::kTimer, Tools::ToolHit::kFieldMinutes);
+    Tools::SetTimer(std::chrono::seconds(0), L"");
+    page("tool_timer_empty", Tools::ToolPage::kTimer);
+    Tools::SetTimer(std::chrono::seconds(3600 * 99 + 59), L"Take the sourdough out of the oven");   // at the last hour
+    page("tool_timer_long", Tools::ToolPage::kTimer);
+    Tools::SetTimer(std::chrono::minutes(5), L"");
     Tools::StartTimer(Tools::ToolMs(300000), L"Tea");
     g_eachFrame = [] { ToolsNow().timer.endsAt = Tools::ToolClock::now() + Tools::ToolMs(200900); };
     page("tool_timer_running", Tools::ToolPage::kTimer);
@@ -946,15 +944,13 @@ void TheTools() {
     ToolsNow().stopwatch = {};
     page("tool_stopwatch_ready", Tools::ToolPage::kStopwatch);
     ToolsNow().stopwatch = {};
-    Tools::OpenTimerForm();
-    Tools::g_form.message.Set(L"Tea");
-    page("tool_timer_form", Tools::ToolPage::kTimerForm);
-    page("tool_timer_form_hovered", Tools::ToolPage::kTimerForm, Tools::ToolHit::kFieldSeconds);
-    Shot(nullptr, Open());
     IslandKeys::active = true;
-    Tools::g_form.focus = Tools::ToolHit::kFieldMinutes;
-    page("tool_timer_form_focus", Tools::ToolPage::kTimerForm);
+    Tools::OpenTimer(true);
+    page("tool_timer_typed", Tools::ToolPage::kTimer);
+    Tools::FocusField(Tools::ToolHit::kFieldMessage);
+    page("tool_timer_named", Tools::ToolPage::kTimer);
     IslandKeys::active = false;
+    Tools::CloseForm();
     page("tool_reminders_none", Tools::ToolPage::kReminders);
     g_store.keys.browsing = true;   // the light on a pill is as round as the pill
     g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kReminderNew};
@@ -1095,14 +1091,14 @@ void TheTools() {
     Shot("tool_date_another_year", Open());
     Tools::g_form.pickingByKeys = false;
     Tools::g_ui.page = 0;
-    ToolsNow().alerts.push_back({true, 0, L"Timer", L"5:00 is up"});
+    ToolsNow().alerts.push_back(TimerAlert());
     ToolsNow().alertShownAt = g_now;
     Shot("pill_timer_is_up", IslandKind::ToolAlert);
     ToolsNow().alerts.clear();
     g_store.keys.browsing = true;
     g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimer};
     page("keys_card", Tools::ToolPage::kGrid);
-    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimerStart};
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kReminderNew};
     page("keys_card_button", Tools::ToolPage::kGrid);
     g_store.keys.browsing = false;
 }
@@ -1374,14 +1370,13 @@ class AtTheControls {
         const HitRegion* hit = RegionOf(g_store.hits.regions, {HitKind::Tool, button});
         Tools::RunToolHit(button, g_shown, hit ? hit->item : 0);
     }
-    void DragTimer(float from, float to, int frames) {
-        g_store.pointer.pressed = Spot{HitKind::Tool, Tools::ToolHit::kDial};
+    void PullMinutes(float by, int frames) {   // up from where they are
+        Tools::HoldNumber(Tools::ToolHit::kFieldMinutes, 0.0f, Tools::kLengthTileH, g_now);
         for (int i = 1; i <= frames; ++i) {
-            Tools::SetTimerMinutes(from + (to - from) * SmoothStep01(static_cast<float>(i) / frames));
+            Tools::PullNumber(-by * Tools::LengthWheel::kStep * SmoothStep01(static_cast<float>(i) / static_cast<float>(frames)), g_now);
             Wait(1);
         }
-        Tools::SetTimerMinutes(to);
-        g_store.pointer.pressed = Spot{};
+        Tools::LetNumberGo(g_now + 1.0);
     }
     void Leave() { g_store.pointer.hovered = Spot{}; }
 
@@ -1410,13 +1405,21 @@ void FilmControlCenter() {
     if (!g_readmes) return;
     using namespace Tools::ToolHit;
     ToolsNow().reminders = {{1, UnixNowSeconds() + 86400, L"Call the bank"}};
-    Tools::SetTimerMinutes(5.0f);
+    Tools::SetTimer(std::chrono::minutes(5), L"");
     AtTheControls hand(L"control-center", Tools::ToolPage::kGrid);
     hand.Wait(25);
+    hand.Click(kTimer);
+    hand.Wait(30);
     hand.Click(kTimerStart);
-    hand.Wait(70);
+    hand.Wait(40);
+    hand.Click(kBack);
+    hand.Wait(40);
+    hand.Click(kStopwatch);
+    hand.Wait(30);
     hand.Click(kSwStart);
-    hand.Wait(110);
+    hand.Wait(40);
+    hand.Click(kBack);
+    hand.Wait(70);
     hand.Click(kTimerStart);                               // it pauses
     hand.Wait(45);
     hand.Click(kSwStart);
@@ -1427,13 +1430,13 @@ void FilmControlCenter() {
 void FilmTimer() {
     if (!g_readmes) return;
     using namespace Tools::ToolHit;
-    Tools::SetTimerMinutes(5.0f);
+    Tools::SetTimer(std::chrono::minutes(5), L"");
     AtTheControls hand(L"timer", Tools::ToolPage::kTimer);
     hand.Wait(25);
-    hand.GoTo(kDial);
-    hand.DragTimer(5.0f, 12.0f, 55);
+    hand.GoTo(kFieldMinutes);
+    hand.PullMinutes(7.0f, 55);
     hand.Wait(12);
-    hand.DragTimer(12.0f, 8.0f, 40);
+    hand.PullMinutes(-4.0f, 40);
     hand.Wait(12);
     hand.Click(kTimerStart);
     hand.Wait(110);
@@ -1443,8 +1446,8 @@ void FilmTimer() {
     hand.Wait(75);
     hand.Click(kTimerReset);
     hand.Wait(30);
-    hand.GoTo(kDial);
-    hand.DragTimer(8.0f, 5.0f, 40);
+    hand.GoTo(kFieldMinutes);
+    hand.PullMinutes(-3.0f, 40);
     hand.Leave();
     hand.Wait(25);
 }
@@ -1677,7 +1680,7 @@ void FilmAlerts() {
     };
     comes(IslandKind::Notification);
     tool({false, 1, L"Reminder", L"Call the bank"});
-    tool({true, 0, L"Timer", L"5:00 is up"});
+    tool(TimerAlert());
     film.Roll(SizeOf(IslandKind::Idle), 26);
     ToolsNow().alerts.clear();
     battery(Alerts::BatteryAlertKind::BatteryLow, L"20% Battery", L"Click for battery settings", 20);

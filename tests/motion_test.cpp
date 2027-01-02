@@ -237,16 +237,20 @@ void TheTimerMovesEvenly() {
     g_now = 1997.0;
     GoToTab(Tab::Control);
     using namespace Tools;
-    const auto timer = [] { g_ui.page = ToolPage::kTimer, g_ui.dial = {}, ResetTimer(), SetTimerMinutes(5.0f); };
+    const auto timer = [] { ResetTimer(), g_ui.page = ToolPage::kTimer, SetTimer(std::chrono::minutes(5), L""), FollowTimer(); };
     g_eachFrame = [] { if (ToolsNow().timer.phase == TimerState::Phase::Running) ToolsNow().timer.endsAt = ToolClock::now() + ToolMs(299900); };
     const auto start = [] { ToggleTimer(), g_eachFrame(); };
     MovesEvenly({"timer_starts", {{0, start}}}, timer);
     MovesEvenly({"timer_stops", {{0, [] { ResetTimer(); }}}}, [&] { timer(), start(); });
     MovesEvenly({"timer_starts_and_stops", {{0, start}, {8, [] { ResetTimer(); }}}}, timer);
-    MovesEvenly({"timer_glides", {{0, [] { SetTimerMinutes(45.0f); }}}}, timer);
-    MovesEvenly({"timer_glides_to_the_end", {{0, [] { SetTimerMinutes(120.0f); }}}}, timer);
-    MovesEvenly({"timer_glides_from_beyond", {{0, [] { SetTimerMinutes(60.0f); }}}}, [&] { timer(), SetTimerMinutes(180.0f); });
-    // On its card, what it is doing rolls over.
+    const auto by = [](int minutes) { return [minutes] { NudgeNumber(ToolHit::kFieldMinutes, minutes); }; };
+    MovesEvenly({"timer_turns", {{0, by(1)}}}, timer);
+    MovesEvenly({"timer_to_one_minute", {{0, by(-4)}}}, timer);   // and the "s" goes
+    MovesEvenly({"timer_from_one_minute_and_back", {{0, by(1)}, {5, by(-1)}}}, [&] { timer(), SetTimer(std::chrono::minutes(1), L""), FollowTimer(); });
+    MovesEvenly({"timer_pauses", {{0, [] { ToggleTimer(); }}}}, [&] { timer(), start(); });
+    MovesEvenly({"timer_turns_round", {{0, by(-12)}}}, timer);
+    MovesEvenly({"timer_turns_and_back", {{0, by(8)}, {6, by(-8)}}}, timer);
+    // On the overview, its button changes.
     const auto card = [=] { timer(), g_ui.page = ToolPage::kGrid, start(); };
     MovesEvenly({"card_timer_pauses", {{0, [] { ToggleTimer(); }}}}, card);
     MovesEvenly({"card_timer_pauses_and_resumes", {{0, [] { ToggleTimer(); }}, {8, start}}}, card);
@@ -440,7 +444,6 @@ void NothingIsPaintedBlack() {
     look("the dot of an app that plays", [&] { g_renderer->media_.DrawSourceDock(state, 20.0f, 60.0f, false); });
     state.tools.Edit().stopwatch.running = true;
     look("the hand of the stopwatch", [&] { g_renderer->tools_.live_.DrawLiveBubble(*state.tools, pill, 1.0f); });
-    look("the line of the timer", [] { g_renderer->tools_.timer_.DrawDial(g_renderer->IslandUiFor(g_shown, 1.0f), 10.0f, 1.0f, false); });
     ScrollList list{.target = 50.0f, .at = 50.0f};
     look("a list that scrolls", [&] { const ListView view(*g_renderer, list, pill, 200.0f); });
     look("a long title", [&] { const ScrollingText::SoftLine line(g_renderer->titles_, pill, 1.0f, 1.0f); });
@@ -665,7 +668,7 @@ void TheTypingKeepsUp() {
         // What is typed shows at once, also while the text is on its way.
         form();
         for (int i = 0; i < 60; ++i) Draw(Open(), std::nullopt, 1);
-        const Animated& scroll = g_renderer->tools_.forms_.fieldScroll_;
+        const Animated& scroll = g_renderer->tools_.forms_.field_.fieldScroll_;
         key(VK_HOME)();
         for (int i = 0; i < 4; ++i) Draw(Open(), std::nullopt, 1);
         const bool glided = scroll.value > 1.0f;

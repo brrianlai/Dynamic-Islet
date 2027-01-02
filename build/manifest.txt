@@ -164,8 +164,11 @@ src/tools/menu.cpp
 src/tools/shortcut_keys.cpp
 src/menus/clock_menu.cpp
 src/devices/view.cpp
+src/tools/play_pause.cpp
 src/tools/tool_kit.cpp
 src/tools/live_view.cpp
+src/tools/field_view.cpp
+src/tools/length_wheels.cpp
 src/tools/timer_page.cpp
 src/tools/stopwatch_page.cpp
 src/tools/reminders_page.cpp

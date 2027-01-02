@@ -193,16 +193,15 @@ void TabGoesThroughTheButtons() {
     using namespace Tools::ToolHit;
     std::vector<int> seen;
     for (int i = 0; i < 8; ++i) key(VK_TAB), seen.push_back(on().index);
-    CHECK((seen == std::vector<int>{kTimer, kTimerStart, kStopwatch, kSwStart, kReminders, kScreenshot, kCalculator, kTimer}));   // and round again
-    StepKeyFocus(-1);
-    CHECK(on().index == kCalculator);
+    CHECK((seen == std::vector<int>{kTimer, kStopwatch, kScreenshot, kCalculator, kReminders, kReminderNew, kTimer, kStopwatch}));   // and round again
+    g_store.keys.on = Spot{HitKind::Tool, kReminders};
     key(VK_UP);
-    CHECK(on().index == kReminders || on().index == kSwStart || on().index == kStopwatch);   // the nearest above
+    CHECK(on().index == kStopwatch || on().index == kScreenshot);   // the nearest above
     // In, and out again. What has gone is not where the keys are.
     StepKeyFocus(1);
     g_store.keys.on = Spot{HitKind::Tool, kTimer};
     draw();
-    CHECK(g_testRenderer->lightShown_ > 0.9f && std::fabs((g_testRenderer->light_[2] - g_testRenderer->light_[0]) / (g_testRenderer->light_[3] - g_testRenderer->light_[1]) - 107.0f / 84.0f) < 0.1f);   // around the card
+    CHECK(g_testRenderer->lightShown_ > 0.9f && std::fabs((g_testRenderer->light_[2] - g_testRenderer->light_[0]) / (g_testRenderer->light_[3] - g_testRenderer->light_[1]) - 1.0f) < 0.1f);   // around the square
     key(VK_RETURN);
     CHECK(Tools::g_ui.page == Tools::ToolPage::kTimer);
     Draw(state, open, std::nullopt);
@@ -210,11 +209,10 @@ void TabGoesThroughTheButtons() {
     for (int i = 0; i < 4; ++i) draw();
     CHECK(g_testRenderer->lightShown_ < 0.05f);
     key(VK_TAB);
-    CHECK(on().index == kBack);
-    const int before = static_cast<int>(Tools::TimerMinutes());
-    g_store.keys.on = Spot{HitKind::Tool, kDial};
-    key(VK_RIGHT);
-    CHECK(static_cast<int>(Tools::TimerMinutes()) == before + 1);
+    CHECK(Tools::g_form.focus == kFieldSeconds);   // the numbers have the keys
+    const Tools::ToolMs before = ToolsNow().timer.duration;
+    key(VK_UP);
+    CHECK(ToolsNow().timer.duration == before + std::chrono::seconds(1));
     key(VK_ESCAPE);
     CHECK(Tools::g_ui.page == Tools::ToolPage::kGrid && g_store.keys.browsing);
     // The other tabs, and a slider.

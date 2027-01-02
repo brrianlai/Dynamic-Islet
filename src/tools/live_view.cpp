@@ -6,7 +6,7 @@ class LiveView : ToolPart {
 	using ToolPart::ToolPart;
 
 	struct TimePlace { float left, middle, px; D2D1_COLOR_F color; };
-	static constexpr float kAlertBtnW = 76.0f;
+	static constexpr float kAlertButton = 18.0f;
 	static constexpr float kBubbleRight = 14.0f;   // the time on the small pill, smaller from ten hours on
 
 	// `alpha` fades it in as the pill comes out from behind the main one. When the other tool takes the pill over, the one
@@ -84,7 +84,8 @@ class LiveView : ToolPart {
 		core_.target_->SetTransform(old);
 	}
 
-	// A reminder that is due or a timer that ran out, with two buttons: a few minutes more, or done with it. "+2" counts the ones waiting behind.
+	// A reminder that is due, to snooze or to tick off. Or a timer that ran out, with the time since then, to stop or to
+	// run again. "+2" counts the ones waiting behind.
 	void DrawToolAlert(const State& tools, D2D1_RECT_F rect, double now) {
 		if (tools.alerts.empty() || rect.right - rect.left < 200.0f || rect.bottom - rect.top < 56.0f) return;
 		const ToolAlertItem& a = tools.alerts.front();
@@ -100,28 +101,34 @@ class LiveView : ToolPart {
 		kit_.Icon(a.timer ? FluentGlyphs::kTimer : FluentGlyphs::kReminder, ic,
 				  21.0f * (0.6f + 0.4f * SpringCurve(age, Springs::kPop)), SystemColor::A(tint, appear));
 
-		const float tx = rect.left + 62.0f;
-		Box room = Box(rect).Inset(16.0f, 0.0f);
-		const Box dismiss = room.CutRight(kAlertBtnW, 8.0f).MiddleRow(34.0f), snooze = room.CutRight(kAlertBtnW, 8.0f).MiddleRow(34.0f);
-		const Box words{tx, cy - 20.0f, room.right, cy + 17.0f};
+		const auto button = [&](int id, float fromRight, const char* icon, float size, bool main) {
+			const D2D1_POINT_2F c{rect.right - fromRight, cy};
+			const Pushed p = kit_.RoundButton(id, c, kAlertButton, main ? SystemColor::A(tint, 0.92f * appear) : IslandUI::White(Fill::kButton * appear), false);
+			kit_.Icon(icon, c, size * p.size, main ? IslandUI::Black(Ink::kOnTint * appear * p.alpha) : IslandUI::White(Ink::kPrimary * appear * p.alpha));
+			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, Around(c, kAlertButton + 4.0f), 0, RenderCore::Round(c, kAlertButton))) hit->item = a.id;
+		};
+		// The orange one is at the right.
+		constexpr float kFirst = 35.0f, kSecond = kFirst + 2.0f * kAlertButton + 8.0f;
+		float right = rect.right - kSecond - kAlertButton - 12.0f;
+		if (a.timer) {
+			button(ToolHit::kAlertDismiss, kSecond, FluentGlyphs::kDismiss, 17.0f, false);
+			button(ToolHit::kAlertSnooze, kFirst, FluentGlyphs::kReset, 19.0f, true);
+			const ToolMs since = std::max(ToolMs(0), std::chrono::duration_cast<ToolMs>(ToolClock::now() - a.endedAt));
+			const std::wstring time = L"+" + FormatDuration(since);
+			kit_.Label(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{rect.left, cy - 14.0f, right, cy + 14.0f}, SystemColor::A(tint, appear), DWRITE_TEXT_ALIGNMENT_TRAILING, true);
+			right -= IslandUI::WidthOf(ui, time, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD, true) + 10.0f;
+			DrawAgainAt(now + static_cast<double>(1001 - since.count() % 1000) / 1000.0);
+		} else {
+			button(ToolHit::kAlertSnooze, kSecond, FluentGlyphs::kSnooze, 18.0f, false);
+			button(ToolHit::kAlertDismiss, kFirst, FluentGlyphs::kCheck, 20.0f, true);
+		}
+		const Box words{rect.left + 62.0f, cy - 20.0f, right, cy + 17.0f};
 		std::wstring title = a.title;
 		if (tools.alerts.size() > 1) title += std::format(L"  +{}", tools.alerts.size() - 1);
 		IslandUI::Text(ui, title, 12, DWRITE_FONT_WEIGHT_MEDIUM, words.Top(16.0f),
 					   SystemColor::A(SystemColor::kSecondaryLabel, appear));
 		IslandUI::Text(ui, a.message, 15, DWRITE_FONT_WEIGHT_SEMI_BOLD, words.Bottom(20.0f),
 					   IslandUI::White(appear));
-
-		for (int k = 0; k < 2; ++k) {
-			const int id = k == 0 ? ToolHit::kAlertSnooze : ToolHit::kAlertDismiss;
-			const Box box = k == 0 ? snooze : dismiss;
-			const float hv = kit_.Hover(id), sink = 1.4f * kit_.Press(id);
-			kit_.FillPill(box.Inset(sink, sink * 0.6f),
-						  k == 1 ? SystemColor::A(tint, (0.92f + 0.08f * hv) * appear) : IslandUI::White((Fill::kButton + Fill::kHover * hv) * appear));
-			const std::wstring word = AnswerLabel(a.timer, k == 0, CurrentSettings()->snoozeMin);
-			kit_.Label(ui, word, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, box,
-					   k == 1 ? IslandUI::Black(appear) : IslandUI::White(appear), DWRITE_TEXT_ALIGNMENT_CENTER);
-			if (HitRegion* hit = core_.AddHit(HitKind::Tool, id, box, 0, RenderCore::Pill(box))) hit->item = a.id;
-		}
 	}
 	static float BubbleSize(const std::wstring& text) { return text.size() > 7 ? 13.0f : 15.0f; }
 

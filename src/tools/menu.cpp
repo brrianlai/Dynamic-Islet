@@ -21,7 +21,7 @@ MenuItems LiveToolItems(LiveTool tool) {
 }
 MenuItems ToolPageItems(const Settings& settings) {
 	if (!TabEnabled(settings, Tab::Control)) return {};
-	const auto open = [](int page) { return [page] { LeadTo([page] { OpenOnTab(Tab::Control); g_ui.page = page; }); }; };
+	const auto open = [](int page) { return [page] { LeadTo([page] { OpenOnTab(Tab::Control); page == ToolPage::kTimer ? OpenTimer() : void(g_ui.page = page); }); }; };
 	return {{.label = L"Timer", .icon = FluentGlyphs::kTimer, .run = open(ToolPage::kTimer)},
 			{.label = L"Stopwatch", .icon = FluentGlyphs::kStopwatch, .run = open(ToolPage::kStopwatch)}};
 }
@@ -30,10 +30,11 @@ MenuItems ToolPageItems(const Settings& settings) {
 MenuItems AlertItems(int64_t id, const Settings& settings) {
 	const auto alert = std::ranges::find(Latest().alerts, id, &ToolAlertItem::id);
 	if (alert == Latest().alerts.end()) return {};
-	const auto item = [&](bool snooze, const char* icon) {
-		return MenuItem{.label = AnswerLabel(alert->timer, snooze, settings.snoozeMin), .icon = icon, .run = [answer = AlertAnswered{snooze, settings.snoozeMin, id}] { Do(answer); }};
+	const auto item = [&](const wchar_t* label, const char* icon, Answer answer) {
+		return MenuItem{.label = label, .icon = icon, .run = [answered = AlertAnswered{answer, settings.snoozeMin, id}] { Do(answered); }};
 	};
-	return {item(true, alert->timer ? FluentGlyphs::kAdd : FluentGlyphs::kTimer), item(false, alert->timer ? FluentGlyphs::kDismiss : FluentGlyphs::kCheck)};
+	if (alert->timer) return {item(L"Start again", FluentGlyphs::kReset, Answer::Again), item(L"Stop", FluentGlyphs::kDismiss, Answer::Done)};
+	return {item(L"Snooze", FluentGlyphs::kSnooze, Answer::Again), item(L"Done", FluentGlyphs::kCheck, Answer::Done)};
 }
 
 // A timer or stopwatch that isn't going: starts it.
@@ -43,7 +44,7 @@ MenuItem StartTimerItem() {
 	lengths.push_back({.label = L"Custom\u2026", .run = [] {
 		LeadTo([] {
 			OpenOnTab(Tab::Control);
-			OpenTimerForm();
+			OpenTimer(true);
 		});
 	}});
 	return {.label = L"Start timer", .icon = FluentGlyphs::kTimer, .sub = std::move(lengths)};

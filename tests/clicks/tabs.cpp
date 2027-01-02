@@ -351,11 +351,11 @@ void TheLightComesAndGoes() {
         }
     }
     // On a page inside a tab, the tabs don't turn, so it stays there too.
-    Tools::g_ui.page = Tools::ToolPage::kTimer;
-    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kTimerStart};
+    Tools::g_ui.page = Tools::ToolPage::kStopwatch;
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kSwStart};
     rest();
     for (const WPARAM key : {VK_NEXT, VK_PRIOR}) OverlayWndProc(g_testWindow, WM_KEYDOWN, key, 0);
-    CHECK((g_store.keys.on == Spot{HitKind::Tool, Tools::ToolHit::kTimerStart}) && CurrentTab(settings) == Tab::Control);
+    CHECK((g_store.keys.on == Spot{HitKind::Tool, Tools::ToolHit::kSwStart}) && CurrentTab(settings) == Tab::Control);
     // At the first tab as at the last.
     Tools::g_ui.page = Tools::ToolPage::kGrid;
     GoToTab(TabList(settings).front());
@@ -408,17 +408,17 @@ void TheLightGoesWithItsPage() {
         }
         CHECK(moved && shown() <= 0.01f);
     }
-    // The timer's page sinks again as it is left.
-    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    // The stopwatch's page sinks again as it is left.
+    Tools::g_ui.page = Tools::ToolPage::kStopwatch;
     GoToTab(Tab::Control);
-    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kDial};
+    g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kSwStart};
     rest();
     const float from = top();
     Tools::g_ui.page = Tools::ToolPage::kGrid;
     for (int i = 0; i < 5; ++i) frame();
     CHECK(shown() > 0.05f && top() - from > 3.0f);
     // A page that turns fades the light once: by the page's fade, not by the button's too.
-    Tools::g_ui.page = Tools::ToolPage::kTimer;
+    Tools::g_ui.page = Tools::ToolPage::kStopwatch;
     GoToTab(Tab::Control);
     g_store.keys.on = Spot{HitKind::Tool, Tools::ToolHit::kBack};
     rest();

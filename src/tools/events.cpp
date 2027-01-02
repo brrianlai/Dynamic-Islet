@@ -30,7 +30,7 @@ Outcome Apply(State& s, TimerResumed&&, const ToolTime& now) {
 
 Outcome Apply(State& s, TimerToggled&&, const ToolTime& now) {
 	switch (s.timer.phase) {
-		case TimerState::Phase::Idle: return Apply(s, TimerStarted{s.timer.duration, s.timer.message}, now);
+		case TimerState::Phase::Idle: return s.timer.duration.count() > 0 ? Apply(s, TimerStarted{s.timer.duration, s.timer.message}, now) : Outcome{};
 		case TimerState::Phase::Running: return Apply(s, TimerPaused{}, now);
 		case TimerState::Phase::Paused: return Apply(s, TimerResumed{}, now);
 	}
@@ -47,16 +47,11 @@ Outcome Apply(State& s, TimerExtended&& e, const ToolTime&) {
 	return {.changed = true};
 }
 
-Outcome Apply(State& s, TimerScrubbed&& e, const ToolTime& now) {
+Outcome Apply(State& s, TimerSet&& e, const ToolTime&) {
 	TimerState& t = s.timer;
-	if (t.phase == TimerState::Phase::Idle) {
-		t.duration = t.total = e.length;
-		if (e.message) t.message = std::move(*e.message);
-		return {.changed = true};
-	}
-	t.endsAt = now.clock + e.length;
-	t.left = e.length;
-	t.total = e.length;   // the ring starts out full again
+	if (t.phase != TimerState::Phase::Idle) return {};
+	t.duration = t.total = e.length;
+	t.message = std::move(e.message);
 	return {.changed = true};
 }
 
@@ -112,7 +107,7 @@ Outcome Apply(State& s, ReminderSaved&& e, const ToolTime&) {
 		it = s.reminders.insert(it, {.id = s.nextId++});
 	}
 	it->message = std::move(e.message);
-	if (!it->firing) it->dueUnix = e.dueUnix;   // on the island right now: it stays there
+	if (!it->firing) it->dueUnix = e.dueUnix, it->seen = false;   // on the island right now: it stays there
 	return {.changed = true, .effects = {ToSave(s)}};
 }
 
@@ -184,19 +179,17 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
 		s.alertShownAt = now.seconds;
 		if (!s.alerts.empty()) s.answerableAt = now.seconds + kNotThisOneSec;
 	}
-	const ToolMs again = std::chrono::minutes(e.snoozeMin);
-	if (a.timer && e.snooze) {   // runs it again for the snooze length
+	if (a.timer && e.answer == Answer::Again) {
 		s.timer.phase = TimerState::Phase::Running;
-		s.timer.total = again;
-		s.timer.endsAt = now.clock + again;
+		s.timer.total = a.length;
+		s.timer.endsAt = now.clock + a.length;
 	}
 	const auto it = std::ranges::find_if(s.reminders, [&](const Reminder& r) { return !a.timer && r.id == a.reminderId; });
 	if (it != s.reminders.end()) {
-		if (e.snooze) {
-			it->dueUnix = now.unix + e.snoozeMin * 60;
-			it->firing = false;
-		} else {
-			s.reminders.erase(it);
+		switch (e.answer) {
+			case Answer::Done: s.reminders.erase(it); break;
+			case Answer::Again: it->dueUnix = now.unix + e.snoozeMin * 60, it->firing = false; break;
+			case Answer::Open: it->firing = false, it->seen = true; break;
 		}
 	}
 	Outcome out{.changed = true};
@@ -207,7 +200,8 @@ Outcome Apply(State& s, AlertAnswered&& e, const ToolTime& now) {
 
 // @testing
 Outcome Apply(State& s, AlertTried&& e, const ToolTime& now) {
-	QueueAlert(s, {.timer = e.timer, .title = e.timer ? L"Timer" : L"Reminder", .message = e.timer ? L"5:00 is up" : L"Call the bank"}, now);
+	QueueAlert(s, {.timer = e.timer, .title = e.timer ? L"Timer" : L"Reminder", .message = e.timer ? L"5:00 is up" : L"Call the bank",
+				   .length = std::chrono::minutes(5), .endedAt = now.clock}, now);
 	return {.changed = true, .effects = {Ring{.timer = e.timer}}};
 }
 
@@ -218,7 +212,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 	TimerState& t = s.timer;
 	if (t.phase == TimerState::Phase::Running && now.clock >= t.endsAt) {
 		t.phase = TimerState::Phase::Idle;
-		QueueAlert(s, {.timer = true, .title = L"Timer", .message = t.message.empty() ? FormatDuration(t.total) + L" is up" : t.message}, now);
+		QueueAlert(s, {.timer = true, .title = t.message.empty() ? L"Timer" : t.message, .message = FormatDuration(t.total) + L" is up", .length = t.total, .endedAt = t.endsAt}, now);
 		out.effects.push_back(Ring{.timer = true});
 	}
 	if (e.reminders) {
@@ -227,7 +221,7 @@ Outcome Apply(State& s, TimePassed&& e, const ToolTime& now) {
 		if (done) std::erase_if(s.reminders, [](const Reminder& r) { return r.tickedAt > 0.0; });
 		bool due = false;
 		for (Reminder& r : s.reminders) {
-			if (r.firing || r.tickedAt > 0.0 || r.dueUnix > now.unix) continue;
+			if (r.firing || r.seen || r.tickedAt > 0.0 || r.dueUnix > now.unix) continue;
 			r.firing = true;
 			QueueAlert(s, {.reminderId = r.id, .title = L"Reminder", .message = r.message.empty() ? L"Reminder" : r.message}, now);
 			due = true;

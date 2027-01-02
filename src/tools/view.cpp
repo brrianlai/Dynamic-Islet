@@ -41,9 +41,8 @@ class View {
 	void DrawPage(int page, const AppState& state, IslandUI::Ui& ui, const Settings& settings, double now, bool live) {
 		kit_.drawing_ = page;
 		switch (page) {
-			case ToolPage::kTimer: timer_.DrawTimerPage(*state.tools, ui, live); break;
+			case ToolPage::kTimer: timer_.DrawTimerPage(*state.tools, ui, now, live); break;
 			case ToolPage::kStopwatch: stopwatch_.DrawStopwatchPage(*state.tools, ui, live); break;
-			case ToolPage::kTimerForm: forms_.DrawTimerForm(ui, now, live); break;
 			case ToolPage::kReminders: reminders_.DrawReminders(*state.tools, ui, now, live); break;
 			case ToolPage::kReminderForm: forms_.DrawReminderForm(ui, settings, now, live); break;
 			case ToolPage::kDatePicker: forms_.DrawDatePicker(ui, live); break;
@@ -51,26 +50,16 @@ class View {
 		}
 	}
 
-	// The timer, the stopwatch, and the next reminder along the top, and the two apps under them.
+	// The four tools along the top, and the next reminder under them.
 	void DrawGrid(const State& tools, IslandUI::Ui& ui, bool live) {
 		const Box page{kPage.left, IslandSpacing::kEdge, kPage.right, kIslandHeight - IslandSpacing::kEdge};
-		const auto [cards, apps] = Rows(page, {Fixed(84.0f), Share()}, 8.0f);
-		timer_.DrawTimerCard(tools, ui, Cell(cards, 3, 1, 0, 8.0f), live);
-		stopwatch_.DrawStopwatchCard(tools, ui, Cell(cards, 3, 1, 1, 8.0f), live);
-		reminders_.DrawNextCard(tools, ui, Cell(cards, 3, 1, 2, 8.0f), live);
-
-		struct App { int id; const wchar_t* name; const char* icon; };
-		static constexpr App kApps[] = {{ToolHit::kScreenshot, L"Screenshot", FluentGlyphs::kScreenshot}, {ToolHit::kCalculator, L"Calculator", FluentGlyphs::kCalculator}};
-		for (int i = 0; i < 2; ++i) {
-			const App& app = kApps[i];
-			const Box card = Cell(apps, 2, 1, i, 8.0f);
-			const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary * kit_.FillCard(app.id, card, live));
-			// The icon and the name are centered together.
-			constexpr float kIcon = 18.0f, kGap = 9.0f;
-			const Box both = card.Middle(kIcon + kGap + std::ceil(IslandUI::WidthOf(ui, app.name, 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD)), 18.0f);
-			kit_.Icon(app.icon, both.Left(kIcon).Center(), kIcon, ink);
-			kit_.Label(ui, app.name, 13, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{both.left + kIcon + kGap, both.top, card.right, both.bottom}, ink);
-		}
+		const auto [squares, next] = Rows(page, {Fixed(78.0f), Share()}, 8.0f);
+		const auto square = [&](int i) { return Cell(squares, 4, 1, i, 8.0f); };
+		timer_.DrawTimerCard(tools, ui, square(0), live);
+		stopwatch_.DrawStopwatchCard(tools, ui, square(1), live);
+		kit_.DrawSquare(ui, ToolHit::kScreenshot, FluentGlyphs::kScreenshot, L"Screenshot", square(2), live);
+		kit_.DrawSquare(ui, ToolHit::kCalculator, FluentGlyphs::kCalculator, L"Calculator", square(3), live);
+		reminders_.DrawNextCard(tools, ui, next, live);
 		DrawAgainAt(NowSeconds() + ToNextSecond(tools));   // the times on it tick. From now on, not from when the frame began: that would be too early
 	}
 

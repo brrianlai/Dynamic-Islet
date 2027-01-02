@@ -18,6 +18,20 @@ void SettleClosedPage() {
 	if (const int page = std::exchange(g_ui.pageBehind, -1); page >= 0 && g_ui.page == g_ui.visitPage) g_ui.page = page;
 }
 
+// A click on an alert, beside its buttons: on to its page.
+void OpenToolAlert(const Settings& settings) {
+	if (Latest().alerts.empty() || !TabEnabled(settings, Tab::Control)) return;
+	const ToolAlertItem alert = Latest().alerts.front();
+	AnswerToolAlert(alert.id, Answer::Open, settings);
+	if (!Latest().alerts.empty() && Latest().alerts.front().id == alert.id) return;   // too soon: the click was for the one before
+	LeadTo([&] {
+		OpenOnTab(Tab::Control);
+		if (alert.timer) return OpenTimer();
+		g_ui.found = {alert.reminderId};
+		g_ui.page = ToolPage::kReminders;
+	});
+}
+
 // Clicks
 //
 // A tap on a control center button or an alert's button. `item`: as in HitRegion. Window thread.
@@ -26,12 +40,11 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 	auto in = [id](int first, int count) { return id >= first && id < first + count; };
 	if (id == kScreenshot || id == kCalculator) LaunchToolApp(id);
 	else if (id == kReminders) LoadReminders(), g_ui.page = ToolPage::kReminders;
-	else if (id == kTimer) g_ui.page = ToolPage::kTimer;
+	else if (id == kTimer) OpenTimer();
 	else if (id == kStopwatch) g_ui.page = ToolPage::kStopwatch;
 	else if (id == kBack) GoBack();
-	else if (in(kPresetFirst, kPresetCount)) SetTimer(std::chrono::minutes(kTimerPresetsMin[id - kPresetFirst]), L"");
 	else if (in(kAddFirst, 3)) AddTimerTime(std::chrono::minutes(kAddMin[id - kAddFirst]));
-	else if (id == kCustom) OpenTimerForm();
+	else if (in(kMoreFirst, 3) || in(kLessFirst, 3)) NudgeNumber(NumberOf(id), id < kLessFirst ? 1 : -1);
 	else if (IsTextField(id)) FocusField(id);
 	else if (id == kSubmit) SubmitForm();
 	else if (id == kDelete) DeleteFormReminder();
@@ -59,11 +72,11 @@ void RunToolHit(int id, const Settings& settings, int64_t item) {
 		const Reminder* reminder = Latest().Find(item);
 		if (reminder && reminder->tickedAt <= 0.0) OpenReminderForm(item, settings);
 	}
-	else if (id == kTimerStart) ToggleTimer();
-	else if (id == kTimerReset) ResetTimer();
+	else if (id == kTimerStart) OnNewTimer() ? SubmitForm() : ToggleTimer();
+	else if (id == kTimerReset) ResetTimer(), OpenTimer();
 	else if (id == kSwStart) ToggleStopwatch();
 	else if (id == kSwLap) LapOrResetStopwatch();
-	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(item, id == kAlertSnooze, settings);
+	else if (id == kAlertSnooze || id == kAlertDismiss) AnswerToolAlert(item, id == kAlertSnooze ? Answer::Again : Answer::Done, settings);
 }
 
 }

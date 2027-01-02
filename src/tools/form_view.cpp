@@ -1,119 +1,12 @@
-// The forms: a timer of any length, a reminder, and the month to pick its day from. What is typed is in forms.cpp.
+// The reminder's form, and the month to pick its day from. What is typed is in forms.cpp.
 namespace Tools {
 
 class FormView : ToolPart {
    public:
 	using ToolPart::ToolPart;
 
-	static constexpr float kLinePad = 10.0f;
-	static constexpr float kFade = 22.0f, kSeen = 16.0f;   // for a name that is too long: its fade, and what shows beside the caret
-	static constexpr float kTileRadius = 20.0f, kDayRadius = 14.0f;
-
-	// Enter with nothing to start or save shakes the fields.
-	float Shake(double now) {
-		const float el = MotionSince(g_form.refusedAt, now);
-		if (el < 0.0f || el > 0.5f) return 0.0f;
-		KeepAnimating();
-		return 6.0f * std::exp(-el * 7.0f) * std::sin(el * 38.0f);
-	}
-
-	// It scrolls to keep the caret in view: at once for what is typed, and gliding when the keys come, go, or leap to an end.
-	void DrawField(IslandUI::Ui& ui, int id, D2D1_RECT_F box, float px, const wchar_t* hint, double now, bool live) {
-		TextField& field = *g_form.Text(id);
-		const bool typing = live && IslandKeys::active && g_form.focus == id;
-		const float round = 9.0f;
-		core_.FillRound(box, round, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
-		if (live) core_.AddHit(HitKind::Tool, id, box);
-		kit_.KeysHere(id, box, round, live && g_form.tabbed);
-
-		const float inner = box.right - box.left - 2.0f * kLinePad;
-		IDWriteTextFormat* font = ui.Font(px, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-		if (!font || !core_.dwriteFactory_ || inner <= 0.0f) return;
-		font->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-		font->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-		font->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-		IDWriteTextLayout* layout = TextCache::Get(core_.dwriteFactory_.Get(), field.text, font, 8000.0f, box.bottom - box.top);
-		auto xOf = [&](size_t pos) {
-			DWRITE_HIT_TEST_METRICS m{};
-			float x = 0.0f, y = 0.0f;
-			if (layout) layout->HitTestTextPosition(static_cast<UINT32>(pos), FALSE, &x, &y, &m);
-			return x;
-		};
-		const float width = xOf(field.text.size());
-		float left = box.left + kLinePad;
-		// A click lands where it was made, before the line scrolls under it.
-		if (typing && g_form.clickFraction >= 0.0f) {
-			const float x = box.left + g_form.clickFraction * (box.right - box.left) - left + fieldScroll_;
-			BOOL trailing = FALSE, inside = FALSE;
-			DWRITE_HIT_TEST_METRICS m{};
-			size_t pos = 0;
-			if (layout && SUCCEEDED(layout->HitTestPoint(x, 1.0f, &trailing, &inside, &m))) {
-				pos = m.textPosition + (trailing ? m.length : 0);
-			}
-			field.MoveTo(pos, false);
-		}
-		if (typing) {
-			const float caret = xOf(field.caret);
-			const float ahead = caret < width - 0.5f ? kSeen : 0.0f;   // some of what comes next, clear of the fade
-			field.scroll = std::clamp(field.scroll, caret - inner + ahead, std::max(caret - inner + ahead, caret - kSeen));
-		} else {
-			field.scroll = 0.0f;   // left alone, it shows its beginning
-		}
-		field.scroll = std::clamp(field.scroll, 0.0f, std::max(0.0f, width - inner));
-		const float scroll = GlideTo(field, typing);
-		left -= scroll;
-		if (typing) g_form.clickFraction = -1.0f;
-
-		const float cy = (box.top + box.bottom) * 0.5f, half = px * 0.64f, textTop = box.top + kit_.CapsOf(ui, px, DWRITE_FONT_WEIGHT_SEMI_BOLD).shift;
-		core_.target_->PushAxisAlignedClip(D2D1::RectF(box.left + kLinePad - 2.0f, box.top, box.right - kLinePad + 2.0f, box.bottom),
-										   D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
-		const float caretSeen = SmoothStep01(caretSeen_.Ramp(typing ? 1.0f : 0.0f, Fades::kGone.sec));   // the selection's too
-		if (field.HasSelection() && caretSeen > 0.003f) {
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, 0.42f * caretSeen))) {
-				core_.target_->FillRoundedRectangle(
-					D2D1::RoundedRect(D2D1::RectF(left + xOf(field.SelStart()) - 1.0f, cy - half, left + xOf(field.SelEnd()) + 1.0f, cy + half),
-									  3.0f, 3.0f), b);
-			}
-		}
-		if (layout) {
-			// It fades out at the end where there is more. The fade grows with what is cut off, so it never pops in.
-			const float from = box.left + kLinePad - 2.0f, to = box.right - kLinePad + 2.0f, long_ = to - from;
-			const float before = std::clamp(2.0f * scroll, 0.0f, kFade) / long_, after = std::clamp(2.0f * (width - inner - scroll), 0.0f, kFade) / long_;
-			const D2D1_COLOR_F ink = IslandUI::White(Ink::kPrimary), none = IslandUI::White(0.0f);
-			const D2D1_GRADIENT_STOP stops[] = {{0.0f, before > 0.0f ? none : ink}, {before, ink}, {1.0f - after, ink}, {1.0f, after > 0.0f ? none : ink}};
-			ID2D1Brush* b = core_.AcquireBrush(ink);
-			if (before > 0.0f || after > 0.0f) b = core_.UseLinearGradient(fieldFade_, stops, 4, {from, 0.0f}, {to, 0.0f});
-			if (b) {
-				TextCache::DrawLayout(core_.target_.Get(), D2D1::Point2F(left, textTop), layout, b, D2D1_DRAW_TEXT_OPTIONS_NONE, &field);
-			}
-		}
-		const float blink = static_cast<float>(std::fmod(std::max(0.0, now - g_form.caretAt), 1.06));
-		const float caretA = caretSeen * (1.0f - SmoothStep01((blink - 0.46f) / 0.12f) + SmoothStep01((blink - 0.94f) / 0.12f));
-		if (!field.HasSelection() && caretA > 0.01f) {
-			if (ID2D1SolidColorBrush* b = core_.AcquireBrush(SystemColor::A(SystemColor::kOrange, caretA))) {
-				const float x = left + xOf(field.caret);
-				core_.target_->FillRectangle(D2D1::RectF(x - 0.8f, cy - half, x + 0.8f, cy + half), b);
-			}
-		}
-		core_.target_->PopAxisAlignedClip();
-		if (field.text.empty() && hint) {
-			kit_.Label(ui, hint, px, DWRITE_FONT_WEIGHT_MEDIUM, D2D1::RectF(box.left + kLinePad, box.top, box.right - kLinePad, box.bottom),
-					   SystemColor::kFaintLabel);
-		}
-		if (typing) KeepAnimatingGently();
-	}
-
-	// Where the field shows its text from.
-	float GlideTo(TextField& field, bool typing) {
-		const bool turned = std::exchange(fieldTyping_, typing) != typing, leapt = std::exchange(field.leapt, false);
-		const bool typed = std::exchange(fieldText_, field.text) != field.text;
-		fieldGlides_ = !typed && (fieldGlides_ || turned || leapt);
-		if (!fieldGlides_) fieldScroll_ = field.scroll;
-		fieldScroll_.To(field.scroll, Springs::kSlide, 0.05f);
-		fieldGlides_ = fieldScroll_.Moving();
-		return fieldScroll_;
-	}
-	Animated fieldScroll_;   // on its way to the field's own
+	static constexpr float kDayRadius = 14.0f;
+	FieldView field_{kit_};
 
 	// A cross to leave the form, its name to type where a page has its title, and a check mark that finishes it.
 	void FormHeader(IslandUI::Ui& ui, const wchar_t* hint, double now, bool live, bool changing = false) {
@@ -125,7 +18,7 @@ class FormView : ToolPart {
 		kit_.KeysHere(ToolHit::kBack, Around(leave, 11.0f), 11.0f, live);
 		kit_.Icon(FluentGlyphs::kDismiss, leave, 15.5f * size, IslandUI::White(0.9f + 0.1f * hover));
 		if (live) core_.AddHit(HitKind::Tool, ToolHit::kBack, Around(leave, 16.0f));
-		Box line{kHeader.left + kBackIndent - kLinePad, kHeader.top, finish.x - kR - (changing ? 12.0f : 6.0f), kHeader.bottom};
+		Box line{kHeader.left + kBackIndent - FieldView::kLinePad, kHeader.top, finish.x - kR - (changing ? 12.0f : 6.0f), kHeader.bottom};
 		if (changing) {
 			// Turns red once the pointer or the keys are on it.
 			const D2D1_POINT_2F bin = line.CutRight(2.0f * kR, 4.0f).Center();
@@ -135,7 +28,7 @@ class FormView : ToolPart {
 			kit_.Icon(FluentGlyphs::kDelete, bin, 17.0f * sunk, IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kSoftRed, warns));
 			if (live) core_.AddHit(HitKind::Tool, ToolHit::kDelete, Around(bin, 16.0f));
 		}
-		DrawField(ui, ToolHit::kFieldMessage, line, 15.0f, hint, now, live);
+		field_.Draw(ui, ToolHit::kFieldMessage, line, 15.0f, hint, now, live);
 		const float ready = kit_.Mix(kMixReady, g_form.CanFinish());
 		const Pushed b = kit_.RoundButton(ToolHit::kSubmit, finish, kR, IslandUI::Mix(IslandUI::White(Fill::kCard), SystemColor::kOrange, ready), live);
 		kit_.KeysHere(ToolHit::kSubmit, Around(finish, kR), kR, live);
@@ -172,27 +65,26 @@ class FormView : ToolPart {
 		draw(place.before, turn.goneAlpha, turn.goneDy);
 		draw(place.shown, turn.alpha, turn.dy);
 	}
-	// Returns where it ends. `clock`: of a time of day. `tile`: what it lies on, and takes the click for it.
-	float BigNumber(IslandUI::Ui& ui, int id, float left, float y, bool live, const D2D1_COLOR_F& ink, bool clock, const Box* tile = nullptr) {
+	// Returns where it ends.
+	float BigNumber(IslandUI::Ui& ui, int id, float left, float y, bool live, const D2D1_COLOR_F& ink) {
 		const NumberField& number = *g_form.Number(id);
 		const bool out = number.text.empty();
 		const std::wstring& text = out ? number.before : number.text;
-		const bool one = text.size() < 2, bare = clock && g_form.use12 && id == ToolHit::kFieldHours;   // "9", not "09"
+		const bool one = text.size() < 2, bare = g_form.use12 && id == ToolHit::kFieldHours;   // "9", not "09"
 		const wchar_t first = !one ? text[0] : bare ? 0 : L'0', second = text.empty() ? L'0' : text.back();
-		// Faint: a leading zero that nobody typed, a number that was taken out, and a timer's hours without any.
-		const bool faintFirst = out || (first == L'0' && (!clock || one)), faintSecond = out || (!clock && number.fresh && number.Value() == 0);
+		const bool faintFirst = out || (first == L'0' && one);   // a leading zero that nobody typed, and a number that was taken out
 		const float width = DigitWidth(ui), end = left + 2.0f * width;
 		const Box box{left - kNumberPad, y - kNumberHalf, end + kNumberPad, y + kNumberHalf};
-		if (!tile) core_.FillRound(box, 9.0f, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
-		if (live) core_.AddHit(HitKind::Tool, id, tile ? *tile : box);
+		core_.FillRound(box, 9.0f, IslandUI::White(Fill::kCard * kit_.Hover(id) * (1.0f - kit_.Focused(id, live))));
+		if (live) core_.AddHit(HitKind::Tool, id, box);
 		const size_t place = static_cast<size_t>(id - ToolHit::kFieldHours) * 2;
 		const auto shown = [&](int key, bool faint) { return SystemColor::A(ink, 1.0f - (1.0f - kUnset) * kit_.Mix(id * 4 + key, faint)); };
 		DrawPlace(ui, places_[place], first, left, y, width, shown(1, faintFirst));
-		DrawPlace(ui, places_[place + 1], second, left + width, y, width, shown(2, faintSecond));
+		DrawPlace(ui, places_[place + 1], second, left + width, y, width, shown(2, out));
 		return end;
 	}
 	// Behind the number, or AM and PM, that the keys go to. Coming from somewhere else, it fades in in place.
-	void NumberFocus(const std::optional<Box>& at, float aside, float radius = 9.0f) {
+	void NumberFocus(const std::optional<Box>& at, float aside) {
 		const float on = std::clamp(focusOn_.To(at ? 1.0f : 0.0f, Springs::kChange), 0.0f, 1.0f);
 		if (at) {
 			const float to[] = {at->left, at->top, at->right, at->bottom};
@@ -201,7 +93,7 @@ class FormView : ToolPart {
 				else focus_[i].Travel(to[i], Springs::kFocus, 0.05f);
 			}
 		}
-		if (on > 0.01f) core_.FillRound(Box{focus_[0], focus_[1], focus_[2], focus_[3]}.Moved(aside, 0.0f), radius, SystemColor::A(SystemColor::kOrange, Tint::kSelected * on));
+		if (on > 0.01f) core_.FillRound(Box{focus_[0], focus_[1], focus_[2], focus_[3]}.Moved(aside, 0.0f), 9.0f, SystemColor::A(SystemColor::kOrange, Tint::kSelected * on));
 	}
 	// nullopt: the keys go elsewhere, or nowhere.
 	std::optional<Box> FocusOn(float width, float y, bool live, const std::function<float(int)>& leftOf, const std::optional<Box>& half) {
@@ -209,30 +101,6 @@ class FormView : ToolPart {
 		if (g_form.Number(g_form.focus)) return Box{leftOf(g_form.focus) - kNumberPad, y - kNumberHalf, leftOf(g_form.focus) + 2.0f * width + kNumberPad, y + kNumberHalf};
 		return g_form.focus == ToolHit::kAmPm ? half : std::nullopt;
 	}
-	void DrawTimerForm(IslandUI::Ui& ui, double now, bool live) {
-		FormHeader(ui, L"Timer name", now, live);
-		static constexpr const wchar_t* kUnits[3] = {L"hours", L"minutes", L"seconds"};
-		const Box all{kPage.left, kPageTop, kPage.right, kPage.bottom};
-		const float aside = Shake(now), width = DigitWidth(ui);
-		const auto tile = [&](int i) { return Cell(all, 3, 1, i, kApart); };
-		for (int i = 0; i < 3; ++i) {
-			const int id = ToolHit::kFieldHours + i;
-			const float fill = Fill::kCard + (Fill::kLit - Fill::kCard) * kit_.Hover(id);
-			core_.FillRound(tile(i).Moved(aside, 0.0f), kTileRadius, IslandUI::White(fill * (1.0f - kit_.Focused(id, live))));
-		}
-		const bool typing = live && IslandKeys::active && g_form.Number(g_form.focus);
-		NumberFocus(typing ? std::optional(tile(g_form.focus - ToolHit::kFieldHours)) : std::nullopt, aside, kTileRadius);
-		for (int i = 0; i < 3; ++i) {
-			const Box box = tile(i).Moved(aside, 0.0f);
-			const int id = ToolHit::kFieldHours + i, count = g_form.Number(id)->Value();
-			const float lit = kit_.Focused(id, live);
-			BigNumber(ui, id, box.Center().x - width, box.top + 45.0f, live, IslandUI::Mix(IslandUI::White(Ink::kPrimary), SystemColor::kOrange, lit), false, &box);
-			const std::wstring unit = kUnits[i];
-			kit_.SwapLabel(ui, id, count == 1 ? unit.substr(0, unit.size() - 1) : unit, 12, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{box.left, box.top + 72.0f, box.right, box.top + 90.0f},
-						   IslandUI::Mix(SystemColor::kSecondaryLabel, SystemColor::kOrange, lit), DWRITE_TEXT_ALIGNMENT_CENTER);
-		}
-	}
-
 	void ArrowButton(int id, D2D1_POINT_2F c, bool back, bool live, bool enabled) {
 		const float on = kit_.Mix(id * 4 + 1, enabled), hv = kit_.Hover(id) * on;
 		core_.FillCircle(c, 13.0f * (1.0f - 0.5f * PointerMotion::kSink * kit_.Press(id)), IslandUI::White((Fill::kButton + (Fill::kLit - Fill::kButton) * hv) * (0.4f + 0.6f * on)));
@@ -264,15 +132,15 @@ class FormView : ToolPart {
 		DrawDays(ui, live);
 	}
 	void DrawTimeOfDay(IslandUI::Ui& ui, double now, bool live) {
-		const float width = DigitWidth(ui), colon = std::round(kit_.WidthOfTime(ui, L":", kFigurePx, true)), aside = Shake(now), left = kPage.left - 2.0f + aside;
+		const float width = DigitWidth(ui), colon = std::round(kit_.WidthOfTime(ui, L":", kFigurePx, true)), aside = field_.Shake(now), left = kPage.left - 2.0f + aside;
 		const float minutes = left + 2.0f * width + colon, end = minutes + 2.0f * width, half = end + 6.0f;
 		const auto onLine = [&](float px) { return kit_.OnLine(ui, kTimeY, kFigurePx, px); };   // smaller words beside the digits
 		constexpr float kHalfPx = 22.0f;
 		const Box amPm{half, onLine(kHalfPx) - 15.0f, half + 46.0f, onLine(kHalfPx) + 15.0f};
 		NumberFocus(FocusOn(width, kTimeY, live, [&](int id) { return (id == ToolHit::kFieldHours ? left : minutes) - aside; }, g_form.use12 ? std::optional(amPm.Moved(-aside, 0.0f)) : std::nullopt), aside);
-		BigNumber(ui, ToolHit::kFieldHours, left, kTimeY, live, SystemColor::kOrange, true);
+		BigNumber(ui, ToolHit::kFieldHours, left, kTimeY, live, SystemColor::kOrange);
 		kit_.Label(ui, L":", kFigurePx, DWRITE_FONT_WEIGHT_SEMI_BOLD, Box{left + 2.0f * width, kTimeY - 36.0f, minutes + 20.0f, kTimeY + 36.0f}, SystemColor::kOrange, DWRITE_TEXT_ALIGNMENT_LEADING, true);
-		BigNumber(ui, ToolHit::kFieldMinutes, minutes, kTimeY, live, SystemColor::kOrange, true);
+		BigNumber(ui, ToolHit::kFieldMinutes, minutes, kTimeY, live, SystemColor::kOrange);
 		if (const float there = kit_.Mix(kMixHalf, g_form.use12); there > 0.003f) {
 			const float hover = kit_.Hover(ToolHit::kAmPm), press = kit_.Press(ToolHit::kAmPm);
 			const D2D1_COLOR_F ink = IslandUI::Mix(IslandUI::Mix(SystemColor::kSecondaryLabel, IslandUI::White(1.0f), 0.6f * hover), SystemColor::kOrange, kit_.Focused(ToolHit::kAmPm, live));
@@ -443,11 +311,7 @@ class FormView : ToolPart {
 	}
 
    private:
-	RenderCore::LinearGradientSlot fieldFade_;
-	Animated caretSeen_;
-	bool fieldGlides_ = false, fieldTyping_ = false;
-	std::wstring fieldText_;
-	std::array<Place, 6> places_;   // of the hours, the minutes, and the seconds
+	std::array<Place, 4> places_;   // of the hours and the minutes
 	std::array<Animated, 4> focus_;   // the orange behind the one the keys go to: left, top, right, and bottom
 	Animated focusOn_;
 	std::wstring otherDay_;   // the day picked in the calendar; it stays while it fades
